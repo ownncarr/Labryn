@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+:root {
+  --bg-primary: #0c0d10;
+  --bg-surface: #13151a;
+  --bg-surface-hover: #191c23;
+  --bg-surface-elevated: #1e212a;
+  --border-subtle: #252834;
+  --border-medium: #323646;
+  --text-primary: #f0f1f4;
+  --text-secondary: #9aa0b0;
+  --text-muted: #646a7c;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  overflow: hidden;
+  user-select: none;
+}
+
+/* Custom Matte Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #282c3a;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #383e52;
+}
+
+/* Matte Glass / Tint effect without neon */
+.matte-surface {
+  background: rgba(19, 21, 26, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+}
+
+.matte-card {
+  background: #14161c;
+  border: 1px solid #232633;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.matte-card:hover {
+  border-color: #313647;
+  background: #181b23;
+}
+
+/* Code block styling */
+pre, code, .font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Subtle fade animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
