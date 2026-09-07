@@ -1,16 +1,16 @@
-# Labryn
+# Labrynn
 
 ## Project Vision
 
-**Labryn is an AI agent harness designed to become the computational and analytical heartbeat of research and development.**
+**Labrynn is an AI agent harness designed to become the computational and analytical heartbeat of research and development.**
 
-The initial product is focused on **data scientists and data analysts**. Labryn gives an AI model an execution environment with tools, state, context, memory, compute, resource constraints, and structured workflows so that it can perform real technical work rather than simply answer questions.
+The initial product is focused on **data scientists and data analysts**. Labrynn gives an AI model an execution environment with tools, state, context, memory, compute, resource constraints, and structured workflows so that it can perform real technical work rather than simply answer questions.
 
 The long-term vision is much larger:
 
-> **Labryn becomes the operating environment for R&D teams, where AI agents can investigate problems, build datasets, run experiments, develop and monitor models, learn from results, and continuously move research forward.**
+> **Labrynn becomes the operating environment for R&D teams, where AI agents can investigate problems, build datasets, run experiments, develop and monitor models, learn from results, and continuously move research forward.**
 
-The product should not depend on Labryn having its own frontier LLM. Instead, Labryn should be **model-agnostic** and improve as underlying models improve.
+The product should not depend on Labrynn having its own frontier LLM. Instead, Labrynn should be **model-agnostic** and improve as underlying models improve.
 
 ---
 
@@ -18,9 +18,9 @@ The product should not depend on Labryn having its own frontier LLM. Instead, La
 
 Most AI applications treat the LLM as the product.
 
-Labryn treats the **agent harness as the product**.
+Labrynn treats the **agent harness as the product**.
 
-The model provides reasoning and decision-making. Labryn provides everything required to turn that reasoning into sustained technical work:
+The model provides reasoning and decision-making. Labrynn provides everything required to turn that reasoning into sustained technical work:
 
 - Tools
 - Execution environments
@@ -43,7 +43,7 @@ Conceptually:
                    │
                    ▼
               ┌─────────┐
-              │ LABRYN  │
+              │ LABRYNN  │
               │ HARNESS │
               └────┬────┘
                    │
@@ -92,20 +92,20 @@ Decide next action
 Repeat
 ```
 
-This is the central mechanism of Labryn.
+This is the central mechanism of Labrynn.
 
 ---
 
-# 2. Labryn Is Not the LLM
+# 2. Labrynn Is Not the LLM
 
-Labryn should not attempt to become "the next GPT."
+Labrynn should not attempt to become "the next GPT."
 
 Instead, it should support multiple models.
 
 For example:
 
 ```text
-             LABRYN
+             LABRYNN
                 │
        ┌────────┼────────┐
        │        │        │
@@ -113,13 +113,13 @@ For example:
     Model A   Model B   Model C
 ```
 
-A future model upgrade should make Labryn better rather than make Labryn obsolete.
+A future model upgrade should make Labrynn better rather than make Labrynn obsolete.
 
 The strategic goal is:
 
-> **Model improvements should be a tailwind for Labryn, not an existential threat.**
+> **Model improvements should be a tailwind for Labrynn, not an existential threat.**
 
-The underlying model may change, but Labryn's:
+The underlying model may change, but Labrynn's:
 
 - state
 - experiment history
@@ -159,7 +159,7 @@ User:
 
 > Build the best churn model possible using less than 1 GB RAM and 10 minutes of training time.
 
-Labryn might provide the model with:
+Labrynn might provide the model with:
 
 ```text
 GOAL
@@ -205,7 +205,7 @@ A large context window is not the same thing as long-term memory.
 
 If a model has a 1-million-token context window, it can process a very large amount of information in a single model call.
 
-But Labryn still needs to decide:
+But Labrynn still needs to decide:
 
 > **What information should be placed into that context?**
 
@@ -237,14 +237,14 @@ The model does not need to see the entire project every time.
 
 # 5. The Agent Loop
 
-A typical Labryn execution could look like:
+A typical Labrynn execution could look like:
 
 ```text
 USER
 "Find out why customer churn increased."
        │
        ▼
-LABRYN
+LABRYNN
 Creates task state
        │
        ▼
@@ -292,14 +292,14 @@ The harness controls the environment in which those decisions happen.
 
 # 6. Initial Product Focus
 
-The first version of Labryn should focus on:
+The first version of Labrynn should focus on:
 
 ## Data Scientists and Data Analysts
 
 The initial product can have three primary areas:
 
 ```text
-LABRYN
+LABRYNN
 │
 ├── DATASETS
 ├── ANALYSIS
@@ -310,7 +310,7 @@ A dashboard can exist as a supporting visualization surface, but it should not b
 
 The important distinction is:
 
-> **Labryn is not primarily a dashboard product.**
+> **Labrynn is not primarily a dashboard product.**
 
 It is an agentic technical work environment.
 
@@ -318,7 +318,7 @@ It is an agentic technical work environment.
 
 # 7. Dataset
 
-The Dataset section allows users to provide raw data sources and ask Labryn to construct useful datasets.
+The Dataset section allows users to provide raw data sources and ask Labrynn to construct useful datasets.
 
 Instead of manually performing:
 
@@ -337,7 +337,7 @@ Example:
 
 > "Create a dataset containing customers who purchased in the last 12 months, their total revenue, number of purchases, support tickets, product usage, and whether they churned."
 
-Labryn can:
+Labrynn can:
 
 1. Identify available data sources.
 2. Determine relevant tables/files.
@@ -363,7 +363,7 @@ RAW SOURCES
      └── APIs
            │
            ▼
-        LABRYN
+        LABRYNN
            │
      ┌─────┴─────┐
      │           │
@@ -396,7 +396,7 @@ This makes the output reproducible.
 
 # 8. Analysis
 
-Analysis is the most important early Labryn capability.
+Analysis is the most important early Labrynn capability.
 
 The user provides a goal.
 
@@ -404,7 +404,7 @@ Example:
 
 > "Find out why customer churn increased."
 
-Labryn does not simply generate a report.
+Labrynn does not simply generate a report.
 
 It investigates.
 
@@ -498,7 +498,7 @@ The important product behavior is that **the next action emerges from the eviden
 
 # 9. Data-Driven Next Actions
 
-After an investigation step, Labryn should present possible directions to the user.
+After an investigation step, Labrynn should present possible directions to the user.
 
 This should not be a static menu.
 
@@ -516,7 +516,7 @@ The available options should depend on:
 Example:
 
 ```text
-LABRYN FOUND 4 IMPORTANT PATTERNS
+LABRYNN FOUND 4 IMPORTANT PATTERNS
 
 1. SMB churn increased 31%.
 2. Support resolution time increased.
@@ -533,19 +533,19 @@ WHAT WOULD YOU LIKE TO EXPLORE?
 
 This creates a conversational investigation loop.
 
-The user can choose a direction, or Labryn can continue autonomously if autonomy is enabled.
+The user can choose a direction, or Labrynn can continue autonomously if autonomy is enabled.
 
 ---
 
 # 10. Models
 
-The Model section is where Labryn moves from analysis into machine learning.
+The Model section is where Labrynn moves from analysis into machine learning.
 
 The user might say:
 
 > "Build a churn prediction model."
 
-Labryn should not simply pick the model with the highest theoretical accuracy.
+Labrynn should not simply pick the model with the highest theoretical accuracy.
 
 It should consider the actual execution environment and constraints.
 
@@ -553,7 +553,7 @@ It should consider the actual execution environment and constraints.
 
 # 11. Resource-Aware Model Selection
 
-One of Labryn's potential differentiators is **resource-aware reasoning**.
+One of Labrynn's potential differentiators is **resource-aware reasoning**.
 
 The model selection problem becomes:
 
@@ -581,7 +581,7 @@ Training <= 10 minutes
 CPU only
 ```
 
-Labryn evaluates candidate approaches.
+Labrynn evaluates candidate approaches.
 
 ```text
 MODEL                EST. RAM       EST. TIME       STATUS
@@ -597,7 +597,7 @@ XGBoost                1.4 GB          9 min        ✕
 Neural Network         2.4 GB         18 min        ✕
 ```
 
-Labryn can therefore optimize for:
+Labrynn can therefore optimize for:
 
 > **Best feasible solution**
 
@@ -639,15 +639,15 @@ VALIDATE
 DEPLOY
 ```
 
-This turns Labryn into a continuous ML engineering environment.
+This turns Labrynn into a continuous ML engineering environment.
 
 ---
 
 # 13. Model Health and Drift
 
-A future Labryn capability is continuous model monitoring.
+A future Labrynn capability is continuous model monitoring.
 
-Labryn can monitor:
+Labrynn can monitor:
 
 - feature drift
 - data distribution changes
@@ -676,7 +676,7 @@ Potential causes detected:
 3. Support-ticket data became incomplete
 ```
 
-Instead of merely reporting the drift, Labryn can investigate it.
+Instead of merely reporting the drift, Labrynn can investigate it.
 
 ---
 
@@ -711,7 +711,7 @@ PROPOSE REMEDIATION
      └── Request human approval
 ```
 
-This is a powerful demonstration of the core Labryn idea:
+This is a powerful demonstration of the core Labrynn idea:
 
 > **The same investigation engine can be used for both data analysis and machine-learning operations.**
 
@@ -742,7 +742,7 @@ Traditional BI
 Data → Dashboard → Human interprets
 
 
-Labryn
+Labrynn
 
 Data → Agent investigates → Findings
                          → Dashboard
@@ -751,13 +751,13 @@ Data → Agent investigates → Findings
                          → Recommendations
 ```
 
-The dashboard is therefore an **observation surface for the work Labryn is performing**, rather than the main product.
+The dashboard is therefore an **observation surface for the work Labrynn is performing**, rather than the main product.
 
 ---
 
 # 16. User Experience
 
-A core Labryn interaction should look like this:
+A core Labrynn interaction should look like this:
 
 ## Step 1: User provides data
 
@@ -786,7 +786,7 @@ Maximum RAM: 4 GB
 CPU only
 ```
 
-## Step 4: Labryn investigates
+## Step 4: Labrynn investigates
 
 ```text
 ✓ Dataset inspected
@@ -797,7 +797,7 @@ CPU only
 ● Investigating churn by cohort
 ```
 
-## Step 5: Labryn returns findings
+## Step 5: Labrynn returns findings
 
 ```text
 3 significant patterns found.
@@ -808,7 +808,7 @@ CPU only
    product usage.
 ```
 
-## Step 6: Labryn proposes next directions
+## Step 6: Labrynn proposes next directions
 
 ```text
 NEXT STEPS
@@ -819,7 +819,7 @@ NEXT STEPS
 [ Compare affected cohorts ]
 ```
 
-## Step 7: User chooses or lets Labryn continue
+## Step 7: User chooses or lets Labrynn continue
 
 The investigation continues.
 
@@ -832,7 +832,7 @@ The UI should make autonomous work visible.
 Example:
 
 ```text
-LABRYN AGENT
+LABRYNN AGENT
 
 ● Working
 
@@ -899,7 +899,7 @@ Status:
 BEST FEASIBLE MODEL
 ```
 
-This makes Labryn reproducible and auditable.
+This makes Labrynn reproducible and auditable.
 
 ---
 
@@ -927,24 +927,24 @@ The agent's state should include structured information rather than relying enti
 
 # 20. Human-in-the-Loop
 
-Labryn should support different autonomy levels.
+Labrynn should support different autonomy levels.
 
 ```text
 ASK BEFORE ACTION
 
-Labryn proposes actions.
+Labrynn proposes actions.
 User approves each significant action.
 
 
 SUPERVISED
 
-Labryn acts autonomously within limits
+Labrynn acts autonomously within limits
 but asks for approval for important decisions.
 
 
 AUTONOMOUS
 
-Labryn can investigate, run experiments,
+Labrynn can investigate, run experiments,
 and iterate within predefined limits.
 ```
 
@@ -964,14 +964,14 @@ Approval requirements
 
 # 21. Sandboxing
 
-Labryn should execute code inside a controlled environment.
+Labrynn should execute code inside a controlled environment.
 
 The model should not have unrestricted access to the user's host machine.
 
 Conceptually:
 
 ```text
-LABRYN
+LABRYNN
    │
    ▼
 AGENT
@@ -990,7 +990,7 @@ SANDBOX
 
 Docker or another appropriately isolated execution environment can be used during the prototype.
 
-Security becomes increasingly important when Labryn handles company data.
+Security becomes increasingly important when Labrynn handles company data.
 
 ---
 
@@ -1044,7 +1044,7 @@ PostgreSQL later
         ▼
 
 EXPERIMENT TRACKING
-MLflow or Labryn's own experiment layer
+MLflow or Labrynn's own experiment layer
 ```
 
 The agent layer should remain separate from heavy Python computation.
@@ -1070,7 +1070,7 @@ Optional constraints
 
         ↓
 
-LABRYN
+LABRYNN
 
 Inspect
  ↓
@@ -1123,9 +1123,9 @@ The prototype should prove the agent loop.
 
 The ultimate vision is bigger than data analysis.
 
-## Labryn as the R&D Heartbeat
+## Labrynn as the R&D Heartbeat
 
-Imagine a technology company connects its systems to Labryn:
+Imagine a technology company connects its systems to Labrynn:
 
 ```text
                   COMPANY
@@ -1136,7 +1136,7 @@ Imagine a technology company connects its systems to Labryn:
         │            │            │
         └────────────┼────────────┘
                      ▼
-                  LABRYN
+                  LABRYNN
                      │
           ┌──────────┼──────────┐
           ▼          ▼          ▼
@@ -1155,7 +1155,7 @@ Imagine a technology company connects its systems to Labryn:
                      └──────────►
 ```
 
-Labryn continuously turns information into investigation.
+Labrynn continuously turns information into investigation.
 
 It can eventually support:
 
@@ -1170,7 +1170,7 @@ It can eventually support:
 - optimization
 - technical research
 
-The R&D team could give Labryn a goal and constraints and allow it to work for hours or days.
+The R&D team could give Labrynn a goal and constraints and allow it to work for hours or days.
 
 ---
 
@@ -1182,29 +1182,29 @@ A researcher might say:
 
 > "Find out why the performance of this system degraded."
 
-Labryn investigates.
+Labrynn investigates.
 
 A data scientist might say:
 
 > "Build the best model possible under these hardware constraints."
 
-Labryn experiments.
+Labrynn experiments.
 
 An engineer might say:
 
 > "Find the bottleneck in this pipeline."
 
-Labryn profiles and investigates.
+Labrynn profiles and investigates.
 
 A research team might say:
 
 > "Explore whether this hypothesis is supported by our experimental data."
 
-Labryn designs analyses, runs them, records results, and proposes what to test next.
+Labrynn designs analyses, runs them, records results, and proposes what to test next.
 
 The long-term aspiration:
 
-> **A company should be able to give Labryn objectives, data, tools, compute, and constraints, and Labryn should continuously turn those resources into useful technical progress.**
+> **A company should be able to give Labrynn objectives, data, tools, compute, and constraints, and Labrynn should continuously turn those resources into useful technical progress.**
 
 That is the "heartbeat of R&D" concept.
 
@@ -1212,7 +1212,7 @@ That is the "heartbeat of R&D" concept.
 
 # 27. Strategic Positioning
 
-Avoid positioning Labryn as:
+Avoid positioning Labrynn as:
 
 > "An AI data analyst."
 
@@ -1266,7 +1266,7 @@ AI operating environment for R&D
 
 # 28. Competitive Philosophy
 
-Labryn should not attempt to beat every frontier model.
+Labrynn should not attempt to beat every frontier model.
 
 It should be able to use them.
 
@@ -1276,7 +1276,7 @@ The strategic question is:
 
 > **What remains valuable when the underlying model becomes dramatically better?**
 
-Potential durable Labryn assets include:
+Potential durable Labrynn assets include:
 
 - structured research state
 - domain-specific workflows
@@ -1294,7 +1294,7 @@ Potential durable Labryn assets include:
 
 The model becomes replaceable infrastructure.
 
-The Labryn environment becomes the system around it.
+The Labrynn environment becomes the system around it.
 
 ---
 
@@ -1305,7 +1305,7 @@ Everything ultimately comes back to one loop:
 ```text
 USER GOAL
    ↓
-LABRYN UNDERSTANDS
+LABRYNN UNDERSTANDS
    ↓
 INVESTIGATES
    ↓
@@ -1326,7 +1326,7 @@ REPEATS
 DELIVERS RESULT
 ```
 
-This is the core of Labryn.
+This is the core of Labrynn.
 
 Dashboards, datasets, models, integrations, and monitoring are applications of this underlying capability.
 
@@ -1336,11 +1336,11 @@ Dashboards, datasets, models, integrations, and monitoring are applications of t
 
 The objective should not be:
 
-> "Build the complete Labryn platform."
+> "Build the complete Labrynn platform."
 
 It should be:
 
-> **"Demonstrate that Labryn can autonomously complete a meaningful data-science investigation from a user goal to an evidence-backed result."**
+> **"Demonstrate that Labrynn can autonomously complete a meaningful data-science investigation from a user goal to an evidence-backed result."**
 
 A compelling demo:
 
@@ -1355,7 +1355,7 @@ You have 1 GB RAM and 10 minutes."
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Inspects dataset
 
@@ -1363,7 +1363,7 @@ Inspects dataset
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Finds important patterns
 
@@ -1371,7 +1371,7 @@ Finds important patterns
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Creates hypotheses
 
@@ -1379,7 +1379,7 @@ Creates hypotheses
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Tests hypotheses
 
@@ -1387,7 +1387,7 @@ Tests hypotheses
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Records findings
 
@@ -1395,7 +1395,7 @@ Records findings
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Suggests next actions
 
@@ -1403,7 +1403,7 @@ Suggests next actions
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Builds model if appropriate
 
@@ -1411,7 +1411,7 @@ Builds model if appropriate
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Rejects infeasible models
 
@@ -1419,7 +1419,7 @@ Rejects infeasible models
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Finds best feasible model
 
@@ -1427,7 +1427,7 @@ Finds best feasible model
                     ↓
 
 
-LABRYN
+LABRYNN
 
 Explains result
 
@@ -1450,26 +1450,26 @@ Resource usage
 Reproducible artifacts
 ```
 
-If this works reliably, the prototype demonstrates the foundation of the larger Labryn vision.
+If this works reliably, the prototype demonstrates the foundation of the larger Labrynn vision.
 
 ---
 
 # 31. One-Sentence Definition
 
-> **Labryn is an AI agent harness that gives autonomous agents the tools, context, memory, compute, constraints, and execution environment required to perform complex technical work, beginning with data science and evolving toward the AI operating environment for R&D.**
+> **Labrynn is an AI agent harness that gives autonomous agents the tools, context, memory, compute, constraints, and execution environment required to perform complex technical work, beginning with data science and evolving toward the AI operating environment for R&D.**
 
 ---
 
 # 32. North Star
 
-The ultimate question Labryn should answer is not:
+The ultimate question Labrynn should answer is not:
 
 > "Can AI answer my question?"
 
 It is:
 
-> **"Can I give Labryn a technical objective and trust it to investigate, experiment, learn from its results, and move the work forward?"**
+> **"Can I give Labrynn a technical objective and trust it to investigate, experiment, learn from its results, and move the work forward?"**
 
-If the answer eventually becomes yes, Labryn stops being merely an AI data-analysis application.
+If the answer eventually becomes yes, Labrynn stops being merely an AI data-analysis application.
 
 It becomes infrastructure for how technical work gets done.

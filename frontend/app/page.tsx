@@ -51,38 +51,36 @@ export default function WelcomePage() {
     <div className="h-full w-full overflow-y-auto p-6 md:p-8 flex items-center justify-center select-text text-xs">
       <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-8 my-auto py-4">
         {/* =========================================================================
-            LEFT COLUMN (5 cols): What is Labryn, Welcome, & How to Use
+            LEFT COLUMN (5 cols): What is Labrynn, Welcome, & How to Use
            ========================================================================= */}
         <div className="lg:col-span-5 space-y-6 flex flex-col justify-between">
           <div className="space-y-5">
             {/* Header */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-3.5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/logo.png"
-                  alt="Labryn"
-                  className="h-14 w-auto rounded-xl shadow-lg shrink-0"
+                  alt="Labrynn"
+                  className="h-10 w-auto shrink-0 drop-shadow-md"
                 />
-                <div>
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">
-                    Welcome to Labryn
-                  </h1>
-                  <p className="text-xs text-slate-400 pt-0.5">
-                    The computational harness for data scientists and analytical research.
-                  </p>
-                </div>
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">
+                  Welcome to Labrynn
+                </h1>
               </div>
+              <p className="text-xs text-slate-400 pt-0.5">
+                An autonomous research environment for data scientists and analytical researchers.
+              </p>
             </div>
 
-            {/* What is Labryn Card */}
+            {/* What is Labrynn Card */}
             <div className="p-4 bg-[#12141a] border border-[#242735] rounded-xl space-y-2.5">
               <div className="font-medium text-slate-200 text-xs flex items-center gap-2">
                 <Layers className="w-3.5 h-3.5 text-slate-400" />
-                <span>What is Labryn?</span>
+                <span>What is Labrynn?</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Most AI applications treat the LLM as the product. Labryn treats the <strong className="text-slate-200 font-medium">agent harness as the product</strong>. It surrounds reasoning models with an execution environment, persistent state, context, tools, and structured workflows so it can perform real technical work rather than simply answer questions.
+                Most AI applications treat the LLM as the product. Labrynn treats the <strong className="text-slate-200 font-medium">agent harness as the product</strong>. It surrounds reasoning models with an execution environment, persistent state, context, tools, and structured workflows so it can perform real technical work rather than simply answer questions.
               </p>
             </div>
 
@@ -101,7 +99,7 @@ export default function WelcomePage() {
                   <div>
                     <div className="font-medium text-slate-200">Upload Dataset &amp; State Requirement</div>
                     <p className="text-[10px] text-slate-400 leading-relaxed mt-0.5">
-                      Provide raw data (.csv, .parquet, .sqlite) and describe what you want investigated. Labryn profiles schema, missingness, and relationships.
+                      Provide raw data (.csv, .parquet, .sqlite) and describe what you want investigated. Labrynn profiles schema, missingness, and relationships.
                     </p>
                   </div>
                 </div>

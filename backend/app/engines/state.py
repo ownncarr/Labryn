@@ -1,0 +1,46 @@
+from typing import Any, Optional, TypedDict
+from pydantic import BaseModel, Field
+
+
+class HypothesisState(BaseModel):
+    id: str
+    statement: str
+    rationale: str
+    status: str = "untested"  # "untested" | "supported" | "refuted"
+    confidence: float = 0.5
+    tested_in_step_id: Optional[str] = None
+
+
+class LabrynnState(TypedDict):
+    """The central LangGraph State for the Labrynn Research Harness."""
+
+    project_id: str
+    objective: str
+    constraints: dict[str, Any]
+    autonomy_mode: str  # "autonomous" | "supervised" | "step-by-step"
+    dataset_profile: Optional[dict[str, Any]]
+    dataset_file_path: Optional[str]
+
+    active_hypothesis: Optional[dict[str, Any]]
+    hypotheses: list[dict[str, Any]]
+    findings: list[dict[str, Any]]
+    steps: list[dict[str, Any]]
+    next_actions: list[dict[str, Any]]
+    models: list[dict[str, Any]]
+
+    # Context & token management
+    context_package: dict[str, Any]
+    active_code_snippet: Optional[str]
+    last_observation: Optional[str]
+
+    # Execution control
+    iteration_count: int
+    max_iterations: int
+    is_complete: bool
+    status_message: str
+    error: Optional[str]
+
+
+# Backward compatibility alias
+LabrynState = LabrynnState
+

@@ -45,7 +45,7 @@ export const EvidenceCanvas: React.FC = () => {
   const fileName = dataset?.fileName || 'dataset.csv';
 
   const reproduciblePythonScript = `"""
-Labryn Autonomous R&D Harness - Exported Reproducible Pipeline
+Labrynn Autonomous R&D Harness - Exported Reproducible Pipeline
 Project: ${activeProject?.name || 'Analysis'}
 Dataset: ${fileName} (${dataset?.rowCount || 0} rows, ${dataset?.columnCount || 0} cols)
 Generated on: ${new Date().toISOString()}
@@ -75,7 +75,7 @@ def main():
     )
     
     print("[3/4] Training Best Feasible Model under RAM Budget...")
-    # Model selected by Labryn resource-aware optimizer
+    # Model selected by Labrynn resource-aware optimizer
     model = RandomForestClassifier(n_estimators=150, max_depth=8, random_state=42)
     model.fit(X_train, y_train)
     
@@ -472,7 +472,7 @@ if __name__ == "__main__":
               <div>
                 <h2 className="text-sm font-semibold text-slate-200">Reproducible Pipeline Script</h2>
                 <p className="text-[11px] text-slate-400">
-                  Consolidated Python code of winning steps. Can be executed locally independent of Labryn.
+                  Consolidated Python code of winning steps. Can be executed locally independent of Labrynn.
                 </p>
               </div>
 

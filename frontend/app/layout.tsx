@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Labryn",
-  description: "AI Agent workspace for data science and empirical investigation.",
+  title: "Labrynn",
+  description: "An autonomous research environment for data scientists and analytical researchers.",
 };
 
 export default function RootLayout({

@@ -10,7 +10,7 @@ import {
 } from '@/types/labryn';
 import { generateDynamicInvestigation } from '@/lib/analysisEngine';
 
-interface LabrynContextType {
+interface LabrynnContextType {
   projects: Project[];
   activeProjectId: string;
   activeProject: Project | null;
@@ -31,6 +31,8 @@ interface LabrynContextType {
   submitCustomPrompt: (prompt: string) => void;
   resetActiveProjectDataset: () => void;
 }
+
+export type LabrynContextType = LabrynnContextType;
 
 const DEFAULT_PROJECT_ID = 'proj-initial';
 
@@ -54,9 +56,10 @@ const initialDefaultProject: Project = {
   models: [],
 };
 
-const LabrynContext = createContext<LabrynContextType | null>(null);
+const LabrynnContext = createContext<LabrynnContextType | null>(null);
+export const LabrynContext = LabrynnContext;
 
-export function LabrynProvider({ children }: { children: React.ReactNode }) {
+export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([initialDefaultProject]);
   const [activeProjectId, setActiveProjectId] = useState<string>(DEFAULT_PROJECT_ID);
   const [activeCanvasTab, setActiveCanvasTab] = useState<'data' | 'evidence' | 'models' | 'code'>('data');
@@ -134,14 +137,73 @@ export function LabrynProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const startInvestigation = () => {
+  const startInvestigation = async () => {
     if (!activeProject || !activeProject.dataset) return;
 
     setProjects((prev) =>
-      prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'analyzing' } : p))
+      prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'analyzing', steps: [], findings: [] } : p))
     );
 
-    // Simulate agent loop execution
+    try {
+      const { checkBackendHealth, startWorkflowAPI, connectWorkflowSSE } = await import('@/lib/api');
+      const isBackendLive = await checkBackendHealth();
+
+      if (isBackendLive) {
+        // Real Backend LangGraph Execution
+        await startWorkflowAPI({
+          projectId: activeProjectId,
+          objective: activeProject.objective || 'Identify high variance drivers and evaluate feasible model alternatives.',
+          dataset: activeProject.dataset,
+          constraints: activeProject.constraints,
+          autonomyMode: activeProject.autonomyMode,
+        });
+
+        // Listen to live SSE Stream
+        connectWorkflowSSE(activeProjectId, {
+          onStep: (step) => {
+            setProjects((prev) =>
+              prev.map((p) =>
+                p.id === activeProjectId
+                  ? { ...p, steps: [...p.steps.filter((s) => s.id !== step.id), step] }
+                  : p
+              )
+            );
+          },
+          onFinding: (finding) => {
+            setProjects((prev) =>
+              prev.map((p) =>
+                p.id === activeProjectId
+                  ? { ...p, findings: [...p.findings.filter((f) => f.id !== finding.id), finding] }
+                  : p
+              )
+            );
+          },
+          onActionOptions: (actionOptions, models) => {
+            setProjects((prev) =>
+              prev.map((p) =>
+                p.id === activeProjectId
+                  ? { ...p, nextActionOptions: actionOptions, models: models.length ? models : p.models }
+                  : p
+              )
+            );
+          },
+          onComplete: () => {
+            setProjects((prev) =>
+              prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'ready' } : p))
+            );
+            setActiveCanvasTab('evidence');
+          },
+          onError: (err) => {
+            console.warn('Backend SSE notice:', err);
+          },
+        });
+        return;
+      }
+    } catch (e) {
+      console.warn('Backend connection attempt failed, falling back to client harness:', e);
+    }
+
+    // Graceful offline fallback
     setTimeout(() => {
       const generated = generateDynamicInvestigation(
         activeProject.dataset!,
@@ -171,6 +233,11 @@ export function LabrynProvider({ children }: { children: React.ReactNode }) {
     if (!activeProject) return;
     const action = activeProject.nextActionOptions.find((a) => a.id === actionId);
     if (!action) return;
+
+    // Asynchronously dispatch to backend if available
+    import('@/lib/api').then(({ dispatchWorkflowAction }) => {
+      dispatchWorkflowAction(activeProjectId, actionId).catch(() => {});
+    });
 
     const timeStr = new Date().toTimeString().split(' ')[0];
     const newStep: InvestigationStep = {
@@ -254,7 +321,7 @@ export function LabrynProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <LabrynContext.Provider
+    <LabrynnContext.Provider
       value={{
         projects,
         activeProjectId,
@@ -278,14 +345,18 @@ export function LabrynProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-    </LabrynContext.Provider>
+    </LabrynnContext.Provider>
   );
 }
 
-export function useLabryn() {
-  const context = useContext(LabrynContext);
+export const LabrynProvider = LabrynnProvider;
+
+export function useLabrynn() {
+  const context = useContext(LabrynnContext);
   if (!context) {
-    throw new Error('useLabryn must be used within a LabrynProvider');
+    throw new Error('useLabrynn must be used within a LabrynnProvider');
   }
   return context;
 }
+
+export const useLabryn = useLabrynn;

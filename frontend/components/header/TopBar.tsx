@@ -19,18 +19,18 @@ export const TopBar: React.FC = () => {
   return (
     <header className="border-b border-[#222532] bg-[#0e1015] shrink-0 select-none z-30">
       {/* Top Utility Bar */}
-      <div className="h-14 px-4 flex items-center justify-between text-xs">
+      <div className="h-12 px-4 flex items-center justify-between text-xs">
         {/* Left: Branding (Home link) & Workspace Switcher + Settings */}
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3.5">
           <Link
             href="/"
-            title="Labryn Home"
-            className="flex items-center gap-3 hover:opacity-90 transition-opacity"
+            title="Labrynn - An autonomous research environment for data scientists and analytical researchers."
+            className="flex items-center gap-2.5 hover:opacity-90 transition-opacity"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="Labryn" className="h-8 w-auto rounded-lg shadow-xs shrink-0" />
-            <span className="font-bold tracking-tight text-slate-100 text-lg">
-              Labryn
+            <img src="/logo.png" alt="Labrynn" className="h-7 w-auto shrink-0 drop-shadow-sm" />
+            <span className="font-bold tracking-tight text-slate-100 text-base">
+              Labrynn
             </span>
           </Link>
 

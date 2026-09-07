@@ -220,7 +220,7 @@ export default function NewProjectPage() {
               <div>
                 <h2 className="text-sm font-semibold text-slate-200">Operational Resource Budget</h2>
                 <p className="text-[11px] text-slate-400">
-                  Labryn will enforce these physical hardware bounds and reject models that exceed them.
+                  Labrynn will enforce these physical hardware bounds and reject models that exceed them.
                 </p>
               </div>
 
