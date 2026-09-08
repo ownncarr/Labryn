@@ -17,10 +17,14 @@ import {
   HelpCircle,
   FileCode,
   Sparkles,
+  FlaskConical,
 } from 'lucide-react';
+import { useLabryn } from '@/lib/store';
+import { SocraticFramingModal } from '@/components/socratic/SocraticFramingModal';
 
 export default function NewProjectPage() {
   const router = useRouter();
+  const { createProject, updateObjective, runSocraticFraming, setIsSocraticModalOpen } = useLabryn();
 
   // Step tabs
   const [activeSection, setActiveSection] = useState<'general' | 'compute' | 'sandbox' | 'governance'>('general');
@@ -50,8 +54,18 @@ export default function NewProjectPage() {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    // Static navigation
-    router.push('/datasets');
+    const name = projectName.trim() || 'Custom Research Workspace';
+    createProject(name, description.trim());
+    if (description.trim()) {
+      updateObjective(description.trim());
+    }
+    router.push('/analysis');
+  };
+
+  const handleOpenJarvis = async () => {
+    const targetObj = description.trim() || projectName.trim() || 'Understand primary phenomenon and formulate causal hypothesis';
+    await runSocraticFraming(targetObj);
+    setIsSocraticModalOpen(true);
   };
 
   return (
@@ -190,12 +204,23 @@ export default function NewProjectPage() {
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 font-medium mb-1">Problem Statement / Context</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-slate-300 font-medium">Research Problem Statement / Discovery Intent</label>
+                    <button
+                      type="button"
+                      onClick={handleOpenJarvis}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-violet-950/70 hover:bg-violet-900/70 border border-violet-700/60 text-violet-300 font-mono text-[10px] transition-colors cursor-pointer"
+                      title="Socratic Thinking Partner"
+                    >
+                      <FlaskConical className="w-3 h-3 text-violet-400" />
+                      <span>Socratic Framing (Jarvis Mode)</span>
+                    </button>
+                  </div>
                   <textarea
                     rows={3}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Brief background on the data origin, business or research problem, and expected deliverables..."
+                    placeholder="Describe what you want to discover or understand (e.g. why battery performance drops under temperature shifts, or explain root causes of churn)..."
                     className="w-full bg-[#161821] border border-[#262938] focus:border-slate-400 rounded px-3 py-2 text-slate-200 outline-hidden placeholder:text-slate-600 resize-none"
                   />
                 </div>
@@ -468,6 +493,9 @@ export default function NewProjectPage() {
           </button>
         </div>
       </div>
+
+      {/* Jarvis Socratic Thinking Partner Modal */}
+      <SocraticFramingModal onLaunchInvestigation={() => router.push('/analysis')} />
     </div>
   );
 }

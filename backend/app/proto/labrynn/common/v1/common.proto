@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package labrynn.common.v1;
+
+message ResourceLimits {
+  int32 max_ram_mb = 1;
+  int32 timeout_sec = 2;
+  int32 max_cpu_cores = 3;
+  bool allow_network = 4;
+}
+
+message ResourceUsage {
+  double peak_ram_mb = 1;
+  double duration_sec = 2;
+  double cpu_pct = 3;
+}
+
+message ArtifactReference {
+  string id = 1;
+  string name = 2;
+  string file_path = 3;
+  string artifact_type = 4;
+  string checksum_sha256 = 5;
+  int64 size_bytes = 6;
+  string created_at = 7;
+}
+
+message ProvenanceMetadata {
+  string source_engine = 1;
+  string session_id = 2;
+  string created_at = 3;
+  repeated string source_urls = 4;
+  map<string, string> tags = 5;
+}
+
+message MetricThreshold {
+  string metric_name = 1;
+  double value = 2;
+  string comparison_operator = 3; // ">", "<", ">=", "<=", "=="
+  bool is_falsification_trigger = 4;
+}

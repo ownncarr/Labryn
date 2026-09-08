@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package labrynn.sandbox.v1;
+
+import "labrynn/common/v1/common.proto";
+
+service SandboxService {
+  rpc ExecuteCode(ExecuteCodeRequest) returns (ExecuteCodeResponse);
+  rpc StreamExecution(ExecuteCodeRequest) returns (stream ExecutionChunk);
+  rpc InspectEnvironment(InspectRequest) returns (EnvironmentInfoResponse);
+  rpc ResetSandbox(ResetRequest) returns (ResetResponse);
+}
+
+message ExecuteCodeRequest {
+  string execution_id = 1;
+  string code = 2;
+  string dataset_path = 3;
+  labrynn.common.v1.ResourceLimits limits = 4;
+  map<string, string> environment_variables = 5;
+}
+
+message ExecuteCodeResponse {
+  string execution_id = 1;
+  bool success = 2;
+  string stdout = 3;
+  string stderr = 4;
+  labrynn.common.v1.ResourceUsage usage = 5;
+  repeated string generated_artifacts = 6;
+  string error_message = 7;
+}
+
+enum ChunkType {
+  CHUNK_TYPE_UNSPECIFIED = 0;
+  CHUNK_TYPE_STDOUT = 1;
+  CHUNK_TYPE_STDERR = 2;
+  CHUNK_TYPE_METRIC = 3;
+  CHUNK_TYPE_HEARTBEAT = 4;
+}
+
+message ExecutionChunk {
+  string execution_id = 1;
+  ChunkType chunk_type = 2;
+  string payload = 3;
+  int64 timestamp_ms = 4;
+  double current_ram_mb = 5;
+}
+
+message InspectRequest {
+  bool include_packages = 1;
+}
+
+message EnvironmentInfoResponse {
+  string python_version = 1;
+  string platform = 2;
+  int64 total_ram_mb = 3;
+  int32 cpu_count = 4;
+  repeated string installed_packages = 5;
+  bool gpu_available = 6;
+  string gpu_device_name = 7;
+}
+
+message ResetRequest {
+  string workspace_id = 1;
+  bool purge_artifacts = 2;
+}
+
+message ResetResponse {
+  bool success = 1;
+  string message = 2;
+  int32 files_removed_count = 3;
+}

@@ -12,9 +12,11 @@ import {
   Settings,
 } from 'lucide-react';
 
+import { useLabryn } from '@/lib/store';
+
 export const TopBar: React.FC = () => {
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
-  const [activeProject, setActiveProject] = useState<string | null>(null);
+  const { projects, activeProjectId, activeProject, selectProject } = useLabryn();
 
   return (
     <header className="border-b border-[#222532] bg-[#0e1015] shrink-0 select-none z-30">
@@ -32,6 +34,9 @@ export const TopBar: React.FC = () => {
             <span className="font-bold tracking-tight text-slate-100 text-base">
               Labrynn
             </span>
+            <span className="hidden lg:inline text-[11px] text-slate-400 font-normal pl-2 border-l border-[#252834]">
+              An autonomous research environment for data scientists and analytical researchers.
+            </span>
           </Link>
 
           <div className="h-4 w-[1px] bg-[#222532]" />
@@ -44,7 +49,7 @@ export const TopBar: React.FC = () => {
             >
               <FolderGit2 className="w-3.5 h-3.5 text-slate-400" />
               <span className="max-w-[170px] truncate font-medium">
-                {activeProject || 'Select Workspace'}
+                {activeProject?.name || 'Select Workspace'}
               </span>
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
@@ -63,8 +68,26 @@ export const TopBar: React.FC = () => {
                 <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                   Active Research Workspaces
                 </div>
-                <div className="px-3 py-2 text-slate-400 text-[11px]">
-                  {activeProject ? activeProject : 'No active workspace loaded'}
+                <div className="max-h-48 overflow-y-auto">
+                  {projects.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        selectProject(p.id);
+                        setProjectMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 flex items-center justify-between transition-colors ${
+                        p.id === activeProjectId
+                          ? 'bg-[#1e2332] text-slate-100 font-medium'
+                          : 'text-slate-300 hover:bg-[#181b24] hover:text-white'
+                      }`}
+                    >
+                      <div className="truncate font-sans">{p.name}</div>
+                      {p.id === activeProjectId && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0 ml-2" />
+                      )}
+                    </button>
+                  ))}
                 </div>
                 <div className="border-t border-[#222532] mt-1 pt-1 px-1">
                   <Link

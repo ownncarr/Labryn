@@ -28,6 +28,13 @@ class LabrynnState(TypedDict):
     next_actions: list[dict[str, Any]]
     models: list[dict[str, Any]]
 
+    # Computational Research Program State (The True Moat)
+    rejected_explanations: list[dict[str, Any]]
+    unresolved_questions: list[dict[str, Any]]
+    assumptions: list[dict[str, Any]]
+    research_synthesis: Optional[dict[str, Any]]
+    research_program_state: Optional[dict[str, Any]]
+
     # Context & token management
     context_package: dict[str, Any]
     active_code_snippet: Optional[str]

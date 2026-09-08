@@ -1,7 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 from .dataset import DatasetProfile
-from .experiment import DynamicActionOption, Finding, ModelExperiment, StepChart
+from .experiment import DynamicActionOption, Finding, ModelExperiment, StepChart, FactCheckAudit
 
 AutonomyMode = Literal["autonomous", "supervised", "step-by-step"]
 StepType = Literal["PROFILE", "HYPOTHESIS", "EXECUTION", "OBSERVATION", "FINDING"]
@@ -24,6 +24,7 @@ class InvestigationStep(BaseModel):
     peakRamMb: float | None = None
     durationSec: float | None = None
     chart: StepChart | None = None
+    factCheck: FactCheckAudit | None = None
 
 
 class StartWorkflowRequest(BaseModel):

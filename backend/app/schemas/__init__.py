@@ -16,6 +16,13 @@ from .workflow import (
     StepType,
 )
 from .events import StreamEvent
+from .research_program import (
+    AssumptionDependency,
+    RejectedExplanation,
+    ResearchProgramState,
+    ResearchSynthesis,
+    UnresolvedQuestion,
+)
 
 __all__ = [
     "ColumnDataType",
@@ -34,4 +41,10 @@ __all__ = [
     "StartWorkflowRequest",
     "StepType",
     "StreamEvent",
+    "AssumptionDependency",
+    "RejectedExplanation",
+    "ResearchProgramState",
+    "ResearchSynthesis",
+    "UnresolvedQuestion",
 ]
+

@@ -14,6 +14,29 @@ class StepChart(BaseModel):
     data: list[ChartDataPoint] = Field(default_factory=list)
 
 
+class EvidenceTrace(BaseModel):
+    source: str
+    fact_statement: str
+    raw_snippet: str
+    is_verified: bool = True
+
+
+class FactCheckAudit(BaseModel):
+    status: Literal[
+        "VERIFIED_EMPIRICAL_FACT",
+        "VALIDATED_NOVELTY",
+        "POTENTIAL_FALSE_POSITIVE",
+        "POTENTIAL_FALSE_NEGATIVE",
+        "HALLUCINATION_DETECTED",
+    ] = "VERIFIED_EMPIRICAL_FACT"
+    isTruthCertified: bool = True
+    hallucinationScore: float = 0.0
+    noveltyScore: float = 0.0
+    evidenceSummary: str
+    reconciliationNotes: str | None = None
+    evidenceChain: list[EvidenceTrace] = Field(default_factory=list)
+
+
 class Finding(BaseModel):
     id: str
     title: str
@@ -22,6 +45,7 @@ class Finding(BaseModel):
     confidence: float
     columnRef: str
     chart: StepChart | None = None
+    factCheck: FactCheckAudit | None = None
 
 
 class DynamicActionOption(BaseModel):

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import Papa from 'papaparse';
 import {
@@ -12,7 +12,10 @@ import {
   FileSpreadsheet,
   AlertCircle,
   X,
+  Flame,
+  Globe2,
 } from 'lucide-react';
+import { AutonomousDataFoundry } from '@/components/datasets/AutonomousDataFoundry';
 
 interface ParsedColumn {
   name: string;
@@ -22,7 +25,7 @@ interface ParsedColumn {
 }
 
 export default function DatasetsPage() {
-  const [activeTab, setActiveTab] = useState<'upload' | 'connect'>('upload');
+  const [activeTab, setActiveTab] = useState<'upload' | 'connect' | 'foundry'>('upload');
   const [parsedFile, setParsedFile] = useState<{
     name: string;
     size: number;
@@ -33,6 +36,15 @@ export default function DatasetsPage() {
   const [dragActive, setDragActive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'foundry') {
+        setActiveTab('foundry');
+      }
+    }
+  }, []);
 
   const processCsvText = (text: string, fileName: string, fileSize: number) => {
     setErrorMsg(null);
@@ -127,7 +139,7 @@ export default function DatasetsPage() {
               Dataset Ingestion &amp; Feature Schema
             </h1>
             <p className="text-[11px] text-slate-400">
-              Attach data sources, inspect schema distributions, and designate target variables.
+              Attach data sources, inspect schema distributions, or autonomously synthesize datasets from world knowledge.
             </p>
           </div>
 
@@ -140,32 +152,50 @@ export default function DatasetsPage() {
           </Link>
         </div>
 
-        {/* Ingestion Dropzone & Connector */}
+        {/* Ingestion Dropzone & Connector & Data Foundry Tabs */}
         <div className="p-4 bg-[#12141a] border border-[#222532] rounded-lg space-y-4">
           <div className="flex items-center justify-between border-b border-[#1c1f2b] pb-2">
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setActiveTab('upload')}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1.5 ${
                   activeTab === 'upload'
                     ? 'bg-[#1e222d] text-slate-100 border border-[#2e3444]'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Upload File (.csv, .parquet, .sqlite)
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>Upload File</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('foundry')}
+                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                  activeTab === 'foundry'
+                    ? 'bg-amber-950/80 text-amber-200 border border-amber-700/80 shadow-sm'
+                    : 'text-slate-400 hover:text-amber-300'
+                }`}
+              >
+                <Flame className="w-3.5 h-3.5 text-amber-400" />
+                <span>Autonomous Synthesis (Data Foundry)</span>
+                <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-semibold">
+                  NEW
+                </span>
               </button>
               <button
                 onClick={() => setActiveTab('connect')}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1.5 ${
                   activeTab === 'connect'
                     ? 'bg-[#1e222d] text-slate-100 border border-[#2e3444]'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Database / Warehouse Connection
+                <Database className="w-3.5 h-3.5" />
+                <span>Database Connection</span>
               </button>
             </div>
-            <span className="text-[10px] text-slate-500 font-mono">Max Upload: 2.0 GB</span>
+            <span className="text-[10px] text-slate-500 font-mono">
+              {activeTab === 'foundry' ? 'SEC EDGAR • FRED • Registries' : 'Max Upload: 2.0 GB'}
+            </span>
           </div>
 
           {activeTab === 'upload' ? (
@@ -202,7 +232,7 @@ export default function DatasetsPage() {
                 </div>
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'connect' ? (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-400 font-medium mb-1">Database Type</label>
@@ -222,6 +252,27 @@ export default function DatasetsPage() {
                 />
               </div>
             </div>
+          ) : (
+            <AutonomousDataFoundry
+              onDatasetReady={(profile) => {
+                if (profile.previewRows && profile.previewRows.length > 0) {
+                  setParsedFile({
+                    name: profile.fileName,
+                    size: profile.fileSize,
+                    rows: profile.previewRows,
+                    columns: profile.columns.map((c) => ({
+                      name: c.name,
+                      type: c.type,
+                      nulls: c.nullCount,
+                      distinct: c.distinctCount,
+                    })),
+                  });
+                  if (profile.targetCandidate) {
+                    setTargetColumn(profile.targetCandidate);
+                  }
+                }
+              }}
+            />
           )}
 
           {errorMsg && (
@@ -359,7 +410,7 @@ export default function DatasetsPage() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === 'foundry' ? null : (
           /* Clean Empty State */
           <div className="border border-dashed border-[#262a38] rounded-xl p-12 text-center flex flex-col items-center justify-center space-y-3 bg-[#111319]">
             <div className="w-12 h-12 rounded-full bg-[#181b25] border border-[#272c3d] flex items-center justify-center text-slate-400">
@@ -368,8 +419,18 @@ export default function DatasetsPage() {
             <div className="space-y-1 max-w-sm">
               <div className="font-semibold text-slate-200 text-sm">No Dataset Attached</div>
               <p className="text-[11px] text-slate-400">
-                Upload a dataset file (.csv, .parquet, .sqlite) or connect to a database above to inspect schema, feature quality, and target definitions.
+                Upload a dataset file (.csv, .parquet, .sqlite), connect to a database, or let Labrynn synthesize one from authoritative world data.
               </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('foundry')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-amber-950/70 hover:bg-amber-900/70 border border-amber-700/60 text-amber-200 font-medium text-xs transition-colors"
+                >
+                  <Flame className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Synthesize with Autonomous Data Foundry</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

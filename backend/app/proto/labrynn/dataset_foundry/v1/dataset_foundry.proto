@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package labrynn.dataset_foundry.v1;
+
+import "labrynn/common/v1/common.proto";
+
+service DatasetFoundryService {
+  rpc AnalyzeRequirements(AnalyzeRequirementsRequest) returns (AnalyzeRequirementsResponse);
+  rpc SynthesizeDataset(SynthesizeDatasetRequest) returns (SynthesizeDatasetResponse);
+  rpc StreamDatasetRecords(StreamDatasetRequest) returns (stream DatasetRecordBatch);
+}
+
+message AnalyzeRequirementsRequest {
+  string research_objective = 1;
+  string domain_hint = 2;
+}
+
+message AnalyzeRequirementsResponse {
+  string target_domain = 1;
+  string entity_type = 2;
+  string temporal_window = 3;
+  string granularity = 4;
+  repeated string required_features = 5;
+  repeated string derived_metrics = 6;
+  repeated string validation_criteria = 7;
+}
+
+message SynthesizeDatasetRequest {
+  string request_id = 1;
+  string research_objective = 2;
+  string project_id = 3;
+  int32 sample_size = 4;
+  bool allow_synthetic_fallback = 5;
+}
+
+message InformationSourceProto {
+  string name = 1;
+  string url = 2;
+  string source_type = 3;
+  string authority_level = 4;
+  string citation_format = 5;
+  int32 entities_harvested = 6;
+}
+
+message EntityResolutionProto {
+  string raw_identifier = 1;
+  string canonical_name = 2;
+  string ticker = 3;
+  string exchange = 4;
+  string sector = 5;
+  double confidence = 6;
+}
+
+message SynthesizeDatasetResponse {
+  string dataset_id = 1;
+  string file_path = 2;
+  int32 row_count = 3;
+  int32 column_count = 4;
+  repeated string column_names = 5;
+  repeated InformationSourceProto sources = 6;
+  repeated EntityResolutionProto entities_resolved = 7;
+  string lineage_report_path = 8;
+  labrynn.common.v1.ProvenanceMetadata provenance = 9;
+}
+
+message StreamDatasetRequest {
+  string dataset_id = 1;
+  int32 batch_size = 2;
+}
+
+message DatasetRecordBatch {
+  int32 batch_index = 1;
+  int32 total_batches = 2;
+  repeated string json_rows = 3;
+  bool is_last_batch = 4;
+}

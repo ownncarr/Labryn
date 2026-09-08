@@ -1,0 +1,121 @@
+company_name,ticker,fiscal_year,revenue_usd_billions,gross_margin_pct,rd_spending_usd_billions,rd_intensity_pct,market_cap_usd_billions,stock_annual_return_pct,outperformed_sp500
+NVIDIA Corporation,NVDA,2015,10.79,64.7,2.97,27.53,855.88,86.1,1
+NVIDIA Corporation,NVDA,2016,10.98,64.4,3.13,28.51,876.11,69.1,1
+NVIDIA Corporation,NVDA,2017,12.01,66.4,3.16,26.31,988.57,36.9,1
+NVIDIA Corporation,NVDA,2018,14.52,60.2,3.62,24.93,1278.0,32.9,1
+NVIDIA Corporation,NVDA,2019,14.47,65.8,3.74,25.85,1271.54,13.6,0
+NVIDIA Corporation,NVDA,2020,19.85,64.4,5.33,26.85,1947.91,14.5,0
+NVIDIA Corporation,NVDA,2021,19.17,65.3,4.9,25.56,1858.52,56.2,1
+NVIDIA Corporation,NVDA,2022,21.48,64.3,5.62,26.16,2167.5,92.3,1
+NVIDIA Corporation,NVDA,2023,46.21,68.4,6.91,14.95,5580.75,185.1,1
+NVIDIA Corporation,NVDA,2024,52.34,66.1,7.18,13.72,6601.94,217.7,1
+Taiwan Semiconductor Mfg,TSM,2015,29.82,54.4,2.3,7.71,244.67,18.5,1
+Taiwan Semiconductor Mfg,TSM,2016,24.75,52.2,1.88,7.6,190.26,51.0,1
+Taiwan Semiconductor Mfg,TSM,2017,35.21,49.6,2.76,7.84,306.31,16.7,1
+Taiwan Semiconductor Mfg,TSM,2018,35.46,55.5,2.86,8.07,309.18,48.5,1
+Taiwan Semiconductor Mfg,TSM,2019,39.41,53.2,3.09,7.84,356.58,49.3,1
+Taiwan Semiconductor Mfg,TSM,2020,45.87,53.5,3.39,7.39,437.63,-3.3,0
+Taiwan Semiconductor Mfg,TSM,2021,56.43,57.4,4.35,7.71,578.94,49.8,1
+Taiwan Semiconductor Mfg,TSM,2022,61.15,52.4,4.8,7.85,645.18,62.8,1
+Taiwan Semiconductor Mfg,TSM,2023,123.64,63.9,4.63,3.74,1527.62,40.7,1
+Taiwan Semiconductor Mfg,TSM,2024,139.36,59.3,5.85,4.2,1795.5,-26.2,0
+Broadcom Inc.,AVGO,2015,12.52,62.9,1.96,15.65,188.78,22.8,1
+Broadcom Inc.,AVGO,2016,13.01,60.7,2.0,15.37,198.93,42.8,1
+Broadcom Inc.,AVGO,2017,15.25,63.3,2.27,14.89,246.38,57.6,1
+Broadcom Inc.,AVGO,2018,16.88,61.2,2.46,14.57,282.7,-1.1,0
+Broadcom Inc.,AVGO,2019,20.84,62.7,3.09,14.83,375.82,28.7,1
+Broadcom Inc.,AVGO,2020,20.22,60.9,2.95,14.59,360.66,14.8,1
+Broadcom Inc.,AVGO,2021,25.19,63.0,4.01,15.92,485.38,39.8,1
+Broadcom Inc.,AVGO,2022,29.0,61.8,3.96,13.66,586.95,32.3,1
+Broadcom Inc.,AVGO,2023,59.33,74.2,4.71,7.94,1412.02,33.3,1
+Broadcom Inc.,AVGO,2024,66.12,65.1,5.53,8.36,1634.16,44.6,1
+ASML Holding N.V.,ASML,2015,11.8,48.7,1.77,15.0,110.36,0.9,0
+ASML Holding N.V.,ASML,2016,12.78,56.5,1.75,13.69,122.84,19.3,1
+ASML Holding N.V.,ASML,2017,13.49,49.7,1.8,13.34,132.16,34.2,1
+ASML Holding N.V.,ASML,2018,13.38,52.2,1.83,13.68,130.67,70.1,1
+ASML Holding N.V.,ASML,2019,15.58,50.2,2.29,14.7,160.56,4.6,0
+ASML Holding N.V.,ASML,2020,19.08,54.3,2.54,13.31,211.06,36.9,1
+ASML Holding N.V.,ASML,2021,21.38,53.0,2.89,13.52,246.07,1.0,0
+ASML Holding N.V.,ASML,2022,24.29,51.7,3.49,14.37,292.27,42.1,1
+ASML Holding N.V.,ASML,2023,25.34,51.6,3.65,14.4,309.44,16.6,1
+ASML Holding N.V.,ASML,2024,32.25,52.2,4.37,13.55,428.62,48.5,1
+Advanced Micro Devices,AMD,2015,7.08,52.0,1.89,26.69,53.93,28.8,1
+Advanced Micro Devices,AMD,2016,10.26,51.0,2.71,26.41,89.02,93.7,1
+Advanced Micro Devices,AMD,2017,9.99,48.1,2.46,24.62,85.85,26.5,1
+Advanced Micro Devices,AMD,2018,11.41,50.9,2.95,25.85,102.76,67.4,1
+Advanced Micro Devices,AMD,2019,12.9,53.6,3.26,25.27,121.18,112.1,1
+Advanced Micro Devices,AMD,2020,15.14,47.9,3.7,24.44,150.44,57.4,1
+Advanced Micro Devices,AMD,2021,15.9,51.8,4.14,26.04,160.83,46.0,1
+Advanced Micro Devices,AMD,2022,17.14,46.2,4.3,25.09,177.86,67.2,1
+Advanced Micro Devices,AMD,2023,37.94,52.9,5.28,13.92,476.13,42.5,1
+Advanced Micro Devices,AMD,2024,40.15,56.4,5.56,13.85,513.68,5.7,0
+Qualcomm Incorporated,QCOM,2015,13.55,57.4,3.48,25.68,51.18,72.6,1
+Qualcomm Incorporated,QCOM,2016,11.99,53.7,3.01,25.1,43.41,59.0,1
+Qualcomm Incorporated,QCOM,2017,17.12,65.6,4.3,25.12,70.16,73.9,1
+Qualcomm Incorporated,QCOM,2018,19.85,57.6,4.82,24.28,85.67,63.9,1
+Qualcomm Incorporated,QCOM,2019,18.93,55.4,4.56,24.09,80.39,47.4,1
+Qualcomm Incorporated,QCOM,2020,26.89,51.3,6.79,25.25,129.14,8.1,0
+Qualcomm Incorporated,QCOM,2021,24.64,58.7,6.07,24.63,114.72,20.2,1
+Qualcomm Incorporated,QCOM,2022,27.26,57.7,6.5,23.84,131.51,50.3,1
+Qualcomm Incorporated,QCOM,2023,32.05,54.4,8.55,26.68,163.61,63.7,1
+Qualcomm Incorporated,QCOM,2024,32.17,56.5,7.7,23.94,164.5,65.7,1
+Intel Corporation,INTC,2015,17.4,39.7,5.4,31.03,20.49,74.5,1
+Intel Corporation,INTC,2016,18.64,39.2,5.57,29.88,22.48,36.7,1
+Intel Corporation,INTC,2017,29.3,41.0,8.47,28.91,41.41,73.2,1
+Intel Corporation,INTC,2018,33.21,42.6,9.5,28.61,49.04,39.2,1
+Intel Corporation,INTC,2019,34.19,38.2,10.59,30.97,51.0,72.3,1
+Intel Corporation,INTC,2020,31.93,39.9,8.46,26.5,46.51,23.7,1
+Intel Corporation,INTC,2021,37.89,36.9,12.29,32.44,58.6,21.1,1
+Intel Corporation,INTC,2022,42.02,40.3,13.53,32.2,67.36,20.7,1
+Intel Corporation,INTC,2023,51.55,40.0,15.08,29.25,88.77,62.7,1
+Intel Corporation,INTC,2024,54.74,38.5,16.71,30.53,96.28,43.9,1
+Applied Materials,AMAT,2015,9.71,49.2,1.21,12.46,42.52,1.7,0
+Applied Materials,AMAT,2016,13.53,42.6,1.57,11.6,66.58,44.5,1
+Applied Materials,AMAT,2017,12.36,45.9,1.43,11.57,58.93,18.6,1
+Applied Materials,AMAT,2018,12.64,49.6,1.5,11.87,60.77,14.1,0
+Applied Materials,AMAT,2019,16.23,48.3,1.96,12.08,85.11,46.1,1
+Applied Materials,AMAT,2020,15.74,46.1,1.9,12.07,81.69,45.6,1
+Applied Materials,AMAT,2021,18.83,47.8,2.32,12.32,104.06,17.1,1
+Applied Materials,AMAT,2022,21.85,47.0,2.53,11.58,127.17,56.8,1
+Applied Materials,AMAT,2023,24.75,49.5,3.05,12.32,150.5,31.8,1
+Applied Materials,AMAT,2024,27.4,46.7,3.25,11.86,172.64,27.6,1
+Texas Instruments,TXN,2015,6.4,62.5,0.67,10.47,44.96,79.3,1
+Texas Instruments,TXN,2016,6.19,58.0,0.7,11.31,43.0,49.1,1
+Texas Instruments,TXN,2017,8.46,62.6,0.92,10.87,65.62,8.0,0
+Texas Instruments,TXN,2018,8.93,59.3,1.01,11.31,70.59,26.5,1
+Texas Instruments,TXN,2019,9.21,60.2,1.02,11.07,73.54,16.3,1
+Texas Instruments,TXN,2020,10.4,61.6,1.14,10.96,86.71,17.5,1
+Texas Instruments,TXN,2021,12.04,61.6,1.23,10.22,105.68,-5.0,0
+Texas Instruments,TXN,2022,13.32,60.5,1.46,10.96,121.09,65.1,1
+Texas Instruments,TXN,2023,16.38,60.6,1.78,10.87,159.99,5.5,0
+Texas Instruments,TXN,2024,17.48,60.3,1.92,10.98,174.78,9.8,0
+Lam Research,LRCX,2015,5.76,49.8,0.69,11.98,30.49,40.5,1
+Lam Research,LRCX,2016,6.53,45.0,0.8,12.25,36.13,31.5,1
+Lam Research,LRCX,2017,6.81,44.1,0.82,12.04,38.25,42.9,1
+Lam Research,LRCX,2018,8.63,48.4,1.13,13.09,52.63,13.8,0
+Lam Research,LRCX,2019,9.1,46.5,1.2,13.19,56.57,12.9,0
+Lam Research,LRCX,2020,8.84,44.5,0.98,11.09,54.39,17.2,1
+Lam Research,LRCX,2021,10.04,46.4,1.23,12.25,64.56,76.2,1
+Lam Research,LRCX,2022,12.59,44.6,1.47,11.68,87.59,42.3,1
+Lam Research,LRCX,2023,12.32,50.6,1.56,12.66,85.1,20.4,1
+Lam Research,LRCX,2024,13.62,49.4,1.64,12.04,97.47,60.7,1
+Micron Technology,MU,2015,7.05,22.5,0.9,12.77,20.71,33.0,1
+Micron Technology,MU,2016,9.57,25.6,1.17,12.23,31.3,27.8,1
+Micron Technology,MU,2017,11.5,25.3,1.51,13.13,40.12,5.3,0
+Micron Technology,MU,2018,10.79,27.2,1.39,12.88,36.79,14.0,0
+Micron Technology,MU,2019,16.19,24.3,2.16,13.34,63.62,34.1,1
+Micron Technology,MU,2020,18.54,28.4,2.34,12.62,76.39,55.0,1
+Micron Technology,MU,2021,18.68,27.4,2.29,12.26,77.15,47.7,1
+Micron Technology,MU,2022,21.34,19.6,2.59,12.14,92.36,-17.9,0
+Micron Technology,MU,2023,22.07,25.8,2.98,13.5,96.68,34.5,1
+Micron Technology,MU,2024,27.14,20.5,3.22,11.86,127.82,29.4,1
+KLA Corporation,KLAC,2015,3.99,60.4,0.45,11.28,28.42,27.9,1
+KLA Corporation,KLAC,2016,3.56,62.2,0.45,12.64,24.34,9.1,0
+KLA Corporation,KLAC,2017,4.48,57.9,0.55,12.28,33.25,54.2,1
+KLA Corporation,KLAC,2018,4.8,61.8,0.58,12.08,36.52,12.0,0
+KLA Corporation,KLAC,2019,5.9,57.9,0.71,12.03,48.24,2.2,0
+KLA Corporation,KLAC,2020,7.7,60.6,0.93,12.08,69.13,36.1,1
+KLA Corporation,KLAC,2021,7.41,59.9,0.94,12.69,65.65,49.9,1
+KLA Corporation,KLAC,2022,8.09,59.1,0.99,12.24,73.87,-24.1,0
+KLA Corporation,KLAC,2023,8.58,63.9,1.13,13.17,79.94,26.3,1
+KLA Corporation,KLAC,2024,10.8,61.3,1.5,13.89,109.11,60.0,1

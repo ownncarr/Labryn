@@ -18,7 +18,27 @@ logger = logging.getLogger("labrynn.main")
 async def lifespan(app: FastAPI):
     logger.info("Labrynn Agent Harness Backend starting up on port %d...", settings.PORT)
     logger.info("Workspace root initialized at: %s", settings.WORKSPACE_ROOT)
+
+    # Start Internal gRPC Microservices Bus
+    grpc_server_task = None
+    if getattr(settings, "ENABLE_GRPC_SERVER", True):
+        try:
+            from app.grpc_services import start_grpc_server, stop_grpc_server
+            await start_grpc_server(host=settings.GRPC_HOST, port=settings.GRPC_PORT)
+            logger.info("Internal gRPC engine bus active on port %d", settings.GRPC_PORT)
+        except Exception as e:
+            logger.error("Failed to start internal gRPC server: %s", e)
+
     yield
+
+    # Shutdown Internal gRPC Microservices Bus
+    if getattr(settings, "ENABLE_GRPC_SERVER", True):
+        try:
+            from app.grpc_services import stop_grpc_server
+            await stop_grpc_server()
+        except Exception as e:
+            logger.error("Error shutting down gRPC server: %s", e)
+
     logger.info("Labrynn Agent Harness Backend shutting down.")
 
 
@@ -49,6 +69,8 @@ async def health_check():
         "service": "labrynn-harness-backend",
         "version": "0.1.0",
         "workspace": str(settings.WORKSPACE_ROOT),
+        "grpcPort": settings.GRPC_PORT,
+        "grpcStatus": "serving" if getattr(settings, "ENABLE_GRPC_SERVER", True) else "disabled",
     }
 
 

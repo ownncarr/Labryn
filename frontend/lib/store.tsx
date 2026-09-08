@@ -4,9 +4,11 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   AutonomyMode,
   DatasetProfile,
+  HypothesisChallenge,
   InvestigationStep,
   OperationalConstraints,
   Project,
+  SocraticFraming,
 } from '@/types/labryn';
 import { generateDynamicInvestigation } from '@/lib/analysisEngine';
 
@@ -14,8 +16,8 @@ interface LabrynnContextType {
   projects: Project[];
   activeProjectId: string;
   activeProject: Project | null;
-  activeCanvasTab: 'data' | 'evidence' | 'models' | 'code';
-  setActiveCanvasTab: (tab: 'data' | 'evidence' | 'models' | 'code') => void;
+  activeCanvasTab: 'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief';
+  setActiveCanvasTab: (tab: 'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief') => void;
   isStreamMaximized: boolean;
   isCanvasMaximized: boolean;
   toggleStreamMaximize: () => void;
@@ -30,6 +32,16 @@ interface LabrynnContextType {
   executeNextAction: (actionId: string) => void;
   submitCustomPrompt: (prompt: string) => void;
   resetActiveProjectDataset: () => void;
+  synthesizeDataset: (objective: string) => Promise<DatasetProfile>;
+  // Socratic Thinking Partner (Jarvis Mode)
+  socraticFraming: SocraticFraming | null;
+  hypothesisChallenge: HypothesisChallenge | null;
+  isSocraticModalOpen: boolean;
+  setIsSocraticModalOpen: (open: boolean) => void;
+  runSocraticFraming: (objective?: string, intuition?: string) => Promise<SocraticFraming | null>;
+  runHypothesisChallenge: (hypothesis: string) => Promise<HypothesisChallenge | null>;
+  saveFramingAnswer: (questionId: string, answer: string, notes?: string) => void;
+  applyFramingToProject: () => void;
 }
 
 export type LabrynContextType = LabrynnContextType;
@@ -62,9 +74,12 @@ export const LabrynContext = LabrynnContext;
 export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([initialDefaultProject]);
   const [activeProjectId, setActiveProjectId] = useState<string>(DEFAULT_PROJECT_ID);
-  const [activeCanvasTab, setActiveCanvasTab] = useState<'data' | 'evidence' | 'models' | 'code'>('data');
+  const [activeCanvasTab, setActiveCanvasTab] = useState<'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief'>('data');
   const [isStreamMaximized, setIsStreamMaximized] = useState(false);
   const [isCanvasMaximized, setIsCanvasMaximized] = useState(false);
+  const [socraticFraming, setSocraticFraming] = useState<SocraticFraming | null>(null);
+  const [hypothesisChallenge, setHypothesisChallenge] = useState<HypothesisChallenge | null>(null);
+  const [isSocraticModalOpen, setIsSocraticModalOpen] = useState(false);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0] || null;
 
@@ -187,11 +202,21 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
               )
             );
           },
+          onSynthesis: (synthesis) => {
+            setProjects((prev) =>
+              prev.map((p) => (p.id === activeProjectId ? { ...p, synthesis } : p))
+            );
+          },
+          onResearchState: (researchProgramState) => {
+            setProjects((prev) =>
+              prev.map((p) => (p.id === activeProjectId ? { ...p, researchProgramState } : p))
+            );
+          },
           onComplete: () => {
             setProjects((prev) =>
               prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'ready' } : p))
             );
-            setActiveCanvasTab('evidence');
+            setActiveCanvasTab('brief');
           },
           onError: (err) => {
             console.warn('Backend SSE notice:', err);
@@ -225,7 +250,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
             : p
         )
       );
-      setActiveCanvasTab('evidence');
+      setActiveCanvasTab('brief');
     }, 600);
   };
 
@@ -320,6 +345,161 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     setIsStreamMaximized(false);
   };
 
+  const runSocraticFraming = async (objectiveText?: string, intuitionText?: string): Promise<SocraticFraming | null> => {
+    const targetObjective = objectiveText || activeProject?.objective || 'Understand the primary drivers of variance';
+    try {
+      const { fetchSocraticFramingAPI } = await import('@/lib/api');
+      const framing = await fetchSocraticFramingAPI({
+        objective: targetObjective,
+        dataset: activeProject?.dataset || null,
+        scientistIntuition: intuitionText,
+      });
+      setSocraticFraming(framing);
+      return framing;
+    } catch (err) {
+      console.warn('Failed to fetch socratic framing from backend:', err);
+      // Deterministic fallback if backend is momentarily offline
+      const fallbackFraming: SocraticFraming = {
+        session_id: `soc-${Date.now().toString(36)}`,
+        objective: targetObjective,
+        recommended_focus: 'Explore competing mechanistic explanations before fitting high-capacity non-linear models.',
+        questions: [
+          {
+            id: 'q-intent',
+            category: 'intent',
+            question: 'What is the ultimate discovery goal of this research session?',
+            rationale: 'Distinguishing mechanistic explanation from predictive classification guides model complexity.',
+            suggested_options: [
+              'Explain the underlying causal mechanism',
+              'Build the highest-accuracy predictive classifier',
+              'Discover unobserved subgroups or clusters',
+              'Identify optimal operational intervention points',
+            ],
+          },
+          {
+            id: 'q-threshold',
+            category: 'threshold',
+            question: 'What would count as a meaningful scientific or operational discovery?',
+            rationale: 'Pre-specifying effect sizes prevents over-indexing on statistically significant noise.',
+            suggested_options: [
+              'A persistent >15% divergence across cohorts (p < 0.001)',
+              'A baseline model achieving ROC-AUC > 0.85 under 1GB RAM',
+              'Identifying a single dominant bottleneck driving >40% of variance',
+            ],
+          },
+          {
+            id: 'q-falsification',
+            category: 'falsification',
+            question: 'What specific observations would convince you that your primary suspicion is wrong?',
+            rationale: 'Falsification criteria are the hallmark of real scientific discovery versus confirmation bias.',
+            suggested_options: [
+              'If the relationship disappears when controlling for account tenure or time',
+              'If high-performing cohorts exhibit the exact same pattern without negative impact',
+              'If variance is explained entirely by seasonal or periodic cycles',
+            ],
+          },
+          {
+            id: 'q-confounder',
+            category: 'confounder',
+            question: "Which unmeasured or latent variables could create a spurious relationship?",
+            rationale: 'Detecting confounders early prevents deploying models with label leakage.',
+            suggested_options: [
+              'Simultaneous policy changes or pricing shifts',
+              'Survivorship bias in older cohorts',
+              'Data recording latency / asynchronous logging',
+            ],
+          },
+        ],
+      };
+      setSocraticFraming(fallbackFraming);
+      return fallbackFraming;
+    }
+  };
+
+  const runHypothesisChallenge = async (hypothesis: string): Promise<HypothesisChallenge | null> => {
+    try {
+      const { challengeHypothesisAPI } = await import('@/lib/api');
+      const challenge = await challengeHypothesisAPI({
+        hypothesis,
+        dataset: activeProject?.dataset || null,
+      });
+      setHypothesisChallenge(challenge);
+      setProjects((prev) =>
+        prev.map((p) => {
+          if (p.id !== activeProjectId) return p;
+          const currentChallenges = p.researchSession?.hypothesisChallenges || [];
+          return {
+            ...p,
+            researchSession: {
+              ...(p.researchSession || { objective: p.objective }),
+              hypothesisChallenges: [
+                ...currentChallenges.filter((c) => c.primary_hypothesis !== hypothesis),
+                challenge,
+              ],
+            },
+          };
+        })
+      );
+      return challenge;
+    } catch (err) {
+      console.warn('Failed to challenge hypothesis:', err);
+      return null;
+    }
+  };
+
+  const saveFramingAnswer = (questionId: string, answer: string, notes?: string) => {
+    setSocraticFraming((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        questions: prev.questions.map((q) =>
+          q.id === questionId ? { ...q, user_selected_option: answer, user_notes: notes } : q
+        ),
+      };
+    });
+  };
+
+  const applyFramingToProject = () => {
+    if (!socraticFraming) return;
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== activeProjectId) return p;
+        return {
+          ...p,
+          objective: socraticFraming.objective,
+          researchSession: {
+            ...(p.researchSession || { objective: socraticFraming.objective }),
+            objective: socraticFraming.objective,
+            socraticFraming,
+          },
+        };
+      })
+    );
+    setIsSocraticModalOpen(false);
+  };
+
+  const synthesizeDataset = async (objective: string): Promise<DatasetProfile> => {
+    const { synthesizeDatasetAPI } = await import('@/lib/api');
+    const result = await synthesizeDatasetAPI(objective, activeProjectId);
+    const profileWithLineage: DatasetProfile = {
+      ...result.profile,
+      lineage: result.lineage,
+    };
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === activeProjectId
+          ? {
+              ...p,
+              dataset: profileWithLineage,
+              objective: p.objective || objective,
+              status: 'ready',
+            }
+          : p
+      )
+    );
+    return profileWithLineage;
+  };
+
   return (
     <LabrynnContext.Provider
       value={{
@@ -342,6 +522,15 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         executeNextAction,
         submitCustomPrompt,
         resetActiveProjectDataset,
+        synthesizeDataset,
+        socraticFraming,
+        hypothesisChallenge,
+        isSocraticModalOpen,
+        setIsSocraticModalOpen,
+        runSocraticFraming,
+        runHypothesisChallenge,
+        saveFramingAnswer,
+        applyFramingToProject,
       }}
     >
       {children}

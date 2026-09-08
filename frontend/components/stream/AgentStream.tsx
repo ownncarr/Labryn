@@ -17,8 +17,11 @@ import {
   Cpu,
   ArrowRight,
   Layers,
+  FlaskConical,
+  Scale,
 } from 'lucide-react';
 import { DynamicActionOption, InvestigationStep, StepType } from '@/types/labryn';
+import { SocraticFramingModal } from '@/components/socratic/SocraticFramingModal';
 
 export const AgentStream: React.FC = () => {
   const {
@@ -27,6 +30,10 @@ export const AgentStream: React.FC = () => {
     toggleStreamMaximize,
     executeNextAction,
     submitCustomPrompt,
+    setIsSocraticModalOpen,
+    runSocraticFraming,
+    runHypothesisChallenge,
+    setActiveCanvasTab,
   } = useLabryn();
 
   const [inputPrompt, setInputPrompt] = useState('');
@@ -119,13 +126,26 @@ export const AgentStream: React.FC = () => {
           </span>
         </div>
 
-        <button
-          onClick={toggleStreamMaximize}
-          className="p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d27] rounded transition-colors"
-          title={isStreamMaximized ? 'Restore View' : 'Maximize Stream'}
-        >
-          {isStreamMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={async () => {
+              await runSocraticFraming();
+              setIsSocraticModalOpen(true);
+            }}
+            className="px-2 py-0.5 rounded bg-violet-950/70 hover:bg-violet-900/70 border border-violet-700/60 text-violet-300 font-mono text-[10px] flex items-center gap-1 transition-colors"
+            title="Open Jarvis Socratic Thinking Partner"
+          >
+            <FlaskConical className="w-3 h-3 text-violet-400" />
+            <span>Jarvis Framing</span>
+          </button>
+          <button
+            onClick={toggleStreamMaximize}
+            className="p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d27] rounded transition-colors"
+            title={isStreamMaximized ? 'Restore View' : 'Maximize Stream'}
+          >
+            {isStreamMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
       </div>
 
       {/* Steps List */}
@@ -148,6 +168,25 @@ export const AgentStream: React.FC = () => {
 
               {/* Step Description */}
               <p className="text-[11px] text-slate-300 leading-relaxed font-sans">{step.description}</p>
+
+              {/* If step is hypothesis, offer immediate Jarvis Challenge */}
+              {step.type === 'HYPOTHESIS' && (
+                <div className="pt-1.5 pb-0.5 flex items-center justify-between border-t border-[#1e222d]">
+                  <span className="text-[10px] text-slate-400 italic">
+                    Uncover confounders &amp; competing mechanisms
+                  </span>
+                  <button
+                    onClick={async () => {
+                      await runHypothesisChallenge(step.title);
+                      setActiveCanvasTab('hypotheses');
+                    }}
+                    className="px-2 py-0.5 rounded bg-[#1c1f2d] hover:bg-violet-950/80 border border-[#2b3145] hover:border-violet-700 text-slate-300 hover:text-violet-200 text-[10px] font-mono flex items-center gap-1 transition-all"
+                  >
+                    <Scale className="w-3 h-3 text-violet-400" />
+                    <span>Challenge with Jarvis</span>
+                  </button>
+                </div>
+              )}
 
               {/* Collapsible Sandbox Code & Stdout */}
               {step.codeSnippet && (
@@ -249,6 +288,9 @@ export const AgentStream: React.FC = () => {
           <Send className="w-3.5 h-3.5" />
         </button>
       </form>
+
+      {/* Socratic Framing Thinking Partner Modal */}
+      <SocraticFramingModal />
     </div>
   );
 };

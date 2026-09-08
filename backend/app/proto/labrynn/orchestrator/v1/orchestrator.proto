@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package labrynn.orchestrator.v1;
+
+import "labrynn/common/v1/common.proto";
+
+service OrchestratorService {
+  rpc CoordinateInvestigation(InvestigationRequest) returns (stream ResearchEventChunk);
+  rpc GetResearchProgramState(GetStateRequest) returns (ResearchProgramStateResponse);
+  rpc SubmitDynamicAction(DynamicActionRequest) returns (DynamicActionResponse);
+}
+
+message InvestigationRequest {
+  string project_id = 1;
+  string objective = 2;
+  string dataset_path = 3;
+  labrynn.common.v1.ResourceLimits limits = 4;
+  string autonomy_mode = 5; // "autonomous", "supervised", "step-by-step"
+}
+
+enum ResearchEventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_THOUGHT_STREAM = 1;
+  EVENT_TYPE_STEP_CREATED = 2;
+  EVENT_TYPE_STEP_UPDATED = 3;
+  EVENT_TYPE_FACT_CHECK_AUDIT = 4;
+  EVENT_TYPE_SYNTHESIS_READY = 5;
+  EVENT_TYPE_STATE_UPDATED = 6;
+  EVENT_TYPE_ACTION_OPTIONS = 7;
+}
+
+message ResearchEventChunk {
+  string project_id = 1;
+  string event_id = 2;
+  ResearchEventType event_type = 3;
+  string payload_json = 4;
+  int64 timestamp_ms = 5;
+}
+
+message GetStateRequest {
+  string project_id = 1;
+}
+
+message ResearchProgramStateResponse {
+  string project_id = 1;
+  string objective = 2;
+  int32 hypotheses_count = 3;
+  int32 experiments_count = 4;
+  int32 findings_count = 5;
+  int32 rejected_explanations_count = 6;
+  int32 unresolved_questions_count = 7;
+  int32 assumptions_count = 8;
+  string state_json = 9;
+}
+
+message DynamicActionRequest {
+  string project_id = 1;
+  string action_id = 2;
+  string custom_instructions = 3;
+}
+
+message DynamicActionResponse {
+  bool accepted = 1;
+  string message = 2;
+  string execution_plan = 3;
+}

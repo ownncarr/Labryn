@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     PORT: int = 8000
     DEBUG: bool = True
 
+    # Internal gRPC Bus settings
+    GRPC_HOST: str = "0.0.0.0"
+    GRPC_PORT: int = 50051
+    ENABLE_GRPC_SERVER: bool = True
+
     # Base paths
     BASE_DIR: Path = Path(__file__).resolve().parent.parent
     WORKSPACE_ROOT: Path = BASE_DIR / "workspace"

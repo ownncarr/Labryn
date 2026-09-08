@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { TopBar } from "@/components/header/TopBar";
+import { Providers } from "./providers";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -29,10 +30,12 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
     >
       <body className="h-full w-full flex flex-col overflow-hidden bg-[#0c0d10] text-[#f0f1f4]">
-        <TopBar />
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          {children}
-        </div>
+        <Providers>
+          <TopBar />
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            {children}
+          </div>
+        </Providers>
       </body>
     </html>
   );

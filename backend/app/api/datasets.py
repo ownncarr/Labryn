@@ -5,7 +5,12 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.config import settings
 from app.engines.data_engine import DataEngine
-from app.schemas.dataset import DatasetProfile
+from app.engines.dataset_synthesis_engine import DatasetSynthesisEngine
+from app.schemas.dataset import (
+    DatasetProfile,
+    DatasetSynthesisResponse,
+    SynthesizeDatasetRequest,
+)
 
 router = APIRouter(prefix="/datasets", tags=["Datasets"])
 
@@ -30,6 +35,32 @@ async def upload_dataset(
         return profile
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to profile dataset: {str(e)}")
+
+
+@router.post("/synthesize", response_model=DatasetSynthesisResponse)
+async def synthesize_dataset_endpoint(req: SynthesizeDatasetRequest):
+    """Autonomously synthesizes a dataset from world sources and returns the profile and lineage."""
+    try:
+        res = DatasetSynthesisEngine.synthesize_dataset(
+            objective=req.objective,
+            project_id=req.projectId,
+            custom_requirements=req.requirements,
+        )
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Dataset synthesis failed: {str(e)}")
+
+
+@router.get("/{projectId}/lineage")
+async def get_dataset_lineage(projectId: str):
+    """Fetches the provenance lineage markdown report for a project dataset."""
+    lineage_path = settings.WORKSPACE_ROOT / projectId / "reports" / "lineage.md"
+    if not lineage_path.exists():
+        raise HTTPException(status_code=404, detail="Lineage documentation not found for project")
+    return {
+        "projectId": projectId,
+        "content": lineage_path.read_text(encoding="utf-8"),
+    }
 
 
 @router.get("/profile")

@@ -7,6 +7,9 @@ from .investigation import InvestigationEngine
 from .model_engine import ModelEngine
 from .retriever import retriever, ResearchMemoryRetriever
 from .verification_engine import VerificationEngine
+from .fact_checker_engine import FactCheckerEngine
+from .socratic_engine import SocraticInquiryEngine
+from .dataset_synthesis_engine import DatasetSynthesisEngine
 from .artifact_engine import ArtifactEngine
 from .orchestrator import orchestrator, LabrynnOrchestrator, LabrynOrchestrator
 
@@ -24,6 +27,9 @@ __all__ = [
     "retriever",
     "ResearchMemoryRetriever",
     "VerificationEngine",
+    "FactCheckerEngine",
+    "SocraticInquiryEngine",
+    "DatasetSynthesisEngine",
     "ArtifactEngine",
     "orchestrator",
     "LabrynnOrchestrator",

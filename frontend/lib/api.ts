@@ -1,8 +1,57 @@
-import { DatasetProfile, DynamicActionOption, Finding, ModelExperiment, OperationalConstraints } from '@/types/labryn';
+import {
+  DatasetLineageReport,
+  DatasetProfile,
+  DynamicActionOption,
+  Finding,
+  HypothesisChallenge,
+  ModelExperiment,
+  OperationalConstraints,
+  SocraticFraming,
+} from '@/types/labryn';
 
 // Use Next.js rewrite proxy or direct local backend
 const API_BASE = '/api/backend';
 const DIRECT_BACKEND = 'http://localhost:8000/api';
+
+export interface SynthesizeDatasetResult {
+  profile: DatasetProfile;
+  lineage: DatasetLineageReport;
+  csvFilePath: string;
+  lineageFilePath: string;
+}
+
+/**
+ * Autonomously synthesizes a dataset from world sources based on natural language objective.
+ */
+export async function synthesizeDatasetAPI(
+  objective: string,
+  projectId?: string,
+  requirements?: any
+): Promise<SynthesizeDatasetResult> {
+  const res = await fetch('http://localhost:8000/api/datasets/synthesize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ objective, projectId, requirements }),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Failed to synthesize dataset: ${err}`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Fetches the provenance lineage markdown report for a synthesized dataset.
+ */
+export async function fetchDatasetLineageAPI(projectId: string): Promise<{ projectId: string; content: string }> {
+  const res = await fetch(`http://localhost:8000/api/datasets/${projectId}/lineage`);
+  if (!res.ok) {
+    throw new Error('Lineage report not found');
+  }
+  return res.json();
+}
 
 /**
  * Checks if the FastAPI backend is running and healthy.
@@ -71,6 +120,8 @@ export function connectWorkflowSSE(
     onStep?: (step: any) => void;
     onFinding?: (finding: Finding) => void;
     onActionOptions?: (options: DynamicActionOption[], models: ModelExperiment[]) => void;
+    onSynthesis?: (synthesis: any) => void;
+    onResearchState?: (state: any) => void;
     onComplete?: () => void;
     onError?: (err: any) => void;
   }
@@ -89,6 +140,10 @@ export function connectWorkflowSSE(
         callbacks.onFinding(data.finding);
       } else if (eventType === 'action_options_ready' && callbacks.onActionOptions) {
         callbacks.onActionOptions(data.actionOptions, data.models || []);
+      } else if (eventType === 'synthesis_ready' && callbacks.onSynthesis) {
+        callbacks.onSynthesis(data.synthesis);
+      } else if (eventType === 'research_state_updated' && callbacks.onResearchState) {
+        callbacks.onResearchState(data.researchProgramState);
       } else if (eventType === 'workflow_completed' && callbacks.onComplete) {
         callbacks.onComplete();
       } else if (eventType === 'error' && callbacks.onError) {
@@ -98,6 +153,7 @@ export function connectWorkflowSSE(
       console.error('Failed to parse SSE event:', e);
     }
   };
+
 
   eventSource.onerror = (err) => {
     console.warn('SSE connection disconnected or ended:', err);
@@ -198,4 +254,70 @@ export async function fetchLiveModelsAPI(
     }
   }
 }
+
+/**
+ * Generates intelligent Socratic inquiry questions to assist scientist in framing research intent.
+ */
+export async function fetchSocraticFramingAPI(params: {
+  objective: string;
+  dataset?: DatasetProfile | null;
+  scientistIntuition?: string;
+}): Promise<SocraticFraming> {
+  const res = await fetch('http://localhost:8000/api/workflows/socratic/framing', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Failed to generate Socratic framing: ${err}`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Challenges a causal hypothesis by identifying confounders and generating competing explanations.
+ */
+export async function challengeHypothesisAPI(params: {
+  hypothesis: string;
+  dataset?: DatasetProfile | null;
+}): Promise<HypothesisChallenge> {
+  const res = await fetch('http://localhost:8000/api/workflows/socratic/challenge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Failed to challenge hypothesis: ${err}`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Fetches the living computational research program state for a project workspace.
+ */
+export async function fetchResearchStateAPI(projectId: string): Promise<any> {
+  const res = await fetch(`http://localhost:8000/api/projects/${projectId}/research-state`);
+  if (!res.ok) {
+    throw new Error('Failed to fetch research program state');
+  }
+  return res.json();
+}
+
+/**
+ * Fetches the 5-Part Research Synthesis Standard for a project workspace.
+ */
+export async function fetchResearchSynthesisAPI(projectId: string): Promise<any> {
+  const res = await fetch(`http://localhost:8000/api/projects/${projectId}/synthesis`);
+  if (!res.ok) {
+    throw new Error('Failed to fetch research synthesis');
+  }
+  return res.json();
+}
+
 

@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package labrynn.socratic.v1;
+
+service SocraticService {
+  rpc GenerateFraming(FramingRequest) returns (FramingResponse);
+  rpc ChallengeHypothesis(HypothesisChallengeRequest) returns (HypothesisChallengeResponse);
+}
+
+message SocraticQuestionProto {
+  string id = 1;
+  string category = 2; // "intent", "threshold", "prior_belief", "falsification", "confounder"
+  string question = 3;
+  string rationale = 4;
+  repeated string suggested_options = 5;
+}
+
+message FramingRequest {
+  string session_id = 1;
+  string objective = 2;
+  string scientist_intuition = 3;
+  repeated string available_features = 4;
+}
+
+message FramingResponse {
+  string session_id = 1;
+  string objective = 2;
+  repeated SocraticQuestionProto questions = 3;
+  string recommended_focus = 4;
+}
+
+message CompetingHypothesisProto {
+  string id = 1;
+  string name = 2;
+  string statement = 3;
+  string underlying_mechanism = 4;
+  string risk_of_false_attribution = 5;
+  string falsification_test = 6;
+}
+
+message HypothesisChallengeRequest {
+  string primary_hypothesis = 1;
+  string observed_correlation = 2;
+  repeated string dataset_features = 3;
+}
+
+message HypothesisChallengeResponse {
+  string primary_hypothesis = 1;
+  string credibility_verdict = 2; // "STRONGLY_SUPPORTED", "PLAUSIBLE_BUT_CONFOUNDED", "WEAKLY_SUPPORTED"
+  repeated string critical_vulnerabilities = 3;
+  repeated CompetingHypothesisProto competing_hypotheses = 4;
+  string recommended_discrimination_experiment = 5;
+}

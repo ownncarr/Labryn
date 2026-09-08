@@ -2,6 +2,7 @@ import asyncio
 import json
 import uuid
 from typing import Any
+from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 
@@ -93,6 +94,12 @@ async def run_graph_execution(project_id: str, state: dict[str, Any]):
                         "models": node_output.get("models", []),
                     })
 
+                if "research_synthesis" in node_output and node_output["research_synthesis"]:
+                    await emit_event("synthesis_ready", {"synthesis": node_output["research_synthesis"]})
+
+                if "research_program_state" in node_output and node_output["research_program_state"]:
+                    await emit_event("research_state_updated", {"researchProgramState": node_output["research_program_state"]})
+
                 active_workflows[project_id].update(node_output)
 
         # Finalize
@@ -101,6 +108,7 @@ async def run_graph_execution(project_id: str, state: dict[str, Any]):
             "projectId": project_id,
             "finalStepsCount": len(active_workflows[project_id].get("steps", [])),
             "findingsCount": len(active_workflows[project_id].get("findings", [])),
+            "hasSynthesis": bool(active_workflows[project_id].get("research_synthesis")),
         })
 
     except Exception as e:
@@ -125,6 +133,10 @@ async def stream_workflow(project_id: str):
             yield f"data: {json.dumps({'event': 'finding_added', 'data': {'finding': finding}})}\n\n"
         if current_state.get("next_actions"):
             yield f"data: {json.dumps({'event': 'action_options_ready', 'data': {'actionOptions': current_state['next_actions'], 'models': current_state.get('models', [])}})}\n\n"
+        if current_state.get("research_synthesis"):
+            yield f"data: {json.dumps({'event': 'synthesis_ready', 'data': {'synthesis': current_state['research_synthesis']}})}\n\n"
+        if current_state.get("research_program_state"):
+            yield f"data: {json.dumps({'event': 'research_state_updated', 'data': {'researchProgramState': current_state['research_program_state']}})}\n\n"
 
         while True:
             msg = await queue.get()
@@ -152,3 +164,35 @@ async def get_workflow_state(project_id: str):
     if project_id not in active_workflows:
         raise HTTPException(status_code=404, detail="Workflow not found")
     return active_workflows[project_id]
+
+
+class SocraticFramingRequest(BaseModel):
+    objective: str
+    dataset: dict[str, Any] | None = None
+    scientistIntuition: str | None = None
+
+
+class ChallengeHypothesisRequest(BaseModel):
+    hypothesis: str
+    dataset: dict[str, Any] | None = None
+
+
+@router.post("/socratic/framing")
+async def get_socratic_framing(req: SocraticFramingRequest):
+    """Generates clarifying Socratic framing questions to help scientist articulate research intent."""
+    from app.engines.socratic_engine import SocraticInquiryEngine
+    return SocraticInquiryEngine.generate_socratic_framing(
+        objective=req.objective,
+        dataset_profile=req.dataset,
+        scientist_intuition=req.scientistIntuition,
+    )
+
+
+@router.post("/socratic/challenge")
+async def challenge_hypothesis_endpoint(req: ChallengeHypothesisRequest):
+    """Challenges a scientist's causal hypothesis by constructing an evidence matrix of competing explanations."""
+    from app.engines.socratic_engine import SocraticInquiryEngine
+    return SocraticInquiryEngine.challenge_hypothesis(
+        statement=req.hypothesis,
+        dataset_profile=req.dataset,
+    )

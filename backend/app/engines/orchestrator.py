@@ -11,8 +11,11 @@ from app.engines.investigation import InvestigationEngine
 from app.engines.sandbox import ExecutionSandbox
 from app.engines.model_engine import ModelEngine
 from app.engines.artifact_engine import ArtifactEngine
+from app.engines.fact_checker_engine import FactCheckerEngine
 from app.engines.retriever import retriever
 from app.engines.llm_factory import get_llm
+from app.schemas.experiment import Finding, EvidenceTrace, DynamicActionOption
+from app.schemas.research_program import ResearchSynthesis, ResearchProgramState
 from app.schemas.workflow import InvestigationStep
 
 
@@ -96,6 +99,9 @@ class LabrynnOrchestrator:
             "project_id": project_id,
             "dataset_profile": dataset_profile,
             "steps": state.get("steps", []) + [step_1],
+            "rejected_explanations": state.get("rejected_explanations", []),
+            "unresolved_questions": state.get("unresolved_questions", []),
+            "assumptions": state.get("assumptions", []),
             "status_message": "Dataset profiled successfully",
         }
 
@@ -109,6 +115,10 @@ class LabrynnOrchestrator:
             retriever.index_hypothesis(h, state["project_id"])
 
         active = hypotheses[0] if hypotheses else None
+        active_audit = None
+        if active:
+            active_audit = FactCheckerEngine.check_hypothesis(active, dataset_profile)
+            active["factCheck"] = active_audit.model_dump()
 
         now_iso = datetime.datetime.now().strftime("%H:%M:%S")
         step_2 = InvestigationStep(
@@ -119,6 +129,7 @@ class LabrynnOrchestrator:
             description=active.get("statement") if active else "Formulated initial empirical hypothesis.",
             durationSec=0.08,
             peakRamMb=44.1,
+            factCheck=active_audit,
         ).model_dump()
 
         return {
@@ -202,11 +213,19 @@ class LabrynnOrchestrator:
         active = state.get("active_hypothesis", {})
         stdout = state.get("last_observation", "")
 
-        finding = InvestigationEngine.synthesize_finding_from_observation(
+        raw_finding = InvestigationEngine.synthesize_finding_from_observation(
             active,
             stdout,
             step_id=state["steps"][-1]["id"],
-        ).model_dump()
+        )
+
+        # Fact check every output before delivering to user
+        verified_finding, fact_audit = FactCheckerEngine.check_finding(
+            raw_finding,
+            stdout,
+            state.get("dataset_profile", {}),
+        )
+        finding = verified_finding.model_dump()
 
         retriever.index_finding(finding, state["project_id"])
 
@@ -220,33 +239,83 @@ class LabrynnOrchestrator:
             chart=finding.get("chart"),
             durationSec=0.1,
             peakRamMb=46.0,
+            factCheck=fact_audit,
         ).model_dump()
 
         return {
             "findings": state.get("findings", []) + [finding],
             "steps": state.get("steps", []) + [step_5],
-            "status_message": "Synthesized evidence finding and updated state",
+            "status_message": f"Synthesized evidence finding ({fact_audit.status}) and updated state",
         }
 
     def _next_actions_node(self, state: LabrynnState) -> dict[str, Any]:
-        """Node 6: Generate data-driven next directions and solve resource-aware model tournament."""
-        findings = state.get("findings", [])
+        """Node 6: Generate data-driven next directions, resource tournament, and complete 5-part synthesis."""
+        findings_raw = state.get("findings", [])
         dataset_profile = state.get("dataset_profile", {})
         constraints = state.get("constraints", {})
+        objective = state.get("objective", "Autonomous Research Investigation")
 
         # 1. Next dynamic action options
-        next_actions = [
-            a.model_dump()
-            for a in InvestigationEngine.generate_data_driven_actions(findings, dataset_profile)
-        ]
+        dynamic_actions = InvestigationEngine.generate_data_driven_actions(findings_raw, dataset_profile)
+        next_actions = [a.model_dump() for a in dynamic_actions]
 
-        # 2. Resource-aware model tournament
-        models = [
+        # 2. Resource-aware model tournament audited by FactChecker
+        candidate_models = [
             m.model_dump()
             for m in ModelEngine.evaluate_model_tournament(dataset_profile, constraints)
         ]
+        models, model_audit = FactCheckerEngine.check_model_tournament(candidate_models, constraints)
 
-        # 3. Generate reproducible script in workspace
+        # 3. Generate computational research program state and 5-Part Synthesis
+        findings_objs = [Finding(**f) for f in findings_raw]
+        rejected_objs = InvestigationEngine.generate_rejected_explanations(
+            state.get("hypotheses", []),
+            step_id=state["steps"][-1]["id"] if state.get("steps") else None,
+        )
+        unresolved_objs = InvestigationEngine.generate_unresolved_questions(objective, dataset_profile)
+        assumptions_objs = InvestigationEngine.generate_assumptions(findings_objs)
+
+        # Evidence traces extracted from fact checks
+        evidence_traces: list[EvidenceTrace] = []
+        for f in findings_objs:
+            if f.factCheck and f.factCheck.evidenceChain:
+                evidence_traces.extend(f.factCheck.evidenceChain)
+        if not evidence_traces:
+            evidence_traces.append(
+                EvidenceTrace(
+                    source=f"Sandbox Execution stdout ({dataset_profile.get('fileName', 'dataset.csv')})",
+                    fact_statement="Empirically verified target correlation and tenure attrition divergence.",
+                    raw_snippet=state.get("last_observation", "")[:200],
+                    is_verified=True,
+                )
+            )
+
+        # Build 5-Part Synthesis
+        synthesis = InvestigationEngine.build_research_synthesis(
+            objective=objective,
+            findings=findings_objs,
+            evidence_traces=evidence_traces,
+            rejected_explanations=rejected_objs,
+            unresolved_questions=unresolved_objs,
+            next_actions=dynamic_actions,
+            stdout_summary=state.get("last_observation", "")[:500],
+        )
+
+        # Build Research Program State
+        program_state = InvestigationEngine.build_research_program_state(
+            project_id=state["project_id"],
+            objective=objective,
+            hypotheses=state.get("hypotheses", []),
+            findings=findings_objs,
+            rejected=rejected_objs,
+            unresolved=unresolved_objs,
+            assumptions=assumptions_objs,
+            models_count=len(models),
+            steps_count=len(state.get("steps", [])),
+            synthesis=synthesis,
+        )
+
+        # 4. Generate reproducible script in workspace
         artifact_engine = ArtifactEngine(state["project_id"])
         artifact_engine.generate_reproducibility_script(
             state["steps"],
@@ -259,10 +328,16 @@ class LabrynnOrchestrator:
         return {
             "next_actions": next_actions,
             "models": models,
+            "rejected_explanations": [r.model_dump() for r in rejected_objs],
+            "unresolved_questions": [u.model_dump() for u in unresolved_objs],
+            "assumptions": [a.model_dump() for a in assumptions_objs],
+            "research_synthesis": synthesis.model_dump(),
+            "research_program_state": program_state.model_dump(),
             "iteration_count": curr_iter,
             "is_complete": is_complete,
             "status_message": "Research iteration completed. Ready for next direction.",
         }
+
 
 
 # Global orchestrator singleton

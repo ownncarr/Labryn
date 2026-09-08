@@ -13,18 +13,36 @@ import {
   Layers,
   Shield,
   Search,
+  FlaskConical,
+  Flame,
 } from 'lucide-react';
+import { useLabryn } from '@/lib/store';
+import { SocraticFramingModal } from '@/components/socratic/SocraticFramingModal';
 
 export default function WelcomePage() {
   const router = useRouter();
+  const {
+    projects,
+    selectProject,
+    updateObjective,
+    runSocraticFraming,
+    setIsSocraticModalOpen,
+  } = useLabryn();
+
   const [workflowMode, setWorkflowMode] = useState<'new' | 'existing'>('new');
   const [attachedFile, setAttachedFile] = useState<{ name: string; size: number } | null>(null);
   const [prompt, setPrompt] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // No hardcoded workflows
-  const existingWorkspaces: any[] = [];
+  const existingWorkspaces = projects;
+
+  const handleOpenJarvis = async () => {
+    const targetPrompt = prompt.trim() || 'Understand primary drivers and form scientific hypothesis';
+    updateObjective(targetPrompt);
+    await runSocraticFraming(targetPrompt);
+    setIsSocraticModalOpen(true);
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -44,6 +62,9 @@ export default function WelcomePage() {
 
   const handleLaunchNewWorkflow = (e: React.FormEvent) => {
     e.preventDefault();
+    if (prompt.trim()) {
+      updateObjective(prompt.trim());
+    }
     router.push('/analysis');
   };
 
@@ -97,9 +118,14 @@ export default function WelcomePage() {
                     1
                   </div>
                   <div>
-                    <div className="font-medium text-slate-200">Upload Dataset &amp; State Requirement</div>
+                    <div className="font-medium text-slate-200 flex items-center gap-1.5">
+                      <span>Provide or Synthesize Dataset</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-semibold">
+                        Foundry
+                      </span>
+                    </div>
                     <p className="text-[10px] text-slate-400 leading-relaxed mt-0.5">
-                      Provide raw data (.csv, .parquet, .sqlite) and describe what you want investigated. Labrynn profiles schema, missingness, and relationships.
+                      Upload raw data or let Labrynn autonomously synthesize one from SEC EDGAR, FRED, or clinical registries with auditable provenance.
                     </p>
                   </div>
                 </div>
@@ -198,45 +224,73 @@ export default function WelcomePage() {
                   </p>
                 </div>
 
-                {/* 1. Pure Dataset Upload */}
+                {/* 1. Dataset Ingestion / Autonomous Synthesis */}
                 <div className="space-y-1.5">
-                  <label className="block text-slate-300 font-medium text-[11px]">
-                    1. Upload Dataset (.csv, .parquet, .sqlite)
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-slate-300 font-medium text-[11px]">
+                      1. Dataset (Upload File or Synthesize from World Knowledge)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => router.push('/datasets?tab=foundry')}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/60 hover:bg-amber-900/60 border border-amber-700/50 text-amber-300 font-mono text-[10px] transition-colors cursor-pointer"
+                      title="Launch Autonomous Data Foundry"
+                    >
+                      <Flame className="w-3 h-3 text-amber-400" />
+                      <span>Data Foundry</span>
+                    </button>
+                  </div>
 
                   {!attachedFile ? (
-                    <div
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setDragActive(true);
-                      }}
-                      onDragLeave={() => setDragActive(false)}
-                      onDrop={handleDrop}
-                      onClick={() => fileInputRef.current?.click()}
-                      className={`border-2 border-dashed rounded-lg p-7 text-center cursor-pointer transition-colors ${
-                        dragActive
-                          ? 'border-slate-300 bg-[#171924]'
-                          : 'border-[#262a38] hover:border-[#3a4055] bg-[#161822]'
-                      }`}
-                    >
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".csv,.parquet,.sqlite,.json,.jsonl"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
+                    <div className="space-y-2">
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragActive(true);
+                        }}
+                        onDragLeave={() => setDragActive(false)}
+                        onDrop={handleDrop}
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors ${
+                          dragActive
+                            ? 'border-slate-300 bg-[#171924]'
+                            : 'border-[#262a38] hover:border-[#3a4055] bg-[#161822]'
+                        }`}
+                      >
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".csv,.parquet,.sqlite,.json,.jsonl"
+                          onChange={handleFileChange}
+                          className="hidden"
+                        />
 
-                      <div className="flex flex-col items-center gap-2">
-                        <div className="w-8 h-8 rounded-full bg-[#1c202d] border border-[#2a3042] flex items-center justify-center text-slate-300">
-                          <UploadCloud className="w-4 h-4" />
+                        <div className="flex flex-col items-center gap-2">
+                          <div className="w-8 h-8 rounded-full bg-[#1c202d] border border-[#2a3042] flex items-center justify-center text-slate-300">
+                            <UploadCloud className="w-4 h-4" />
+                          </div>
+                          <div className="text-xs font-medium text-slate-200">
+                            Drag and drop dataset here, or <span className="underline underline-offset-2">browse files</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            Evaluated in local sandbox environment
+                          </div>
                         </div>
-                        <div className="text-xs font-medium text-slate-200">
-                          Drag and drop dataset here, or <span className="underline underline-offset-2">browse files</span>
+                      </div>
+
+                      {/* Don't have a dataset? Prompt */}
+                      <div className="p-2.5 bg-[#141720] border border-[#242839] rounded-lg flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-[11px] text-slate-300">
+                          <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span>Don&apos;t have a dataset? Ask Labrynn to build one from authoritative sources.</span>
                         </div>
-                        <div className="text-[10px] text-slate-500 font-mono">
-                          Evaluated in local sandbox environment
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => router.push('/datasets?tab=foundry')}
+                          className="text-[10px] font-medium text-amber-400 hover:text-amber-300 underline underline-offset-2 shrink-0 ml-2"
+                        >
+                          Launch Data Foundry &rarr;
+                        </button>
                       </div>
                     </div>
                   ) : (
@@ -265,14 +319,25 @@ export default function WelcomePage() {
 
                 {/* 2. User Requirement / Prompt */}
                 <div className="space-y-1.5">
-                  <label className="block text-slate-300 font-medium text-[11px]">
-                    2. User Requirement / Analytical Objective
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-slate-300 font-medium text-[11px]">
+                      2. User Requirement / Analytical Objective
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleOpenJarvis}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-violet-950/70 hover:bg-violet-900/70 border border-violet-700/60 text-violet-300 font-mono text-[10px] transition-colors cursor-pointer"
+                      title="Engage Socratic Thinking Partner"
+                    >
+                      <FlaskConical className="w-3 h-3 text-violet-400" />
+                      <span>Formulate with Jarvis</span>
+                    </button>
+                  </div>
                   <textarea
                     rows={4}
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
-                    placeholder="Enter your requirement (e.g. investigate why sales dipped, analyze anomaly rates across clusters, or find features correlating with conversion)..."
+                    placeholder="Enter your requirement (e.g. understand why battery performance drops under temperature shifts, or investigate why customer retention declined)..."
                     className="w-full bg-[#161822] border border-[#262938] focus:border-slate-400 rounded-lg p-3 text-slate-200 text-xs outline-hidden placeholder:text-slate-600 resize-none font-sans leading-relaxed"
                   />
                 </div>
@@ -291,7 +356,7 @@ export default function WelcomePage() {
               </form>
             )}
 
-            {/* MODE 2: SELECT FROM EXISTING WORKFLOWS (Clean Empty State) */}
+            {/* MODE 2: SELECT FROM EXISTING WORKFLOWS */}
             {workflowMode === 'existing' && (
               <div className="space-y-5 animate-fade-in py-4">
                 <div className="space-y-1">
@@ -326,7 +391,36 @@ export default function WelcomePage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {/* Populated workspaces will appear here */}
+                    {existingWorkspaces.map((ws) => (
+                      <div
+                        key={ws.id}
+                        className="p-3 bg-[#161823] border border-[#262b3c] rounded-lg flex items-center justify-between gap-3 hover:border-slate-400 transition-colors"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-medium text-slate-100 text-xs truncate">
+                            {ws.name}
+                          </div>
+                          <p className="text-[10px] text-slate-400 line-clamp-1">
+                            {ws.objective || ws.description}
+                          </p>
+                          <div className="text-[9px] font-mono text-slate-500">
+                            {ws.steps.length} steps • {ws.findings.length} findings • {ws.status}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectProject(ws.id);
+                            router.push('/analysis');
+                          }}
+                          className="px-3 py-1.5 rounded bg-[#222738] hover:bg-slate-200 hover:text-slate-900 text-slate-200 text-[11px] font-medium transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>Resume</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -334,6 +428,9 @@ export default function WelcomePage() {
           </div>
         </div>
       </div>
+
+      {/* Jarvis Socratic Thinking Partner Modal */}
+      <SocraticFramingModal onLaunchInvestigation={() => router.push('/analysis')} />
     </div>
   );
 }

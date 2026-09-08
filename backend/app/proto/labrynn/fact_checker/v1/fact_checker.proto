@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package labrynn.fact_checker.v1;
+
+import "labrynn/common/v1/common.proto";
+
+service FactCheckerService {
+  rpc AuditExecution(AuditExecutionRequest) returns (AuditExecutionResponse);
+  rpc EvaluateNovelty(EvaluateNoveltyRequest) returns (EvaluateNoveltyResponse);
+  rpc CertifyHypothesis(CertifyHypothesisRequest) returns (CertifyHypothesisResponse);
+}
+
+message ClaimVerificationUnit {
+  string claim_text = 1;
+  string target_metric = 2;
+  double claimed_value = 3;
+}
+
+message AuditExecutionRequest {
+  string audit_id = 1;
+  string stdout = 2;
+  repeated ClaimVerificationUnit claimed_metrics = 3;
+  string hypothesis_statement = 4;
+  string target_feature = 5;
+  repeated string available_columns = 6;
+}
+
+message EvidenceTrace {
+  string metric = 1;
+  double observed_value = 2;
+  double claimed_value = 3;
+  bool is_matched = 4;
+  string log_snippet = 5;
+}
+
+message AuditExecutionResponse {
+  string audit_id = 1;
+  bool is_truth_certified = 2;
+  double novelty_quotient = 3;
+  string evidence_summary = 4;
+  double confidence_score = 5;
+  double p_value = 6;
+  repeated EvidenceTrace evidence_chain = 7;
+  repeated string flagged_hallucinations = 8;
+  string certification_badge = 9; // e.g. "GROUNDED_FACT", "NOVEL_CONJECTURE", "HALLUCINATED_ANOMALY"
+}
+
+message EvaluateNoveltyRequest {
+  string text = 1;
+  string target_feature = 2;
+  repeated string available_columns = 3;
+}
+
+message EvaluateNoveltyResponse {
+  double novelty_quotient = 1;
+  bool is_exploratory_invention = 2;
+  repeated string detected_novelty_indicators = 3;
+  string rationale = 4;
+}
+
+message CertifyHypothesisRequest {
+  string hypothesis_id = 1;
+  string statement = 2;
+  string target_feature = 3;
+  repeated string available_columns = 4;
+  bool is_exploratory = 5;
+}
+
+message CertifyHypothesisResponse {
+  string hypothesis_id = 1;
+  bool approved_for_execution = 2;
+  bool is_truth_certified = 3;
+  double novelty_quotient = 4;
+  string evidence_summary = 5;
+  string reason = 6;
+}
