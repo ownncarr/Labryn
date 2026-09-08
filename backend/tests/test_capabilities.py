@@ -1,0 +1,444 @@
+"""Capability registry tests.
+
+The load-bearing assertions, in order of importance to the product:
+
+  1. every shipped capability runs with NO model configured (rule 1), proved by
+     actually executing them against a real file under the `no_llm` fixture;
+  2. a capability that DOES require a model returns CAPABILITY_UNAVAILABLE — a
+     distinct exception type, never a result-shaped object — and its function
+     is never called, so nothing plausible-looking can leak out (rule: never
+     fabricate);
+  3. failures are classifiable by type, not by string matching;
+  4. every registered input schema stays inside the cross-provider portable
+     subset, checked at registration time.
+"""
+import pytest
+
+from app.config import settings
+from app.engines import capabilities as caps
+from app.engines.capabilities import (
+    BudgetExceeded,
+    Capability,
+    CapabilityRegistry,
+    EnvironmentUnavailable,
+    ErrorClass,
+    ExecutionFailed,
+    InvalidArguments,
+    Requires,
+    Timeout,
+    Environment,
+    ModelCapabilities,
+    get_registry,
+    probe_environment,
+    probe_model_capabilities,
+    register_builtins,
+    validate_portable_schema,
+)
+
+
+@pytest.fixture()
+def registry():
+    """A fresh registry with the real builtins; never mutate the global one."""
+    return register_builtins(CapabilityRegistry())
+
+
+@pytest.fixture()
+def csv_file(tmp_path):
+    """A tiny real dataset. Every number asserted below is measured from it."""
+    path = tmp_path / "churn.csv"
+    rows = ["tenure,spend,churn"]
+    for i in range(60):
+        rows.append(f"{i},{i * 2.0},{i % 2}")
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _env(*, llm=False, sandbox=True, dataset=True) -> Environment:
+    """Hand-built environment so gating tests do not depend on the host."""
+    model = ModelCapabilities(
+        provider="anthropic" if llm else "none",
+        model="claude-sonnet-5" if llm else None,
+        configured=llm,
+        structured_output=llm,
+        vision=llm,
+        source="test fixture",
+    )
+    return Environment(
+        model=model,
+        sandbox_ok=sandbox,
+        sandbox_reason="ok" if sandbox else "workspace not writable",
+        dataset_ok=dataset,
+        dataset_reason="ok" if dataset else "no dataset attached to this run",
+    )
+
+
+# ----------------------------------------------------------------------
+# 1. THE MOAT: real work, no model
+# ----------------------------------------------------------------------
+def test_every_shipped_capability_declares_no_llm(registry):
+    """If this ever fails, the product claim changed — not just the code."""
+    summary = registry.moat_summary()
+    assert summary["total"] == 4
+    assert summary["no_llm_count"] == 4
+    assert summary["llm_capability_ids"] == []
+    assert all(cap.requires_llm is False for cap in registry.list())
+
+
+def test_profile_dataset_runs_with_no_llm_and_returns_measured_values(
+    registry, csv_file, no_llm
+):
+    """Rule 1, end to end: a real capability, real file, no provider configured."""
+    assert probe_model_capabilities().configured is False
+
+    profile = registry.invoke("dataset_profile", file_path=str(csv_file))
+
+    assert profile["rowCount"] == 60
+    assert profile["columnCount"] == 3
+    assert [c["name"] for c in profile["columns"]] == ["tenure", "spend", "churn"]
+    assert profile["targetCandidate"] == "churn"
+
+
+def test_rank_signals_runs_with_no_llm_and_measures_association(
+    registry, csv_file, no_llm
+):
+    signals = registry.invoke(
+        "investigation_rank_signals", dataset_path=str(csv_file), target="churn"
+    )
+    assert signals, "expected measured signals from a real file"
+    assert {s["feature"] for s in signals} == {"tenure", "spend"}
+    # spend is a pure multiple of tenure, so both MUST carry the same |r| against
+    # churn. The previous assertion here was `0.0 <= effect_size <= 1.0`, which is
+    # true by construction for abs(pearson r) and therefore could not fail for any
+    # implementation — it tested nothing. Assert the relationship the fixture was
+    # built to create instead.
+    by_feature = {s["feature"]: s for s in signals}
+    assert by_feature["spend"]["effect_size"] == pytest.approx(
+        by_feature["tenure"]["effect_size"]
+    ), "a pure linear multiple must yield an identical |r|"
+    assert all(s["effect_size"] > 0.0 for s in signals), "a real association must be non-zero"
+    assert all("pearson" in s["effect_label"] for s in signals)
+
+
+def test_parse_result_block_roundtrip_and_honest_null(registry, no_llm):
+    parsed = registry.invoke(
+        "investigation_parse_result_block",
+        stdout='noise\n<<<LABRYNN_RESULT>>>{"p_value": 0.01}<<<END>>>\ntail',
+    )
+    assert parsed == {"p_value": 0.01}
+    # No block => None. The harness must be able to say "no test actually ran".
+    assert registry.invoke("investigation_parse_result_block", stdout="nothing here") is None
+
+
+@pytest.mark.slow
+def test_sandbox_capability_executes_real_code(registry, temp_workspace, no_llm):
+    result = registry.invoke("sandbox_execute_python", code="print(6*7)")
+    assert result["success"] is True, result["stderr"]
+    assert result["stdout"].strip() == "42"
+
+
+# ----------------------------------------------------------------------
+# 2. CAPABILITY_UNAVAILABLE is a type, not a plausible result
+# ----------------------------------------------------------------------
+def test_llm_gated_capability_is_unavailable_without_a_model(registry):
+    """The anti-fabrication guarantee, at the tool layer."""
+    called = []
+
+    def _would_fabricate(text: str) -> dict:
+        called.append(text)
+        return {"summary": "Revenue fell 12% due to churn."}  # must never be reached
+
+    registry.register(Capability(
+        id="test_llm_summarize",
+        name="Summarize",
+        summary="Summarize text with a model.",
+        description="Requires a configured model.",
+        input_schema={
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "Text to summarize."}},
+            "required": ["text"],
+        },
+        output_type="object",
+        fn=_would_fabricate,
+        requires=Requires(llm=True),
+        read_only=True, destructive=False,
+    ))
+
+    with pytest.raises(EnvironmentUnavailable) as exc:
+        registry.invoke("test_llm_summarize", env=_env(llm=False), text="hello")
+
+    err = exc.value
+    assert err.error_class is ErrorClass.CAPABILITY_UNAVAILABLE
+    assert err.details["unmet_requirement"] == "llm"
+    assert "ANTHROPIC_API_KEY" in err.remediation
+    assert called == [], "the capability body must not run when its requirement is unmet"
+    # It is an exception, not a dict/None/empty-result sentinel a caller could
+    # mistake for an answer.
+    assert not isinstance(err, dict)
+
+
+def test_llm_gated_capability_becomes_available_with_a_model(registry):
+    """Same code path, materially better when a model IS configured (rule 2)."""
+    registry.register(Capability(
+        id="test_llm_summarize",
+        name="Summarize",
+        summary="Summarize text with a model.",
+        description="Requires a configured model.",
+        input_schema={
+            "type": "object",
+            "properties": {"text": {"type": "string", "description": "Text to summarize."}},
+            "required": ["text"],
+        },
+        output_type="object",
+        fn=lambda text: {"summary": f"summarized: {text}"},
+        requires=Requires(llm=True),
+        read_only=True, destructive=False,
+    ))
+    out = registry.invoke("test_llm_summarize", env=_env(llm=True), text="hi")
+    assert out == {"summary": "summarized: hi"}
+
+
+def test_availability_reports_a_reason_for_every_unavailable_capability(registry):
+    statuses = {s.id: s for s in registry.availability(_env(dataset=False))}
+    assert statuses["investigation_parse_result_block"].available is True
+    for cid in ("dataset_profile", "investigation_rank_signals"):
+        assert statuses[cid].available is False
+        assert statuses[cid].unmet_requirement == "dataset"
+        assert "no dataset attached" in statuses[cid].reason
+
+    ids = [c.id for c in registry.available(_env(dataset=False, sandbox=False))]
+    assert ids == ["investigation_parse_result_block"]
+
+
+def test_vision_requirement_gated_on_capability_not_provider_name(registry):
+    """A text-only model must not be granted vision because of its vendor."""
+    text_only = Environment(
+        model=ModelCapabilities(provider="anthropic", model="some-future-text-model",
+                                configured=True, source="unknown model"),
+        sandbox_ok=True, sandbox_reason="ok", dataset_ok=True, dataset_reason="ok",
+    )
+    unmet = text_only.unmet(Requires(llm=True, vision=True))
+    assert unmet is not None and unmet[0] == "vision"
+
+
+def test_unknown_model_assumes_nothing_beyond_text(monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setattr(settings, "DEFAULT_MODEL", "some-model-from-2031")
+    mc = probe_model_capabilities()
+    assert mc.configured is True
+    assert mc.tool_calling is False and mc.vision is False and mc.structured_output is False
+    assert mc.long_context_tokens == 0
+    # UNKNOWN must read as "not yet proven", never as "the model lacks it".
+    assert "unproven" in mc.source
+
+
+def test_registered_model_reports_registry_capabilities(monkeypatch):
+    """Capabilities come from the vendored registry, keyed on the exact id."""
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(settings, "DEFAULT_MODEL", "gpt-4o")
+    mc = probe_model_capabilities()
+    assert mc.configured and mc.vision and mc.structured_output
+    assert mc.long_context_tokens > 0
+    assert "registry" in mc.source
+
+
+def test_a_name_containing_a_known_family_is_not_granted_its_capabilities(monkeypatch):
+    """The anti-pattern this module previously shipped.
+
+    Substring matching granted "my-claude-clone-local" vision, structured output
+    and a 200k context because it contains "claude" — and that guess overrode a
+    capability the LLM layer had OBSERVED the provider reject.
+    """
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setattr(settings, "DEFAULT_MODEL", "my-claude-clone-local")
+    mc = probe_model_capabilities()
+    assert mc.configured is True
+    assert mc.vision is False, "granted vision on a substring match"
+    assert mc.structured_output is False
+    assert mc.long_context_tokens == 0
+
+
+def test_no_key_means_not_configured(no_llm):
+    mc = probe_model_capabilities()
+    assert mc.configured is False
+    assert mc.provider == "none"
+    assert "API_KEY" in mc.source
+
+
+def test_probe_environment_explains_a_missing_dataset(tmp_path):
+    env = probe_environment(dataset_path=str(tmp_path / "nope.csv"))
+    assert env.dataset_ok is False
+    assert "does not exist" in env.dataset_reason
+    assert probe_environment().dataset_reason == "no dataset attached to this run"
+
+
+# ----------------------------------------------------------------------
+# 3. ERROR TAXONOMY
+# ----------------------------------------------------------------------
+def test_error_classes_and_retry_semantics():
+    assert InvalidArguments("x").error_class is ErrorClass.RETRYABLE_MODIFIED
+    assert EnvironmentUnavailable("x").error_class is ErrorClass.CAPABILITY_UNAVAILABLE
+    assert ExecutionFailed("x").error_class is ErrorClass.TERMINAL_PERMANENT
+    assert Timeout("x").error_class is ErrorClass.RETRYABLE_TRANSIENT
+    assert BudgetExceeded("x").error_class is ErrorClass.TERMINAL_PERMANENT
+
+    assert Timeout("x").retryable is True
+    assert InvalidArguments("x").retryable is True
+    # Never blind-retry these two: one repeats the cost, the other cannot succeed.
+    assert BudgetExceeded("x").retryable is False
+    assert ExecutionFailed("x").retryable is False
+
+    payload = InvalidArguments("bad", capability_id="c", remediation="fix it").to_dict()
+    assert payload["error_class"] == "retryable_modified"
+    assert payload["remediation"] == "fix it"
+
+
+@pytest.mark.parametrize(
+    "kwargs, fragment",
+    [
+        ({}, "missing required argument"),
+        ({"dataset_path": "/x.csv", "target": "y", "nope": 1}, "unknown argument"),
+        ({"dataset_path": "/x.csv", "target": 5}, "must be string"),
+        ({"dataset_path": "/x.csv", "target": "y", "max_signals": True}, "got bool"),
+    ],
+)
+def test_bad_arguments_are_retryable_modified(registry, kwargs, fragment):
+    with pytest.raises(InvalidArguments) as exc:
+        registry.invoke("investigation_rank_signals", env=_env(), **kwargs)
+    assert fragment in str(exc.value)
+    assert exc.value.remediation, "an actionable remediation is required, not just a code"
+
+
+def test_unknown_capability_id_suggests_alternatives(registry):
+    with pytest.raises(InvalidArguments) as exc:
+        registry.get("dataset_profil")
+    assert "dataset_profile" in exc.value.remediation
+
+
+def test_missing_file_is_terminal_not_retryable(registry, tmp_path):
+    """A path that does not exist is gated before execution, and says so."""
+    with pytest.raises(EnvironmentUnavailable) as exc:
+        registry.invoke("dataset_profile", file_path=str(tmp_path / "ghost.csv"))
+    assert exc.value.details["unmet_requirement"] == "dataset"
+
+    # If the gate is bypassed (env says the dataset is fine but the file is not),
+    # the failure is TERMINAL_PERMANENT rather than a silent empty profile.
+    with pytest.raises(ExecutionFailed) as exc2:
+        registry.invoke("dataset_profile", env=_env(), file_path=str(tmp_path / "ghost.csv"))
+    assert exc2.value.retryable is False
+
+
+def test_sandbox_ceilings_map_to_typed_errors_and_keep_the_evidence(monkeypatch):
+    """Harness ceilings are classifiable; the run's stdout is not discarded."""
+    class _FakeResult:
+        def __init__(self, message):
+            self.error_message = message
+
+        def to_dict(self):
+            return {"success": False, "stdout": "partial output",
+                    "error_message": self.error_message}
+
+    def _timeout(self, **kwargs):
+        return _FakeResult("Process timed out after 1 seconds")
+
+    def _ram(self, **kwargs):
+        return _FakeResult("Process terminated: Peak RAM 2048.0 MB exceeded ceiling of 1024 MB")
+
+    monkeypatch.setattr(caps.ExecutionSandbox, "execute_python", _timeout)
+    with pytest.raises(Timeout) as exc:
+        caps._execute_python(code="x")
+    assert exc.value.details["stdout"] == "partial output"
+
+    monkeypatch.setattr(caps.ExecutionSandbox, "execute_python", _ram)
+    with pytest.raises(BudgetExceeded) as exc2:
+        caps._execute_python(code="x")
+    assert "Peak RAM" in exc2.value.message
+
+
+def test_script_failure_is_returned_not_raised(monkeypatch):
+    """A non-zero script exit is data the agent needs, not a harness error."""
+    class _Failed:
+        error_message = "Traceback ... NameError"
+
+        def to_dict(self):
+            return {"success": False, "stderr": "NameError", "error_message": self.error_message}
+
+    monkeypatch.setattr(caps.ExecutionSandbox, "execute_python", lambda self, **kw: _Failed())
+    out = caps._execute_python(code="boom")
+    assert out["success"] is False and "NameError" in out["stderr"]
+
+
+# ----------------------------------------------------------------------
+# 4. PORTABLE SCHEMA SUBSET (checked at registration time)
+# ----------------------------------------------------------------------
+def test_all_registered_schemas_are_portable(registry):
+    for cap in registry.list():
+        validate_portable_schema(cap.input_schema)  # raises on violation
+        for name, spec in cap.input_schema["properties"].items():
+            assert spec.get("description"), f"{cap.id}.{name} needs a description"
+
+
+@pytest.mark.parametrize("schema", [
+    {"type": "object", "properties": {"a": {"type": "string", "description": "d",
+                                            "maxLength": 5}}},          # OpenAI strict rejects
+    {"type": "object", "properties": {"a": {"type": "number", "description": "d",
+                                            "minimum": 0}}},            # Anthropic rejects
+    {"type": "object", "properties": {"a": {"type": "string"}}},        # no description
+    {"type": "object", "properties": {"a": {"type": "date", "description": "d"}}},
+    {"type": "object", "properties": {}, "required": ["ghost"]},
+    {"type": "string"},                                                  # not an object root
+])
+def test_non_portable_schemas_are_rejected_at_registration(registry, schema):
+    with pytest.raises(ValueError):
+        registry.register(Capability(
+            id="test_bad_schema", name="bad", summary="s", description="d",
+            input_schema=schema, output_type="object", fn=lambda **k: None,
+        ))
+    assert "test_bad_schema" not in registry
+
+
+def test_duplicate_registration_is_rejected(registry):
+    with pytest.raises(ValueError):
+        register_builtins(registry)
+
+
+# ----------------------------------------------------------------------
+# 5. LISTING / SHORTLISTING (deterministic, no LLM)
+# ----------------------------------------------------------------------
+def test_cards_are_small_and_carry_the_llm_flag(registry):
+    for card in registry.cards():
+        assert set(card) == {"id", "name", "summary", "requires_llm", "read_only"}
+        assert card["requires_llm"] is False
+
+
+def test_search_shortlists_deterministically(registry):
+    top = registry.search("profile the dataset columns", k=3)
+    assert top and top[0].id == "dataset_profile"
+    assert len(registry.search("dataset", k=1)) == 1
+    assert registry.search("") == []
+    assert registry.search("quantum origami zzzz") == []
+    # Deterministic: identical input, identical order, no model involved.
+    assert [c.id for c in registry.search("rank signals target")] == \
+           [c.id for c in registry.search("rank signals target")]
+
+
+def test_list_filters(registry):
+    assert [c.id for c in registry.list(read_only=False)] == ["sandbox_execute_python"]
+    assert len(registry.list(requires_llm=True)) == 0
+    assert len(registry.list(requires_llm=False)) == 4
+
+
+def test_sandbox_capability_is_not_marked_read_only(registry):
+    """It writes plot artifacts; mislabelling it would licence unsafe parallel fan-out."""
+    cap = registry.get("sandbox_execute_python")
+    assert cap.read_only is False and cap.destructive is True and cap.idempotent is False
+
+
+def test_global_registry_is_populated_and_reports_itself(no_llm):
+    report = get_registry().report(_env(dataset=False))
+    assert report["moat"]["no_llm_count"] == report["moat"]["total"] >= 4
+    assert report["environment"]["model"]["configured"] is False
+    assert any(c["available"] is False and c["unmet_requirement"] == "dataset"
+               for c in report["capabilities"])

@@ -47,5 +47,15 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+# WORKSPACE_ROOT may arrive from .env as a relative path (e.g. "./workspace").
+# Anything that resolves it from a different cwd — the sandbox runs child
+# processes with cwd=WORKSPACE_ROOT — would then resolve it against the wrong
+# base and silently read/write the wrong directory. Anchor it once, here, so
+# every consumer sees the same absolute location.
+if not settings.WORKSPACE_ROOT.is_absolute():
+    settings.WORKSPACE_ROOT = (settings.BASE_DIR / settings.WORKSPACE_ROOT).resolve()
+else:
+    settings.WORKSPACE_ROOT = settings.WORKSPACE_ROOT.resolve()
+
 # Ensure workspace directories exist
 settings.WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)

@@ -15,6 +15,7 @@ class LabrynnState(TypedDict):
     """The central LangGraph State for the Labrynn Research Harness."""
 
     project_id: str
+    run_id: Optional[str]
     objective: str
     constraints: dict[str, Any]
     autonomy_mode: str  # "autonomous" | "supervised" | "step-by-step"
@@ -42,7 +43,6 @@ class LabrynnState(TypedDict):
 
     # Execution control
     iteration_count: int
-    max_iterations: int
     is_complete: bool
     status_message: str
     error: Optional[str]

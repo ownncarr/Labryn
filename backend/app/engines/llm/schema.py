@@ -1,0 +1,303 @@
+"""Schema compilation, deterministic JSON repair, and local validation.
+
+THE PORTABILITY RULE: the provider guarantees SHAPE, we guarantee VALUES.
+
+Providers disagree about which JSON Schema keywords they accept, and the
+disagreement is not symmetric:
+  - Anthropic rejects minimum/maximum/multipleOf, minLength/maxLength, pattern,
+    recursion, external $ref, additionalProperties other than false, non-scalar
+    enums; array minItems only 0 or 1.
+  - OpenAI strict mode requires additionalProperties:false AND every property in
+    `required` (optional is expressed as a nullable union), but does allow
+    recursion via $ref:"#".
+
+So `to_wire_schema()` emits the INTERSECTION (closed objects, all fields
+required, optional-as-nullable, no numeric/string/array constraints, no
+recursion, scalar enums) and returns the list of keywords it stripped.
+`validate()` then enforces the FULL original schema locally. One source of
+truth, two representations. A stripped constraint that is not re-enforced
+locally is a silently downgraded guarantee, which is why the strips are
+returned rather than swallowed.
+
+`default` is stripped and never re-applied: filling a missing required field
+from a schema default manufactures a value the model never produced. That is
+fabrication with extra steps.
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Optional
+
+# Keywords no portable profile may carry to the wire. Enforced locally instead.
+UNSUPPORTED_KEYWORDS = frozenset({
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minLength", "maxLength", "pattern", "format",
+    "minItems", "maxItems", "uniqueItems",
+    "minProperties", "maxProperties",
+    "default", "examples", "$comment", "allOf", "oneOf", "not",
+})
+
+
+def _inline_refs(node: Any, defs: dict[str, Any], seen: tuple[str, ...] = ()) -> Any:
+    """Inline $defs/$ref.
+
+    Recursion is unsupported by Anthropic, so a cycle collapses to an
+    unconstrained object rather than emitting a ref the provider will reject.
+    """
+    if isinstance(node, list):
+        return [_inline_refs(x, defs, seen) for x in node]
+    if not isinstance(node, dict):
+        return node
+    ref = node.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/$defs/"):
+        name = ref.split("/")[-1]
+        if name in seen:
+            return {"type": "object", "additionalProperties": False, "properties": {}}
+        target = defs.get(name)
+        if target is None:
+            return {"type": "object", "additionalProperties": False, "properties": {}}
+        merged = _inline_refs(target, defs, seen + (name,))
+        extra = {k: v for k, v in node.items() if k != "$ref"}
+        if isinstance(merged, dict) and extra:
+            merged = {**merged, **extra}
+        return merged
+    return {k: _inline_refs(v, defs, seen) for k, v in node.items()}
+
+
+def to_wire_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Compile a JSON Schema to the cross-provider intersection profile.
+
+    Returns (wire_schema, stripped) where `stripped` names every constraint the
+    provider will not see and the local validator must therefore enforce.
+    """
+    defs = schema.get("$defs") or schema.get("definitions") or {}
+    resolved = _inline_refs(
+        {k: v for k, v in schema.items() if k not in ("$defs", "definitions")}, defs
+    )
+    stripped: list[str] = []
+
+    def walk(node: Any, path: str) -> Any:
+        if isinstance(node, list):
+            return [walk(x, path + "[]") for x in node]
+        if not isinstance(node, dict):
+            return node
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in UNSUPPORTED_KEYWORDS:
+                stripped.append((path + "." + key) if path else key)
+                continue
+            if key == "enum" and isinstance(value, list):
+                # Non-scalar enum members are not portable.
+                scalars = [v for v in value if isinstance(v, (str, int, float, bool)) or v is None]
+                if len(scalars) != len(value):
+                    stripped.append(path + ".enum(non-scalar members)")
+                out[key] = scalars
+                continue
+            if key == "properties" and isinstance(value, dict):
+                out[key] = {
+                    k: walk(v, (path + "." + k) if path else k) for k, v in value.items()
+                }
+                continue
+            out[key] = walk(value, path)
+
+        if out.get("type") == "object" or "properties" in out:
+            out.setdefault("type", "object")
+            props = out.get("properties") or {}
+            out["properties"] = props
+            # OpenAI strict: closed object, every key required. Optionality is a
+            # nullable union, which Anthropic also accepts.
+            if out.get("additionalProperties") is not False:
+                if "additionalProperties" in out:
+                    stripped.append(path + ".additionalProperties")
+                out["additionalProperties"] = False
+            required = list(props.keys())
+            if props and set(node.get("required") or []) != set(required):
+                stripped.append(
+                    path + ".required(widened to all keys; optionality enforced locally)"
+                )
+            if props:
+                out["required"] = required
+            else:
+                out.pop("required", None)
+        return out
+
+    wire = walk(resolved, "")
+    return wire, stripped
+
+
+# ---------------------------------------------------------------------------
+# Deterministic repair: free, no tokens, fixes most tier-3/4 failures.
+# Always tried BEFORE spending a billed re-ask.
+# ---------------------------------------------------------------------------
+_FENCE = re.compile(r"[`]{3}(?:json|JSON)?\s*(.*?)[`]{3}", re.DOTALL)
+_TRAILING_COMMA = re.compile(r",\s*([}\]])")
+
+
+def _balanced_span(text: str, open_ch: str, close_ch: str) -> Optional[str]:
+    start = text.find(open_ch)
+    if start < 0:
+        return None
+    depth, in_str, esc = 0, False, False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return None
+
+
+def extract_json(text: str) -> Optional[Any]:
+    """Tolerant extraction. Returns None rather than a guess when nothing parses."""
+    if not text:
+        return None
+    candidates: list[str] = []
+    fenced = _FENCE.search(text)
+    if fenced:
+        candidates.append(fenced.group(1))
+    candidates.append(text)
+
+    for candidate in candidates:
+        candidate = candidate.strip()
+        for blob in (
+            candidate,
+            _balanced_span(candidate, "{", "}"),
+            _balanced_span(candidate, "[", "]"),
+        ):
+            if not blob:
+                continue
+            for attempt in (blob, _TRAILING_COMMA.sub(r"\1", blob)):
+                try:
+                    return json.loads(attempt)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+    return None
+
+
+def unwrap_single_key(data: Any, schema: dict[str, Any]) -> Any:
+    """Unwrap {"result": {...}} when the schema does not declare that key."""
+    if not isinstance(data, dict) or len(data) != 1:
+        return data
+    key, inner = next(iter(data.items()))
+    props = (schema or {}).get("properties") or {}
+    if key not in props and isinstance(inner, (dict, list)):
+        return inner
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Local validation against the FULL schema (including the stripped keywords).
+# Minimal on purpose: it must cover exactly what to_wire_schema() removes.
+# ---------------------------------------------------------------------------
+_TYPES: dict[str, Any] = {
+    "object": dict, "array": list, "string": str, "boolean": bool,
+    "number": (int, float), "integer": int, "null": type(None),
+}
+
+
+def _py_types(names: list[str]) -> tuple:
+    out: list[Any] = []
+    for name in names:
+        entry = _TYPES.get(name)
+        if entry is None:
+            continue
+        if isinstance(entry, tuple):
+            out.extend(entry)
+        else:
+            out.append(entry)
+    return tuple(out)
+
+
+def validate(data: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
+    """Return a list of human-readable violations. Empty list == valid."""
+    errors: list[str] = []
+    if not isinstance(schema, dict):
+        return errors
+    defs = schema.get("$defs") or schema.get("definitions") or {}
+    if defs:
+        schema = _inline_refs(
+            {k: v for k, v in schema.items() if k not in ("$defs", "definitions")}, defs
+        )
+
+    types = schema.get("type")
+    if types is not None:
+        allowed = types if isinstance(types, list) else [types]
+        py_types = _py_types(allowed)
+        if py_types:
+            # bool is a subclass of int, so a bool must not satisfy number/integer.
+            ok = isinstance(data, py_types) and not (
+                isinstance(data, bool) and "boolean" not in allowed
+            )
+            if not ok:
+                errors.append(
+                    path + ": expected type " + str(allowed) + ", got " + type(data).__name__
+                )
+                return errors
+
+    if "enum" in schema and data not in schema["enum"]:
+        errors.append(path + ": value " + repr(data) + " not in enum " + str(schema["enum"]))
+
+    if isinstance(data, str):
+        if "minLength" in schema and len(data) < schema["minLength"]:
+            errors.append(path + ": shorter than minLength " + str(schema["minLength"]))
+        if "maxLength" in schema and len(data) > schema["maxLength"]:
+            errors.append(path + ": longer than maxLength " + str(schema["maxLength"]))
+        pattern = schema.get("pattern")
+        if pattern and not re.search(pattern, data):
+            errors.append(path + ": does not match pattern " + str(pattern))
+
+    if isinstance(data, (int, float)) and not isinstance(data, bool):
+        if "minimum" in schema and data < schema["minimum"]:
+            errors.append(path + ": " + str(data) + " < minimum " + str(schema["minimum"]))
+        if "maximum" in schema and data > schema["maximum"]:
+            errors.append(path + ": " + str(data) + " > maximum " + str(schema["maximum"]))
+
+    if isinstance(data, list):
+        if "minItems" in schema and len(data) < schema["minItems"]:
+            errors.append(path + ": fewer than minItems " + str(schema["minItems"]))
+        if "maxItems" in schema and len(data) > schema["maxItems"]:
+            errors.append(path + ": more than maxItems " + str(schema["maxItems"]))
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for i, item in enumerate(data):
+                errors.extend(validate(item, item_schema, path + "[" + str(i) + "]"))
+
+    if isinstance(data, dict):
+        props = schema.get("properties") or {}
+        for key in schema.get("required") or []:
+            if key not in data:
+                errors.append(path + ": missing required property '" + str(key) + "'")
+        for key, value in data.items():
+            if key in props:
+                errors.extend(validate(value, props[key], path + "." + str(key)))
+            elif schema.get("additionalProperties") is False and props:
+                errors.append(path + ": unexpected property '" + str(key) + "'")
+    return errors
+
+
+def null_stripped(data: Any) -> Any:
+    """Drop keys whose value is null.
+
+    The wire profile makes every field required and expresses optionality as a
+    nullable union, so an absent answer arrives as null. Passing that through as
+    a real value would be the same lie as a default: the key is removed and the
+    caller sees an absence.
+    """
+    if isinstance(data, dict):
+        return {k: null_stripped(v) for k, v in data.items() if v is not None}
+    if isinstance(data, list):
+        return [null_stripped(x) for x in data]
+    return data

@@ -1,80 +1,408 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   Labrynn design tokens
+
+   Two principles carry most of the "finished" feel:
+
+   1. Borders are translucent white, not fixed hex. A hard #252834 line reads
+      as a seam wherever the surface underneath differs; rgba blends into
+      whatever it sits on, so panels feel layered instead of stitched.
+   2. Elevation is expressed as a lighter surface + a soft shadow together.
+      Either alone looks flat.
+   ========================================================================== */
 :root {
-  --bg-primary: #0c0d10;
-  --bg-surface: #13151a;
-  --bg-surface-hover: #191c23;
-  --bg-surface-elevated: #1e212a;
-  --border-subtle: #252834;
-  --border-medium: #323646;
-  --text-primary: #f0f1f4;
-  --text-secondary: #9aa0b0;
-  --text-muted: #646a7c;
+  /* Ground → elevated. Each step is small on purpose; big jumps look cheap. */
+  --bg-base: #0a0b0e;
+  --bg-sunken: #08090b;
+  --surface-1: #101116;
+  --surface-2: #15171d;
+  --surface-3: #1b1e26;
+  --surface-4: #22262f;
+
+  /* Translucent hairlines. */
+  --line-faint: rgba(255, 255, 255, 0.045);
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.12);
+
+  /* Type: four steps, clear contrast between them. */
+  --text-primary: #ececf1;
+  --text-secondary: #a6a9b6;
+  --text-muted: #6b6f7d;
+  --text-faint: #4c505c;
+
+  --accent: #a3a7f7;
+  --accent-dim: rgba(163, 167, 247, 0.12);
+  --positive: #6ee7a8;
+  --caution: #f0c674;
+
+  /* Soft, wide, low-opacity — a tight dark shadow reads as a border. */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.28), 0 8px 20px -8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.32), 0 24px 48px -20px rgba(0, 0, 0, 0.6);
+
+  --radius-sm: 7px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 body {
-  background-color: var(--bg-primary);
+  background-color: var(--bg-base);
   color: var(--text-primary);
+  /* Geist's alternates: straighter l, open g. Sharpens small UI text. */
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   overflow: hidden;
   user-select: none;
 }
 
-/* Custom Matte Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Long-form regions opt back into selection. */
+input,
+textarea,
+pre,
+code,
+[data-selectable] {
+  user-select: text;
 }
 
+/* --------------------------------------------------------------------------
+   Scrollbars — present but recessive; they should not draw the eye.
+   -------------------------------------------------------------------------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: #282c3a;
-  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 99px;
+  /* Transparent border + background-clip insets the thumb from the track. */
+  border: 3px solid transparent;
+  background-clip: content-box;
 }
-
 ::-webkit-scrollbar-thumb:hover {
-  background: #383e52;
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: content-box;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
 
-/* Matte Glass / Tint effect without neon */
-.matte-surface {
-  background: rgba(19, 21, 26, 0.85);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--border-subtle);
+/* --------------------------------------------------------------------------
+   Surfaces
+   -------------------------------------------------------------------------- */
+.surface {
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
 }
 
-.matte-card {
-  background: #14161c;
-  border: 1px solid #232633;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 0.18s var(--ease),
+    background-color 0.18s var(--ease),
+    box-shadow 0.18s var(--ease),
+    transform 0.18s var(--ease);
+}
+.card-interactive:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-md);
+}
+.card-interactive:active {
+  transform: translateY(0.5px);
 }
 
-.matte-card:hover {
-  border-color: #313647;
-  background: #181b23;
+.panel {
+  background: var(--bg-base);
+}
+.panel-raised {
+  background: var(--surface-1);
 }
 
-/* Code block styling */
-pre, code, .font-mono {
+/* Hairline dividers between panes. */
+.divide-line {
+  border-color: var(--line-faint);
+}
+
+/* --------------------------------------------------------------------------
+   Focus — one consistent ring, never the browser default outline.
+   -------------------------------------------------------------------------- */
+:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg-base),
+    0 0 0 4px rgba(163, 167, 247, 0.55);
+  border-radius: var(--radius-sm);
+}
+
+/* --------------------------------------------------------------------------
+   Composer: the input the whole product hangs off, so it gets real care.
+   -------------------------------------------------------------------------- */
+.composer {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  transition:
+    border-color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease),
+    background-color 0.2s var(--ease);
+}
+.composer:focus-within {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-lg);
+}
+.composer textarea:focus-visible {
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   Buttons
+   -------------------------------------------------------------------------- */
+.btn-primary {
+  background: var(--text-primary);
+  color: #0d0e12;
+  border-radius: var(--radius);
+  font-weight: 500;
+  transition:
+    background-color 0.15s var(--ease),
+    opacity 0.15s var(--ease),
+    transform 0.15s var(--ease);
+}
+.btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+}
+.btn-primary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-primary:disabled {
+  background: var(--surface-4);
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  color: var(--text-secondary);
+  border-radius: var(--radius);
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.btn-ghost:hover {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
+/* Segmented tab control. */
+.tab {
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  transition:
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.tab:hover {
+  color: var(--text-secondary);
+  background: var(--surface-2);
+}
+.tab[data-active="true"] {
+  color: var(--text-primary);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-sm);
+}
+
+/* --------------------------------------------------------------------------
+   Chat bubbles
+   -------------------------------------------------------------------------- */
+.bubble-user {
+  background: var(--surface-3);
+  border: 1px solid var(--line-faint);
+  border-radius: var(--radius-lg);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+/* --------------------------------------------------------------------------
+   Code / output blocks
+   -------------------------------------------------------------------------- */
+.code-block {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-faint);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+pre,
+code,
+.font-mono {
   font-family: var(--font-mono);
 }
 
-/* Subtle fade animations */
+/* Numeric columns should not shift width as values change. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   Motion
+   -------------------------------------------------------------------------- */
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-
 .animate-fade-in {
-  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.22s var(--ease) forwards;
+}
+
+@keyframes pulseSoft {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.animate-pulse-soft {
+  animation: pulseSoft 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ==========================================================================
+   Depth
+
+   Flat UIs come from panels sitting flush with the page, separated by a 1px
+   rule. Depth needs three things together:
+     1. a darker ground the panels sit ON, visible as a gap between them
+     2. a real drop shadow so the panel casts onto that ground
+     3. a 1px inset highlight along the top edge — light catching the lip.
+   The highlight is the detail most implementations skip, and the one that
+   makes a surface read as a physical object rather than a coloured rectangle.
+   ========================================================================== */
+.pane {
+  position: relative;
+  background: linear-gradient(180deg, var(--surface-1) 0%, #0e0f14 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 12px 28px -14px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+
+/* Header strip inside a pane: slightly lifted from the pane body. */
+.pane-header {
+  background: rgba(255, 255, 255, 0.018);
+  border-bottom: 1px solid var(--line-faint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+/* The app ground the panes float on. */
+.app-ground {
+  background:
+    radial-gradient(120% 80% at 50% -10%, rgba(163, 167, 247, 0.045) 0%, transparent 60%),
+    var(--bg-sunken);
+}
+
+/* Raised control: buttons, chips, selects that should feel pressable. */
+.raised {
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.28);
+  transition:
+    background 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    box-shadow 0.16s var(--ease),
+    transform 0.12s var(--ease);
+}
+.raised:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--surface-4) 0%, var(--surface-3) 100%);
+  border-color: var(--line-strong);
+}
+.raised:active:not(:disabled) {
+  transform: translateY(0.5px);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* Recessed well: inputs and code blocks should read as cut INTO the surface. */
+.inset-well {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-faint);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+  border-radius: var(--radius);
+}
+
+/* Composer gets both: recessed field, lifted container. */
+.composer-raised {
+  background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 2px 6px rgba(0, 0, 0, 0.3),
+    0 16px 36px -18px rgba(0, 0, 0, 0.7);
+  transition:
+    border-color 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+.composer-raised:focus-within {
+  border-color: var(--line-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 2px 8px rgba(0, 0, 0, 0.35),
+    0 22px 48px -20px rgba(0, 0, 0, 0.8);
+}
+
+/* Assistant bubble: barely-there lift so it separates from the ground. */
+.bubble-agent {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.028) 0%, rgba(255, 255, 255, 0.012) 100%);
+  border: 1px solid var(--line-faint);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.bubble-user {
+  background: linear-gradient(180deg, var(--surface-4) 0%, var(--surface-3) 100%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  border-bottom-right-radius: var(--radius-sm);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 6px rgba(0, 0, 0, 0.3);
 }

@@ -1,0 +1,714 @@
+"""The single choke point through which Labrynn talks to any model.
+
+Design constraints this file implements, in priority order:
+
+1. NOTHING HERE IS A PREREQUISITE. `complete()` always returns a typed
+   CompletionResult. With no provider configured it returns
+   source="unavailable", ok=False, text=None, data=None. It never returns
+   plausible-looking content, and it never raises at the caller.
+
+2. THE CALLER IS TOLD WHAT ACTUALLY HAPPENED. `source`, `strategy`, `degraded`,
+   `reason`, `usage.measured` and `stripped_constraints` are all on the result.
+   A layer that hides which structured-output strategy ran, or that reports an
+   estimate as a count, is how fabrication gets laundered into a finding.
+
+3. NO PROVIDER NAMES IN BUSINESS LOGIC. Provider differences live in the two
+   adapter tables at the bottom of this section and nowhere else. `provider_extra`
+   is the documented escape hatch: it is merged last into the call kwargs and is
+   explicitly unportable, so callers never have to bypass this layer.
+
+Structured-output tier ladder (the tier that ran is reported as `strategy`):
+    1 native_schema  - provider-native constrained decoding
+    2 forced_tool    - single tool call, tool_choice pinned
+    3 json_mode      - json_object + validate
+    4 prompt_extract - schema in the prompt + tolerant extraction + validate
+    5 (no tier left) - unavailable, degraded=True; the CALLER runs its
+                       deterministic path, because only the caller knows what
+                       the honest non-LLM answer is.
+"""
+from __future__ import annotations
+
+import json as _json
+
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional, Union
+
+from app.engines.llm.budget import (
+    LEDGER,
+    Budget,
+    TokenLedger,
+    TokenUsage,
+    estimate_tokens,
+    usage_from_message,
+)
+from app.engines.llm.capabilities import (
+    ModelCapabilities,
+    capabilities_for,
+    record_supported,
+    record_unsupported,
+)
+from app.engines.llm.schema import (
+    extract_json,
+    null_stripped,
+    to_wire_schema,
+    unwrap_single_key,
+    validate,
+)
+
+logger = logging.getLogger("labrynn.llm.client")
+
+TOOL_NAME = "labrynn_result"
+
+
+# ---------------------------------------------------------------------------
+# Cache-aware prompt assembly
+# ---------------------------------------------------------------------------
+# THE RULE, and why it is a type rather than a convention:
+#   Providers cache a prompt PREFIX. Anything that changes invalidates the cache
+#   from that point on, and you still pay the ~1.25x write premium for the miss.
+#   So: everything stable (identity, instructions, tool/schema text, project
+#   context) goes in `stable`, in a fixed order, and everything that changes per
+#   call goes in `volatile`, last. A single "current time" or run id in the
+#   stable block costs every cache hit for the whole run.
+#   `stable_fingerprint()` exists so a test can assert two requests that differ
+#   only in the user turn serialise to a byte-identical prefix.
+_VOLATILE_MARKERS = re.compile(
+    r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"          # ISO timestamps
+    r"|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}\b"  # uuids
+    r"|\brun[_-]?id\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class PromptPlan:
+    """Append-only prompt: stable prefix first, volatile content last."""
+
+    stable: list[str] = field(default_factory=list)
+    volatile: list[str] = field(default_factory=list)
+
+    def with_stable(self, *blocks: str) -> "PromptPlan":
+        return PromptPlan(stable=[*self.stable, *[b for b in blocks if b]], volatile=list(self.volatile))
+
+    def with_volatile(self, *blocks: str) -> "PromptPlan":
+        return PromptPlan(stable=list(self.stable), volatile=[*self.volatile, *[b for b in blocks if b]])
+
+    def stable_text(self) -> str:
+        return "\n\n".join(self.stable)
+
+    def volatile_text(self) -> str:
+        return "\n\n".join(self.volatile)
+
+    def stable_fingerprint(self) -> str:
+        import hashlib
+
+        return hashlib.sha256(self.stable_text().encode("utf-8")).hexdigest()[:16]
+
+    def full_text(self) -> str:
+        return (self.stable_text() + "\n\n" + self.volatile_text()).strip()
+
+    def warnings(self) -> list[str]:
+        """Flag volatile-looking content sitting in the cacheable prefix."""
+        hits = [b[:80] for b in self.stable if _VOLATILE_MARKERS.search(b)]
+        return [
+            "cache: stable prefix contains volatile-looking content "
+            "(timestamp/uuid/run id); it will miss the prompt cache: " + h
+            for h in hits
+        ]
+
+    def messages(self) -> list[Any]:
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        out: list[Any] = []
+        if self.stable:
+            out.append(SystemMessage(content=self.stable_text()))
+        out.append(HumanMessage(content=self.volatile_text() or self.stable_text()))
+        return out
+
+
+PromptLike = Union[str, PromptPlan]
+
+
+def _as_plan(prompt: PromptLike) -> PromptPlan:
+    return prompt if isinstance(prompt, PromptPlan) else PromptPlan(volatile=[str(prompt)])
+
+
+# ---------------------------------------------------------------------------
+# Result
+# ---------------------------------------------------------------------------
+@dataclass
+class CompletionResult:
+    """What the layer returns. Always. `ok` is the only thing worth branching on.
+
+    source:
+      "model"        - a configured provider produced this
+      "unavailable"  - nothing was produced; caller must run its own path
+    There is deliberately no "mock" source that carries content: the mock model
+    emits self-identifying placeholders, and passing those on as a completion is
+    exactly the fabrication this product cannot ship.
+    """
+
+    ok: bool
+    source: str
+    strategy: str = "none"
+    text: Optional[str] = None
+    data: Optional[Any] = None
+    degraded: bool = False
+    reason: str = ""
+    provider: str = "none"
+    model: Optional[str] = None
+    usage: TokenUsage = field(default_factory=TokenUsage)
+    attempts: int = 0
+    stripped_constraints: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    capabilities: dict[str, Any] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "source": self.source,
+            "strategy": self.strategy,
+            "text": self.text,
+            "data": self.data,
+            "degraded": self.degraded,
+            "reason": self.reason,
+            "provider": self.provider,
+            "model": self.model,
+            "usage": self.usage.as_dict(),
+            "attempts": self.attempts,
+            "stripped_constraints": self.stripped_constraints,
+            "notes": self.notes,
+        }
+
+
+def unavailable(reason: str, **kw: Any) -> CompletionResult:
+    """The honest empty result. No text, no data, no invented anything."""
+    return CompletionResult(ok=False, source="unavailable", degraded=True, reason=reason, **kw)
+
+
+# ---------------------------------------------------------------------------
+# Provider adapters. The ONLY place a provider name appears.
+# ---------------------------------------------------------------------------
+def _openai_native(wire: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": TOOL_NAME, "schema": wire, "strict": True},
+        }
+    }
+
+
+def _anthropic_native(wire: dict[str, Any]) -> dict[str, Any]:
+    # output_config.format, not the superseded output_format; the
+    # structured-outputs beta header is no longer required.
+    return {"output_config": {"format": {"type": "json_schema", "schema": wire}}}
+
+
+_NATIVE_SCHEMA: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "openai": _openai_native,
+    "anthropic": _anthropic_native,
+}
+
+_JSON_MODE: dict[str, dict[str, Any]] = {
+    "openai": {"response_format": {"type": "json_object"}},
+}
+
+# Substrings that mean "the provider refused this FEATURE", as opposed to a
+# transport blip. A feature rejection must demote the capability and step down a
+# tier; retrying it is three billed copies of the same 400.
+_CAPABILITY_ERRORS = (
+    "response_format", "json_schema", "output_config", "output_format",
+    "not supported", "unsupported", "unrecognized", "unexpected keyword",
+    "invalid_request_error", "does not support", "unknown parameter",
+    "tool_choice", "tools are not",
+)
+_REFUSAL_MARKERS = ("refusal", "i cannot", "i can't help")
+
+
+# ---------------------------------------------------------------------------
+# Circuit breaker, per (provider, model)
+# ---------------------------------------------------------------------------
+_BREAKER: dict[tuple[str, Optional[str]], dict[str, float]] = {}
+_BREAKER_THRESHOLD = 3
+_BREAKER_COOLDOWN_SEC = 60.0
+
+
+def breaker_state(provider: str, model: Optional[str]) -> dict[str, float]:
+    return _BREAKER.setdefault((provider, model), {"failures": 0.0, "open_until": 0.0})
+
+
+def reset_breaker() -> None:
+    _BREAKER.clear()
+
+
+def _breaker_is_open(provider: str, model: Optional[str]) -> bool:
+    return breaker_state(provider, model)["open_until"] > time.time()
+
+
+def _breaker_record(provider: str, model: Optional[str], failed: bool) -> None:
+    state = breaker_state(provider, model)
+    if not failed:
+        state["failures"] = 0.0
+        state["open_until"] = 0.0
+        return
+    state["failures"] += 1
+    if state["failures"] >= _BREAKER_THRESHOLD:
+        state["open_until"] = time.time() + _BREAKER_COOLDOWN_SEC
+
+
+# ---------------------------------------------------------------------------
+# The client
+# ---------------------------------------------------------------------------
+class LabrynnLLM:
+    """Provider-agnostic client. One instance per logical scope (a run)."""
+
+    def __init__(
+        self,
+        *,
+        scope: str = "default",
+        model: Optional[str] = None,
+        temperature: float = 0.2,
+        max_transport_retries: int = 1,
+        repair_attempts: int = 1,
+        ledger: Optional[TokenLedger] = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.scope = scope
+        self.model_name = model
+        self.temperature = temperature
+        # Bounded on purpose: an uncapped repair loop is the classic way a token
+        # budget disappears, since every repair is a full billed call.
+        self.max_transport_retries = max(0, max_transport_retries)
+        self.repair_attempts = max(0, repair_attempts)
+        self.ledger = ledger or LEDGER
+        self._sleep = sleep
+
+    # -- resolution ---------------------------------------------------------
+    def _resolve(self) -> tuple[Optional[Any], dict[str, Any]]:
+        """Return (llm, active). llm is None when there is no real provider."""
+        from app.engines.llm_factory import (
+            NoModelAvailableError,
+            describe_active_model,
+            get_llm,
+        )
+
+        try:
+            llm = get_llm(self.model_name, temperature=self.temperature)
+        except NoModelAvailableError as e:
+            return None, {"provider": "none", "model": None, "is_mock": True, "reason": str(e)}
+        active = describe_active_model()
+        if active.get("is_mock"):
+            # The mock emits self-identifying placeholders. Those are useful as a
+            # signal and worthless as content, so they stop here.
+            return None, active
+        return llm, active
+
+    def capabilities(self) -> ModelCapabilities:
+        _, active = self._resolve()
+        return capabilities_for(str(active.get("provider") or "none"), active.get("model"))
+
+    # -- the one public entry point ----------------------------------------
+    def complete(
+        self,
+        prompt: PromptLike,
+        *,
+        schema: Optional[Any] = None,
+        budget: Optional[Budget] = None,
+        provider_extra: Optional[dict[str, Any]] = None,
+    ) -> CompletionResult:
+        """Run one completion. Never raises; always returns a CompletionResult.
+
+        `schema` may be a JSON Schema dict or a pydantic BaseModel subclass.
+        `budget` is checked BEFORE the provider is touched.
+        `provider_extra` is merged last into the call kwargs (unportable).
+        """
+        plan = _as_plan(prompt)
+        notes = plan.warnings()
+
+        full_schema, wire, stripped = _prepare_schema(schema)
+        if full_schema is not None:
+            notes.extend(_ordering_notes(full_schema))
+            if stripped:
+                # Visible, not silent: these are enforced by the local validator.
+                notes.append(
+                    "schema constraints stripped for wire portability and enforced "
+                    "locally: " + ", ".join(stripped[:8])
+                )
+            # The literal schema goes in the STABLE prefix: it improves adherence
+            # on every tier, and keeping it identical means a tier step-down does
+            # not invalidate the prompt cache.
+            plan = plan.with_stable(
+                "Respond with a single JSON object matching this schema exactly. "
+                "No prose, no code fences.\n" + json.dumps(wire, sort_keys=True)
+            )
+
+        estimated_input = estimate_tokens(plan.full_text())
+
+        # 1. Budget refusal happens here, before anything is spent.
+        refusal = self.ledger.refusal_reason(budget, self.scope, estimated_input)
+        if refusal:
+            return unavailable(refusal, notes=notes, stripped_constraints=stripped)
+
+        # 2. Resolve the provider.
+        llm, active = self._resolve()
+        provider = str(active.get("provider") or "none")
+        model = active.get("model")
+        if llm is None:
+            return unavailable(
+                "no LLM provider configured (" + str(active.get("reason") or "mock path") + "); "
+                "caller must use its deterministic path",
+                provider=provider,
+                model=model,
+                notes=notes,
+                stripped_constraints=stripped,
+            )
+
+        caps = capabilities_for(provider, model)
+        caps_dict = caps.as_dict()
+
+        # 3. Open breaker degrades, it does not raise. That is the difference
+        #    between this product and one that just fails.
+        if _breaker_is_open(provider, model):
+            return unavailable(
+                "circuit breaker open for " + provider + "/" + str(model)
+                + " after repeated transport failures",
+                provider=provider,
+                model=model,
+                notes=notes,
+                capabilities=caps_dict,
+                stripped_constraints=stripped,
+            )
+
+        strategies = _strategy_ladder(caps, provider, full_schema is not None)
+        messages = plan.messages()
+        total = TokenUsage(measured=True)
+        attempts = 0
+        last_reason = "no strategy produced a valid result"
+
+        for strategy in strategies:
+            repairs_left = self.repair_attempts if full_schema is not None else 0
+            turn_messages = list(messages)
+            while True:
+                attempts += 1
+                message, error = self._invoke(
+                    llm, turn_messages, strategy, wire, provider, provider_extra, model
+                )
+                if error is not None:
+                    total = total + error.usage
+                    self.ledger.record(self.scope, error.usage)
+                    if error.kind == "capability":
+                        _demote(provider, model, strategy, error.detail)
+                        last_reason = error.detail
+                        break  # step down a tier
+                    # transport
+                    _breaker_record(provider, model, failed=True)
+                    last_reason = error.detail
+                    if _breaker_is_open(provider, model):
+                        return unavailable(
+                            "provider unreachable; circuit breaker opened: " + error.detail,
+                            provider=provider, model=model, usage=total, attempts=attempts,
+                            notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
+                        )
+                    return unavailable(
+                        "provider call failed: " + error.detail,
+                        provider=provider, model=model, usage=total, attempts=attempts,
+                        notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
+                    )
+
+                _breaker_record(provider, model, failed=False)
+                text = _text_of(message)
+                usage = usage_from_message(message, plan.full_text(), text)
+                total = total + usage
+                self.ledger.record(self.scope, usage)
+
+                # A safety refusal is not a schema failure. Repairing it spends
+                # tokens re-asking a question the model already declined.
+                refusal_reason = _refusal_of(message)
+                if refusal_reason:
+                    return unavailable(
+                        "model refused: " + refusal_reason,
+                        provider=provider, model=model, usage=total, attempts=attempts,
+                        strategy=strategy, notes=notes, capabilities=caps_dict,
+                        stripped_constraints=stripped,
+                    )
+
+                if full_schema is None:
+                    # No schema was requested, so this call is no evidence about
+                    # structured-output support. Promoting here credited a
+                    # capability that was never exercised.
+                    return CompletionResult(
+                        ok=True, source="model", strategy="text", text=text,
+                        provider=provider, model=model, usage=total, attempts=attempts,
+                        notes=notes, capabilities=caps_dict,
+                    )
+
+                data, errors, native = _parse_structured(message, text, strategy, full_schema)
+                if not errors:
+                    # Promote ONLY when the model honoured the strategy itself.
+                    # Promoting on a tolerant-extractor rescue recorded
+                    # "supports_response_schema" as OBSERVED for a model that had
+                    # just wrapped its JSON in prose — evidence against the
+                    # capability, persisted as evidence for it, which then
+                    # overrode a real provider rejection.
+                    if native:
+                        _promote(provider, model, strategy)
+                    else:
+                        notes.append(
+                            f"{strategy}: parsed only after local extraction; "
+                            "capability not promoted"
+                        )
+                    return CompletionResult(
+                        ok=True, source="model", strategy=strategy, text=text,
+                        data=null_stripped(data), provider=provider, model=model,
+                        usage=total, attempts=attempts, notes=notes,
+                        stripped_constraints=stripped, capabilities=caps_dict,
+                    )
+
+                last_reason = "; ".join(errors[:5])
+                # Truncation is a hard signal, not something a re-ask fixes.
+                if _hit_output_cap(message):
+                    return unavailable(
+                        "response truncated at the output token limit; "
+                        "result would be incomplete: " + last_reason,
+                        provider=provider, model=model, usage=total, attempts=attempts,
+                        strategy=strategy, notes=notes, capabilities=caps_dict,
+                        stripped_constraints=stripped,
+                    )
+                if repairs_left <= 0:
+                    break
+                repairs_left -= 1
+                # Error-feedback re-ask: the retry is told exactly which
+                # constraint it violated. A blind identical retry pays full price
+                # for the same failure.
+                turn_messages = _with_repair_turn(turn_messages, text, errors)
+
+        return unavailable(
+            "structured output failed on every available strategy (" + ", ".join(strategies)
+            + "): " + last_reason,
+            provider=provider, model=model, usage=total, attempts=attempts,
+            notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
+        )
+
+    # -- one provider call --------------------------------------------------
+    def _invoke(
+        self,
+        llm: Any,
+        messages: list[Any],
+        strategy: str,
+        wire: Optional[dict[str, Any]],
+        provider: str,
+        provider_extra: Optional[dict[str, Any]],
+        model: Optional[str],
+    ) -> tuple[Optional[Any], Optional["_CallError"]]:
+        try:
+            bound = _bind(llm, strategy, wire, provider, provider_extra)
+        except Exception as e:  # binding a kwarg the SDK rejects is a capability signal
+            return None, _CallError("capability", _describe(e), TokenUsage())
+
+        attempt = 0
+        while True:
+            try:
+                return bound.invoke(messages), None
+            except Exception as e:
+                detail = _describe(e)
+                if _is_capability_error(detail):
+                    return None, _CallError("capability", detail, TokenUsage())
+                if attempt >= self.max_transport_retries:
+                    return None, _CallError("transport", detail, TokenUsage())
+                attempt += 1
+                # Jittered-enough backoff; the retry budget is max_transport_retries.
+                self._sleep(0.5 * attempt)
+
+
+@dataclass
+class _CallError:
+    kind: str  # "capability" | "transport"
+    detail: str
+    usage: TokenUsage
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+def _prepare_schema(schema: Any) -> tuple[Optional[dict], Optional[dict], list[str]]:
+    if schema is None:
+        return None, None, []
+    if isinstance(schema, dict):
+        full = schema
+    elif hasattr(schema, "model_json_schema"):  # pydantic BaseModel subclass
+        full = schema.model_json_schema()
+    else:
+        raise TypeError("schema must be a JSON Schema dict or a pydantic model class")
+    wire, stripped = to_wire_schema(full)
+    return full, wire, stripped
+
+
+def _ordering_notes(full_schema: dict) -> list[str]:
+    """JSON is generated in order: an answer-first schema removes the model's
+    room to reason before committing. This is the real cause behind the widely
+    cited 'structured output hurts reasoning' claim."""
+    props = list((full_schema.get("properties") or {}).keys())
+    if not props:
+        return []
+    first = props[0].lower()
+    if any(w in first for w in ("reason", "evidence", "analysis", "rationale", "thought")):
+        return []
+    return [
+        "schema field order: '" + props[0] + "' is generated first; put a "
+        "reasoning/evidence field before the answer field for better quality"
+    ]
+
+
+def _strategy_ladder(caps: ModelCapabilities, provider: str, has_schema: bool) -> list[str]:
+    if not has_schema:
+        return ["text"]
+    ladder: list[str] = []
+    if provider in _NATIVE_SCHEMA and caps.can_try("supports_response_schema"):
+        ladder.append("native_schema")
+    if caps.can_try("supports_tools"):
+        ladder.append("forced_tool")
+    if provider in _JSON_MODE and caps.can_try("supports_json_mode"):
+        ladder.append("json_mode")
+    ladder.append("prompt_extract")  # always available: it is just text
+    return ladder
+
+
+def _bind(
+    llm: Any,
+    strategy: str,
+    wire: Optional[dict[str, Any]],
+    provider: str,
+    provider_extra: Optional[dict[str, Any]],
+) -> Any:
+    kwargs: dict[str, Any] = {}
+    if strategy == "native_schema" and wire is not None:
+        kwargs.update(_NATIVE_SCHEMA[provider](wire))
+    elif strategy == "json_mode":
+        kwargs.update(_JSON_MODE[provider])
+    elif strategy == "forced_tool" and wire is not None:
+        tool = {
+            "type": "function",
+            "function": {
+                "name": TOOL_NAME,
+                "description": "Return the result. Call this exactly once.",
+                "parameters": wire,
+            },
+        }
+        bound = llm.bind_tools([tool], tool_choice=TOOL_NAME)
+        return bound.bind(**provider_extra) if provider_extra else bound
+    if provider_extra:
+        kwargs.update(provider_extra)  # escape hatch, merged last
+    return llm.bind(**kwargs) if kwargs else llm
+
+
+def _text_of(message: Any) -> str:
+    content = getattr(message, "content", message)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):  # provider content-part lists
+        parts = [p.get("text", "") if isinstance(p, dict) else str(p) for p in content]
+        return "".join(parts)
+    return str(content)
+
+
+def _refusal_of(message: Any) -> Optional[str]:
+    meta = getattr(message, "response_metadata", None) or {}
+    extra = getattr(message, "additional_kwargs", None) or {}
+    for source in (meta, extra):
+        refusal = source.get("refusal")
+        if refusal:
+            return str(refusal)
+        if str(source.get("stop_reason") or "").lower() == "refusal":
+            return "stop_reason=refusal"
+    return None
+
+
+def _hit_output_cap(message: Any) -> bool:
+    meta = getattr(message, "response_metadata", None) or {}
+    stop = str(meta.get("stop_reason") or meta.get("finish_reason") or "").lower()
+    return stop in ("max_tokens", "length")
+
+
+def _parse_structured(
+    message: Any, text: str, strategy: str, full_schema: dict
+) -> tuple[Any, list[str], bool]:
+    """Returns (data, errors, native).
+
+    ``native`` is True only when the provider delivered the structure through the
+    mechanism the strategy asked for — a tool call for forced_tool, or text that
+    is already valid JSON for the schema/json_mode tiers. It is False when the
+    tolerant extractor had to rescue JSON out of prose or code fences, because
+    that is evidence the model did NOT honour the constraint.
+    """
+    data: Any = None
+    native = False
+    if strategy == "forced_tool":
+        calls = getattr(message, "tool_calls", None) or []
+        if calls:
+            data = calls[0].get("args") if isinstance(calls[0], dict) else getattr(calls[0], "args", None)
+            native = data is not None
+    if data is None:
+        stripped = (text or "").strip()
+        try:
+            data = _json.loads(stripped)
+            # Whole response parsed as-is: the model emitted clean JSON.
+            native = True
+        except Exception:
+            data = extract_json(text)  # deterministic repair: free, but NOT native
+            native = False
+    if data is None:
+        return None, ["response contained no parseable JSON"], False
+    data = unwrap_single_key(data, full_schema)
+    return data, validate(data, full_schema), native
+
+
+def _with_repair_turn(messages: list[Any], text: str, errors: list[str]) -> list[Any]:
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    return [
+        *messages,
+        AIMessage(content=text),
+        HumanMessage(
+            content=(
+                "That response failed validation:\n- "
+                + "\n- ".join(errors[:8])
+                + "\nReturn corrected JSON only. Do not invent values to satisfy a "
+                "field you cannot determine; use null instead."
+            )
+        ),
+    ]
+
+
+def _describe(e: Exception) -> str:
+    return type(e).__name__ + ": " + str(e)
+
+
+def _is_capability_error(detail: str) -> bool:
+    lowered = detail.lower()
+    return any(marker in lowered for marker in _CAPABILITY_ERRORS)
+
+
+_STRATEGY_FEATURE = {
+    "native_schema": "supports_response_schema",
+    "forced_tool": "supports_tools",
+    "json_mode": "supports_json_mode",
+}
+
+
+def _demote(provider: str, model: Optional[str], strategy: str, detail: str) -> None:
+    feature = _STRATEGY_FEATURE.get(strategy)
+    if feature:
+        record_unsupported(provider, model, feature, detail)
+
+
+def _promote(provider: str, model: Optional[str], strategy: str) -> None:
+    feature = _STRATEGY_FEATURE.get(strategy)
+    if feature:
+        record_supported(provider, model, feature)

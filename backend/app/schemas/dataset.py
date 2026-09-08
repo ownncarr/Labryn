@@ -28,10 +28,13 @@ class DatasetProfile(BaseModel):
 
 class InformationSource(BaseModel):
     name: str
-    source_type: str  # "SEC_EDGAR" | "FRED_CENTRAL_BANK" | "MARKET_DATA" | "CLINICAL_DATABASE" | "RESEARCH_INDEX"
-    authority_score: float = 0.95
+    source_type: str  # "LOCAL_FILE" | "SEC_EDGAR" | "MARKET_DATA" | "CLINICAL_DATABASE" | ...
+    # No default: a score is only meaningful if something actually scored the
+    # source. A default silently stamps unverified provenance as high-authority.
+    authority_score: float | None = None
     records_extracted: int = 0
     citation_url: str | None = None
+    read_error: str | None = None
 
 
 class EntityResolutionRecord(BaseModel):
@@ -39,6 +42,7 @@ class EntityResolutionRecord(BaseModel):
     canonical_entity: str
     ticker: str | None = None
     matched_sources: list[str] = Field(default_factory=list)
+    join_key: str | None = None
 
 
 class DatasetRequirements(BaseModel):
@@ -49,6 +53,9 @@ class DatasetRequirements(BaseModel):
     required_features: list[str] = Field(default_factory=list)
     derived_metrics: list[str] = Field(default_factory=list)
     validation_criteria: list[str] = Field(default_factory=list)
+    # How this spec was produced, so a heuristic guess is never mistaken for
+    # model-derived domain understanding.
+    derivation_method: str = "unspecified"
 
 
 class DatasetLineageReport(BaseModel):
@@ -59,9 +66,11 @@ class DatasetLineageReport(BaseModel):
     sources: list[InformationSource] = Field(default_factory=list)
     entity_resolutions: list[EntityResolutionRecord] = Field(default_factory=list)
     transformations: list[str] = Field(default_factory=list)
-    verified_field_pct: float = 98.2
-    conflicting_observations_resolved: int = 0
-    look_ahead_leakage_detected: bool = False
+    # Measured validation outcomes. Replaces verified_field_pct /
+    # conflicting_observations_resolved / look_ahead_leakage_detected, which
+    # defaulted to flattering constants nobody computed.
+    validations: list[str] = Field(default_factory=list)
+    requirements: DatasetRequirements | None = None
     markdown_documentation: str = ""
 
 

@@ -47,7 +47,6 @@ export default function NewProjectPage() {
   const [pythonVersion, setPythonVersion] = useState('Python 3.11+ (Local Virtualenv)');
 
   // Governance & Advanced
-  const [autonomyLevel, setAutonomyLevel] = useState('Supervised');
   const [maxHypothesisDepth, setMaxHypothesisDepth] = useState('5');
   const [failureStrategy, setFailureStrategy] = useState('Auto-debug with error traces');
   const [retentionPolicy, setRetentionPolicy] = useState('Save clean pipeline & winning artifacts');
@@ -413,22 +412,6 @@ export default function NewProjectPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div className="space-y-1.5 p-3 bg-[#151821] border border-[#252834] rounded">
-                  <div className="font-medium text-slate-300">Autonomy Protocol</div>
-                  <p className="text-[10px] text-slate-500">
-                    Defines whether the agent requires approval before running models or heavy scripts.
-                  </p>
-                  <select
-                    value={autonomyLevel}
-                    onChange={(e) => setAutonomyLevel(e.target.value)}
-                    className="w-full bg-[#191c26] border border-[#2b2f3e] rounded p-2 text-slate-200 outline-hidden mt-1"
-                  >
-                    <option>Supervised (Approve significant model trainings)</option>
-                    <option>Autonomous (Full autonomous exploration within budget)</option>
-                    <option>Step-by-Step (Require approval for every hypothesis)</option>
-                  </select>
-                </div>
-
                 <div className="space-y-1.5 p-3 bg-[#151821] border border-[#252834] rounded">
                   <div className="font-medium text-slate-300">Max Hypothesis Tree Depth</div>
                   <p className="text-[10px] text-slate-500">

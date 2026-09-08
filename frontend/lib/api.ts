@@ -321,3 +321,71 @@ export async function fetchResearchSynthesisAPI(projectId: string): Promise<any>
 }
 
 
+
+/**
+ * Permanently deletes a workspace and everything persisted under it.
+ */
+export async function deleteProjectAPI(projectId: string): Promise<void> {
+  const res = await fetch(`http://localhost:8000/api/projects/${projectId}`, {
+    method: 'DELETE',
+  });
+  // 404 means it was never persisted server-side (local-only workspace) — that
+  // is not an error for the caller, who just wants it gone.
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Failed to delete workspace: ${await res.text()}`);
+  }
+}
+
+/** Chat transcript persistence. */
+export interface ChatMessage {
+  id: string;
+  projectId: string;
+  role: 'user' | 'agent' | 'system';
+  content: string;
+  stepId: string | null;
+  createdAt: string;
+}
+
+export async function listProjectsAPI(): Promise<any[]> {
+  const res = await fetch('http://localhost:8000/api/projects', {
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) throw new Error('Failed to list workspaces');
+  return res.json();
+}
+
+export async function listMessagesAPI(projectId: string): Promise<ChatMessage[]> {
+  const res = await fetch(`http://localhost:8000/api/projects/${projectId}/messages`);
+  if (!res.ok) return [];
+  return res.json();
+}
+
+export async function appendMessageAPI(
+  projectId: string,
+  role: ChatMessage['role'],
+  content: string,
+  stepId?: string
+): Promise<ChatMessage | null> {
+  try {
+    const res = await fetch(`http://localhost:8000/api/projects/${projectId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role, content, stepId: stepId ?? null }),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    // A failed transcript write must not block the investigation itself.
+    return null;
+  }
+}
+
+/** Creates a workspace server-side so it is persisted and deletable. */
+export async function createProjectAPI(name: string, objective = ''): Promise<any> {
+  const res = await fetch('http://localhost:8000/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, description: '', objective }),
+  });
+  if (!res.ok) throw new Error(`Failed to create workspace: ${await res.text()}`);
+  return res.json();
+}

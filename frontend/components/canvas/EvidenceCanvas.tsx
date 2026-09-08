@@ -592,7 +592,7 @@ if __name__ == "__main__":
                           {m.actualTimeSec > 0 ? `${m.actualTimeSec}s` : '—'}
                         </td>
                         <td className="p-2.5 font-bold text-slate-100">
-                          {m.metricScore > 0 ? m.metricScore.toFixed(3) : '—'}
+                          {typeof m.metricScore === 'number' ? m.metricScore.toFixed(3) : '—'}
                         </td>
                       </tr>
                     );

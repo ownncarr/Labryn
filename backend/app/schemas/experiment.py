@@ -29,7 +29,11 @@ class FactCheckAudit(BaseModel):
         "POTENTIAL_FALSE_NEGATIVE",
         "HALLUCINATION_DETECTED",
     ] = "VERIFIED_EMPIRICAL_FACT"
-    isTruthCertified: bool = True
+    # Default False: certification must be EARNED by the fact checker. A default
+    # of True meant any object constructed without an explicit verdict — an
+    # older persisted row, a partial write, a test fixture — arrived pre-trusted,
+    # and downstream code read it as evidence of verification.
+    isTruthCertified: bool = False
     hallucinationScore: float = 0.0
     noveltyScore: float = 0.0
     evidenceSummary: str
@@ -68,7 +72,10 @@ class ModelExperiment(BaseModel):
     estimatedTimeSec: int
     actualTimeSec: int
     metricName: str
-    metricScore: float
+    # None when no score was computed (candidate never ran, or was rejected
+    # before fitting). A float-only field forced a 0.0 placeholder that the
+    # UI could not distinguish from a genuinely terrible model.
+    metricScore: float | None = None
     isFeasible: bool
     rejectionReason: str | None = None
     status: Literal["BEST_FEASIBLE", "FEASIBLE", "EXCEEDED_RAM", "TIMEOUT"]

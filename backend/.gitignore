@@ -1,0 +1,11 @@
+# Runtime workspace: user data, generated artifacts and the SQLite store.
+# These are per-install state, not source. Committed fabricated CSVs and
+# lineage reports used to ship here and surfaced in the UI as real sources.
+workspace/
+!workspace/.gitkeep
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env

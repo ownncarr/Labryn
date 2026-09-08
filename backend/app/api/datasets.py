@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.config import settings
 from app.engines.data_engine import DataEngine
-from app.engines.dataset_synthesis_engine import DatasetSynthesisEngine
+from app.engines.dataset_synthesis_engine import DatasetSourcingError, DatasetSynthesisEngine
 from app.schemas.dataset import (
     DatasetProfile,
     DatasetSynthesisResponse,
@@ -39,16 +39,29 @@ async def upload_dataset(
 
 @router.post("/synthesize", response_model=DatasetSynthesisResponse)
 async def synthesize_dataset_endpoint(req: SynthesizeDatasetRequest):
-    """Autonomously synthesizes a dataset from world sources and returns the profile and lineage."""
+    """Builds an ML-ready dataset from the project's real source files.
+
+    This does not generate observations. If the project has no ingestible
+    sources the request fails with 422 and returns the derived requirements
+    spec so the caller knows what to supply.
+    """
     try:
-        res = DatasetSynthesisEngine.synthesize_dataset(
+        return DatasetSynthesisEngine.synthesize_dataset(
             objective=req.objective,
             project_id=req.projectId,
             custom_requirements=req.requirements,
         )
-        return res
+    except DatasetSourcingError as e:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "no_source_data",
+                "message": str(e),
+                "requirements": e.requirements.model_dump() if e.requirements else None,
+            },
+        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Dataset synthesis failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Dataset build failed: {str(e)}")
 
 
 @router.get("/{projectId}/lineage")

@@ -151,7 +151,7 @@ export interface ModelExperiment {
   estimatedTimeSec: number;
   actualTimeSec: number;
   metricName: string;
-  metricScore: number;
+  metricScore: number | null;
   isFeasible: boolean;
   rejectionReason?: string;
   status: 'BEST_FEASIBLE' | 'FEASIBLE' | 'EXCEEDED_RAM' | 'TIMEOUT';

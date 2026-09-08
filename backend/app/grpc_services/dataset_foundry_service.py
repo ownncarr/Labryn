@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import grpc
 
-from app.engines.dataset_synthesis_engine import DatasetSynthesisEngine
+from app.engines.dataset_synthesis_engine import DatasetSourcingError, DatasetSynthesisEngine
 from app.grpc_gen.labrynn.common.v1 import common_pb2
 from app.grpc_gen.labrynn.dataset_foundry.v1 import dataset_foundry_pb2, dataset_foundry_pb2_grpc
 
@@ -36,45 +36,52 @@ class DatasetFoundryGrpcService(dataset_foundry_pb2_grpc.DatasetFoundryServiceSe
         context,
     ) -> dataset_foundry_pb2.SynthesizeDatasetResponse:
         loop = asyncio.get_running_loop()
-        sample_size = request.sample_size if request.sample_size > 0 else 100
+        project_id = request.project_id or "default-project"
 
-        result = await loop.run_in_executor(
-            None,
-            lambda: DatasetSynthesisEngine.synthesize_dataset(
-                objective=request.research_objective,
-                project_id=request.project_id or "default-project",
-                sample_size=sample_size,
-            ),
-        )
+        try:
+            result = await loop.run_in_executor(
+                None,
+                lambda: DatasetSynthesisEngine.synthesize_dataset(
+                    objective=request.research_objective,
+                    project_id=project_id,
+                ),
+            )
+        except DatasetSourcingError as e:
+            # The foundry builds from real sources only. Surface that as a
+            # precondition failure rather than fabricating a response.
+            await context.abort(grpc.StatusCode.FAILED_PRECONDITION, str(e))
+            return dataset_foundry_pb2.SynthesizeDatasetResponse()
 
         sources_proto = [
             dataset_foundry_pb2.InformationSourceProto(
                 name=s.name,
-                url=s.url,
+                url=s.citation_url or "",
                 source_type=s.source_type,
-                authority_level=s.authority_level,
-                citation_format=s.citation_format,
-                entities_harvested=s.entities_harvested,
+                # authority_score is None unless something actually scored the
+                # source; emit 0.0 rather than inventing a level.
+                authority_level=float(s.authority_score or 0.0),
+                citation_format="",
+                entities_harvested=int(s.records_extracted),
             )
             for s in result.lineage.sources
         ]
 
         entities_proto = [
             dataset_foundry_pb2.EntityResolutionProto(
-                raw_identifier=e.raw_identifier,
-                canonical_name=e.canonical_name,
-                ticker=e.ticker,
-                exchange=e.exchange,
-                sector=e.sector,
-                confidence=e.confidence,
+                raw_identifier=e.raw_entity,
+                canonical_name=e.canonical_entity,
+                ticker=e.ticker or "",
+                exchange="",
+                sector="",
+                confidence=0.0,
             )
-            for e in result.lineage.entities_resolved
+            for e in result.lineage.entity_resolutions
         ]
 
         col_names = [c.name for c in result.profile.columns]
 
         return dataset_foundry_pb2.SynthesizeDatasetResponse(
-            dataset_id=f"ds-{result.profile.filename.split('.')[0]}",
+            dataset_id=f"ds-{result.profile.fileName.split('.')[0]}",
             file_path=result.csvFilePath,
             row_count=result.profile.rowCount,
             column_count=result.profile.columnCount,
@@ -84,10 +91,16 @@ class DatasetFoundryGrpcService(dataset_foundry_pb2_grpc.DatasetFoundryServiceSe
             lineage_report_path=result.lineageFilePath,
             provenance=common_pb2.ProvenanceMetadata(
                 source_engine="DataFoundryEngine",
-                session_id=request.project_id or "default-project",
-                created_at=result.lineage.generated_at,
-                source_urls=[s.url for s in result.lineage.sources],
-                tags={"domain": result.lineage.domain, "verified_pct": str(result.lineage.verified_field_pct)},
+                session_id=project_id,
+                created_at=result.lineage.created_at,
+                source_urls=[s.citation_url for s in result.lineage.sources if s.citation_url],
+                tags={
+                    "requirements_derivation": (
+                        result.lineage.requirements.derivation_method
+                        if result.lineage.requirements else "unspecified"
+                    ),
+                    "validations_run": str(len(result.lineage.validations)),
+                },
             ),
         )
 
@@ -99,16 +112,22 @@ class DatasetFoundryGrpcService(dataset_foundry_pb2_grpc.DatasetFoundryServiceSe
         """Streams dataset records in batches of JSON rows over HTTP/2."""
         batch_size = request.batch_size if request.batch_size > 0 else 50
         
-        # Look for the dataset file
+        # Look for the dataset file across the workspace (project data dirs
+        # included), matching the requested id only. Falling back to "any recent
+        # CSV" would stream a DIFFERENT dataset under the requested id, which is
+        # worse than returning nothing.
         from app.config import settings
-        csv_candidates = list((settings.WORKSPACE_ROOT / "datasets").glob(f"*{request.dataset_id}*.csv"))
-        if not csv_candidates:
-            # Fallback to any recent CSV in datasets directory
-            csv_candidates = list((settings.WORKSPACE_ROOT / "datasets").glob("*.csv"))
+
+        csv_candidates = sorted(
+            settings.WORKSPACE_ROOT.rglob(f"*{request.dataset_id}*.csv")
+        ) if request.dataset_id else []
 
         if not csv_candidates:
             context.set_code(grpc.StatusCode.NOT_FOUND)
-            context.set_details(f"Dataset {request.dataset_id} not found in workspace.")
+            context.set_details(
+                f"Dataset '{request.dataset_id}' not found in workspace. "
+                "No substitute dataset will be streamed."
+            )
             return
 
         csv_file = csv_candidates[0]

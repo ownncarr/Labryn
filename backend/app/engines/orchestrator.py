@@ -1,4 +1,7 @@
 import datetime
+import logging
+import sqlite3
+import time
 import uuid
 from typing import Any, Callable, Optional
 from langgraph.graph import StateGraph, START, END
@@ -19,12 +22,53 @@ from app.schemas.research_program import ResearchSynthesis, ResearchProgramState
 from app.schemas.workflow import InvestigationStep
 
 
+logger = logging.getLogger("labrynn.orchestrator")
+
+# Runaway guard only. Termination is decided by whether any ranked
+# hypothesis is still untested, not by this number.
+MAX_LOOP_ITERATIONS = 8
+
+
+def _process_ram_mb() -> float:
+    """Current RSS of this process, in MB. Real measurement, not a constant."""
+    try:
+        import psutil, os
+        return round(psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024), 2)
+    except Exception:
+        return 0.0
+
+
 class LabrynnOrchestrator:
     """LangGraph Cyclic Orchestration Engine for Labrynn Research Workflows."""
 
     def __init__(self):
-        self.checkpointer = MemorySaver()
+        # Persist graph checkpoints to SQLite so a run survives a restart and
+        # can be resumed/inspected. MemorySaver lost every checkpoint with the
+        # process, which made long investigations unrecoverable.
+        self.checkpointer = self._build_checkpointer()
         self.app = self._build_graph()
+
+    @staticmethod
+    def _build_checkpointer():
+        try:
+            from langgraph.checkpoint.sqlite import SqliteSaver
+
+            from app.config import settings
+
+            settings.WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+            db = settings.WORKSPACE_ROOT / "checkpoints.db"
+            # check_same_thread=False: LangGraph invokes nodes from the
+            # threadpool FastAPI runs sync work on.
+            conn = sqlite3.connect(str(db), check_same_thread=False)
+            logger.info("LangGraph checkpointer: sqlite at %s", db)
+            return SqliteSaver(conn)
+        except Exception as e:
+            logger.warning(
+                "SqliteSaver unavailable (%s); falling back to in-memory checkpoints. "
+                "Runs will not survive a restart.",
+                e,
+            )
+            return MemorySaver()
 
     def _build_graph(self):
         workflow = StateGraph(LabrynnState)
@@ -46,11 +90,15 @@ class LabrynnOrchestrator:
         workflow.add_edge("observe_evaluate", "next_actions")
 
         # Conditional looping edge based on autonomy mode and completion
+        # Loop back to hypothesize, not plan_action: plan_action reuses
+        # active_hypothesis, so returning there re-tested the same hypothesis
+        # every iteration and produced duplicate findings. hypothesize
+        # re-selects the highest-ranked hypothesis still marked untested.
         workflow.add_conditional_edges(
             "next_actions",
             self._should_continue_loop,
             {
-                "continue": "plan_action",
+                "continue": "hypothesize",
                 "end": END,
             },
         )
@@ -58,11 +106,26 @@ class LabrynnOrchestrator:
         return workflow.compile(checkpointer=self.checkpointer)
 
     def _should_continue_loop(self, state: LabrynnState) -> str:
+        """Stop when the evidence is exhausted, not when a counter runs out.
+
+        This previously keyed off an 'autonomy_mode' string and a max_iterations
+        constant (1 or 2), so the loop halted after a fixed number of steps
+        regardless of whether anything was left to test. The real terminating
+        condition is that every ranked hypothesis has been tested — with a hard
+        cap only as a runaway guard.
+        """
         if state.get("is_complete", False):
             return "end"
-        if state.get("autonomy_mode") == "autonomous" and state.get("iteration_count", 0) < state.get("max_iterations", 3):
-            return "continue"
-        return "end"
+
+        iterations = state.get("iteration_count", 0)
+        if iterations >= MAX_LOOP_ITERATIONS:
+            return "end"
+
+        untested = [
+            h for h in state.get("hypotheses", [])
+            if h.get("status") == "untested"
+        ]
+        return "continue" if untested else "end"
 
     # -------------------------------------------------------------------------
     # Graph Nodes
@@ -73,6 +136,7 @@ class LabrynnOrchestrator:
         project_id = state.get("project_id", f"proj-{uuid.uuid4().hex[:8]}")
         artifact_engine = ArtifactEngine(project_id)
 
+        started = time.perf_counter()
         dataset_profile = state.get("dataset_profile")
         dataset_path = state.get("dataset_file_path")
 
@@ -80,19 +144,29 @@ class LabrynnOrchestrator:
         if dataset_path and not dataset_profile:
             dataset_profile = DataEngine.profile_file(dataset_path).model_dump()
 
-        now_iso = datetime.datetime.now().strftime("%H:%M:%S")
+        if dataset_profile:
+            target = dataset_profile.get("targetCandidate")
+            description = (
+                f"Ingested {dataset_profile.get('fileName', 'dataset')}: "
+                f"{dataset_profile.get('rowCount', 0):,} rows across "
+                f"{dataset_profile.get('columnCount', 0)} columns. "
+                + (
+                    f"Candidate target identified as '{target}'."
+                    if target else
+                    "No target column could be identified; association tests require one."
+                )
+            )
+        else:
+            description = "No dataset attached to this investigation."
+
         step_1 = InvestigationStep(
             id=f"step-{uuid.uuid4().hex[:6]}",
-            timestamp=now_iso,
+            timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
             type="PROFILE",
-            title="Dataset Inspection & Profiling",
-            description=(
-                f"Ingested {dataset_profile.get('fileName', 'dataset')}: "
-                f"{dataset_profile.get('rowCount', 0):,} rows across {dataset_profile.get('columnCount', 0)} features. "
-                f"Candidate target variable identified as '{dataset_profile.get('targetCandidate', 'churn')}'."
-            ) if dataset_profile else "Dataset ingestion initialized.",
-            durationSec=0.12,
-            peakRamMb=42.5,
+            title="Dataset profiling",
+            description=description,
+            durationSec=round(time.perf_counter() - started, 3),
+            peakRamMb=_process_ram_mb(),
         ).model_dump()
 
         return {
@@ -110,25 +184,42 @@ class LabrynnOrchestrator:
         dataset_profile = state.get("dataset_profile", {})
         objective = state.get("objective", "")
 
-        hypotheses = InvestigationEngine.generate_initial_hypotheses(objective, dataset_profile)
+        started = time.perf_counter()
+        hypotheses = InvestigationEngine.generate_initial_hypotheses(
+            objective,
+            dataset_profile,
+            dataset_path=state.get("dataset_file_path"),
+        )
         for h in hypotheses:
             retriever.index_hypothesis(h, state["project_id"])
 
-        active = hypotheses[0] if hypotheses else None
+        # Pick the highest-ranked hypothesis that has not been tested yet, so a
+        # second iteration advances instead of re-running the identical test.
+        tested_ids = {h.get("id") for h in state.get("hypotheses", []) if h.get("status") != "untested"}
+        prior = {h.get("id"): h for h in state.get("hypotheses", [])}
+        for h in hypotheses:
+            if h["id"] in prior:
+                h.update({k: v for k, v in prior[h["id"]].items() if k in ("status", "evidence", "tested_in_step_id")})
+
+        untested = [h for h in hypotheses if h.get("status") == "untested" and h["id"] not in tested_ids]
+        active = untested[0] if untested else (hypotheses[0] if hypotheses else None)
+
         active_audit = None
         if active:
             active_audit = FactCheckerEngine.check_hypothesis(active, dataset_profile)
             active["factCheck"] = active_audit.model_dump()
 
-        now_iso = datetime.datetime.now().strftime("%H:%M:%S")
         step_2 = InvestigationStep(
             id=f"step-{uuid.uuid4().hex[:6]}",
-            timestamp=now_iso,
+            timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
             type="HYPOTHESIS",
-            title=f"Hypothesis Formulation: {active.get('target_feature', 'Cohort Drift') if active else 'Initial'}",
-            description=active.get("statement") if active else "Formulated initial empirical hypothesis.",
-            durationSec=0.08,
-            peakRamMb=44.1,
+            title=(
+                f"Hypothesis: {active.get('target_feature')}" if active and active.get("target_feature")
+                else "Hypothesis formation"
+            ),
+            description=active.get("statement") if active else "No hypothesis could be formed.",
+            durationSec=round(time.perf_counter() - started, 3),
+            peakRamMb=_process_ram_mb(),
             factCheck=active_audit,
         ).model_dump()
 
@@ -136,7 +227,11 @@ class LabrynnOrchestrator:
             "hypotheses": hypotheses,
             "active_hypothesis": active,
             "steps": state.get("steps", []) + [step_2],
-            "status_message": f"Generated {len(hypotheses)} hypotheses. Active: {active.get('statement')[:40]}...",
+            "status_message": (
+                f"Ranked {len(hypotheses)} hypotheses by measured effect size."
+                if active and active.get("status") != "not_formed"
+                else "No data-driven hypothesis could be formed from this dataset."
+            ),
         }
 
     def _plan_action_node(self, state: LabrynnState) -> dict[str, Any]:
@@ -146,22 +241,29 @@ class LabrynnOrchestrator:
         target = dataset_profile.get("targetCandidate", "churn")
         dataset_path = state.get("dataset_file_path", "")
 
+        started = time.perf_counter()
         code = InvestigationEngine.create_sandbox_code_for_hypothesis(
             active or {},
             dataset_path,
             target_col=target,
         )
 
-        now_iso = datetime.datetime.now().strftime("%H:%M:%S")
         step_3 = InvestigationStep(
             id=f"step-{uuid.uuid4().hex[:6]}",
-            timestamp=now_iso,
+            timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
             type="EXECUTION",
-            title=f"Targeted Action: {active.get('target_feature', 'Model Evaluation') if active else 'Script'}",
-            description=f"Executing Python sandbox script under RAM ceiling to test hypothesis correlation.",
+            title=(
+                f"Test: {active.get('target_feature')} vs {target}" if active and active.get("target_feature")
+                else "Analysis script"
+            ),
+            description=(
+                f"Generated a statistical test script for '{active.get('target_feature')}' "
+                f"against target '{target}'. It runs in the sandbox and emits a structured result block."
+                if active else "No hypothesis to test."
+            ),
             codeSnippet=code,
-            durationSec=0.25,
-            peakRamMb=58.4,
+            durationSec=round(time.perf_counter() - started, 3),
+            peakRamMb=_process_ram_mb(),
         ).model_dump()
 
         return {
@@ -184,20 +286,25 @@ class LabrynnOrchestrator:
             max_ram_mb=constraints.get("maxRamMb", 1024),
         )
 
+        # Keep stdout intact. Truncating here would cut the structured result
+        # block off the end and make every finding "inconclusive".
         observation_text = (
             f"Exit Code: {'SUCCESS' if res.success else 'FAILED'}\n"
             f"Peak RAM: {res.peak_ram_mb:.1f} MB | Duration: {res.duration_sec:.2f}s\n"
-            f"Output:\n{res.stdout[:1000]}"
+            f"Output:\n{res.stdout}"
+            + (f"\nStderr:\n{res.stderr}" if not res.success and res.stderr else "")
         )
 
-        now_iso = datetime.datetime.now().strftime("%H:%M:%S")
         step_4 = InvestigationStep(
             id=f"step-{uuid.uuid4().hex[:6]}",
-            timestamp=now_iso,
+            timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
             type="OBSERVATION",
-            title="Sandbox Telemetry & Observation",
-            description=f"Isolated subprocess completed in {res.duration_sec:.2f}s using {res.peak_ram_mb:.1f} MB peak RAM.",
-            stdout=res.stdout,
+            title="Sandbox execution",
+            description=(
+                f"Subprocess {'completed' if res.success else 'FAILED'} in {res.duration_sec:.2f}s "
+                f"using {res.peak_ram_mb:.1f} MB peak RAM."
+            ),
+            stdout=res.stdout if res.success else f"{res.stdout}\n{res.stderr}",
             peakRamMb=res.peak_ram_mb,
             durationSec=res.duration_sec,
         ).model_dump()
@@ -205,11 +312,16 @@ class LabrynnOrchestrator:
         return {
             "last_observation": observation_text,
             "steps": state.get("steps", []) + [step_4],
-            "status_message": f"Sandbox executed (Peak RAM: {res.peak_ram_mb:.1f} MB)",
+            "status_message": (
+                f"Sandbox executed in {res.duration_sec:.2f}s (peak {res.peak_ram_mb:.1f} MB)"
+                if res.success else
+                f"Sandbox execution failed: {(res.error_message or '')[:120]}"
+            ),
         }
 
     def _observe_evaluate_node(self, state: LabrynnState) -> dict[str, Any]:
         """Node 5: Synthesize observation into a formal Finding and update research state."""
+        node_started = time.perf_counter()
         active = state.get("active_hypothesis", {})
         stdout = state.get("last_observation", "")
 
@@ -229,23 +341,53 @@ class LabrynnOrchestrator:
 
         retriever.index_finding(finding, state["project_id"])
 
-        now_iso = datetime.datetime.now().strftime("%H:%M:%S")
+        # Record the verdict on the hypothesis itself, so the next iteration
+        # picks a different one and "what I ruled out" reflects real tests.
+        result = InvestigationEngine.parse_result_block(stdout) or {}
+        p_value = result.get("p_value")
+        supported = isinstance(p_value, (int, float)) and p_value < 0.05
+        step_id = state["steps"][-1]["id"]
+
+        hypotheses = [dict(h) for h in state.get("hypotheses", [])]
+        for h in hypotheses:
+            if active and h.get("id") == active.get("id"):
+                h["status"] = (
+                    "supported" if supported
+                    else ("refuted" if result.get("status") == "ok" else "inconclusive")
+                )
+                h["tested_in_step_id"] = step_id
+                h["evidence"] = {
+                    "test": result.get("test"),
+                    "p_value": p_value,
+                    "n": result.get("n"),
+                    "summary": (
+                        f"{result.get('test')}: "
+                        + (f"r={result.get('r'):.4f}" if result.get("r") is not None
+                           else f"F={result.get('f_stat'):.4f}" if result.get("f_stat") is not None else "n/a")
+                        + (f", p={p_value:.3e}" if isinstance(p_value, (int, float)) else "")
+                    ),
+                }
+
         step_5 = InvestigationStep(
             id=f"step-{uuid.uuid4().hex[:6]}",
-            timestamp=now_iso,
+            timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
             type="FINDING",
-            title=f"Evidence Grounded: {finding.get('title')[:45]}...",
+            title=str(finding.get("title", ""))[:80],
             description=finding.get("description", ""),
             chart=finding.get("chart"),
-            durationSec=0.1,
-            peakRamMb=46.0,
+            durationSec=round(time.perf_counter() - node_started, 3),
+            peakRamMb=_process_ram_mb(),
             factCheck=fact_audit,
         ).model_dump()
 
         return {
+            "hypotheses": hypotheses,
             "findings": state.get("findings", []) + [finding],
             "steps": state.get("steps", []) + [step_5],
-            "status_message": f"Synthesized evidence finding ({fact_audit.status}) and updated state",
+            "status_message": (
+                f"Hypothesis {'supported' if supported else 'not supported'} "
+                f"({fact_audit.status})"
+            ),
         }
 
     def _next_actions_node(self, state: LabrynnState) -> dict[str, Any]:
@@ -323,7 +465,18 @@ class LabrynnOrchestrator:
         )
 
         curr_iter = state.get("iteration_count", 0) + 1
-        is_complete = curr_iter >= state.get("max_iterations", 1)
+        remaining = [h for h in state.get("hypotheses", []) if h.get("status") == "untested"]
+        is_complete = not remaining or curr_iter >= MAX_LOOP_ITERATIONS
+
+        if not remaining:
+            status = f"Tested every ranked hypothesis ({curr_iter} iteration(s))."
+        elif curr_iter >= MAX_LOOP_ITERATIONS:
+            status = (
+                f"Reached the {MAX_LOOP_ITERATIONS}-iteration safety cap with "
+                f"{len(remaining)} hypothesis(es) still untested."
+            )
+        else:
+            status = f"Iteration {curr_iter} complete. {len(remaining)} hypothesis(es) left to test."
 
         return {
             "next_actions": next_actions,
@@ -335,7 +488,7 @@ class LabrynnOrchestrator:
             "research_program_state": program_state.model_dump(),
             "iteration_count": curr_iter,
             "is_complete": is_complete,
-            "status_message": "Research iteration completed. Ready for next direction.",
+            "status_message": status,
         }
 
 

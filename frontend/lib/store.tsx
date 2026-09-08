@@ -10,7 +10,6 @@ import {
   Project,
   SocraticFraming,
 } from '@/types/labryn';
-import { generateDynamicInvestigation } from '@/lib/analysisEngine';
 
 interface LabrynnContextType {
   projects: Project[];
@@ -23,6 +22,8 @@ interface LabrynnContextType {
   toggleStreamMaximize: () => void;
   toggleCanvasMaximize: () => void;
   createProject: (name: string, description: string) => string;
+  createProjectAsync: (name: string, objective?: string) => Promise<string>;
+  deleteProject: (id: string) => Promise<void>;
   selectProject: (id: string) => void;
   updateDataset: (dataset: DatasetProfile) => void;
   updateObjective: (objective: string) => void;
@@ -48,10 +49,13 @@ export type LabrynContextType = LabrynnContextType;
 
 const DEFAULT_PROJECT_ID = 'proj-initial';
 
+// A blank workspace. This used to ship a fictional "Customer Churn Analysis"
+// project with a pre-written objective, which made every new install look like
+// it already had work in it.
 const initialDefaultProject: Project = {
   id: DEFAULT_PROJECT_ID,
-  name: 'Customer Churn Analysis',
-  description: 'Autonomous cohort variance and baseline churn classifier',
+  name: 'Untitled workspace',
+  description: '',
   createdAt: new Date().toISOString(),
   autonomyMode: 'autonomous',
   constraints: {
@@ -60,7 +64,7 @@ const initialDefaultProject: Project = {
     hardware: 'CPU Only',
   },
   dataset: null,
-  objective: 'Investigate the primary drivers of churn and evaluate feasible baseline models under 1GB RAM.',
+  objective: '',
   status: 'idle',
   steps: [],
   findings: [],
@@ -72,8 +76,8 @@ const LabrynnContext = createContext<LabrynnContextType | null>(null);
 export const LabrynContext = LabrynnContext;
 
 export function LabrynnProvider({ children }: { children: React.ReactNode }) {
-  const [projects, setProjects] = useState<Project[]>([initialDefaultProject]);
-  const [activeProjectId, setActiveProjectId] = useState<string>(DEFAULT_PROJECT_ID);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [activeCanvasTab, setActiveCanvasTab] = useState<'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief'>('data');
   const [isStreamMaximized, setIsStreamMaximized] = useState(false);
   const [isCanvasMaximized, setIsCanvasMaximized] = useState(false);
@@ -82,6 +86,55 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [isSocraticModalOpen, setIsSocraticModalOpen] = useState(false);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0] || null;
+
+  // Load persisted workspaces from the backend once on mount. Without this the
+  // SQLite store was write-only from the UI's point of view: projects survived
+  // restarts on disk but never reappeared in the switcher.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { listProjectsAPI } = await import('@/lib/api');
+        const rows = await listProjectsAPI();
+        if (cancelled || rows.length === 0) return;
+        setProjects((local) => {
+          const byId = new Map<string, Project>();
+          for (const r of rows) {
+            byId.set(r.id, {
+              ...initialDefaultProject,
+              ...r,
+              nextActionOptions: [],
+              models: [],
+            } as Project);
+          }
+          // Keep any local-only workspace the user is mid-way through.
+          for (const l of local) {
+            if (!byId.has(l.id) && (l.steps.length > 0 || l.objective)) byId.set(l.id, l);
+          }
+          return Array.from(byId.values());
+        });
+        setActiveProjectId((cur) => (rows.some((r: Project) => r.id === cur) ? cur : rows[0].id));
+      } catch {
+        // Backend offline: keep the local workspace rather than blanking the UI.
+      } finally {
+        if (!cancelled) setHydrated(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** Create a workspace that exists in SQLite, not just in React state. */
+  const createProjectAsync = async (name: string, objective = ''): Promise<string> => {
+    const { createProjectAPI } = await import('@/lib/api');
+    const row = await createProjectAPI(name, objective);
+    const proj: Project = { ...initialDefaultProject, ...row, id: row.id } as Project;
+    setProjects((prev) => [proj, ...prev.filter((p) => p.id !== row.id)]);
+    setActiveProjectId(row.id);
+    return row.id;
+  };
 
   const createProject = (name: string, description: string): string => {
     const newId = `proj-${Date.now().toString(36)}`;
@@ -108,6 +161,22 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     setProjects((prev) => [newProj, ...prev]);
     setActiveProjectId(newId);
     return newId;
+  };
+
+  const deleteProject = async (id: string): Promise<void> => {
+    // Remove server-side first; if that fails we keep the workspace rather than
+    // hiding a project that still exists in the database.
+    const { deleteProjectAPI } = await import('@/lib/api');
+    await deleteProjectAPI(id);
+
+    setProjects((prev) => {
+      const remaining = prev.filter((p) => p.id !== id);
+      if (id === activeProjectId) {
+        // Empty string is a valid state: no workspace open.
+        setActiveProjectId(remaining[0]?.id ?? '');
+      }
+      return remaining;
+    });
   };
 
   const selectProject = (id: string) => {
@@ -225,33 +294,37 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         return;
       }
     } catch (e) {
-      console.warn('Backend connection attempt failed, falling back to client harness:', e);
+      console.error('Failed to start investigation:', e);
     }
 
-    // Graceful offline fallback
-    setTimeout(() => {
-      const generated = generateDynamicInvestigation(
-        activeProject.dataset!,
-        activeProject.objective || 'Identify high variance drivers and evaluate feasible model alternatives.',
-        activeProject.constraints
-      );
-
-      setProjects((prev) =>
-        prev.map((p) =>
-          p.id === activeProjectId
-            ? {
-                ...p,
-                status: 'ready',
-                steps: generated.steps,
-                findings: generated.findings,
-                nextActionOptions: generated.nextActions,
-                models: generated.models,
-              }
-            : p
-        )
-      );
-      setActiveCanvasTab('brief');
-    }, 600);
+    // No backend, no investigation. Labrynn previously fabricated a complete
+    // run in the browser here — invented steps, stdout, findings and model
+    // scores — and rendered it through the same components as real results,
+    // so a dead backend looked like a successful analysis. Surface the failure.
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === activeProjectId
+          ? {
+              ...p,
+              status: 'idle',
+              steps: [
+                {
+                  id: `step-${Date.now()}`,
+                  timestamp: new Date().toTimeString().split(' ')[0],
+                  type: 'OBSERVATION',
+                  title: 'Backend unreachable',
+                  description:
+                    'Could not reach the Labrynn backend at http://localhost:8000, so no analysis was run. ' +
+                    'Start it with: cd backend && ./run.sh (or uvicorn app.main:app --port 8000).',
+                } as InvestigationStep,
+              ],
+              findings: [],
+              nextActionOptions: [],
+              models: [],
+            }
+          : p
+      )
+    );
   };
 
   const executeNextAction = (actionId: string) => {
@@ -259,61 +332,88 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     const action = activeProject.nextActionOptions.find((a) => a.id === actionId);
     if (!action) return;
 
-    // Asynchronously dispatch to backend if available
-    import('@/lib/api').then(({ dispatchWorkflowAction }) => {
-      dispatchWorkflowAction(activeProjectId, actionId).catch(() => {});
-    });
-
+    // Dispatch and report what actually happened. This previously fired the
+    // request fire-and-forget with an empty catch, then unconditionally
+    // appended a fabricated success step ("Exit code: 0") whether or not the
+    // backend ever ran anything.
     const timeStr = new Date().toTimeString().split(' ')[0];
-    const newStep: InvestigationStep = {
-      id: `step-${Date.now()}`,
-      timestamp: timeStr,
-      type: 'EXECUTION',
-      title: `Executing: ${action.title}`,
-      description: action.rationale,
-      codeSnippet: `# Running targeted step: ${action.title}\nimport pandas as pd\nprint("[Sandbox]: Task complete under constraint ${action.estimatedRamMb} MB")`,
-      stdout: `[Harness Worker]: Step successfully executed. Recorded 1 observation. Exit code: 0.`,
-      peakRamMb: action.estimatedRamMb,
-      durationSec: Math.round(action.estimatedTimeSec / 5),
-    };
+    const pendingId = `step-${Date.now()}`;
 
     setProjects((prev) =>
       prev.map((p) =>
         p.id === activeProjectId
           ? {
               ...p,
-              steps: [...p.steps, newStep],
+              status: 'analyzing',
+              steps: [
+                ...p.steps,
+                {
+                  id: pendingId,
+                  timestamp: timeStr,
+                  type: 'EXECUTION',
+                  title: `Dispatching: ${action.title}`,
+                  description: action.rationale,
+                } as InvestigationStep,
+              ],
               nextActionOptions: p.nextActionOptions.filter((a) => a.id !== actionId),
             }
           : p
       )
     );
+
+    import('@/lib/api')
+      .then(({ dispatchWorkflowAction }) => dispatchWorkflowAction(activeProjectId, actionId))
+      .then(() => {
+        // Results arrive over the existing SSE stream; leave the step as the
+        // record of the dispatch rather than claiming an outcome here.
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === activeProjectId
+              ? {
+                  ...p,
+                  steps: p.steps.map((s) =>
+                    s.id === pendingId
+                      ? { ...s, title: `Queued: ${action.title}`, description: `${action.rationale} — accepted by the harness; results will stream in.` }
+                      : s
+                  ),
+                }
+              : p
+          )
+        );
+      })
+      .catch((err) => {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === activeProjectId
+              ? {
+                  ...p,
+                  status: 'ready',
+                  steps: p.steps.map((s) =>
+                    s.id === pendingId
+                      ? {
+                          ...s,
+                          title: `Failed: ${action.title}`,
+                          description: `The harness rejected or could not receive this action: ${String(err?.message || err)}`,
+                        }
+                      : s
+                  ),
+                  // Put the option back so the user can retry.
+                  nextActionOptions: [...p.nextActionOptions, action],
+                }
+              : p
+          )
+        );
+      });
   };
 
   const submitCustomPrompt = (prompt: string) => {
     if (!activeProject || !prompt.trim()) return;
 
-    const timeStr = new Date().toTimeString().split(' ')[0];
-    const newStep: InvestigationStep = {
-      id: `step-${Date.now()}`,
-      timestamp: timeStr,
-      type: 'HYPOTHESIS',
-      title: `User Directed: ${prompt}`,
-      description: `Dispatched hypothesis based on user intervention. Formulating tests against available columns.`,
-      peakRamMb: 190,
-      durationSec: 1.2,
-    };
-
-    setProjects((prev) =>
-      prev.map((p) =>
-        p.id === activeProjectId
-          ? {
-              ...p,
-              steps: [...p.steps, newStep],
-            }
-          : p
-      )
-    );
+    // Actually run the user's direction. This previously appended a step with
+    // invented telemetry (peakRamMb: 190, durationSec: 1.2) for work that was
+    // never dispatched anywhere.
+    updateObjective(prompt.trim());
+    void startInvestigation();
   };
 
   const resetActiveProjectDataset = () => {
@@ -513,6 +613,8 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         toggleStreamMaximize,
         toggleCanvasMaximize,
         createProject,
+        createProjectAsync,
+        deleteProject,
         selectProject,
         updateDataset,
         updateObjective,
