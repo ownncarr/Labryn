@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 
 import Sparkline, { type SparkPoint } from '@/components/workspace/Sparkline';
-import { pipelineFailure, pipelineResults } from '@/lib/api';
+import { pipelineFailure, pipelineResults, stepFacts, type StepFact } from '@/lib/api';
 import type {
   Listing,
   PipelineRun,
@@ -117,20 +117,6 @@ function splitLabel(label: string): [string, string] {
   return m ? [m[1], m[2]] : [label, ''];
 }
 
-/** The operation, as the saved step actually names it: the capability, the
- *  arguments it was saved with, and which argument the dataset binds to.
- *  `bindings` is the only meaningful field on a step whose `args` are `{}`. */
-function operationLine(step: SavedPipeline['steps'][number]): string {
-  const args = Object.entries(step.args || {}).map(
-    ([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`
-  );
-  const binds = step.bindings?.length ? ` — binds ${step.bindings.join(', ')}` : '';
-  const line = `${step.capability || 'step'}(${args.join(', ')})${binds}`;
-  // scrubPaths, because `args` is free-form and has already put a host path on
-  // this screen once.
-  const clean = scrubPaths(line);
-  return clean.length > 180 ? `${clean.slice(0, 179)}…` : clean;
-}
 
 /** One preflight line: what was checked, and whether it is satisfied.
  *  `handled: true` is the reference's `!` — a condition that is not a failure
@@ -484,11 +470,34 @@ export default function PipelinesPage() {
                                 {scrubPaths(rest)}
                               </p>
                             )}
-                            <div className="inset-well mt-2 max-w-full overflow-x-auto px-2 py-1">
-                              <code className="t-mono whitespace-pre text-[var(--text-muted)]">
-                                {operationLine(st)}
-                              </code>
-                            </div>
+                            {/* Chips, not a code block. `.tag` is already the
+                                product's vocabulary for machine state, and it
+                                is mono for that reason — so the facts about a
+                                step read as facts without a `<code>` element
+                                or an `.inset-well` framing them as source. */}
+                            {(() => {
+                              const facts = stepFacts(st);
+                              if (facts.length === 0) return null;
+                              return (
+                                <div className="mt-2 flex flex-wrap gap-1">
+                                  {st.capability && (
+                                    <span className="tag">
+                                      <span className="text-[var(--text-faint)]">runs</span>{' '}
+                                      {st.capability}
+                                    </span>
+                                  )}
+                                  {facts.map((f: StepFact, j: number) => (
+                                    <span
+                                      key={j}
+                                      className={f.withheld ? 'tag tag-withheld' : 'tag'}
+                                    >
+                                      <span className="text-[var(--text-faint)]">{f.label}</span>{' '}
+                                      {f.value}
+                                    </span>
+                                  ))}
+                                </div>
+                              );
+                            })()}
                           </div>
                         </li>
                       );

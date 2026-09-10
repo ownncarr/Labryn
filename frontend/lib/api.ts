@@ -1,4 +1,4 @@
-import { cleanDeep, cleanStep } from '@/lib/redact';
+import { cleanDeep, cleanStep, isStatement, scrubPaths } from '@/lib/redact';
 import type {
   DatasetLineageReport,
   DatasetProfile,
@@ -1185,6 +1185,75 @@ export function pipelineFailure(
   return bad
     ? { error: bad.error!, errorClass: bad.errorClass, remediation: bad.remediation, label: bad.label }
     : null;
+}
+
+/** What a step will do, as FACTS rather than as a call.
+ *
+ *  This replaced `operationLine` in `app/pipelines/page.tsx`, which built
+ *  `dataset_profile(file_path=${DATASET}) — binds DATASET` and typeset it in a
+ *  `<code>` block on every step of every pipeline. Nothing on the wire is
+ *  shaped that way: the backend sends `capability`, `args`, `label` and
+ *  `bindings` as separate fields, and the parentheses, the `k=v` joining and
+ *  the bare `${DATASET}` were all synthesised in the page. It walked past
+ *  three redaction layers, each missing it for a different reason —
+ *  `scrubPaths` only rewrites filesystem paths, `cleanOutput` only strips
+ *  tracebacks and the result sentinel, and `isStatement`, the product's own
+ *  "does this read as code" test, WOULD have flagged it on two separate rules
+ *  and was never called on it.
+ *
+ *  Same fields, no syntax. `${DATASET}` becomes what it means — the file you
+ *  pick at run time — because a placeholder is an implementation detail of the
+ *  binder, not a thing to show someone.
+ *
+ *  It lives here rather than in the page because `lib/pipeline.check.ts`
+ *  already runs against this module, and a derivation nobody can test is how
+ *  the last one drifted.
+ */
+export type StepFact = { label: string; value: string; withheld?: boolean };
+
+/** `max_signals` -> `max signals`. Argument names stay the registry's own, so
+ *  they cannot drift from a second vocabulary maintained here. */
+export function humanKey(key: string): string {
+  return key.replace(/_/g, ' ');
+}
+
+export function argValue(v: unknown): string {
+  if (typeof v === 'string') {
+    // The binder's token, said in words.
+    if (v.includes('${DATASET}')) return 'the file you pick';
+    const clean = scrubPaths(v);
+    return clean.length > 60 ? `${clean.slice(0, 59)}…` : clean;
+  }
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  // A list of transform ops or a settings object is a COUNT, not a dump. The
+  // old line ran these through `JSON.stringify`, which is how a nested arg
+  // arrived on screen as source.
+  if (Array.isArray(v)) return v.length === 1 ? '1 operation' : `${v.length} operations`;
+  if (v && typeof v === 'object') {
+    const n = Object.keys(v as object).length;
+    return n === 1 ? '1 setting' : `${n} settings`;
+  }
+  return '—';
+}
+
+export function stepFacts(step: SavedPipeline['steps'][number]): StepFact[] {
+  const facts: StepFact[] = [];
+  for (const [k, v] of Object.entries(step.args || {})) {
+    const value = argValue(v);
+    // The backstop the old line never had. `args` is free-form and reaches the
+    // screen from the harness, so a value that reads as a statement is
+    // withheld rather than printed — a false positive costs one chip, a false
+    // negative is generated source on the pipeline screen.
+    facts.push(
+      isStatement(value)
+        ? { label: humanKey(k), value: 'withheld', withheld: true }
+        : { label: humanKey(k), value }
+    );
+  }
+  if (step.bindings?.length && !facts.some((f) => f.value === 'the file you pick')) {
+    facts.push({ label: 'runs on', value: 'the file you pick' });
+  }
+  return facts;
 }
 
 /**

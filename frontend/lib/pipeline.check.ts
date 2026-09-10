@@ -87,3 +87,78 @@ assert.equal(pipelineFailure({ runId: 'r', pipelineId: 'p', status: 'failed' }),
 assert.deepEqual(pipelineResults({ runId: 'r', pipelineId: 'p', status: 'running' }), []);
 
 console.log('pipeline.check.ts OK');
+
+// ---------------------------------------------------------------------------
+// stepFacts — what a step will do, WITHOUT showing a call
+// ---------------------------------------------------------------------------
+// `/pipelines` used to build `dataset_profile(file_path=${DATASET}) — binds
+// DATASET` in the page and typeset it as `<code>` on every step of every
+// pipeline. The payloads below are the real shapes: the first live pipeline
+// has `args: {}` with `bindings: ["DATASET"]`, so the only fact about that
+// step was the undeclared field.
+const { stepFacts, argValue, humanKey } = await import('./api.ts');
+
+const facts = (step: unknown) => stepFacts(step as never).map((f) => `${f.label} ${f.value}`);
+
+// The shape that produced the leak: nothing but a binding.
+assert.deepEqual(facts({ capability: 'dataset_profile', args: {}, bindings: ['DATASET'] }), [
+  'runs on the file you pick',
+]);
+
+// A bound arg says what it MEANS, and does not also add a second line for the
+// same fact.
+assert.deepEqual(
+  facts({ capability: 'dataset_profile', args: { file_path: '${DATASET}' }, bindings: ['DATASET'] }),
+  ['file path the file you pick']
+);
+
+// Real args, no syntax anywhere.
+assert.deepEqual(
+  facts({ capability: 'investigation_rank_signals', args: { target: 'returned', max_signals: 8 } }),
+  ['target returned', 'max signals 8']
+);
+
+// A nested arg is a count. `JSON.stringify` on this is how a transform op
+// arrived on screen as source.
+assert.deepEqual(
+  facts({ capability: 'data_transform', args: { ops: [{ op: 'drop' }, { op: 'cast' }] } }),
+  ['ops 2 operations']
+);
+assert.deepEqual(facts({ capability: 'data_transform', args: { ops: [{ op: 'drop' }] } }), [
+  'ops 1 operation',
+]);
+
+// The backstop. `args` is free-form and comes from the harness.
+{
+  const withheld = stepFacts({
+    capability: 'sandbox_execute_python',
+    args: { code: 'df = read_csv(path)' },
+  } as never);
+  assert.equal(withheld[0].value, 'withheld', 'a statement-shaped arg was printed');
+  assert.equal(withheld[0].withheld, true);
+}
+
+// Nothing derived may itself read as code — the property the old line failed.
+{
+  const { isStatement } = await import('./redact.ts');
+  const shapes = [
+    { capability: 'dataset_profile', args: {}, bindings: ['DATASET'] },
+    { capability: 'model_train', args: { dataset_path: '${DATASET}', target: 'churned' } },
+    { capability: 'data_transform', args: { ops: [{ op: 'drop', column: 'id' }] } },
+    { capability: 'model_score', args: { artifact_path: 'models/run-1-champion.joblib' } },
+  ];
+  for (const s of shapes) {
+    for (const f of stepFacts(s as never)) {
+      assert.ok(
+        !isStatement(`${f.label} ${f.value}`),
+        `a derived fact reads as code: ${f.label} ${f.value}`
+      );
+    }
+  }
+}
+
+// A host path in a free-form arg is still scrubbed to its basename.
+assert.equal(argValue('C:/Users/Admin/Desktop/Onkar/Labryn/backend/workspace/p1/sales.csv'), 'sales.csv');
+assert.equal(humanKey('max_ram_mb'), 'max ram mb');
+
+console.log('pipeline.check.ts OK');
