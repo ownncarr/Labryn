@@ -15,8 +15,14 @@ from app.engines.llm.budget import estimate_tokens
 
 
 @pytest.fixture()
-def project(monkeypatch, tmp_path):
-    monkeypatch.setenv("LABRYNN_DB", str(tmp_path / "t.db"))
+def project(monkeypatch, temp_workspace):
+    # `LABRYNN_DB` is read by NOTHING: `store.db_path()` derives the path from
+    # `settings.WORKSPACE_ROOT`, so this fixture had no isolation at all and every
+    # run of this file wrote into the REAL database. Measured: 1,090 of the 1,523
+    # junk project rows in the shipped database came from this file and
+    # test_program_claim_key.py, which made `GET /api/projects` a 1.5MB response
+    # and starved the welcome page's shelves until they reported a timeout.
+    # `temp_workspace` patches WORKSPACE_ROOT, which is what db_path() actually reads.
     monkeypatch.setattr(store, "_INITIALISED", False)
     store.init_db()
     pid = f"proj-mem-honesty-{uuid.uuid4().hex[:8]}"
