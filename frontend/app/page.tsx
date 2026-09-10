@@ -182,11 +182,18 @@ export default function WelcomePage() {
 
   const canSubmit = prompt.trim().length > 0 && !busy;
 
+  /** Grow to fit the question, and let CSS decide when to stop.
+   *
+   * The ceiling used to live here as a clamp AND in the textarea's `max-h-[…]`
+   * class — one cap, written twice, in two languages, free to disagree. The
+   * inline height is now only ever "as tall as the text", `max-height` clamps
+   * it, and the textarea's own `overflow: auto` scrolls past that.
+   */
   const autoGrow = () => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+    el.style.height = `${el.scrollHeight}px`;
   };
 
   const attach = (f: File | undefined | null) => {
@@ -395,15 +402,18 @@ export default function WelcomePage() {
               under them — and the rail's panes still each end where their own
               content ends. */}
           <div className="flex min-w-0 flex-col justify-center lg:col-span-2 lg:self-stretch">
-            {/* Centred, then lifted a fifth of the column's height. Dead
-                centre is not where the eye rests: it reads as low, because
-                the heading above the field is short and everything below the
-                status line is empty. `top` is a percentage of this column's
-                height, so the lift tracks the rail beside it at any window
-                size instead of being a pixel number that only looks right on
-                one screen. `relative` keeps it a visual offset — the column
-                still centres the same box, so nothing below it moves. */}
-            <div className="relative top-[-20%]">
+            {/* The origin. `justify-center` on the column and `mx-auto` here
+                put this block on both centre lines of the hero row — and the
+                hero row IS the blank space, because it is `flex-1` inside a
+                `min-h-full` shell, i.e. the screen minus the shelves. No
+                offset: a percentage nudge lands somewhere different on every
+                window height anyway.
+
+                `max-w` is on the WRAPPER, not the field, so the heading, the
+                composer and the status line all narrow together and keep the
+                one spine they centre on. It is the single knob for how wide
+                the ask is. */}
+            <div className="mx-auto w-full max-w-[44rem]">
             {/* Heading. Display tracking is tight (-0.03em) because letters read
                 too far apart as they grow. CENTRED over the composer, not on
                 the shell's left edge: the explanatory paragraph that used to
@@ -438,7 +448,7 @@ export default function WelcomePage() {
                   the composer's own edge with the arrow floating past the end of
                   it. The row runs the full width and the button hovers over the
                   padding the field already reserves. */}
-              <div className="flex items-start gap-2 py-2 pl-3">
+              <div className="flex items-start gap-2 py-1.5 pl-2.5">
                 {file && (
                   <button
                     onClick={() => setFile(null)}
@@ -458,11 +468,11 @@ export default function WelcomePage() {
                     autoGrow();
                   }}
                   onKeyDown={onKeyDown}
-                  rows={2}
+                  rows={1}
                   placeholder={
                     dragActive ? 'Drop the file to attach it…' : 'Ask a question about your data…'
                   }
-                  className="composer-field t-base block max-h-[260px] min-w-0 flex-1 resize-none bg-transparent text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                  className="composer-field t-md block max-h-[16rem] min-w-0 flex-1 resize-none bg-transparent text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
                 />
               </div>
 

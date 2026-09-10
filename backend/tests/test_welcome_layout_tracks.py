@@ -21,6 +21,27 @@ import pytest
 
 PAGE = Path(__file__).resolve().parents[2] / "frontend" / "app" / "page.tsx"
 
+COMMENT_STARTS = ("//", "/*", "*", "{/*", "*/")
+
+
+def code_lines(src: str) -> list[str]:
+    """Source with comment lines dropped.
+
+    Every line-scanning guard in this file needs this, because three of them
+    have now false-positived on the very comment explaining the defect they
+    catch. A guard that fires on its own documentation teaches the next reader
+    to delete the documentation.
+    """
+    out = []
+    for line in src.splitlines():
+        s = line.strip()
+        if s.startswith(COMMENT_STARTS):
+            continue
+        out.append(line)
+    return out
+
+
+
 TRACKS = "grid-cols-1 items-start gap-4 lg:grid-cols-3"
 SHELF_TRACKS = "grid-cols-1 gap-4 lg:grid-cols-3"
 
@@ -47,7 +68,7 @@ def test_no_grid_declares_a_ratio_instead_of_tracks(src):
     be checked against a track count, so the two halves drifted silently."""
     offenders = [
         line.strip()
-        for line in src.splitlines()
+        for line in code_lines(src)
         if "lg:grid-cols-[" in line
     ]
     assert not offenders, (
@@ -112,7 +133,7 @@ def test_nothing_in_a_composer_hand_pads_around_its_button(path):
     src = path.read_text(encoding="utf-8")
     offenders = [
         line.strip()
-        for line in src.splitlines()
+        for line in code_lines(src)
         if "className=" in line
         and re.search(r"[\s\"'`]pr-\d", line)
     ]
@@ -129,7 +150,7 @@ def test_the_button_is_not_hand_placed(path):
     padding that was computed to clear it."""
     src = path.read_text(encoding="utf-8")
     assert "composer-send" in src
-    for line in src.splitlines():
+    for line in code_lines(src):
         if "composer-send" not in line:
             continue
         for tok in ("absolute", "h-8", "w-8", "rounded-full"):
@@ -174,4 +195,51 @@ def test_the_hero_row_is_derived_from_the_screen_not_a_number(src):
     assert "grid shrink-0" in src, (
         "the shelf row can now be squeezed by the hero row above it, so on a "
         "short window the shelves lose the height their scroll depends on"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The auto-grow ceiling
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("path", COMPOSERS, ids=lambda p: p.name)
+def test_the_grow_ceiling_is_css_only(path):
+    """A textarea that grows with its content has ONE maximum height, and it
+    was written twice: `Math.min(el.scrollHeight, 260)` in the handler and
+    `max-h-[260px]` on the element. Two languages, free to disagree — and they
+    did. The workspace composer clamped at 160 against a `max-h-40` that is
+    10rem, which under this root font size is ~122px, so the number in the
+    handler described nothing at all; the welcome composer's pair broke the
+    moment the class changed.
+
+    `max-height` already clamps an inline height, and a textarea's own
+    `overflow: auto` scrolls past it, so the handler has no business knowing
+    the ceiling.
+    """
+    src = path.read_text(encoding="utf-8")
+    offenders = [
+        line.strip()
+        for line in code_lines(src)
+        if "scrollHeight" in line and "Math.min" in line
+    ]
+    assert not offenders, (
+        f"{path.name} clamps the grown height in JS as well as in CSS: "
+        f"{offenders}. Let `max-h-*` be the only ceiling."
+    )
+    assert "el.scrollHeight}px" in src, (
+        f"{path.name} no longer sizes the field to its content"
+    )
+
+
+def test_the_composer_has_no_white_focus_ring():
+    """A 1px white spread immediately outside a light border reads as one thick
+    pale outline, not as focus. The BORDER colour change stays — under
+    `prefers-reduced-motion` the focus lift is disabled, and it is then the
+    only indicator a keyboard user gets."""
+    css = (PAGE.parent / "globals.css").read_text(encoding="utf-8")
+    block = css[css.index(".composer-raised:focus-within {"):]
+    block = block[: block.index("}")]
+    assert "rgba(255, 255, 255" not in block, f"white ring is back: {block}"
+    assert "border-color: var(--line-strong)" in block, (
+        "the focus border was removed too — with the lift disabled under "
+        "reduced motion, focusing the composer would now show nothing"
     )

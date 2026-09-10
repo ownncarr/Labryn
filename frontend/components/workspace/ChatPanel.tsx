@@ -511,9 +511,12 @@ export const ChatPanel: React.FC = () => {
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
+              // The cap is `max-h-40` on this element and nowhere else. It was
+              // also `160` here, which is not even what `max-h-40` resolves to
+              // under this root font size — two answers, one of them dead.
               const el = e.currentTarget;
               el.style.height = 'auto';
-              el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+              el.style.height = `${el.scrollHeight}px`;
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
