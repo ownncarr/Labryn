@@ -205,6 +205,7 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "screen_leakage",
                 "transform_data", "train_model",
                 "fetch_source", "open_page", "read_document",
+                "design_pipeline",
                 "summarise", "finish",
             ],
             "description": "The tool to invoke, or 'finish' when the objective is answered.",
@@ -218,6 +219,65 @@ ACTION_SCHEMA: dict[str, Any] = {
         "regex": {
             "type": "string",
             "description": "Regular expression for search_files (searches file CONTENTS).",
+        },
+        "action": {
+            "type": "string",
+            "description": (
+                "design_pipeline action: show | add_node | connect | relate | "
+                "record_verdict | remove_node | set_objective | promote | credentials."
+            ),
+        },
+        "kind": {
+            "type": "string",
+            "description": (
+                "Node kind for design_pipeline add_node: source (bring data in) | "
+                "shape | measure | relate | model | compute | signal."
+            ),
+        },
+        "title": {"type": "string", "description": "Human title for a pipeline node."},
+        "capability": {
+            "type": "string",
+            "description": "What the node runs, e.g. external_api_fetch, data_transform.",
+        },
+        "node_id": {"type": "string", "description": "Stable id of a pipeline node."},
+        "source": {"type": "string", "description": "Node id an edge comes FROM."},
+        "claim": {
+            "type": "string",
+            "description": "The user's words for a relationship: drives | tracks | unknown.",
+        },
+        # Read by the design_pipeline dispatch, so they must be DECLARED: a
+        # provider validating against this schema drops or rejects an
+        # undeclared key, which would make record_verdict and set_objective
+        # silently no-op with the model believing they worked.
+        "verdict": {
+            "type": "string",
+            "description": (
+                "Measured verdict for design_pipeline record_verdict: predicts | "
+                "reflects | bidirectional | contemporaneous | direction_unresolved | "
+                "no_relationship | assumption_violated | supported | refuted | "
+                "inconclusive. Only ever what a test RETURNED."
+            ),
+        },
+        "objective": {
+            "type": "string",
+            "description": "The question a pipeline answers, for set_objective.",
+        },
+        "first": {
+            "type": "boolean",
+            "description": "True when this is the FIRST node of the pipeline.",
+        },
+        "needs": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Node ids whose output this node consumes.",
+        },
+        "credentials": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "NAMES of credentials this node needs. Never a key itself — the value "
+                "is stored once in the workspace and injected at run time."
+            ),
         },
         "glob": {
             "type": "string",
@@ -435,6 +495,15 @@ SYSTEM_RULES = [
     "it parses into rows, attach it with its citation",
     "  open_page(url)                — see what data is on a page you know the publisher "
     "of; downloads nothing except the page's own HTML table",
+    "  design_pipeline(action, ...)  — build a pipeline WITH the user, one node at a "
+    "time: action=add_node(kind, title, capability, first, needs, credentials) | connect | "
+    "relate | record_verdict | remove_node | set_objective | promote | show | credentials. "
+    "Every call returns the pipeline read back, so say what it now IS. A node kind is a "
+    "CONTRACT: source brings data in, shape reshapes, measure measures, relate adjudicates "
+    "a stated relationship, model trains, signal publishes. A relationship the user states "
+    "is UNTESTED and must not be used as a predictor until test_precedence has said whether "
+    "it LEADS the target or merely TRACKS it — those are different answers and only one "
+    "supports a forecast. A node references a credential by NAME; never put a key in a node",
     "  search_files(regex, glob)     — regex-search file CONTENTS across the workspace, "
     "returning path + line number per hit. Use this to FIND the file that has the column "
     "or value you need; do not read_file your way through a directory to look for it",
@@ -1543,6 +1612,37 @@ class AgentLoop:
             if tool == "list_files":
                 out = wt.list_files(pid, str(action.get("pattern") or "**/*"))
                 return json.dumps(out, indent=2, default=str), True, None
+
+            if tool == "design_pipeline":
+                from app.engines import pipeline_design
+                from app.engines.pipeline_graph import GraphError as _GraphError
+
+                try:
+                    out = pipeline_design.apply(
+                        pid,
+                        str(action.get("action") or "show"),
+                        kind=action.get("kind"),
+                        title=action.get("title"),
+                        capability=action.get("capability"),
+                        args=action.get("args") or {},
+                        needs=action.get("needs") or [],
+                        credentials=action.get("credentials") or [],
+                        node_id=action.get("node_id"),
+                        first=action.get("first"),
+                        source=action.get("source"),
+                        target=action.get("target"),
+                        claim=action.get("claim"),
+                        verdict=action.get("verdict"),
+                        objective=action.get("objective"),
+                        name=action.get("name"),
+                        note=action.get("thought"),
+                    )
+                except _GraphError as e:
+                    # A design refusal is a normal conversational turn ("you
+                    # cannot start with a model"), not a failure to report as a
+                    # broken tool — the message is written to be relayed.
+                    return str(e), False, "InvalidArguments"
+                return out[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "search_files":
                 regex = str(action.get("regex") or action.get("pattern") or "")

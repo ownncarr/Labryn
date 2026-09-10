@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS pipelines (
     name        TEXT NOT NULL DEFAULT '',
     steps       TEXT NOT NULL,
     dropped     TEXT,        -- steps promotion could not make repeatable, and why
+    graph       TEXT,        -- the node graph the user designed; steps is its flattening
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (pipeline_id, version)
 );
@@ -346,6 +347,11 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # the missing one had computed the result, and nothing in the API response,
     # the record or the run mentioned it.
     ("pipelines", "dropped", "TEXT"),
+    # The node GRAPH the user designed. `steps` remains the execution
+    # projection (a topological flattening of this), so pipelines saved before
+    # the graph existed keep running through exactly the same executor and a
+    # graph-less row is a valid row, not a broken one.
+    ("pipelines", "graph", "TEXT"),
 )
 
 
@@ -473,6 +479,31 @@ def delete_project(project_id: str) -> bool:
     deleted = cur.rowcount > 0
     if not deleted:
         return False
+
+    # The credential vault is a SIBLING of the workspace root, so the rmtree
+    # below cannot reach it. Without this line a user who deletes a workspace
+    # keeps its API keys on disk — a key they believe they revoked, which is
+    # worse than one they know is live. Done before the directory removal so a
+    # disk error on the workspace cannot skip it.
+    try:
+        from app.engines import credentials
+
+        destroyed = credentials.delete_all(project_id)
+        if destroyed:
+            logger.info("destroyed %d credential(s) with project %s", destroyed, project_id)
+    except WorkspacePathError:
+        # An id that cannot be one path segment has no vault, exactly as it has
+        # no workspace directory — the same reasoning the block below applies.
+        # Treating an unusable id as a FAILED deletion would make
+        # `delete_project('../..')` raise instead of safely deleting the row
+        # and touching nothing, which is what the containment test asserts.
+        logger.warning("Project %r has no valid credential vault path", project_id)
+    except Exception as e:
+        # A REAL failure — a permission error on an existing vault — is loud and
+        # NOT swallowed into a success: reporting a deletion that left keys on
+        # disk is the exact failure this guards.
+        logger.error("could not destroy credentials for %s: %s", project_id, e)
+        raise
 
     try:
         target = (settings.WORKSPACE_ROOT / safe_project_id(project_id)).resolve()
@@ -1105,17 +1136,27 @@ def next_pipeline_version(pipeline_id: str) -> int:
 
 def save_pipeline(
     pipeline_id: str, project_id: str, name: str, version: int, steps: list[dict[str, Any]],
-    dropped: Optional[list[str]] = None,
+    dropped: Optional[list[str]] = None, graph: Optional[dict[str, Any]] = None,
 ) -> None:
+    """Persist one pipeline version.
+
+    `graph` is the node graph the user designed; `steps` is its topological
+    flattening and remains what the executor reads. Both are stored because
+    they answer different questions: the graph is what the user edits next, the
+    steps are what ran. Deriving one from the other on read would mean a
+    pipeline promoted before graphs existed had no graph to show, and a graph
+    edited after a run would silently rewrite the record of what ran.
+    """
     with connect() as conn:
         # No auto-create: this used to INSERT a project row named after its own
         # id, so writing against a stale id conjured a workspace the user never
         # made and could not recognise in the switcher.
         conn.execute(
             "INSERT OR REPLACE INTO pipelines "
-            "(pipeline_id, version, project_id, name, steps, dropped) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (pipeline_id, version, project_id, name, _dumps(steps), _dumps(dropped)),
+            "(pipeline_id, version, project_id, name, steps, dropped, graph) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (pipeline_id, version, project_id, name, _dumps(steps), _dumps(dropped),
+             _dumps(graph)),
         )
 
 
@@ -1141,6 +1182,10 @@ def get_pipeline(pipeline_id: str, version: Optional[int] = None) -> Optional[di
         "name": row["name"],
         "steps": _loads(row["steps"]) or [],
         "dropped": _loads(row["dropped"]) or [],
+        # None, not {}: "this pipeline predates the graph" and "this pipeline
+        # has an empty graph" are different facts, and a caller that cannot
+        # tell them apart will offer to edit a graph that was never designed.
+        "graph": _loads(row["graph"]) if "graph" in row.keys() else None,
         "created_at": row["created_at"],
     }
 

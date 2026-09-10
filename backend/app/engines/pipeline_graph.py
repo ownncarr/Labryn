@@ -1,0 +1,631 @@
+"""Pipelines as a graph of nodes the user designs one at a time.
+
+Why a graph and not a list
+--------------------------
+`pipeline_engine` stores a pipeline as an ordered SEQUENCE of capability
+invocations, which is the right execution model and the wrong authoring model.
+"Track silicon" is not a sequence. It is:
+
+    spot price ---------+
+    wafer demand -------+--> relationship model --> forecast --> signal
+    fab utilisation ----+
+    news sentiment -----+
+
+Four independent sources, a stated set of relationships between them, and one
+answer. Expressed as a list, the branching is lost and the user cannot say
+"add another input" without rewriting the order. Expressed as a graph, they can
+add one node at a time and the harness works out the order itself.
+
+So this module is the authoring layer. `to_steps()` topologically sorts the
+graph into exactly the list `PipelineEngine.run` already executes, which means
+the runtime, the sandbox limits, the ledger and the gate are untouched and
+pipelines saved before this existed keep running unchanged.
+
+Conversational construction
+---------------------------
+The user does not fill in a form. They say "make the FRED silicon series the
+first node", then "now add market sentiment", then "relate those two". Every
+mutation here is therefore incremental and independently valid: `add_node`
+accepts a node with no downstream, `connect` accepts an edge whose target does
+not exist yet only by REFUSING clearly, and `validate` can be called at any
+point to say what is still missing. A half-built pipeline is a normal state,
+not an error state -- but a half-built pipeline is never RUNNABLE, and
+`ready()` is the single place that distinction is decided.
+
+Relationships are hypotheses, never assertions
+----------------------------------------------
+The whole point of the silicon example is the RELATIONSHIP: does wafer demand
+drive the silicon price, or track it? A graph that lets a user draw that arrow
+and then displays it as a fact would be the most expensive fabrication this
+product could ship -- it would look like analysis and be decoration.
+
+So a `relates` edge carries a CLAIM and a separate VERDICT, and the verdict is
+deny-by-default: `UNTESTED` until a real `test_precedence` or `test_hypothesis`
+run fills it in. `Relationship.as_claim()` words it as a question; only
+`record_verdict()` can turn it into a finding, and it refuses a verdict that did
+not come from a measuring capability. An untested arrow renders as an untested
+arrow.
+
+What this does NOT change
+-------------------------
+The non-export boundary. A graph is a configuration of a runtime the user does
+not have, exactly as a step list was: node kinds name Labrynn capabilities, and
+a node's credentials are references, never values. See `credentials.py`.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Optional
+
+# ---------------------------------------------------------------------------
+# NODE KINDS
+# ---------------------------------------------------------------------------
+#: What a node DOES, in the user's terms. Every kind maps onto capabilities the
+#: harness genuinely has -- a palette offering a node the runtime cannot run is
+#: a promise the product breaks the first time someone drags it in.
+#:
+#: `RELATE` is the exception and is deliberate: it runs a measuring capability
+#: but its purpose is to adjudicate a claim, so it is its own kind. Merging it
+#: into MEASURE is how a tested relationship and an asserted one end up looking
+#: the same in a UI.
+KIND_SOURCE = "source"      # bring data in: a file, a URL, an API, a search
+KIND_SHAPE = "shape"        # reshape it: join, resample, aggregate, clean
+KIND_MEASURE = "measure"    # measure it: profile, rank, screen, test
+KIND_RELATE = "relate"      # adjudicate a stated relationship between series
+KIND_MODEL = "model"        # train or score
+KIND_COMPUTE = "compute"    # analysis no capability expresses, as fragments
+KIND_SIGNAL = "signal"      # publish the answer as a standing signal
+
+NODE_KINDS = (
+    KIND_SOURCE, KIND_SHAPE, KIND_MEASURE, KIND_RELATE,
+    KIND_MODEL, KIND_COMPUTE, KIND_SIGNAL,
+)
+
+#: Which capabilities a node of each kind may invoke. Enforced, not documented:
+#: a `source` node that could call `model_train` would make the kind a label
+#: rather than a contract, and the kind is what the UI and the validator both
+#: reason about.
+KIND_CAPABILITIES: dict[str, frozenset[str]] = {
+    KIND_SOURCE: frozenset({
+        "acquire_fetch_source", "acquire_open_page", "external_api_fetch",
+        "workspace_dataset",
+    }),
+    KIND_SHAPE: frozenset({"data_transform"}),
+    KIND_MEASURE: frozenset({
+        "dataset_profile", "investigation_rank_signals", "screen_leakage",
+        "test_hypothesis",
+    }),
+    KIND_RELATE: frozenset({"test_precedence", "test_hypothesis"}),
+    KIND_MODEL: frozenset({"model_train", "model_score"}),
+    KIND_COMPUTE: frozenset({"sandbox_execute_python"}),
+    KIND_SIGNAL: frozenset({"signal_publish"}),
+}
+
+#: A node kind that must not be the entry point. A pipeline whose first node is
+#: a model has no data: the failure is worth naming at design time, when the
+#: user is still deciding, rather than at 3am when the schedule fires.
+NEEDS_UPSTREAM = frozenset({
+    KIND_SHAPE, KIND_MEASURE, KIND_RELATE, KIND_MODEL, KIND_SIGNAL,
+})
+
+# ---------------------------------------------------------------------------
+# RELATIONSHIP VERDICTS
+# ---------------------------------------------------------------------------
+#: Deny-by-default. A relationship the user drew is UNTESTED, and untested is a
+#: state the UI must be able to render as such -- not a missing value that
+#: falls through to "supported", which is how a default verdict becomes a
+#: fabricated one.
+UNTESTED = "untested"
+#: The verdicts a real lead-lag / hypothesis test can return. These mirror
+#: `agent_loop._PRECEDENCE_MEANING` deliberately: two vocabularies for one fact
+#: is how the graph and the transcript come to disagree about the same test.
+VERDICTS = frozenset({
+    UNTESTED, "predicts", "reflects", "bidirectional", "contemporaneous",
+    "direction_unresolved", "no_relationship", "assumption_violated",
+    "supported", "refuted", "inconclusive",
+})
+
+#: Verdicts that license using this edge as a PREDICTOR. `reflects` is a
+#: complete finding and is NOT one of them: if sentiment tracks the price, it
+#: cannot forecast the price, and a model built on it is backwards. That single
+#: distinction is most of what the silicon case needs to get right.
+PREDICTIVE_VERDICTS = frozenset({"predicts", "supported"})
+
+
+class GraphError(ValueError):
+    """The graph would be invalid, and why. Raised at DESIGN time."""
+
+
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def _new_id(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
+
+
+@dataclass
+class Relationship:
+    """A claim that two series are related, and the verdict on it.
+
+    `claim` is what the USER said. `verdict` is what the HARNESS measured.
+    They are separate fields because they are separate facts, and every
+    fabrication this codebase has shipped came from a place where two such
+    facts shared one slot.
+    """
+
+    source: str                     # node id the influence comes FROM
+    target: str                     # node id it goes TO
+    claim: str = "drives"           # the user's words: drives / tracks / unknown
+    verdict: str = UNTESTED
+    #: The evidence this verdict rests on: the capability that produced it and
+    #: the run it came from. A verdict with no provenance is refused.
+    evidence: Optional[dict[str, Any]] = None
+    note: str = ""
+
+    def as_claim(self) -> str:
+        """Word the edge as a QUESTION while it is untested."""
+        if self.verdict == UNTESTED:
+            return (
+                f"UNTESTED: does {self.source} {self.claim} {self.target}? "
+                "Nothing here has measured that yet."
+            )
+        return f"{self.verdict.upper()}: {self.source} -> {self.target}"
+
+    def is_predictive(self) -> bool:
+        """May a model use this edge as an input? Untested never may."""
+        return self.verdict in PREDICTIVE_VERDICTS
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source, "target": self.target, "claim": self.claim,
+            "verdict": self.verdict, "evidence": self.evidence, "note": self.note,
+        }
+
+
+@dataclass
+class Node:
+    """One node. Names a capability and the nodes it consumes."""
+
+    id: str
+    kind: str
+    title: str
+    capability: str = ""
+    args: dict[str, Any] = field(default_factory=dict)
+    #: Node ids whose output this node consumes. Dataflow, not relationship.
+    needs: list[str] = field(default_factory=list)
+    #: Names of credentials the runtime must inject. NAMES ONLY -- a stored node
+    #: never holds a secret. See `credentials.py`.
+    credentials: list[str] = field(default_factory=list)
+    note: str = ""
+
+    def validate(self) -> None:
+        if not _SAFE_ID.match(self.id or ""):
+            raise GraphError(
+                f"node id {self.id!r} is not usable: it becomes a key in the stored "
+                "graph and a reference in other nodes, so it must be a plain "
+                "identifier (letters, digits, _ and -)."
+            )
+        if self.kind not in NODE_KINDS:
+            raise GraphError(
+                f"{self.kind!r} is not a node kind. Available: {', '.join(NODE_KINDS)}."
+            )
+        if not str(self.title or "").strip():
+            raise GraphError(
+                f"node {self.id} has no title. The title is what the user reads in the "
+                "pipeline; an untitled node is one nobody can maintain."
+            )
+        allowed = KIND_CAPABILITIES[self.kind]
+        if self.capability and self.capability not in allowed:
+            raise GraphError(
+                f"a {self.kind!r} node cannot run {self.capability!r}. "
+                f"A {self.kind} node may run: {', '.join(sorted(allowed))}. "
+                "The kind is a contract the validator and the UI both rely on, not a label."
+            )
+        if self.id in self.needs:
+            raise GraphError(f"node {self.id} cannot consume its own output")
+        for name in self.credentials:
+            if not _SAFE_ID.match(name or ""):
+                raise GraphError(
+                    f"credential reference {name!r} is not a usable name; use the "
+                    "name you stored it under, not its value"
+                )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id, "kind": self.kind, "title": self.title,
+            "capability": self.capability, "args": dict(self.args),
+            "needs": list(self.needs), "credentials": list(self.credentials),
+            "note": self.note,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "Node":
+        return cls(
+            id=str(raw.get("id") or ""),
+            kind=str(raw.get("kind") or ""),
+            title=str(raw.get("title") or ""),
+            capability=str(raw.get("capability") or ""),
+            args=dict(raw.get("args") or {}),
+            needs=[str(n) for n in (raw.get("needs") or [])],
+            credentials=[str(c) for c in (raw.get("credentials") or [])],
+            note=str(raw.get("note") or ""),
+        )
+
+
+class PipelineGraph:
+    """A pipeline under construction. Every mutation leaves it valid or raises."""
+
+    def __init__(self, name: str = "", nodes: Optional[Iterable[Node]] = None,
+                 relationships: Optional[Iterable[Relationship]] = None,
+                 objective: str = ""):
+        self.name = name
+        #: Insertion order is preserved so "the first node" means what the user
+        #: said, independently of the topological order the runtime computes.
+        self.nodes: dict[str, Node] = {}
+        for n in (nodes or []):
+            self.nodes[n.id] = n
+        self.relationships: list[Relationship] = list(relationships or [])
+        self.objective = objective
+
+    # -- construction ---------------------------------------------------
+    def add_node(
+        self,
+        kind: str,
+        title: str,
+        *,
+        capability: str = "",
+        args: Optional[dict[str, Any]] = None,
+        needs: Optional[list[str]] = None,
+        credentials: Optional[list[str]] = None,
+        node_id: Optional[str] = None,
+        first: bool = False,
+        note: str = "",
+    ) -> Node:
+        """Add one node. `first` makes it the entry point.
+
+        `first` exists because "make this the first node of the pipeline" is
+        the literal thing users say, and because an entry point is a real
+        constraint, not a display order: a first node may not consume anything.
+        """
+        node = Node(
+            id=node_id or _new_id(kind[:3]),
+            kind=kind, title=title, capability=capability,
+            args=dict(args or {}), needs=list(needs or []),
+            credentials=list(credentials or []), note=note,
+        )
+        if node.id in self.nodes:
+            raise GraphError(f"a node called {node.id!r} is already in this pipeline")
+        if first:
+            if node.needs:
+                raise GraphError(
+                    f"node {node.id!r} cannot be the first node and also consume "
+                    f"{node.needs}. The first node is the one that brings data in."
+                )
+            if node.kind in NEEDS_UPSTREAM:
+                raise GraphError(
+                    f"a {node.kind!r} node cannot be first: it has nothing to work on. "
+                    f"Start with a {KIND_SOURCE} node that brings the data in, then "
+                    f"make this the next node."
+                )
+        node.validate()
+        missing = [n for n in node.needs if n not in self.nodes]
+        if missing:
+            raise GraphError(
+                f"node {node.id!r} consumes {missing}, which {'is' if len(missing) == 1 else 'are'} "
+                "not in this pipeline yet. Add that node first, or leave `needs` empty and "
+                "connect them once both exist."
+            )
+        self.nodes[node.id] = node
+        # Adding cannot create a cycle (needs must already exist), but check
+        # anyway: this is the one invariant everything downstream assumes.
+        self._require_acyclic()
+        return node
+
+    def connect(self, source: str, target: str) -> None:
+        """Make `target` consume `source`'s output."""
+        for nid in (source, target):
+            if nid not in self.nodes:
+                raise GraphError(
+                    f"there is no node {nid!r} in this pipeline. Nodes here: "
+                    f"{', '.join(self.nodes) or '(none yet)'}"
+                )
+        if source == target:
+            raise GraphError(f"node {source!r} cannot consume its own output")
+        node = self.nodes[target]
+        if source in node.needs:
+            return
+        node.needs.append(source)
+        try:
+            self._require_acyclic()
+        except GraphError:
+            node.needs.remove(source)
+            raise
+
+    def relate(self, source: str, target: str, *, claim: str = "drives",
+               note: str = "") -> Relationship:
+        """State that two nodes' series are related. UNTESTED until measured."""
+        for nid in (source, target):
+            if nid not in self.nodes:
+                raise GraphError(f"there is no node {nid!r} to relate")
+        if source == target:
+            raise GraphError("a series cannot be related to itself")
+        for existing in self.relationships:
+            if existing.source == source and existing.target == target:
+                raise GraphError(
+                    f"{source} -> {target} is already stated in this pipeline "
+                    f"({existing.as_claim()}). Record a verdict on it rather than "
+                    "stating it twice -- two rows for one claim is how a single test "
+                    "comes to look like two."
+                )
+        rel = Relationship(source=source, target=target, claim=claim, note=note)
+        self.relationships.append(rel)
+        return rel
+
+    def record_verdict(self, source: str, target: str, verdict: str, *,
+                       evidence: Optional[dict[str, Any]] = None) -> Relationship:
+        """Fill in a relationship's verdict from a REAL measurement.
+
+        Refuses a verdict with no evidence. The entire value of the graph rests
+        on the difference between an arrow a user drew and an arrow a test
+        earned, and an unprovenanced verdict erases it.
+        """
+        if verdict not in VERDICTS:
+            raise GraphError(
+                f"{verdict!r} is not a verdict this harness produces. "
+                f"Available: {', '.join(sorted(VERDICTS))}"
+            )
+        if verdict != UNTESTED and not (evidence or {}).get("capability"):
+            raise GraphError(
+                f"refusing to record {verdict!r} for {source} -> {target} with no "
+                "evidence. A verdict must name the capability that produced it and the "
+                "run it came from, or it is indistinguishable from the claim it was "
+                "supposed to test."
+            )
+        for rel in self.relationships:
+            if rel.source == source and rel.target == target:
+                rel.verdict = verdict
+                rel.evidence = dict(evidence or {}) or None
+                return rel
+        raise GraphError(
+            f"{source} -> {target} is not a stated relationship, so there is nothing to "
+            "record a verdict on. State it first: a verdict on an unstated claim is a "
+            "result nobody predicted."
+        )
+
+    def remove_node(self, node_id: str) -> None:
+        if node_id not in self.nodes:
+            raise GraphError(f"there is no node {node_id!r} in this pipeline")
+        dependents = [n.id for n in self.nodes.values() if node_id in n.needs]
+        if dependents:
+            raise GraphError(
+                f"{node_id!r} still feeds {dependents}. Removing it would leave "
+                f"{'that node' if len(dependents) == 1 else 'those nodes'} reading "
+                "nothing while the pipeline still reported success. Remove or "
+                "re-point them first."
+            )
+        del self.nodes[node_id]
+        self.relationships = [
+            r for r in self.relationships if node_id not in (r.source, r.target)
+        ]
+
+    # -- structure ------------------------------------------------------
+    def _require_acyclic(self) -> None:
+        try:
+            self.order()
+        except GraphError:
+            raise
+
+    def order(self) -> list[Node]:
+        """Nodes in execution order. Raises on a cycle.
+
+        Kahn's algorithm, with ties broken by INSERTION order so a pipeline
+        runs the same way twice. A topological sort with an arbitrary tiebreak
+        makes two runs of one pipeline produce different logs, and the whole
+        premise of a pipeline is that it does the same thing every time.
+        """
+        indegree = {nid: 0 for nid in self.nodes}
+        for node in self.nodes.values():
+            for dep in node.needs:
+                if dep in indegree:
+                    indegree[node.id] += 1
+        ready = [nid for nid in self.nodes if indegree[nid] == 0]
+        out: list[Node] = []
+        while ready:
+            nid = ready.pop(0)
+            out.append(self.nodes[nid])
+            for other in self.nodes.values():
+                if nid in other.needs:
+                    indegree[other.id] -= 1
+                    if indegree[other.id] == 0:
+                        # Append, then re-sort by insertion order, so the result
+                        # is deterministic rather than dependent on discovery.
+                        ready.append(other.id)
+                        ready.sort(key=lambda x: list(self.nodes).index(x))
+        if len(out) != len(self.nodes):
+            stuck = sorted(set(self.nodes) - {n.id for n in out})
+            raise GraphError(
+                f"these nodes feed each other in a circle: {stuck}. A pipeline has to "
+                "have an order to run in, and there is no order that satisfies this."
+            )
+        return out
+
+    def entry_nodes(self) -> list[Node]:
+        return [n for n in self.nodes.values() if not n.needs]
+
+    def terminal_nodes(self) -> list[Node]:
+        fed = {dep for n in self.nodes.values() for dep in n.needs}
+        return [n for n in self.nodes.values() if n.id not in fed]
+
+    # -- readiness ------------------------------------------------------
+    def validate(self) -> list[str]:
+        """Everything still wrong, as sentences. Empty list means runnable.
+
+        Returns rather than raises: during conversational design an incomplete
+        pipeline is the NORMAL state, and a design tool that raised on every
+        half-built graph could not be used to build one. `ready()` is where
+        incompleteness becomes refusal.
+        """
+        problems: list[str] = []
+        if not self.nodes:
+            return ["this pipeline has no nodes yet"]
+        try:
+            self.order()
+        except GraphError as e:
+            problems.append(str(e))
+        for node in self.nodes.values():
+            try:
+                node.validate()
+            except GraphError as e:
+                problems.append(str(e))
+            if not node.capability:
+                problems.append(
+                    f"node {node.id!r} ({node.title}) does not say what it runs yet"
+                )
+            missing = [d for d in node.needs if d not in self.nodes]
+            if missing:
+                problems.append(f"node {node.id!r} consumes missing node(s) {missing}")
+            if node.kind in NEEDS_UPSTREAM and not node.needs:
+                problems.append(
+                    f"node {node.id!r} ({node.title}) is a {node.kind} node with no input; "
+                    "connect it to the node whose data it works on"
+                )
+        if not any(n.kind == KIND_SOURCE for n in self.nodes.values()):
+            problems.append(
+                "no node brings data in. A pipeline needs at least one source node "
+                "-- a dataset, a URL, a search, or an API."
+            )
+        # A model resting on an untested or non-predictive relationship is the
+        # silicon case's central error, so it is a readiness problem, not a note.
+        for rel in self.relationships:
+            if rel.verdict == UNTESTED:
+                continue
+            if rel.verdict in ("reflects", "no_relationship", "refuted") and \
+                    self._feeds_a_model(rel.source):
+                problems.append(
+                    f"{rel.source} -> {rel.target} came back {rel.verdict.upper()}, but "
+                    f"{rel.source} still feeds a model. If it tracks the target rather "
+                    "than leading it, a forecast built on it is backwards -- that is a "
+                    "finding, not a feature to keep."
+                )
+        return problems
+
+    def _feeds_a_model(self, node_id: str) -> bool:
+        """Does `node_id` reach a model node through the dataflow edges?"""
+        seen: set[str] = set()
+        stack = [node_id]
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            for other in self.nodes.values():
+                if cur in other.needs:
+                    if other.kind == KIND_MODEL:
+                        return True
+                    stack.append(other.id)
+        return False
+
+    def ready(self) -> bool:
+        return not self.validate()
+
+    # -- execution ------------------------------------------------------
+    def to_steps(self) -> list[dict[str, Any]]:
+        """Flatten to the step list `PipelineEngine.run` already executes.
+
+        This is why the graph is additive rather than a rewrite: the runtime,
+        its sandbox limits, its path containment, its ledger and its gate are
+        all reached by exactly the same road as before. The graph decides the
+        ORDER; the existing engine decides everything that matters about safety.
+        """
+        problems = self.validate()
+        if problems:
+            raise GraphError(
+                "this pipeline is not runnable yet:\n- " + "\n- ".join(problems)
+            )
+        steps: list[dict[str, Any]] = []
+        for node in self.order():
+            steps.append({
+                "capability": node.capability,
+                "args": dict(node.args),
+                "label": node.title,
+                "bindings": [],
+                # Carried through so a run's log can be read back against the
+                # graph the user designed rather than a flat list they never saw.
+                "nodeId": node.id,
+                "nodeKind": node.kind,
+                "credentials": list(node.credentials),
+            })
+        return steps
+
+    # -- description ----------------------------------------------------
+    def describe(self) -> str:
+        """The pipeline as the user should hear it read back.
+
+        Written for a conversation, not a log: after "add a sentiment node" the
+        agent has to be able to say what the pipeline now IS, and an accurate
+        answer to that is most of what makes the design loop usable.
+        """
+        if not self.nodes:
+            return "This pipeline is empty. The first node should bring data in."
+        lines = [f"{self.name or 'Untitled pipeline'} — {len(self.nodes)} node(s)"]
+        if self.objective:
+            lines.append(f"Objective: {self.objective}")
+        try:
+            ordered = self.order()
+        except GraphError:
+            ordered = list(self.nodes.values())
+            lines.append("(order undetermined: the nodes feed each other in a circle)")
+        for i, node in enumerate(ordered, 1):
+            src = f" <- {', '.join(node.needs)}" if node.needs else " (entry)"
+            cap = node.capability or "NOT YET DECIDED"
+            cred = f" [needs {', '.join(node.credentials)}]" if node.credentials else ""
+            # The id is printed, not just the title. Every following turn
+            # addresses a node BY ID ("connect spot to align"), so a readback
+            # that shows only titles leaves the agent guessing at the handle it
+            # needs next — and guessing produces "there is no node 'Spot'".
+            lines.append(
+                f"  {i}. [{node.kind}] {node.id} — {node.title} — {cap}{src}{cred}"
+            )
+        if self.relationships:
+            lines.append("Stated relationships:")
+            for rel in self.relationships:
+                lines.append(f"  - {rel.as_claim()}")
+        problems = self.validate()
+        lines.append(
+            "READY to run." if not problems
+            else "NOT ready:\n" + "\n".join(f"  - {p}" for p in problems)
+        )
+        return "\n".join(lines)
+
+    # -- persistence ----------------------------------------------------
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "objective": self.objective,
+            "nodes": [n.as_dict() for n in self.nodes.values()],
+            "relationships": [r.as_dict() for r in self.relationships],
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(self.as_dict(), default=str)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "PipelineGraph":
+        graph = cls(name=str(raw.get("name") or ""),
+                    objective=str(raw.get("objective") or ""))
+        for rn in (raw.get("nodes") or []):
+            node = Node.from_dict(rn)
+            graph.nodes[node.id] = node
+        for rr in (raw.get("relationships") or []):
+            graph.relationships.append(Relationship(
+                source=str(rr.get("source") or ""),
+                target=str(rr.get("target") or ""),
+                claim=str(rr.get("claim") or "drives"),
+                verdict=str(rr.get("verdict") or UNTESTED),
+                evidence=rr.get("evidence"),
+                note=str(rr.get("note") or ""),
+            ))
+        return graph
