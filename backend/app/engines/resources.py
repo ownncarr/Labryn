@@ -403,3 +403,93 @@ def resolve(kind: str, ref: str, project_id: Optional[str] = None) -> Optional[R
         if r.ref == ref:
             return r
     return None
+
+
+# ---------------------------------------------------------------------------
+# References carried by a turn
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ResolvedRefs:
+    """What the user pointed at this turn, and what could not be found.
+
+    `missing` is not an error path, it is a REPORTED result — the same rule
+    `sources.ResolvedMentions` follows. An answer about a different resource
+    would read as an answer about the one they named, so a reference that
+    resolves to nothing has to reach the reply as a sentence rather than
+    vanish.
+    """
+
+    found: tuple[Resource, ...] = ()
+    missing: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def any_referenced(self) -> bool:
+        return bool(self.found or self.missing)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "found": [r.as_dict() for r in self.found],
+            "missing": [{"kind": k, "ref": v} for k, v in self.missing],
+        }
+
+    def as_prompt_block(self) -> Optional[str]:
+        """What the turn may act on, named exactly.
+
+        The `ref` is included for datasets because it is the path a tool takes,
+        and for models and pipelines because it is the id a capability takes.
+        Without it the model has a name and no handle, which is how "run that
+        model" became a sentence nobody could execute.
+        """
+        if not self.any_referenced:
+            return None
+        lines = ["RESOURCES THE USER POINTED AT THIS TURN"]
+        for r in self.found:
+            bits = [f"- {r.kind} {r.name} — reference it as {r.ref}"]
+            if r.kind == KIND_DATASET and r.origin:
+                bits.append(f"({r.origin})")
+            if r.kind == KIND_MODEL:
+                target = r.detail.get("targetColumn") or ""
+                if target:
+                    bits.append(f"(predicts {target})")
+                if not r.detail.get("scoreable"):
+                    # The exact predicate for "can this score new data". Saying
+                    # so here is what stops a reply promising a prediction the
+                    # artefact cannot make.
+                    bits.append("(no kept artefact — it cannot score new data)")
+            lines.append(" ".join(bits))
+        for kind, ref in self.missing:
+            lines.append(
+                f"- {kind} {ref} — NOT FOUND in the workspaces you can read. Say so; "
+                f"do not answer about a different one."
+            )
+        return "\n".join(lines)
+
+
+def resolve_many(
+    refs: Iterable[dict[str, Any]],
+    project_id: Optional[str] = None,
+    *,
+    limit: int = 12,
+) -> ResolvedRefs:
+    """Resolve the references a turn carried.
+
+    Bounded, because this is user input and each resolution scans an index.
+    Duplicates collapse: pointing at the same thing twice is one reference.
+    """
+    found: list[Resource] = []
+    missing: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for raw in list(refs or [])[:limit]:
+        if not isinstance(raw, dict):
+            continue
+        kind = str(raw.get("kind") or "").strip()
+        ref = str(raw.get("ref") or "").strip()
+        if not kind or not ref or (kind, ref) in seen:
+            continue
+        seen.add((kind, ref))
+        hit = resolve(kind, ref, project_id)
+        if hit:
+            found.append(hit)
+        else:
+            missing.append((kind, ref))
+    return ResolvedRefs(tuple(found), tuple(missing))

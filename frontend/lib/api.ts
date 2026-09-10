@@ -958,6 +958,15 @@ export interface ChatResult {
    *  empty is the common case — 2 of 182 live projects support one — so
    *  rendering nothing must be the natural path rather than an edge case. */
   artifacts?: Artefact[];
+  /** What each reference resolved to, and which resolved to NOTHING.
+   *
+   *  `missing` is a result, not an error: a reply about a different model
+   *  reads exactly like a reply about the one the user named, so an
+   *  unresolved reference has to be visible. */
+  resources?: {
+    found: ResourceRow[];
+    missing: { kind: string; ref: string }[];
+  };
   /** Null on most turns, and null means NOTHING BLOCKED the turn -- not "no
    *  question". The prose form is already inside `reply`, so a client that
    *  ignores this loses the buttons and not the question. */
@@ -999,11 +1008,26 @@ export async function fetchMessagesAPI(projectId: string): Promise<ChatMessage[]
   return cleanDeep(await res.json());
 }
 
-export async function sendChatAPI(projectId: string, message: string): Promise<ChatResult> {
+/** One thing the composer's `/` picker attached to a turn.
+ *
+ *  Structured rather than parsed out of the prose. `@name` works for a
+ *  filename because a filename has an extension to match on; a model id has
+ *  nothing distinguishing it from an ordinary word, so a regex over the
+ *  message would either miss it or claim words that are not references. */
+export interface ResourceRef {
+  kind: 'dataset' | 'model' | 'pipeline';
+  ref: string;
+}
+
+export async function sendChatAPI(
+  projectId: string,
+  message: string,
+  resources: ResourceRef[] = []
+): Promise<ChatResult> {
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, resources }),
   });
   if (!res.ok) throw await failure(res, 'The harness could not answer that message');
   // The transcript is the product's primary surface and was the one boundary in

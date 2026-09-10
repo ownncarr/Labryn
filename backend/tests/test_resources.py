@@ -308,6 +308,29 @@ def test_the_store_narrows_on_nothing_rather_than_everything():
     assert store.steps_that_wrote_data(tools=(), result_keys=()) == []
 
 
+def test_there_is_no_route_the_coverage_proof_cannot_walk():
+    """A dataset ref contains a slash, so a path-parameter route needs a
+    `{ref:path}` converter — and `test_every_operation_is_guarded` cannot
+    substitute a converter it does not recognise, so it reports the operation
+    as declared-but-not-walked. A route the proof cannot walk is a route
+    nobody has shown is guarded.
+
+    Asserted against the REGISTERED routes, not the module source. The first
+    version grepped the source for `:path}` and failed on the comment
+    explaining why there isn't one — the fourth time in this session a guard
+    has fired on its own documentation.
+    """
+    from app.api import resources as route
+
+    offenders = [
+        r.path for r in route.router.routes if ":" in getattr(r, "path", "")
+    ]
+    assert not offenders, (
+        f"a path-converter route is back: {offenders}. The router-tree coverage "
+        f"proof cannot walk it, so it cannot be shown to be guarded."
+    )
+
+
 def test_the_route_publishes_the_kinds_the_engine_has():
     """A picker renders `kinds` from the response. Hardcoding three in the UI
     is how it would come to offer a kind the engine had dropped."""

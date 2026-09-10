@@ -173,13 +173,13 @@ The keystone. Nothing else in this document works without it.
       produced** (not uploads). "On the bench" → **models Labrynn produced**.
       Investigations come off the home screen; the navbar workspace switcher
       already covers them.
-- [ ] **1.4 Resource references in the composer.** `/dataset`, `/model`,
+- [x] **1.4 Resource references in the composer.** `/dataset`, `/model`,
       `/pipeline` open a picker; the choice becomes a typed reference token in
       the message, not a pasted path.
-- [ ] **1.5 The agent receives references.** A `resources` field on the turn,
+- [x] **1.5 The agent receives references.** A `resources` field on the turn,
       resolved server-side to ids the harness can act on. Chat route +
       `understanding` + the turn prompt.
-- [ ] **1.6 Guard.** A referenced resource must exist and belong to the caller —
+- [x] **1.6 Guard.** A referenced resource must exist and belong to the caller —
       the IDOR shape, tested. Plus a tripwire that every `kind` the index emits
       is one the picker can render.
 

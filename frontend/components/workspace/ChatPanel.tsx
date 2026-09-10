@@ -24,8 +24,9 @@ import { useLabryn } from '@/lib/store';
 import { gateWording, isNotSupported } from '@/lib/verdict';
 import { splitFigures } from '@/lib/api';
 import type {
-  ProjectSource,
   Artefact,
+  ResourceRef,
+  ResourceRow,
   SourceCandidate,
   Understanding,
 } from '@/lib/api';
@@ -105,41 +106,90 @@ export const ChatPanel: React.FC = () => {
     // PROJECT's steps, so they say what the workspace has measured rather than
     // what any one reply claimed. Rendered under the newest agent turn.
     artifacts = [],
+    unresolvedRefs = [],
   } = useLabryn();
   const [input, setInput] = useState('');
-  // `/source` picker: reference an uploaded file by name so the instruction says
-  // WHICH file it means. Without this, "compare these two" is ambiguous and the
-  // agent silently picks whichever dataset happens to be attached.
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const [sources, setSources] = useState<ProjectSource[]>([]);
-  const [sourceIndex, setSourceIndex] = useState(0);
+
+  /* ── The `/` picker ──────────────────────────────────────────────────────
+     Point at a resource so the instruction says WHICH one it means. Without
+     it "run that model" and "compare these two" are ambiguous, and the agent
+     silently picks whichever dataset happens to be attached.
+
+     This replaces a `/source` picker that could not run: its state, its fetch
+     effect and its insert helper were all written, `setSourceOpen(true)` was
+     called nowhere, and it rendered nowhere.
+
+     Scoped to THIS workspace on purpose. A dataset reference is a
+     workspace-relative path, so a dataset from elsewhere would resolve
+     against the wrong root — and the server resolves against the workspace
+     too, so an out-of-scope reference comes back as "not found" rather than
+     as the wrong file. Cross-workspace model reuse is a real want and a
+     bigger question (a model trained on other columns), so it is not smuggled
+     in here. */
+  const [pickKind, setPickKind] = useState<ResourceRef['kind'] | null>(null);
+  const [picks, setPicks] = useState<ResourceRow[]>([]);
+  const [pickIndex, setPickIndex] = useState(0);
+  /** Attached references, as structured pairs. The prose gets a readable
+   *  chip; THIS is what the turn actually carries, because a model id has
+   *  nothing to distinguish it from an ordinary word in a regex. */
+  const [refs, setRefs] = useState<ResourceRef[]>([]);
   const projectId = activeProject?.id;
 
+  /** The trailing `/word` the user is typing, or null. */
+  const slash = /(?:^|\s)\/([a-z]*)$/i.exec(input);
+  const slashWord = slash ? slash[1].toLowerCase() : null;
+  const KINDS: ResourceRef['kind'][] = ['dataset', 'model', 'pipeline'];
+  /** Which kind the token names. `/data`, `/datasets` and `/dataset` all mean
+   *  the same thing, so this is a prefix match in both directions. */
+  const kindFor = (word: string) =>
+    KINDS.find((k) => k.startsWith(word) || `${k}s`.startsWith(word)) ?? null;
+
   useEffect(() => {
-    if (!sourceOpen || !projectId) return;
+    if (slashWord === null) {
+      setPickKind(null);
+      return;
+    }
+    setPickKind(kindFor(slashWord));
+    setPickIndex(0);
+  }, [slashWord]);
+
+  useEffect(() => {
+    if (!pickKind || !projectId) return;
     let cancelled = false;
     void (async () => {
-      const { fetchProjectSourcesAPI } = await import('@/lib/api');
-      const rows = await fetchProjectSourcesAPI(projectId);
+      const { fetchResourcesAPI } = await import('@/lib/api');
+      // `produced: false` here, unlike the home screen: you absolutely want to
+      // point at a file you uploaded. The origin still comes back labelled, so
+      // the row can say which it is.
+      const idx = await fetchResourcesAPI({
+        kinds: [pickKind],
+        projectId,
+        produced: false,
+      });
       if (!cancelled) {
-        setSources(rows);
-        setSourceIndex(0);
+        setPicks(idx.rows);
+        setPickIndex(0);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [sourceOpen, projectId]);
+  }, [pickKind, projectId]);
 
-  /** Replace the trailing `/source…` token with an @reference. */
-  const insertSource = (name: string) => {
-    // Names with spaces are backticked so the reference ends where the name
-    // ends rather than at the first space.
-    const ref = /\s/.test(name) ? `@\`${name}\`` : `@${name}`;
-    setInput((cur) => `${cur.replace(/\/source\S*\s*$/i, '').trimEnd()} ${ref} `.trimStart());
-    setSourceOpen(false);
+  /** Attach one, and take the `/token` back out of the prose. */
+  const attach = (row: ResourceRow) => {
+    setInput((cur) => cur.replace(/(?:^|\s)\/[a-z]*$/i, '').trimEnd());
+    setRefs((cur) =>
+      cur.some((r) => r.kind === row.kind && r.ref === row.ref)
+        ? cur
+        : [...cur, { kind: row.kind, ref: row.ref }]
+    );
+    setPickKind(null);
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
+
+  const detach = (ref: ResourceRef) =>
+    setRefs((cur) => cur.filter((r) => !(r.kind === ref.kind && r.ref === ref.ref)));
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -211,9 +261,14 @@ export const ChatPanel: React.FC = () => {
   const send = () => {
     const text = input.trim();
     if (!text || locked) return;
+    const attached = refs;
     setInput('');
+    // Cleared with the text. A reference is part of the turn it was attached
+    // to, and leaving it armed would silently apply it to the NEXT question.
+    setRefs([]);
+    setPickKind(null);
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
-    submitCustomPrompt(text);
+    submitCustomPrompt(text, attached);
   };
 
 
@@ -518,6 +573,88 @@ export const ChatPanel: React.FC = () => {
             </span>
           </div>
         )}
+        {/* The `/` picker. Rendered above the field, because the list grows
+            downwards from a field that is already near the bottom of the
+            screen and a popover below it would be off-screen. */}
+        {pickKind !== null && (
+          <div className="material-popover animate-material-in mb-2 max-h-56 overflow-y-auto p-1">
+            <div className="section-head px-2 py-1">
+              <span className="label t-sm">{pickKind}</span>
+              <span className="qualifier">
+                {picks.length === 0
+                  ? 'nothing in this workspace'
+                  : `${picks.length} in this workspace`}
+              </span>
+            </div>
+            {picks.map((row, i) => (
+              <button
+                key={`${row.kind}-${row.ref}`}
+                onMouseEnter={() => setPickIndex(i)}
+                onClick={() => attach(row)}
+                data-active={i === pickIndex}
+                className="row-quiet flex w-full items-baseline gap-2 text-left"
+              >
+                <span className="t-sm min-w-0 flex-1 truncate font-mono text-[var(--text-secondary)]">
+                  {row.name}
+                </span>
+                {/* The one fact that makes each kind usable: where a dataset
+                    came from, what a model predicts, how long a pipeline is. */}
+                <span className="t-2xs shrink-0 font-mono text-[var(--text-faint)]">
+                  {row.kind === 'dataset'
+                    ? row.originKnown
+                      ? row.origin
+                      : 'origin unrecorded'
+                    : row.kind === 'model'
+                      ? row.detail.targetColumn
+                        ? `predicts ${row.detail.targetColumn}`
+                        : 'target unrecorded'
+                      : `${row.detail.stepCount ?? 0} steps`}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* A reference the harness could not find. Stated HERE rather than
+            left to the reply: the prompt asks the model to say so, a model can
+            decline, and under the mock provider the reply is canned. An answer
+            about a different model reads exactly like an answer about the one
+            they named. */}
+        {unresolvedRefs.length > 0 && (
+          <div className="notice-warn t-sm mb-2 px-3 py-2">
+            <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
+            <span>
+              {unresolvedRefs.length === 1
+                ? 'That reference could not be found in this workspace: '
+                : 'These references could not be found in this workspace: '}
+              <span className="font-mono">
+                {unresolvedRefs.map((r) => `${r.kind} ${r.ref}`).join(', ')}
+              </span>
+              . The answer above is not about {unresolvedRefs.length === 1 ? 'it' : 'them'}.
+            </span>
+          </div>
+        )}
+
+        {/* What this turn will carry. Shown as chips ABOVE the field rather
+            than inserted into the prose: the reference is structured, and
+            editing a `@name` in the text would silently change nothing. */}
+        {refs.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1">
+            {refs.map((r) => (
+              <button
+                key={`${r.kind}-${r.ref}`}
+                onClick={() => detach(r)}
+                aria-label={`Remove ${r.kind} ${r.ref}`}
+                className="chip-quiet t-2xs flex items-center gap-1 font-mono text-[var(--text-secondary)]"
+              >
+                <span className="text-[var(--text-faint)]">{r.kind}</span>
+                <span className="max-w-[22ch] truncate">{r.ref}</span>
+                <XIcon className="h-3 w-3 shrink-0 opacity-70" />
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* One row: the button sits beside the textarea and grows with it,
             instead of on its own line underneath adding dead space. */}
         <div className="composer-raised relative">
@@ -534,6 +671,31 @@ export const ChatPanel: React.FC = () => {
               el.style.height = `${el.scrollHeight}px`;
             }}
             onKeyDown={(e) => {
+              // While the picker is open it owns the keys that mean "choose":
+              // Enter must attach the highlighted row, not send a message
+              // ending in `/model`.
+              if (pickKind !== null && picks.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setPickIndex((i) => (i + 1) % picks.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setPickIndex((i) => (i - 1 + picks.length) % picks.length);
+                  return;
+                }
+                if (e.key === 'Enter' || e.key === 'Tab') {
+                  e.preventDefault();
+                  attach(picks[pickIndex]);
+                  return;
+                }
+              }
+              if (e.key === 'Escape' && pickKind !== null) {
+                e.preventDefault();
+                setPickKind(null);
+                return;
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 send();

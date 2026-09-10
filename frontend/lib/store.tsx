@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { Artefact, ClarifyQuestion } from '@/lib/api';
+import type { Artefact, ClarifyQuestion, ResourceRef } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
 import {
@@ -71,7 +71,7 @@ interface LabrynnContextType {
   updateAutonomyMode: (mode: AutonomyMode) => void;
   startInvestigation: (objective?: string) => void;
   executeNextAction: (actionId: string) => void;
-  submitCustomPrompt: (prompt: string) => Promise<void>;
+  submitCustomPrompt: (prompt: string, refs?: ResourceRef[]) => Promise<void>;
   messages: ChatMessage[];
   messagesLoading: boolean;
   activePlan: AgentPlan | null;
@@ -87,8 +87,16 @@ interface LabrynnContextType {
    *  Empty on most turns — 180 of 182 live projects support none — so
    *  rendering nothing is the normal path, not an edge case. */
   artifacts: Artefact[];
+  /** References from the last turn that resolved to NOTHING.
+   *
+   *  The prompt block tells the model to say so, and that is not a guarantee
+   *  — a model can decline to mention it, and under the mock provider the
+   *  reply is canned. So the interface states it instead. A reply about a
+   *  different model reads exactly like a reply about the one the user named,
+   *  which is the whole reason this is not allowed to be silent. */
+  unresolvedRefs: { kind: string; ref: string }[];
   answerClarify: (chosen: string[]) => void;
-  sendTurn: (projectId: string, text: string) => Promise<void>;
+  sendTurn: (projectId: string, text: string, refs?: ResourceRef[]) => Promise<void>;
   resetActiveProjectDataset: () => void;
   synthesizeDataset: (objective: string) => Promise<DatasetProfile>;
   // Socratic Thinking Partner (Jarvis Mode)
@@ -277,6 +285,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [thinking, setThinking] = useState<Understanding | null>(null);
   const [pendingClarify, setPendingClarify] = useState<ClarifyQuestion | null>(null);
   const [artifacts, setArtifacts] = useState<Artefact[]>([]);
+  const [unresolvedRefs, setUnresolvedRefs] = useState<
+    { kind: string; ref: string }[]
+  >([]);
   // Bumped by every send. A transcript load that started before a send must
   // not land after it and wipe the turn — the welcome screen creates a
   // workspace and sends immediately, so the two always race.
@@ -1002,10 +1013,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       });
   };
 
-  const submitCustomPrompt = async (prompt: string) => {
+  const submitCustomPrompt = async (prompt: string, refs: ResourceRef[] = []) => {
     if (!activeProjectId || !prompt.trim()) return;
     const text = prompt.trim();
-    await sendTurn(activeProjectId, text);
+    await sendTurn(activeProjectId, text, refs);
   };
 
   /**
@@ -1086,7 +1097,11 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     activePlanId.current = null;
   };
 
-  const sendTurn = async (projectId: string, text: string): Promise<void> => {
+  const sendTurn = async (
+    projectId: string,
+    text: string,
+    refs: ResourceRef[] = []
+  ): Promise<void> => {
     const optimistic: ChatMessage = {
       id: `local-${Date.now()}`,
       projectId,
@@ -1107,7 +1122,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const { sendChatAPI } = await import('@/lib/api');
-      const result = await sendChatAPI(projectId, text);
+      const result = await sendChatAPI(projectId, text, refs);
       // The user may have switched workspaces during the turn. Both halves of
       // the answer are persisted server-side, so dropping them here loses
       // nothing — writing them into the workspace now on screen would put one
@@ -1118,6 +1133,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       // which is the common case, and a question that outlived the turn that
       // asked it would be answered against a reply it was never about.
       setPendingClarify(result.clarify ?? null);
+      setUnresolvedRefs(result.resources?.missing ?? []);
       // Tables the harness derived from this workspace's MEASURED step output.
       // Response-level rather than per-message: they are derived from the
       // project's steps, so they describe what the workspace has measured
@@ -1536,6 +1552,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         pendingClarify,
         answerClarify,
         artifacts,
+        unresolvedRefs,
         sendTurn,
         resetActiveProjectDataset,
         synthesizeDataset,

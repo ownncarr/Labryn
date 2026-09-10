@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute, request_response
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import store
 from app.config import settings
@@ -1267,6 +1267,14 @@ async def list_gate_results(project_id: str):
 # ---------------------------------------------------------------------------
 class ChatDto(BaseModel):
     message: str
+    #: What the user pointed at with the composer's `/` picker — a dataset, a
+    #: trained model, or a saved pipeline. Structured rather than parsed out of
+    #: the prose: `@name` works for a filename because a filename has an
+    #: extension to match on, and a model id has nothing to distinguish it from
+    #: an ordinary word. Each entry is `{kind, ref}` and is resolved against
+    #: the index server-side, so a reference the caller could not read resolves
+    #: to nothing and is reported rather than acted on.
+    resources: list[dict] = Field(default_factory=list, max_length=12)
 
 
 #: Figures `verification_engine.cross_check_measurement` is CAPABLE of
@@ -1739,11 +1747,21 @@ async def chat(project_id: str, req: ChatDto):
     mentions = resolve_mentions(message, list_sources(project_id, profile))
     source_block = mentions.as_prompt_block()
 
+    # Resources the `/` picker attached. Same rule as `@name` mentions: one that
+    # does not resolve is REPORTED, never quietly dropped, because a reply about
+    # a different model reads exactly like a reply about the one they named.
+    from app.engines import resources as resource_index
+
+    refs = resource_index.resolve_many(req.resources, project_id)
+    refs_block = refs.as_prompt_block()
+
     # The appended blocks plus the turn itself, charged on top of the consumer's
     # fixed system prompt. `understand` adds `USER MESSAGE:\n` to the message and
     # this is a reserve, so it is measured with the same estimator and rounded
     # up rather than modelled exactly.
-    appended = [b for b in (screening_block, program_block, source_block, message) if b]
+    appended = [
+        b for b in (screening_block, program_block, source_block, refs_block, message) if b
+    ]
     appended_tokens = sum(estimate_tokens(b) for b in appended) + 64
 
     # The whole conversation, budgeted — not the last eight messages cut to 200
@@ -2126,6 +2144,7 @@ async def chat(project_id: str, req: ChatDto):
         "understanding": u.to_dict(),
         "context": ctx.to_dict(),
         "sources": mentions.to_dict(),
+        "resources": refs.as_dict(),
         # Probed candidates awaiting the user's approval. Not downloaded.
         "offered": offered,
         "boundary": boundary.to_dict(),

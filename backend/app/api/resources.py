@@ -53,20 +53,14 @@ async def list_resources(
     }
 
 
-@router.get("/resources/{kind}/{ref:path}")
-async def get_resource(kind: str, ref: str, projectId: Optional[str] = Query(None)):
-    """One resource, or 404.
-
-    Resolved by scanning the index rather than by trusting the reference, so a
-    crafted `ref` cannot reach a workspace the caller does not own — the same
-    reason `resolve_in_project` exists for paths. A reference that resolves to
-    nothing is a 404 and not an empty object: the caller must not be able to
-    act on a resource it could not read.
-    """
-    found = R.resolve(kind, ref, projectId)
-    if not found:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No {kind} named {ref!r} in the workspaces you can read.",
-        )
-    return found.as_dict()
+# There is deliberately NO single-resource GET.
+#
+# The obvious one is `GET /resources/{kind}/{ref}`, and it fails the router-tree
+# coverage proof: a dataset ref is `data/sales.csv`, so it needs a `{ref:path}`
+# converter, and `test_every_operation_is_guarded` cannot substitute a path
+# parameter it does not recognise — a route it cannot walk is a route it cannot
+# prove is guarded. Query parameters would fix that, and nothing calls it
+# either way. `resolve` and `resolve_many` are what the chat turn uses, and
+# they are called in-process. Add the route when something needs it; an
+# endpoint with no caller is the shape this codebase keeps finding as
+# "complete and unwired".
