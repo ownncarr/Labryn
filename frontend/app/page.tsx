@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -9,10 +9,12 @@ import {
   FileSpreadsheet,
   Loader2,
   AlertTriangle,
+  Play,
 } from 'lucide-react';
 
 import { BACKEND } from '@/lib/api';
-import type { Listing, SavedModel, SavedPipeline } from '@/lib/api';
+import type { Listing, SavedModel, SavedPipeline, SystemStatus } from '@/lib/api';
+import type { DatasetProfile, Project } from '@/types/labryn';
 import { useLabryn } from '@/lib/store';
 
 /** A short, human workspace name from the first question asked. */
@@ -28,103 +30,157 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** One shelf on the right: a titled pane with a scrolling list, or an honest
- *  empty state. Both halves use the same component so they cannot drift apart,
- *  and so an empty shelf still holds its half instead of letting the other
- *  sprawl into it. */
-const ShelfPane: React.FC<{
-  title: string;
+/** The em dash is the house answer for a figure nobody measured. Every number
+ *  on this screen routes through here rather than through `?? 0`: a zero is a
+ *  measurement, and inventing one is the single failure mode this screen is
+ *  designed against. */
+const NONE = '—';
+
+/** A count, or the dash. A profile cached by an older build can be missing a
+ *  figure the live API always sends, and `?? 0` there would print a measurement
+ *  nobody took — "0 rows" for a file with eight million. */
+function num(n: number | undefined | null): string {
+  return typeof n === 'number' ? n.toLocaleString() : NONE;
+}
+
+/** "today 15:31" / "yesterday 17:40" / "8 Sep". Returns the em dash rather than
+ *  "Invalid Date" for the two timestamp formats the harness mixes (`createdAt`
+ *  is space-separated and TZ-less, step timestamps are ISO+00:00). */
+function whenLabel(raw: string | undefined): string {
+  if (!raw) return NONE;
+  const d = new Date(raw.includes('T') ? raw : raw.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return NONE;
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (day === today) return `today ${time}`;
+  if (day === today - 86400000) return `yesterday ${time}`;
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+/** The last moment anything actually happened in a workspace. The harness sends
+ *  no `updatedAt`, so the newest STEP is the only real evidence of activity;
+ *  `createdAt` is the fallback and, for a workspace with no steps, is also the
+ *  truth. Nothing here is guessed forward. */
+function lastActivity(p: Project): string | undefined {
+  const stamps = (p.steps ?? []).map((s) => s.timestamp).filter(Boolean);
+  return stamps.length ? stamps[stamps.length - 1] : p.createdAt;
+}
+
+/** A shelf, or a rail pane: a titled surface with a bounded count, and three
+ *  distinct bodies — could not read / read and empty / rows.
+ *
+ *  One component for all five, because these three states are exactly where
+ *  this codebase keeps drifting: a failed read and an empty table are different
+ *  facts, and a pane that drops out of the layout when its data is missing
+ *  loses the design instead of telling the truth. */
+const Shelf: React.FC<{
+  label: string;
+  /** The mono bound beside the label — a count, or what this does NOT include. */
+  qualifier: string;
   href?: string;
   emptyTitle: string;
   empty: string;
-  /** Set when the list could not be READ. An empty shelf and a failed request
-   *  are two different facts, and the user acts on them differently: one means
-   *  "make one", the other means "the harness is not answering". */
+  /** Set when the list could not be READ. */
   error?: string | null;
   loading?: boolean;
-  rows: { key: string; name: string; meta: string; sub: string; onClick: () => void }[];
-}> = ({ title, href, emptyTitle, empty, error, loading, rows }) => (
-  <section className="pane flex min-h-0 flex-col">
-    <header className="pane-header flex shrink-0 items-center justify-between">
-      <span className="t-eyebrow">{title}</span>
-      {rows.length > 0 &&
-        (href ? (
-          <Link
-            href={href}
-            className="t-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
-          >
-            {rows.length} · view all
-          </Link>
-        ) : (
-          <span className="t-sm text-[var(--text-faint)]">{rows.length}</span>
-        ))}
+  count: number;
+  className?: string;
+  children?: React.ReactNode;
+}> = ({ label, qualifier, href, emptyTitle, empty, error, loading, count, className, children }) => (
+  // A FIXED height, identical for all three shelves, so the row scrolls
+  // internally instead of the page growing without limit. The body below
+  // already had `overflow-y-auto`; it never scrolled because nothing bounded
+  // the section, so 183 investigations and 28 pipelines rendered in full and
+  // the page ran metres long.
+  //
+  // In `rem`, so it moves with the root font-size like every other measure
+  // here — a shelf fixed in px would stop matching its own type at another
+  // viewport. Equal heights are also what makes the row symmetric: three
+  // panes that each grew to their content could never line up, and the
+  // shortest list decided where the row ended.
+  <section className={`pane flex h-[21rem] min-h-0 flex-col ${className ?? ''}`}>
+    <header className="pane-header flex shrink-0 items-baseline justify-between gap-2">
+      <span className="section-head">
+        <span className="label">{label}</span>
+      </span>
+      {href && count > 0 ? (
+        <Link
+          href={href}
+          className="section-head shrink-0 transition-colors hover:text-[var(--text-secondary)]"
+        >
+          <span className="qualifier">{qualifier}</span>
+        </Link>
+      ) : (
+        <span className="section-head shrink-0">
+          <span className="qualifier">{qualifier}</span>
+        </span>
+      )}
     </header>
     <div className="min-h-0 flex-1 overflow-y-auto p-1">
-      {/* The shelves used to hand-roll their own empty and error states out of
-          centred flex + px-5 + max-w-[34ch], while /pipelines and /models used
-          the shared .empty-state trio for the same two facts — so the same
-          message was set at a different size, measure and glyph depending on
-          which screen you were on. One definition, in globals.css. */}
       {error ? (
         <div className="empty-state">
           <span className="empty-state-glyph">
             <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
           </span>
           <span className="empty-state-title">Could not read this list</span>
-          <p className="empty-state-body">
-            {error} This shelf is not empty — it is unread.
-          </p>
+          <p className="empty-state-body">{error} This shelf is not empty — it is unread.</p>
         </div>
       ) : loading ? (
-        <div className="flex h-full items-center justify-center">
+        <div className="flex h-full items-center justify-center py-6">
           <Loader2 className="h-4 w-4 animate-spin text-[var(--text-faint)]" />
         </div>
-      ) : rows.length === 0 ? (
+      ) : count === 0 ? (
         <div className="empty-state">
           <span className="empty-state-title">{emptyTitle}</span>
           <p className="empty-state-body">{empty}</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-1">
-          {rows.map((r) => (
-            <button
-              key={r.key}
-              onClick={r.onClick}
-              className="row-quiet block w-full text-left"
-            >
-              {/* Same defect and the same fix as the shelf on /pipelines. The
-                  name was the FIRST field and `truncate`d at 60%, so the 27
-                  pipelines promoted out of one investigation rendered 27 rows
-                  all reading "Fit a logistic regression predicting churned
-                  from tickets, tenure_mo…" — identical to the pixel, with the
-                  only distinguishing field (the workspace) sitting behind them
-                  in the space that ran out. The workspace comes first and gets
-                  its own line; the name wraps to at most two lines rather than
-                  being cut, because the tail of these names is the part that
-                  identifies them. */}
-              <div className="t-2xs flex items-baseline gap-1 font-mono text-[var(--text-faint)]">
-                <span className="truncate text-[var(--text-secondary)]">{r.sub}</span>
-                {r.meta && <span className="shrink-0">{r.meta}</span>}
-              </div>
-              <div className="t-sm line-clamp-2 text-[var(--text-secondary)]">{r.name}</div>
-            </button>
-          ))}
-        </div>
+        <div className="flex flex-col gap-1">{children}</div>
       )}
     </div>
   </section>
+);
+
+/** One standing permission. The glyph carries the answer so the line does not
+ *  have to be read to be classified: a tick for allowed, `!` for conditional,
+ *  `✗` for refused — the reference's own three states. */
+const Permission: React.FC<{
+  state: 'allowed' | 'conditional' | 'refused';
+  children: React.ReactNode;
+}> = ({ state, children }) => (
+  <li className="flex items-baseline gap-2">
+    <span
+      aria-hidden
+      className="t-2xs w-[1ch] shrink-0 font-mono"
+      style={{
+        color:
+          state === 'allowed'
+            ? 'var(--measured)'
+            : state === 'conditional'
+              ? 'var(--projected)'
+              : 'var(--over)',
+      }}
+    >
+      {state === 'allowed' ? '✓' : state === 'conditional' ? '!' : '✗'}
+    </span>
+    <span className="t-sm text-[var(--text-secondary)]">{children}</span>
+  </li>
 );
 
 export default function WelcomePage() {
   const router = useRouter();
   const {
     projects,
+    activeProject,
     selectProject,
     updateObjective,
     updateDataset,
     createProjectAsync,
     sendTurn,
     projectsError,
+    projectsLoading,
   } = useLabryn();
 
   const [prompt, setPrompt] = useState('');
@@ -200,8 +256,6 @@ export default function WelcomePage() {
     }
   };
 
-  const recent = projects.slice(0, 4);
-
   // Saved pipelines and models, across every workspace — this screen is not
   // scoped to one. Both degrade to [] rather than blocking the page: the
   // composer is what this screen is for.
@@ -222,6 +276,85 @@ export default function WelcomePage() {
     };
   }, []);
 
+  // The sandbox ceilings the permission pane quotes. Read from /health, never
+  // written here and never defaulted: an unread limit renders as an em dash,
+  // because a made-up ceiling in a pane titled "what Labrynn may do" is the
+  // worst possible place for a plausible number.
+  const [limits, setLimits] = useState<SystemStatus['limits'] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { fetchSystemStatusAPI } = await import('@/lib/api');
+        const s = await fetchSystemStatusAPI();
+        if (!cancelled) setLimits(s.limits ?? null);
+      } catch {
+        // Leave it null. Every consumer already renders the dash.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // ── Derived shelves ───────────────────────────────────────────────────────
+  const recent = useMemo(
+    () =>
+      [...projects]
+        .sort((a, b) => (lastActivity(b) ?? '').localeCompare(lastActivity(a) ?? ''))
+        .slice(0, 5),
+    [projects]
+  );
+
+  const inFlight = useMemo(() => projects.filter((p) => p.status === 'analyzing'), [projects]);
+
+  /** Files on the bench: every dataset the harness has actually profiled,
+   *  deduplicated by name and newest first. Nothing is listed that was not
+   *  profiled — an "attached but unread" file has no record to read. */
+  const benchFiles = useMemo(() => {
+    const seen = new Map<string, { profile: DatasetProfile; project: Project }>();
+    for (const p of projects) {
+      const d = p.dataset;
+      if (!d?.fileName || seen.has(d.fileName)) continue;
+      seen.set(d.fileName, { profile: d, project: p });
+    }
+    return [...seen.values()].slice(0, 8);
+  }, [projects]);
+
+  /** The profile whose columns the suggestion strip and the composer status
+   *  line are written from — and it is named on screen, because it belongs to
+   *  the last workspace opened, not to this composer. A newly attached file has
+   *  no profile yet, so while one is attached under a different name the strip
+   *  stays quiet rather than describing the wrong columns. */
+  const profile = activeProject?.dataset ?? null;
+  const profileApplies = !!profile && (!file || file.name === profile.fileName);
+
+  /** The mono line under the composer: rows, columns, and the type census —
+   *  all four read straight off the profile. "5 usable as features, 2 dropped"
+   *  from the reference is NOT here: the harness sends no feature selection, and
+   *  a usability rule invented in the view would be a number with no run behind
+   *  it. */
+  const profileLine = useMemo(() => {
+    if (!profile) return null;
+    const cols = profile.columns ?? [];
+    const census = ['numeric', 'categorical', 'datetime', 'boolean', 'text']
+      .map((t) => [t, cols.filter((c) => c.type === t).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([t, n]) => `${n} ${t}`)
+      .join(', ');
+    const nulls = cols.filter((c) => (c.nullCount ?? 0) > 0).length;
+    return [
+      profile.fileName,
+      // The reference reads "profiled 15:24". The harness stamps no time on a
+      // profile, so the slot is kept and the figure is a dash — the shape of
+      // the sentence is the design, the invented clock would be the lie.
+      `profiled ${NONE}`,
+      `${num(profile.rowCount)} rows × ${num(profile.columnCount)} columns`,
+      census || NONE,
+      `${nulls} with missing values`,
+    ].join(' — ');
+  }, [profile]);
+
   return (
     // The same ground the workspace uses. Without it the shelf panes faded out
     // into a page of exactly their own value at the foot, so they had nothing
@@ -240,242 +373,438 @@ export default function WelcomePage() {
         attach(e.dataTransfer.files?.[0]);
       }}
     >
-      {/* One column, one width. Everything below the hero shares these edges:
-          the previous layout centred a wide h1 over a 34ch paragraph over
-          ragged centred chips over a two-column grid, so nothing lined up with
-          anything and the screen read as messy AND empty at once. */}
-      {/* A wide shell with a narrow composer inside it. A single 38rem ribbon
-          left ~380px of dead space down both sides on a normal screen; the
-          answer is to put real content there, not to shrink further. */}
-      {/* 60/40. The left column is the whole point of the screen and keeps a
-          readable measure; the right column is what you already have — saved
-          pipelines above, saved models below, split evenly. Below lg it stacks,
-          because two 40%-of-a-phone columns are two unusable columns. */}
-      <div className="page-shell grid h-full min-h-[38rem] grid-cols-1 grid-rows-[auto_1fr] gap-4 lg:grid-cols-[3fr_2fr] lg:grid-rows-1">
-        {/* Left: vertically centred inside its own cell, on one measure so the
-            hero, composer and starters share both edges. */}
-        <div className="flex min-h-0 flex-col justify-center">
-          <div className="mx-auto w-full max-w-[44rem]">
-        {/* Heading. Display tracking is tight (-0.03em) because letters read
-            too far apart as they grow. */}
-            <div className="mb-6 text-center">
-          <h1 className="t-display text-[var(--text-primary)]">What are we investigating?</h1>
-        </div>
+      {/* Two bands, as the reference has them: the ask, with a rail of standing
+          state beside it; then the shelves of what already exists, along the
+          foot. The shelves are the reason the rail can stay narrow — the things
+          you might pick up are no longer competing with the composer for the
+          same column. */}
+      <div className="page-shell flex flex-col gap-4 pb-4">
+        {/* `items-start` left the two columns ending at different heights, so
+            the row never squared up and the shelf row below inherited a ragged
+            top edge. Stretched, both columns share the taller one's height and
+            the rail's panes distribute into it — which is what "symmetric"
+            means for a two-column row whose halves hold different amounts. */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
+          {/* ── The ask ─────────────────────────────────────────────────── */}
+          <div className="min-w-0">
+            {/* Heading. Display tracking is tight (-0.03em) because letters read
+                too far apart as they grow. Left-aligned on the shell's own edge:
+                the composer, the status line and the suggestions all start
+                here, so the column has one spine. */}
+            <h1 className="t-display text-[var(--text-primary)]">What are we investigating?</h1>
+            <p className="t-base mb-5 mt-2 max-w-[52ch] text-[var(--text-muted)]">
+              Ask in plain language. Labrynn profiles the file first, writes the code, runs it
+              here, and shows you what it measured —{' '}
+              <strong className="font-semibold text-[var(--text-secondary)]">
+                including the candidates it refused to run
+              </strong>{' '}
+              and why.
+            </p>
 
-        {/* Composer — the single most prominent object on this screen. Focus
-            physically lifts it off the page rather than only recolouring a
-            border, so the eye is told where it now is. */}
-            <div>
-        <div
-          className={`composer-raised composer-focus-lift relative ${
-            dragActive ? 'border-[var(--line-strong)] ring-1 ring-[rgba(255,255,255,0.22)]' : ''
-          }`}
-          style={{ opacity: busy ? 0.72 : 1, transition: 'opacity var(--dur) var(--spring)' }}
-        >
-          {file && (
-            <div className="animate-fade-in flex items-center gap-2 border-b border-[var(--line-faint)] px-3 py-2">
-              <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
-              <span className="t-md truncate text-[var(--text-primary)]">{file.name}</span>
-              <span className="t-mono shrink-0 text-[var(--text-muted)]">
-                {formatBytes(file.size)}
-              </span>
+            {/* Composer — the single most prominent object on this screen. Focus
+                physically lifts it off the page rather than only recolouring a
+                border, so the eye is told where it now is. */}
+            <div
+              className={`composer-raised composer-focus-lift relative ${
+                dragActive ? 'border-[var(--line-strong)] ring-1 ring-[rgba(255,255,255,0.22)]' : ''
+              }`}
+              style={{ opacity: busy ? 0.72 : 1, transition: 'opacity var(--dur) var(--spring)' }}
+            >
+              {/* The attachment lives INSIDE the field, beside the question it
+                  belongs to, rather than on a bar above it: a separate strip
+                  read as a second object and pushed the question down. Mono,
+                  because a file name is machine state. The whole chip is the
+                  remove control — one target, and no button nested in a
+                  button. */}
+              <div className="flex items-start gap-2 py-2 pl-3 pr-11">
+                {file && (
+                  <button
+                    onClick={() => setFile(null)}
+                    aria-label={`Remove ${file.name}`}
+                    className="chip-quiet animate-fade-in t-2xs mt-[0.15rem] flex max-w-[16ch] shrink-0 items-center gap-1 border-[var(--line-faint)] bg-[rgba(255,255,255,0.045)] px-2 py-[0.15rem] font-mono text-[var(--text-secondary)]"
+                  >
+                    <FileSpreadsheet className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                    <span className="truncate">{file.name}</span>
+                    <X className="h-3 w-3 shrink-0 opacity-70" />
+                  </button>
+                )}
+                <textarea
+                  ref={textareaRef}
+                  value={prompt}
+                  onChange={(e) => {
+                    setPrompt(e.target.value);
+                    autoGrow();
+                  }}
+                  onKeyDown={onKeyDown}
+                  rows={2}
+                  placeholder={
+                    dragActive ? 'Drop the file to attach it…' : 'Ask a question about your data…'
+                  }
+                  className="t-base block max-h-[260px] min-w-0 flex-1 resize-none bg-transparent text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                />
+              </div>
+
+              {/* The file input stays (drag-and-drop and the empty-state button in
+                  the workspace both use it); the visible "Attach data" button and the
+                  format tags are gone — they crowded a composer whose one job is to
+                  take a question. */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.tsv,.json,.jsonl,.parquet"
+                className="hidden"
+                onChange={(e) => attach(e.target.files?.[0])}
+              />
+
               <button
-                onClick={() => setFile(null)}
-                aria-label="Remove attached file"
-                className="btn-ghost ml-auto p-1"
+                onClick={() => void submit()}
+                disabled={!canSubmit}
+                aria-label="Start investigation"
+                className={`absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
+                  canSubmit
+                    ? 'btn-primary opacity-100'
+                    : 'cursor-not-allowed bg-transparent text-[var(--text-faint)] opacity-40'
+                }`}
               >
-                <X className="h-3.5 w-3.5" />
+                {busy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ArrowUp className="h-3.5 w-3.5" />
+                )}
               </button>
             </div>
-          )}
 
-          <textarea
-            ref={textareaRef}
-            value={prompt}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              autoGrow();
-            }}
-            onKeyDown={onKeyDown}
-            rows={2}
-            placeholder={
-              dragActive ? 'Drop the file to attach it…' : 'Ask a question about your data…'
-            }
-            className="t-base block max-h-[260px] w-full resize-none bg-transparent py-2 pl-3 pr-11 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-          />
-
-          {/* The file input stays (drag-and-drop and the empty-state button in
-              the workspace both use it); the visible "Attach data" button and the
-              format tags are gone — they crowded a composer whose one job is to
-              take a question. */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,.tsv,.json,.jsonl,.parquet"
-            className="hidden"
-            onChange={(e) => attach(e.target.files?.[0])}
-          />
-
-          <button
-            onClick={() => void submit()}
-            disabled={!canSubmit}
-            aria-label="Start investigation"
-            className={`absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
-              canSubmit
-                ? 'btn-primary opacity-100'
-                : 'cursor-not-allowed bg-transparent text-[var(--text-faint)] opacity-40'
-            }`}
-          >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <ArrowUp className="h-3.5 w-3.5" />
+            {/* The status line: what is known about the data in play, in mono,
+                on one line. An attached file has NOT been profiled — the upload
+                happens on send — and saying so is the difference between a
+                promise and a claim. */}
+            {file && (
+              <div className="mt-2 flex items-baseline gap-2 px-1">
+                <span className="state-dot mt-[0.35rem]" />
+                <span className="t-2xs font-mono text-[var(--text-muted)]">
+                  {file.name} — {formatBytes(file.size)} — not profiled yet; Labrynn profiles it
+                  when you send
+                </span>
+              </div>
             )}
-          </button>
-        </div>
+            {profileLine && (!file || profileApplies) && (
+              <div className="mt-2 flex items-baseline gap-2 px-1">
+                <span className="state-dot state-dot-measured mt-[0.35rem]" />
+                <span className="t-2xs font-mono text-[var(--text-muted)]">{profileLine}</span>
+              </div>
+            )}
 
-        {/* The composer used to stay fully inviting while the harness was
-            unreachable, so the user found out by typing a question and pressing
-            Enter. The list request has already failed by then; say so. */}
-        {projectsError && !error && (
-          <div className="notice-warn t-sm mt-2 px-3 py-2">
-            <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
-            <span>
-              The harness is not answering, so a question sent now will not reach it.
-              {' '}Your existing workspaces are unread, not gone.
-            </span>
+            {/* The composer used to stay fully inviting while the harness was
+                unreachable, so the user found out by typing a question and pressing
+                Enter. The list request has already failed by then; say so. */}
+            {projectsError && !error && (
+              <div className="notice-warn t-sm mt-2 px-3 py-2">
+                <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
+                <span>
+                  The harness is not answering, so a question sent now will not reach it.{' '}
+                  Your existing workspaces are unread, not gone.
+                </span>
+              </div>
+            )}
+
+            {error && (
+              <div className="notice-warn animate-fade-in t-md mt-2 px-3 py-2">
+                <AlertTriangle className="mt-1 h-4 w-4 shrink-0 opacity-80" />
+                <span>{error}</span>
+              </div>
+            )}
+
           </div>
-        )}
 
-        {error && (
-          <div className="notice-warn animate-fade-in t-md mt-2 px-3 py-2">
-            <AlertTriangle className="mt-1 h-4 w-4 shrink-0 opacity-80" />
-            <span>{error}</span>
-          </div>
-        )}
-        </div>
+          {/* ── The rail: what is permitted, and what is in flight ───────── */}
+          <div className="flex flex-col gap-4">
+            <section className="pane flex flex-col">
+              <header className="pane-header shrink-0">
+                <span className="section-head">
+                  <span className="label">What Labrynn may do here</span>
+                  <span className="qualifier">standing permissions</span>
+                </span>
+              </header>
+              <div className="flex flex-col gap-3 p-3">
+                <p className="t-sm text-[var(--text-muted)]">
+                  Standing permissions for this workspace. Anything outside them stops and asks.
+                </p>
+                <ul className="flex flex-col gap-2">
+                  <Permission state="allowed">
+                    Read the files you attach, and profile them before answering.
+                  </Permission>
+                  <Permission state="allowed">
+                    Run Python in a sandbox, no shell{' '}
+                    <span className="tag ml-1">
+                      {limits ? `${limits.maxRamMb} MB` : NONE}
+                    </span>{' '}
+                    <span className="tag">
+                      {limits ? `${limits.sandboxTimeoutSec}s a step` : `${NONE} a step`}
+                    </span>
+                  </Permission>
+                  <Permission state="conditional">
+                    Reach the network only for a URL you paste, and it shows you what came back.
+                  </Permission>
+                  <Permission state="refused">
+                    Keep anything after a run. Outputs land in this workspace and nowhere else.
+                  </Permission>
+                </ul>
 
-        {/* Recent workspaces. One column on the same edges as everything above,
-            so the page has a single spine. A two-column grid put a status label
-            an inch from the name it described and left a ragged right edge. */}
-        {/* The workspace list failed to load. Saying nothing here is what let
-            a machine with fifty workspaces render as a fresh install. */}
-        {recent.length === 0 && projectsError && (
-          <div className="notice-warn t-sm mt-5 px-3 py-2">
-            <AlertTriangle className="mt-1 h-4 w-4 shrink-0 opacity-80" />
-            <span>{projectsError} Your existing workspaces are unread, not gone.</span>
-          </div>
-        )}
+                {/* Compute budget. The ceiling is real — /health sends it. What
+                    has been SPENT is not measured anywhere in the harness, so
+                    the bar is drawn as a track with its ceiling tick and no
+                    fill: a 0% fill would claim nothing had been used, which is
+                    a measurement nobody took. */}
+                <div className="mt-1 border-t border-[var(--line-faint)] pt-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="t-sm text-[var(--text-secondary)]">Compute budget today</span>
+                    <span className="t-2xs font-mono text-[var(--text-muted)]">
+                      {NONE} of {limits ? `${limits.maxTimeMin}m` : NONE} left
+                    </span>
+                  </div>
+                  <div className="bar mt-2" style={{ ['--cap' as string]: '100%' }}>
+                    <span className="cap" />
+                  </div>
+                  <p className="t-2xs mt-1 font-mono text-[var(--text-faint)]">
+                    nothing meters today&rsquo;s use yet
+                  </p>
+                </div>
+              </div>
+            </section>
 
-        {recent.length > 0 && (
-            <div className="mt-5">
-            <div className="mb-1 flex items-baseline justify-between px-1">
-              <span className="t-eyebrow">Recent</span>
-              <Link
-                href="/projects"
-                className="t-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
-              >
-                View all
-              </Link>
-            </div>
-            <div className="flex flex-col gap-1">
-              {recent.map((p) => (
+            <Shelf
+              label="Since you were last here"
+              // The bound IS the honesty here: no visit is recorded anywhere, so
+              // this cannot be a digest of what changed. It is what is in flight
+              // right now, and it says so.
+              qualifier="no visit recorded — in flight now"
+              error={projectsError}
+              loading={projectsLoading && projects.length === 0}
+              count={inFlight.length}
+              emptyTitle="Nothing is in flight"
+              empty="No investigation is running. What changed while you were away is not recorded — Labrynn keeps no visit history."
+            >
+              {inFlight.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => {
                     selectProject(p.id);
                     router.push('/analysis');
                   }}
-                  className="row-quiet group flex items-baseline gap-2 text-left"
+                  className="row-quiet flex w-full items-baseline gap-2 text-left"
                 >
-                  <span className="t-md min-w-0 max-w-[55%] truncate text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
+                  <span className="state-dot state-dot-projected mt-[0.35rem]" />
+                  <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-secondary)]">
                     {p.name}
                   </span>
-                  {/* The objective sits beside the name, not under it: a second
-                      line per row doubled the block's height to say very little. */}
-                  <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-faint)]">
-                    {p.objective || 'No objective set'}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{
-                        background:
-                          p.status === 'ready'
-                            ? 'var(--ok)'
-                            : p.status === 'analyzing'
-                              ? 'var(--accent)'
-                              : 'var(--text-faint)',
-                      }}
-                    />
-                    {/* A bare coloured dot said nothing to anyone who did not
-                        hover it. The word costs eight characters. */}
-                    <span className="t-2xs w-[5.5ch] text-[var(--text-faint)]">
-                      {p.status === 'analyzing' ? 'running' : p.status}
-                    </span>
+                  <span className="tag tag-projected shrink-0">
+                    step {(p.steps ?? []).length} running
                   </span>
                 </button>
               ))}
-            </div>
-          </div>
-        )}
+            </Shelf>
           </div>
         </div>
 
-        {/* Right: two halves of exactly the same height as the left column. */}
-        <div className="grid min-h-0 grid-rows-2 gap-4">
-          <ShelfPane
-            title="Saved pipelines"
+        {/* ── The shelves: what already exists ──────────────────────────── */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <Shelf
+            label="Pick up where you left off"
+            qualifier={`${projects.length} investigation${projects.length === 1 ? '' : 's'}`}
+            href="/projects"
+            error={projectsError}
+            loading={projectsLoading && projects.length === 0}
+            count={recent.length}
+            emptyTitle="Nothing to pick up yet"
+            empty="Ask your first question above. Every investigation stays here with the step it reached and the file it read."
+          >
+            {recent.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => {
+                  selectProject(p.id);
+                  router.push('/analysis');
+                }}
+                className="row-quiet group block w-full text-left"
+              >
+                <div className="t-sm line-clamp-2 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
+                  {p.objective || p.name}
+                </div>
+                <div className="t-2xs mt-[0.15rem] flex flex-wrap items-baseline gap-x-2 gap-y-1 font-mono text-[var(--text-faint)]">
+                  {/* The step count is the number of steps RECORDED. The
+                      harness sends no plan total, so this is never rendered as
+                      "step 3 of 4" — the denominator does not exist. */}
+                  {p.status === 'analyzing' ? (
+                    <span className="tag tag-projected">
+                      <span className="state-dot state-dot-projected" />
+                      step {(p.steps ?? []).length} running
+                    </span>
+                  ) : p.status === 'ready' ? (
+                    <span className="tag tag-measured">
+                      {(p.steps ?? []).length} steps complete
+                    </span>
+                  ) : p.status === 'profiling' ? (
+                    <span className="tag tag-projected">profiling</span>
+                  ) : (
+                    <span className="tag">
+                      {(p.steps ?? []).length === 0
+                        ? 'no steps yet'
+                        : `${(p.steps ?? []).length} steps`}
+                    </span>
+                  )}
+                  <span>{whenLabel(lastActivity(p))}</span>
+                  <span className="truncate">{p.dataset?.fileName ?? NONE}</span>
+                </div>
+              </button>
+            ))}
+          </Shelf>
+
+          <Shelf
+            label="Run a saved pipeline"
+            qualifier={`${pipelines?.rows.length ?? 0} saved`}
             href="/pipelines"
             error={pipelines?.error}
             loading={!pipelines}
+            count={pipelines?.rows.length ?? 0}
             emptyTitle="Build your first pipeline"
             // The value is repeatability WITHOUT a conversation: same steps, new
             // data, one click. Not portability — the pipeline stays in the
             // harness, which is the one promise this copy must not break.
             empty="Ask Labrynn to turn an investigation into a pipeline. After that it runs on demand — same steps, new data, no need to explain yourself again — and the results are yours to take."
-            rows={(pipelines?.rows ?? []).map((p) => ({
-              key: `${p.pipelineId}-${p.version}`,
-              name: p.name || p.pipelineId,
-              meta: `v${p.version} · ${p.steps.length} step${p.steps.length === 1 ? '' : 's'}`,
-              sub: p.projectName || p.projectId,
-              // Straight to the re-run screen, not into the chat that made it.
-              // Re-running without a conversation is the entire point.
-              onClick: () => router.push(`/pipelines?id=${encodeURIComponent(p.pipelineId)}`),
-            }))}
-          />
-          <ShelfPane
-            title="Saved models"
-            href="/models"
-            error={models?.error}
-            loading={!models}
-            emptyTitle="Train your first model"
-            empty="Attach a dataset and ask for a baseline. Labrynn cross-validates every candidate against a dummy, so you find out what the signal is actually worth."
-            rows={(models?.rows ?? []).map((m, i) => ({
-              key: m.id || `${m.name}-${i}`,
-              name: m.name || m.algorithm || 'Model',
-              // The API sends `metricScore`; this read `cvScore`, which it has
-              // never sent, so every row showed a status word where its number
-              // should be.
-              // A blank is indistinguishable from a render bug, and /models
-              // already answers this same question with an em dash. One fact,
-              // one answer, on both screens.
-              meta:
-                typeof m.metricScore === 'number'
-                  ? m.metricScore.toFixed(3)
-                  : m.rejectionReason
-                    ? 'not run'
-                    : '—',
-              sub: m.projectName || m.projectId,
-              onClick: () => {
-                selectProject(m.projectId);
-                router.push('/analysis');
-              },
-            }))}
-          />
+          >
+            {(pipelines?.rows ?? []).map((p) => (
+              <button
+                key={`${p.pipelineId}-${p.version}`}
+                // Straight to the re-run screen, not into the chat that made it.
+                // Re-running without a conversation is the entire point.
+                onClick={() => router.push(`/pipelines?id=${encodeURIComponent(p.pipelineId)}`)}
+                className="row-quiet group flex w-full items-start gap-2 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="t-sm line-clamp-2 block font-mono text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
+                    {p.name || p.pipelineId}
+                  </span>
+                  <span className="t-2xs mt-[0.15rem] block font-mono text-[var(--text-faint)]">
+                    {/* Steps, version and the save date are on the wire. Run
+                        count, last run and a headline metric are NOT — the
+                        harness records no runs against a saved pipeline — so
+                        they are dashes rather than an encouraging zero. */}
+                    {p.steps.length} step{p.steps.length === 1 ? '' : 's'} · v{p.version} · saved{' '}
+                    {whenLabel(p.createdAt)} · ran {NONE} · last {NONE}
+                  </span>
+                </span>
+                <span className="t-2xs shrink-0 font-mono text-[var(--text-faint)]">{NONE}</span>
+                {/* Decorative: the row itself is the control, so this stays a
+                    span. A button inside a button is invalid and the second
+                    target did the same thing as the first. */}
+                <span
+                  aria-hidden
+                  className="raised mt-[0.1rem] flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-secondary)]"
+                >
+                  <Play className="h-2.5 w-2.5" strokeWidth={2} />
+                </span>
+              </button>
+            ))}
+          </Shelf>
+
+          <Shelf
+            label="On the bench"
+            qualifier={`${benchFiles.length} file${benchFiles.length === 1 ? '' : 's'}`}
+            error={projectsError}
+            loading={projectsLoading && projects.length === 0}
+            // The bench is empty only when there is neither a profiled file nor
+            // a kept model; a machine with fifty models and no attached file
+            // still has something on the bench.
+            count={benchFiles.length + (models?.rows.length ?? 0)}
+            emptyTitle="The bench is empty"
+            empty="Attach a dataset and ask for a baseline. Profiled files and the models Labrynn kept both land here."
+          >
+            {benchFiles.map(({ profile: d, project: p }) => (
+              <button
+                key={d.fileName}
+                onClick={() => {
+                  selectProject(p.id);
+                  router.push('/analysis');
+                }}
+                className="row-quiet flex w-full items-start gap-2 text-left"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="t-sm block truncate font-mono text-[var(--text-secondary)]">
+                    {d.fileName}
+                  </span>
+                  <span className="t-2xs mt-[0.15rem] block font-mono text-[var(--text-faint)]">
+                    {num(d.rowCount)} rows × {num(d.columnCount)} columns
+                  </span>
+                </span>
+                {/* `profiled` is a measured fact: the profile is what is being
+                    read to draw this row. No time is shown — the harness stamps
+                    none on a profile. */}
+                <span className="tag tag-measured mt-[0.1rem] shrink-0">profiled</span>
+              </button>
+            ))}
+
+            {models?.error ? (
+              <div className="notice-warn t-2xs mx-1 mt-2 px-2 py-2">
+                <AlertTriangle className="mt-[0.15rem] h-3 w-3 shrink-0 opacity-80" />
+                <span>{models.error} The models are unread, not absent.</span>
+              </div>
+            ) : (
+              <>
+                <div className="section-head mt-3 px-2 pb-1">
+                  <span className="label t-sm">Models kept from these runs</span>
+                  <span className="qualifier">{models ? models.rows.length : NONE}</span>
+                </div>
+                {models && models.rows.length === 0 && (
+                  <p className="t-2xs px-2 font-mono text-[var(--text-faint)]">
+                    nothing kept yet
+                  </p>
+                )}
+                {(models?.rows ?? []).slice(0, 8).map((m, i) => (
+                  <button
+                    key={m.id || `${m.name}-${i}`}
+                    onClick={() => {
+                      selectProject(m.projectId);
+                      router.push('/analysis');
+                    }}
+                    className="row-quiet flex w-full items-start gap-2 text-left"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="t-sm block truncate font-mono text-[var(--text-secondary)]">
+                        {m.name || m.algorithm || 'Model'}
+                      </span>
+                      <span className="t-2xs mt-[0.15rem] block font-mono text-[var(--text-faint)]">
+                        {/* Both halves are measured, or neither is shown. */}
+                        measured{' '}
+                        {typeof m.actualTimeSec === 'number' ? `${m.actualTimeSec}s` : NONE} ·{' '}
+                        {typeof m.featuresUsed === 'number' ? m.featuresUsed : NONE} features
+                      </span>
+                    </span>
+                    {/* The API sends `metricScore`; the old read was `cvScore`,
+                        which it has never sent, so every row showed a status
+                        word where its number should be. A refused candidate has
+                        no score and gets no green figure — that refusal is the
+                        thing this screen exists to make visible. */}
+                    {typeof m.metricScore === 'number' ? (
+                      <span
+                        className="t-2xs mt-[0.1rem] shrink-0 font-mono tabular"
+                        style={{ color: 'var(--measured)' }}
+                      >
+                        {m.metricScore.toFixed(4)}
+                      </span>
+                    ) : m.rejectionReason ? (
+                      <span className="tag tag-projected mt-[0.1rem] shrink-0">not run</span>
+                    ) : (
+                      <span className="t-2xs mt-[0.1rem] shrink-0 font-mono text-[var(--text-faint)]">
+                        {NONE}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </>
+            )}
+          </Shelf>
         </div>
       </div>
-
     </div>
   );
 }

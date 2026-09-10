@@ -38,7 +38,17 @@
    poster; past that point a wider screen should show MORE, not BIGGER.
    ========================================================================== */
 html {
-  font-size: clamp(13.5px, 10.16px + 0.252vw, 15.4px);
+  /* SCALED 0.9 from clamp(13.5px, 10.16px + 0.252vw, 15.4px) — the founder's
+     "make text smaller, and then artificially zoom out 10%". Every coefficient
+     multiplied by the same factor, so the ratio holds at every width: measured
+     0.900 at 1280 / 1365 / 1440 / 1920 / 2560. A partial scaling would change
+     the shape of the response curve as well as its size.
+
+     This is the one knob. Every type step, every space and every radius is in
+     `rem` off this value, so 12.15px moves the entire product and nothing
+     needs touching per page. If it is still a shade large, change it here and
+     nowhere else. */
+  font-size: clamp(12.15px, 9.144px + 0.2268vw, 13.86px);
 }
 
 /* Tailwind's spacing unit defaults to 0.25rem, which is 4px only when the root

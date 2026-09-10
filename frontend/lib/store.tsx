@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { ClarifyQuestion } from '@/lib/api';
+import type { ClarifyQuestion, ResultArtifact } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
 import {
@@ -14,9 +14,14 @@ import {
   SocraticFraming,
 } from '@/types/labryn';
 
-/** No 'code' member. Generated code is never shown, so there is no tab for
- *  it — a dead one in the type is how it comes back. */
 /** Which pane the right-hand canvas is showing.
+ *
+ *  This replaces a comment reading "No 'code' member. Generated code is never
+ *  shown, so there is no tab for it." The reference design HAS a Code tab, and
+ *  the rule it was protecting still holds: what that tab may show is decided
+ *  by the server's redactor, not by the absence of a string in this union.
+ *  Leaving the comment in place beside a `'code'` member would have left the
+ *  next reader believing a guard lives here that does not.
  *
  *  The reference design's canvas is three tabs — Activity, Brief, Code — and
  *  `'activity'` and `'code'` are added here for it. The older four
@@ -78,6 +83,10 @@ interface LabrynnContextType {
    *  means exactly that — the prose form is already in the reply, so this
    *  carries the buttons and not the question. */
   pendingClarify: ClarifyQuestion | null;
+  /** Tables the HARNESS derived from this workspace's measured step output.
+   *  Empty on most turns — 180 of 182 live projects support none — so
+   *  rendering nothing is the normal path, not an edge case. */
+  artifacts: ResultArtifact[];
   answerClarify: (chosen: string[]) => void;
   sendTurn: (projectId: string, text: string) => Promise<void>;
   resetActiveProjectDataset: () => void;
@@ -267,6 +276,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   // something instead of spinning.
   const [thinking, setThinking] = useState<Understanding | null>(null);
   const [pendingClarify, setPendingClarify] = useState<ClarifyQuestion | null>(null);
+  const [artifacts, setArtifacts] = useState<ResultArtifact[]>([]);
   // Bumped by every send. A transcript load that started before a send must
   // not land after it and wipe the turn — the welcome screen creates a
   // workspace and sends immediately, so the two always race.
@@ -584,6 +594,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     // A workspace opens on what it is DOING; the Brief is where the store
     // switches you when a run finishes.
     setActiveCanvasTab('data');
+    // A table measured in one workspace must never appear under another's
+    // conversation. Cleared on switch rather than filtered at render, because
+    // filtering would need the artefact to carry a project id and it does not.
+    setArtifacts([]);
   };
 
   // `projectId` is optional and defaults to the open workspace. The welcome
@@ -1100,6 +1114,18 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       // conversation's reply under another's question.
       if (activeIdRef.current !== projectId) return;
 
+      // ASSIGNED, not set-when-truthy. Null means the turn was not blocked,
+      // which is the common case, and a question that outlived the turn that
+      // asked it would be answered against a reply it was never about.
+      setPendingClarify(result.clarify ?? null);
+      // Tables the harness derived from this workspace's MEASURED step output.
+      // Response-level rather than per-message: they are derived from the
+      // project's steps, so they describe what the workspace has measured
+      // rather than what any single reply said. Assigned for the same reason —
+      // the newest answer is complete, and merging would keep a table whose
+      // measurement has since been superseded.
+      setArtifacts(result.artifacts ?? []);
+
       // Swap the optimistic row for the persisted pair — WITHOUT re-adding a
       // row the transcript load already wrote.
       //
@@ -1509,6 +1535,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         thinking,
         pendingClarify,
         answerClarify,
+        artifacts,
         sendTurn,
         resetActiveProjectDataset,
         synthesizeDataset,

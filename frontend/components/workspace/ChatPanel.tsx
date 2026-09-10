@@ -13,14 +13,52 @@ import {
   HelpCircle,
   Link2,
   Download,
+  User,
 } from 'lucide-react';
 
 import { ClarifyChoice } from '@/components/workspace/ClarifyChoice';
 import { Markdown } from '@/components/workspace/Markdown';
+import { BarChart, type BarChartData } from '@/components/workspace/BarChart';
+import { ResultTable } from '@/components/workspace/ResultTable';
 import { useLabryn } from '@/lib/store';
 import { gateWording, isNotSupported } from '@/lib/verdict';
-import type { ProjectSource, SourceCandidate, Understanding } from '@/lib/api';
+import type {
+  ProjectSource,
+  ResultArtifact,
+  SourceCandidate,
+  Understanding,
+} from '@/lib/api';
 import type { InvestigationStep } from '@/types/labryn';
+
+/**
+ * A renderable result the HARNESS derived from measured step output —
+ * `engines/artifacts` reading the `<<<LABRYNN_RESULT>>>` blocks a sandbox
+ * script printed. The model never authors one, which is the only reason a
+ * table is safe to draw on a research product at all.
+ *
+ * `ResultArtifact` is the table envelope as `lib/api.ts` declares it. The chart
+ * arm is the same envelope with `kind: 'chart'`; no chart artefact exists yet,
+ * so that arm is unreachable today and deliberately stays that way until the
+ * harness produces one — an unreachable renderer is the honest state, and
+ * inventing data to reach it is the failure this component exists to prevent.
+ */
+type Artefact = ResultArtifact | ({ kind: 'chart' } & BarChartData);
+
+/** The measured results this workspace supports, in the order the harness sent
+ *  them. Empty on most turns — 2 of 182 live projects support a table — so
+ *  rendering nothing is the ordinary path and not an edge case. */
+const Artefacts: React.FC<{ items: Artefact[] }> = ({ items }) =>
+  items.length === 0 ? null : (
+    <div className="mt-3 space-y-3">
+      {items.map((a, i) =>
+        a.kind === 'chart' ? (
+          <BarChart key={i} data={a} />
+        ) : (
+          <ResultTable key={i} data={a} />
+        )
+      )}
+    </div>
+  );
 
 type ChatEntry =
   | { kind: 'user'; id: string; text: string; at: string }
@@ -47,6 +85,11 @@ export const ChatPanel: React.FC = () => {
     fetchingSources = false,
     pendingClarify = null,
     answerClarify,
+    setActiveCanvasTab,
+    // Response-level, not per-message: the harness derives these from the
+    // PROJECT's steps, so they say what the workspace has measured rather than
+    // what any one reply claimed. Rendered under the newest agent turn.
+    artifacts = [],
   } = useLabryn();
   const [input, setInput] = useState('');
   // `/source` picker: reference an uploaded file by name so the instruction says
@@ -159,10 +202,43 @@ export const ChatPanel: React.FC = () => {
   };
 
 
+  // What this investigation is, said in the strip above it: how many steps it
+  // has, which one is in flight, and what the sandbox may touch. Every figure
+  // is read from the workspace — the step count is the steps that exist, the
+  // total is the plan's own length where a plan was filed, and the capability
+  // line is the attached file plus the run's declared budget.
+  const steps = activeProject?.steps ?? [];
+  const plannedTotal = activePlan?.steps?.length ?? 0;
+  const stepTotal = Math.max(plannedTotal, steps.length);
+  const constraints = activeProject?.constraints;
+  const capability = [
+    hasDataset ? `read ${datasetName}` : 'no file attached',
+    constraints ? `${constraints.maxRamMb.toLocaleString('en-GB')} MB` : null,
+    constraints ? `${constraints.maxTimeMin} min cap` : null,
+    constraints?.hardware,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="pane-header flex shrink-0 items-center gap-2">
-        <span className="t-sm font-medium text-[var(--text-secondary)]">Conversation</span>
+      <div className="pane-header flex shrink-0 items-center gap-3">
+        <span className="t-md min-w-0 max-w-[38ch] truncate font-medium text-[var(--text-primary)]">
+          {activeProject?.name || 'Investigation'}
+        </span>
+        {stepTotal > 0 && (
+          <span className="tag shrink-0">
+            {stepTotal} step{stepTotal === 1 ? '' : 's'}
+          </span>
+        )}
+        {running && steps.length > 0 && (
+          <span className="tag tag-projected shrink-0">step {steps.length} running</span>
+        )}
+        {/* Right-aligned, mono, quiet: what the sandbox may touch and what
+            bounds it. Facts about this workspace, not a permission grant — the
+            harness has no grant model to read. */}
+        <span className="t-mono ml-auto hidden min-w-0 flex-1 truncate text-right text-[var(--text-faint)] xl:block">
+          {capability}
+        </span>
         {locked && streamStatus.state !== 'reconnecting' && (
           <span className="flex items-center gap-1 t-xs text-[var(--text-muted)]">
             <Loader2 className="h-3 w-3 animate-spin" />
@@ -255,15 +331,29 @@ export const ChatPanel: React.FC = () => {
           </div>
         )}
 
-        {transcript.map((entry) =>
+        {transcript.map((entry, i) =>
           entry.kind === 'user' ? (
-            <div key={entry.id} className="flex justify-end">
-              <div className="bubble-user max-w-[85%] px-3 py-2 t-md text-[var(--text-primary)]">
-                {entry.text}
-              </div>
+            // The question, set as the heading of the passage it opens — which
+            // is what it is. The avatar carries no name because the harness
+            // knows none; it is a marker for "you said this", not an identity.
+            <div key={entry.id} className="flex gap-3 pt-2">
+              <span
+                aria-hidden
+                className="raised mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)]"
+              >
+                <User className="h-3 w-3" />
+              </span>
+              <p className="t-lg min-w-0 flex-1 text-[var(--text-primary)]">{entry.text}</p>
             </div>
           ) : (
-            <AgentMessage key={entry.id} step={entry.step} />
+            <AgentMessage
+              key={entry.id}
+              step={entry.step}
+              // The run's own tables, shown with the answer they arrived
+              // with. Only the newest turn carries them: a table repeated
+              // under every reply would be claiming each reply produced it.
+              artefacts={i === transcript.length - 1 ? artifacts : []}
+            />
           )
         )}
 
@@ -339,6 +429,40 @@ export const ChatPanel: React.FC = () => {
                 </div>
               </button>
             ))}
+          </div>
+        )}
+
+        {/* What to do with what just ran. The primary action is the one that
+            makes the work reusable, and it is `--projected` because it is the
+            action NOT YET TAKEN rather than a measurement of anything.
+            Saving goes through the agent, which is the only thing that can
+            write a pipeline — the button asks in words, and the reply says
+            what happened. */}
+        {steps.length > 0 && !locked && (
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              onClick={() =>
+                submitCustomPrompt(
+                  `Save these ${steps.length} steps as a pipeline in this workspace.`
+                )
+              }
+              className="btn-primary t-sm px-3 py-2"
+              style={{ background: 'var(--projected)', color: 'var(--bg-base)' }}
+            >
+              Save these {steps.length} step{steps.length === 1 ? '' : 's'} as a pipeline
+            </button>
+            <button
+              onClick={() => setActiveCanvasTab('activity')}
+              className="raised t-sm rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"
+            >
+              Show the steps that ran
+            </button>
+            <button
+              onClick={() => setActiveCanvasTab('brief')}
+              className="raised t-sm rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"
+            >
+              Open the brief
+            </button>
           </div>
         )}
       </div>
@@ -422,6 +546,14 @@ export const ChatPanel: React.FC = () => {
             <ArrowUp className="h-3.5 w-3.5" />
           </button>
         </div>
+        {/* The composer's own bound, in mono under it: what the agent can see.
+            It is the answer to "why did it say it could not do that", printed
+            before the question is asked. */}
+        <p className="t-mono mt-2 px-2 text-[var(--text-faint)]">
+          {hasDataset
+            ? `Labrynn only reasons about data it has profiled — ${datasetName} is attached; attach another file to widen what it can see`
+            : 'Labrynn only reasons about data it has profiled — attach a file to widen what it can see'}
+        </p>
       </div>
     </div>
   );
@@ -452,7 +584,10 @@ const ThinkingRow: React.FC<{ understanding: Understanding | null }> = ({ unders
   </div>
 );
 
-const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
+const AgentMessage: React.FC<{ step: InvestigationStep; artefacts?: Artefact[] }> = ({
+  step,
+  artefacts = [],
+}) => {
   // A finding carries a verdict; surface it rather than making every result
   // look like a confirmation.
   // A titled step comes from the investigation stream; a chat reply has no
@@ -471,10 +606,13 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
   const firstBlocking = gate?.verdicts?.find((v) => v.blocks);
 
   return (
-    <div className="flex gap-2">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo.png" alt="" className="mt-1 h-5 w-5 shrink-0 opacity-80" />
-      <div className="min-w-0 flex-1">
+    // The answer is the page, not a message in a chat window: prose runs at a
+    // readable measure, and the tables and charts it produced sit full width
+    // beneath the paragraph that introduces them. No avatar and no bubble —
+    // the agent's own words are the substance of the screen, so they are set
+    // like a document rather than framed like a notification.
+    <div>
+      <div className="min-w-0">
         <div className="flex items-center gap-2">
           {titled && (
             <span className="t-md font-medium text-[var(--text-primary)]">{step.title}</span>
@@ -574,9 +712,14 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
         ) : (
           <Markdown
             text={step.description}
-            className="mt-1 t-md text-[var(--text-secondary)]"
+            className="mt-1 max-w-[68ch] t-md text-[var(--text-secondary)]"
           />
         )}
+
+        {/* Withheld prose does not get its illustrations: a table beside an
+            answer the gate blocked would be evidence for a claim the gate
+            refused to certify. */}
+        {!withheld && <Artefacts items={artefacts} />}
       </div>
     </div>
   );

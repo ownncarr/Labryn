@@ -2,46 +2,114 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Compass, Loader2 } from 'lucide-react';
+import { AlertTriangle, Compass, FileCode2, Loader2, Plus } from 'lucide-react';
 
 import { useLabryn } from '@/lib/store';
 import { ChatPanel } from '@/components/workspace/ChatPanel';
 import { AgentActivity } from '@/components/workspace/AgentActivity';
 import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
+import type { Project } from '@/types/labryn';
 
 /**
- * The shared workspace.
+ * The investigation screen.
  *
- *   ┌───────────────────┬───────────────────┐
- *   │                   │  Agent activity   │
- *   │   Conversation    │  (logo + build)   │
- *   │                   ├───────────────────┤
- *   │                   │  Sources          │
- *   └───────────────────┴───────────────────┘
+ *   ┌──────────────┬────────────────────────┬─────────────────┐
+ *   │              │                        │ Activity/Brief/ │
+ *   │ Investigat-  │      the transcript    │ Code            │
+ *   │ ions         │                        ├─────────────────┤
+ *   │              │                        │ Source          │
+ *   │ + new        │                        │                 │
+ *   └──────────────┴────────────────────────┴─────────────────┘
  *
- * 50/50 vertically; the right column splits 50/50 horizontally. Each region is
- * a floating pane on a darker ground rather than a flush pane divided by a
- * rule — the gap and the cast shadow are what make the layout read as layered
- * instead of flat.
+ * Three rails, in the reference's proportions: the list of investigations is
+ * narrow because it is navigation, the transcript takes the majority because it
+ * is the work, and the right rail is wide enough for a column table without
+ * competing with the middle.
  *
- * Hierarchy: exactly one region is emphasised at a time, and it is whatever
- * the agent is doing right now. While a run is in flight the activity pane
- * lifts off the ground and carries a travelling hairline on its lip; when
- * nothing is running every pane sits at the same height, because emphasising
- * everything emphasises nothing.
+ * Each region is a floating pane on a darker ground rather than a flush panel
+ * divided by a rule — the gap and the cast shadow are what make the layout read
+ * as layered instead of flat.
+ *
+ * Hierarchy: exactly one region is emphasised at a time, and it is whatever the
+ * agent is doing right now. While a run is in flight the activity pane lifts
+ * off the ground and carries a travelling hairline on its lip; when nothing is
+ * running every pane sits at the same height, because emphasising everything
+ * emphasises nothing.
  */
-/** Two views of the same run: what it is DOING, and what it CONCLUDED.
+/** Three views of the same run: what it is DOING, what it CONCLUDED, and the
+ * code — which the harness redacts server-side, so that tab says so rather
+ * than pretending the panel is empty.
  *
  * `activeCanvasTab` has existed in the store since the beginning and no
  * component read it — including the `setActiveCanvasTab('brief')` the store
- * fires when a run completes, which pointed at a tab that did not exist. This
- * is that tab. The strip is the same segmented control the Sources panel uses,
- * so the workspace has one switching gesture rather than two. */
+ * fires when a run completes, which pointed at a tab that did not exist. */
 const RIGHT_TABS = [
   { id: 'activity' as const, label: 'Activity' },
   { id: 'brief' as const, label: 'Brief' },
-];
+  { id: 'code' as const, label: 'Code' },
+] as const;
+
+/** "today 15:31" / "yesterday 11:02" / "8 Sep" — the reference's own three
+ *  forms. Reads the row's real `createdAt` and nothing else; an unparseable
+ *  timestamp renders as nothing rather than as a guess. */
+function whenLabel(iso: string): string {
+  const t = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'));
+  if (Number.isNaN(t.getTime())) return '';
+  const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(t)) / 86_400_000);
+  if (days === 0) return `today ${hhmm}`;
+  if (days === 1) return `yesterday ${hhmm}`;
+  return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+const InvestigationRow: React.FC<{ project: Project; active: boolean; onSelect: () => void }> = ({
+  project,
+  active,
+  onSelect,
+}) => {
+  const running = project.status === 'analyzing';
+  const steps = project.steps?.length ?? 0;
+  return (
+    <li>
+      <button
+        onClick={onSelect}
+        aria-current={active ? 'true' : undefined}
+        className="row-quiet block w-full text-left"
+        style={
+          active
+            ? {
+                background: 'var(--surface-2)',
+                borderLeft: '2px solid var(--projected)',
+                borderRadius: '0 var(--radius) var(--radius) 0',
+              }
+            : undefined
+        }
+      >
+        <span className="t-sm line-clamp-2 block text-[var(--text-secondary)]">
+          {project.objective?.trim() || project.name}
+        </span>
+        <span className="mt-1 flex items-baseline gap-2">
+          <span className="t-mono truncate text-[var(--text-faint)]">
+            {whenLabel(project.createdAt)}
+          </span>
+          {running ? (
+            <span className="t-mono ml-auto shrink-0" style={{ color: 'var(--projected)' }}>
+              running
+            </span>
+          ) : (
+            steps > 0 && (
+              <span className="t-mono ml-auto shrink-0 text-[var(--text-faint)]">
+                {steps} step{steps === 1 ? '' : 's'}
+              </span>
+            )
+          )}
+        </span>
+      </button>
+    </li>
+  );
+};
 
 export default function WorkspacePage() {
   const {
@@ -51,33 +119,90 @@ export default function WorkspacePage() {
     projectsLoading,
     activeCanvasTab,
     setActiveCanvasTab,
+    selectProject,
   } = useLabryn();
   const running = activeProject?.status === 'analyzing';
-  const showBrief = activeCanvasTab === 'brief';
+  // The store still writes 'data' on a workspace switch and 'brief' when a run
+  // completes, and both are legitimate senders. Anything that is not brief or
+  // code is the Activity tab.
+  const tab = activeCanvasTab === 'brief' || activeCanvasTab === 'code' ? activeCanvasTab : 'activity';
+  const tabIndex = RIGHT_TABS.findIndex((t) => t.id === tab);
   const rightTabs = (
     <div
-      className="tab-strip ml-auto grid w-fit shrink-0 grid-cols-2"
+      className="tab-strip ml-auto grid w-fit shrink-0 grid-cols-3"
       role="tablist"
       style={
         {
           '--tab-count': RIGHT_TABS.length,
-          '--tab-index': showBrief ? 1 : 0,
+          '--tab-index': tabIndex,
         } as React.CSSProperties
       }
     >
       <span className="tab-indicator" aria-hidden />
-      {RIGHT_TABS.map((t) => (
+      {RIGHT_TABS.map((t, i) => (
         <button
           key={t.id}
           role="tab"
-          aria-selected={showBrief === (t.id === 'brief')}
-          data-active={showBrief === (t.id === 'brief')}
-          onClick={() => setActiveCanvasTab(t.id === 'brief' ? 'brief' : 'data')}
+          aria-selected={i === tabIndex}
+          data-active={i === tabIndex}
+          onClick={() => setActiveCanvasTab(t.id)}
           className="tab t-sm px-2 py-1"
         >
           {t.label}
         </button>
       ))}
+    </div>
+  );
+
+  // The list rail is navigation, and it is present whether or not a workspace
+  // is open — which is the difference between "you have nothing" and "nothing
+  // is open".
+  const rail = (
+    <div className="pane hidden min-h-0 w-[17rem] shrink-0 flex-col lg:flex">
+      <div className="pane-header flex shrink-0 items-center gap-2">
+        <span className="t-md font-medium text-[var(--text-primary)]">Investigations</span>
+        {projects.length > 0 && (
+          <span className="t-mono ml-auto text-[var(--text-faint)]">{projects.length}</span>
+        )}
+        {projectsLoading && (
+          <Loader2 className="ml-auto h-3 w-3 animate-spin text-[var(--text-faint)]" />
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {projectsError ? (
+          <p className="t-sm px-1" style={{ color: 'var(--caution)' }}>
+            {projectsError} This list is unread, not empty — it retries whenever this tab
+            regains focus.
+          </p>
+        ) : projects.length === 0 ? (
+          <p className="t-sm px-1 text-[var(--text-muted)]">
+            {projectsLoading ? 'Reading the list…' : 'No investigations yet.'}
+          </p>
+        ) : (
+          <ol className="space-y-1">
+            {projects.map((p) => (
+              <InvestigationRow
+                key={p.id}
+                project={p}
+                active={p.id === activeProject?.id}
+                onSelect={() => selectProject(p.id)}
+              />
+            ))}
+          </ol>
+        )}
+      </div>
+      {/* Pinned: the one action this rail exists to offer. A question is what
+          creates an investigation, so it goes where questions are asked rather
+          than minting an empty workspace here. */}
+      <div className="shrink-0 border-t border-[var(--line-faint)] p-2">
+        <Link
+          href="/"
+          className="raised t-sm flex w-full items-center justify-center gap-2 rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New investigation
+        </Link>
+      </div>
     </div>
   );
 
@@ -89,118 +214,112 @@ export default function WorkspacePage() {
   // must always be able to tell which of the three they are looking at.
   if (!activeProject) {
     return (
-      <div className="app-ground flex h-full w-full items-center justify-center p-5">
-        <div className="empty-state max-w-[46ch]">
-          {projectsLoading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin text-[var(--text-faint)]" />
-              <span className="empty-state-title">Opening your workspace…</span>
-              <p className="empty-state-body">Reading the workspace list from the harness.</p>
-            </>
-          ) : projectsError ? (
-            <>
-              <span className="empty-state-glyph">
-                <AlertTriangle className="h-5 w-5" strokeWidth={1.5} />
-              </span>
-              <span className="empty-state-title">Could not open your workspace</span>
-              <p className="empty-state-body">
-                {projectsError} This list is unread, not empty — nothing has been lost. It
-                retries whenever this tab regains focus.
-              </p>
-            </>
-          ) : projects.length === 0 ? (
-            <>
-              <span className="empty-state-glyph">
-                <Compass className="h-5 w-5" strokeWidth={1.5} />
-              </span>
-              <span className="empty-state-title">No workspaces yet</span>
-              <p className="empty-state-body">
-                Ask a question on the home screen and Labrynn creates one for you.
-              </p>
-              <Link href="/" className="chip-quiet mt-2 inline-flex px-3 py-1">
-                <span className="t-sm">Start a question</span>
-              </Link>
-            </>
-          ) : (
-            <>
-              <span className="empty-state-glyph">
-                <Compass className="h-5 w-5" strokeWidth={1.5} />
-              </span>
-              <span className="empty-state-title">No workspace open</span>
-              <p className="empty-state-body">
-                The workspace you were last in is not in the list any more. Pick one from
-                the switcher above.
-              </p>
-            </>
-          )}
+      <div className="app-ground flex h-full w-full gap-2 overflow-hidden p-3">
+        {rail}
+        <div className="pane flex min-h-0 flex-1 items-center justify-center">
+          <div className="empty-state max-w-[46ch]">
+            {projectsLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--text-faint)]" />
+                <span className="empty-state-title">Opening your workspace…</span>
+                <p className="empty-state-body">Reading the workspace list from the harness.</p>
+              </>
+            ) : projectsError ? (
+              <>
+                <span className="empty-state-glyph">
+                  <AlertTriangle className="h-5 w-5" strokeWidth={1.5} />
+                </span>
+                <span className="empty-state-title">Could not open your workspace</span>
+                <p className="empty-state-body">
+                  {projectsError} This list is unread, not empty — nothing has been lost. It
+                  retries whenever this tab regains focus.
+                </p>
+              </>
+            ) : projects.length === 0 ? (
+              <>
+                <span className="empty-state-glyph">
+                  <Compass className="h-5 w-5" strokeWidth={1.5} />
+                </span>
+                <span className="empty-state-title">No workspaces yet</span>
+                <p className="empty-state-body">
+                  Ask a question on the home screen and Labrynn creates one for you.
+                </p>
+                <Link href="/" className="chip-quiet mt-2 inline-flex px-3 py-1">
+                  <span className="t-sm">Start a question</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <span className="empty-state-glyph">
+                  <Compass className="h-5 w-5" strokeWidth={1.5} />
+                </span>
+                <span className="empty-state-title">No workspace open</span>
+                <p className="empty-state-body">
+                  The workspace you were last in is not in the list any more. Pick one from
+                  the rail on the left.
+                </p>
+              </>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="app-ground flex h-full w-full flex-col overflow-hidden">
-      {/* Context strip. Answers "where am I" in one line and then gets out of
-          the way — the workspace name is the only thing set at full contrast. */}
-      <div className="flex h-10 shrink-0 items-center gap-2 px-3">
-        <span className="t-md truncate font-medium text-[var(--text-primary)]">
-          {activeProject?.name || 'Workspace'}
-        </span>
-        {activeProject?.objective && (
-          <>
-            <span className="h-3 w-px shrink-0 bg-[var(--line)]" />
-            <span className="t-sm hidden min-w-0 flex-1 truncate text-[var(--text-muted)] md:block">
-              {activeProject.objective}
-            </span>
-          </>
-        )}
+    <div className="app-ground flex h-full w-full flex-col gap-2 overflow-hidden p-3 lg:flex-row">
+      {rail}
 
-        {/* Status. Running is a lit, breathing dot on a raised chip; idle is a
-            bare word at the lowest contrast on the screen. The difference in
-            weight between the two states is the point. */}
-        <span
-          /* `ml-auto` moved here from the button that used to sit before it.
-             The objective's `flex-1` held the status against the right edge on
-             a wide window, but it is `md:block` — so below that breakpoint the
-             deletion left the status chip hugging the workspace name with the
-             rest of the strip empty. The right edge is where this belongs at
-             every width. */
-          className={`ml-auto flex shrink-0 items-center gap-2 rounded-full ${
-            running
-              ? 'raised px-2 py-1 text-[var(--text-secondary)]'
-              : 'px-1 text-[var(--text-faint)]'
-          } t-xs`}
+      <div className="pane min-h-0 flex-1">
+        <ChatPanel />
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-[25rem] lg:flex-none">
+        <div
+          className={`pane min-h-0 flex-[3] ${running ? 'pane-active pane-rail' : ''}`}
         >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              running ? 'animate-breathe bg-[var(--accent)]' : 'bg-[var(--text-faint)]'
-            }`}
-          />
-          {running ? 'Investigating' : 'Idle'}
-        </span>
-      </div>
-
-      {/* Floating panes */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3 lg:flex-row">
-        <div className="pane min-h-0 flex-1 lg:w-1/2 lg:flex-none">
-          <ChatPanel />
+          {tab === 'brief' ? (
+            <Brief tabs={rightTabs} />
+          ) : tab === 'code' ? (
+            <CodePane tabs={rightTabs} />
+          ) : (
+            <AgentActivity tabs={rightTabs} />
+          )}
         </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-1/2 lg:flex-none">
-          {/* The Brief is the output surface, so when it is open it takes the
-              larger share of the column; Sources keeps enough height to stay
-              usable. Activity is a log and does not need the extra room. */}
-          <div
-            className={`pane min-h-0 ${showBrief ? 'flex-[2]' : 'flex-1'} ${running ? 'pane-active pane-rail' : ''}`}
-          >
-            {showBrief ? <Brief tabs={rightTabs} /> : <AgentActivity tabs={rightTabs} />}
-          </div>
-          <div className="pane min-h-0 flex-1">
-            <SourcesPanel />
-          </div>
+        <div className="pane min-h-0 flex-[2]">
+          <SourcesPanel />
         </div>
       </div>
-
     </div>
   );
 }
+
+/**
+ * The Code tab.
+ *
+ * The reference shows one, and the harness has no code to put in it: the
+ * generated analysis script is pipeline internals and is redacted server-side,
+ * so it is on no response this client can read (`InvestigationStep.codeSnippet`
+ * is typed `never` for exactly that reason). A tab that renders an empty frame
+ * would read as "nothing ran"; this one says which of the two it is.
+ */
+const CodePane: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => (
+  <div className="flex h-full min-h-0 flex-col">
+    <div className="pane-header flex shrink-0 items-center gap-2">
+      <span className="t-sm font-medium text-[var(--text-secondary)]">Code</span>
+      {tabs}
+    </div>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="empty-state">
+        <span className="empty-state-glyph">
+          <FileCode2 className="h-5 w-5" strokeWidth={1.5} />
+        </span>
+        <span className="empty-state-title">The code is not sent to the browser</span>
+        <p className="empty-state-body">
+          Analysis scripts run inside the sandbox and are redacted server-side, so this
+          client never receives one. What each script produced is under Activity, verbatim.
+        </p>
+      </div>
+    </div>
+  </div>
+);

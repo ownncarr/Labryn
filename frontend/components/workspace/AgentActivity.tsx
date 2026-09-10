@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { Loader2, PlugZap, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { PlugZap, ShieldAlert, ShieldCheck } from 'lucide-react';
 
+import { BarChart, fromStepChart } from '@/components/workspace/BarChart';
 import { useLabryn } from '@/lib/store';
 import { gateWording } from '@/lib/verdict';
 import type { InvestigationStep } from '@/types/labryn';
@@ -77,20 +78,42 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Brand + current activity */}
+      {/* State, then the tab strip. The mark itself lives in the top bar; a
+          second copy of it here labelled "Labrynn" was telling the reader whose
+          product they are in rather than what the run is doing. */}
       <div className="pane-header flex shrink-0 items-center gap-2">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="Labrynn" className="h-8 w-auto shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="t-md font-semibold text-[var(--text-primary)]">Labrynn</span>
-            {running && !troubled && (
-              <Loader2 className="h-3 w-3 animate-spin text-[var(--text-secondary)]" />
-            )}
-            {troubled && <PlugZap className="h-3 w-3" style={{ color: 'var(--caution)' }} />}
-          </div>
+        {troubled ? (
+          <span className="flex min-w-0 items-center gap-2" style={{ color: 'var(--caution)' }}>
+            <PlugZap className="h-3 w-3 shrink-0" />
+            <span className="truncate t-mono">
+              {streamStatus.state === 'reconnecting'
+                ? `retrying ${streamStatus.attempt}/${streamStatus.max}`
+                : 'not receiving'}
+            </span>
+          </span>
+        ) : running ? (
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="state-dot state-dot-projected" aria-hidden />
+            <span className="t-mono truncate" style={{ color: 'var(--projected)' }}>
+              running
+            </span>
+          </span>
+        ) : (
+          steps.length > 0 && (
+            <span className="t-mono truncate text-[var(--text-faint)]">
+              {steps.length} step{steps.length === 1 ? '' : 's'}
+            </span>
+          )
+        )}
+        {tabs}
+      </div>
+
+      {/* What it is doing right now, in its own words — one sentence under the
+          strip rather than a machine state beside a logo. */}
+      {(troubled || headline(current, running, steps.length)) && (
+        <div className="shrink-0 border-b border-[var(--line-faint)] px-3 py-2">
           {troubled ? (
-            <div className="truncate t-sm" style={{ color: 'var(--caution)' }}>
+            <div className="t-sm" style={{ color: 'var(--caution)' }}>
               {streamStatus.state === 'reconnecting'
                 ? `Lost the connection — retrying (${streamStatus.attempt}/${streamStatus.max})`
                 : streamStatus.state === 'lost' && streamStatus.headline
@@ -98,15 +121,12 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                   : 'Not receiving anything from this run'}
             </div>
           ) : (
-            headline(current, running, steps.length) && (
-              <div className="truncate t-sm text-[var(--text-secondary)]">
-                {headline(current, running, steps.length)}
-              </div>
-            )
+            <div className="t-sm text-[var(--text-secondary)]">
+              {headline(current, running, steps.length)}
+            </div>
           )}
         </div>
-        {tabs}
-      </div>
+      )}
 
       {/* Build log */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
@@ -124,17 +144,41 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                 : 'Nothing has run in this workspace yet.'}
           </p>
         ) : (
-          <ol className="space-y-2">
-            {steps.map((s, i) => (
+          <ol className="space-y-4">
+            {steps.map((s, i) => {
+              // The dot is the step's state and nothing else: the step in
+              // flight is `--projected` and is the ONLY one that animates,
+              // a finished step is `--measured`, and a step whose run errored
+              // is `--over` — a true measurement that did not survive.
+              const inFlight = running && i === steps.length - 1;
+              const failed = /\(failed\)/i.test(s.title || '');
+              // Everything the harness measured about this step, in the order
+              // a reader wants it: when, how long, how much. No field is
+              // invented and an absent one is simply absent.
+              const timing = [
+                s.timestamp,
+                typeof s.durationSec === 'number' ? `${s.durationSec.toFixed(2)}s` : null,
+                typeof s.peakRamMb === 'number' ? `${s.peakRamMb.toFixed(1)} MB peak` : null,
+              ].filter(Boolean);
+              return (
               <li key={s.id} className="flex gap-2">
-                <div className="flex flex-col items-center">
-                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-faint)]" />
-                  {i < steps.length - 1 && <span className="mt-1 w-px flex-1 bg-[var(--line)]" />}
-                </div>
-                <div className="min-w-0 flex-1 pb-1">
+                <span
+                  aria-hidden
+                  className={`state-dot mt-1 ${
+                    inFlight ? 'state-dot-projected' : failed ? '' : 'state-dot-measured'
+                  }`}
+                  style={failed && !inFlight ? { background: 'var(--over)' } : undefined}
+                />
+                <div className="min-w-0 flex-1">
                   <div className="t-sm text-[var(--text-primary)]">
                     {narrate(s)}
                   </div>
+
+                  {timing.length > 0 && (
+                    <div className="t-mono mt-1 text-[var(--text-faint)]">
+                      {timing.join(' — ')}
+                    </div>
+                  )}
 
                   {/* Verification state, only when the gate actually ran on this
                       step. No gate data renders exactly as it did before. */}
@@ -174,20 +218,27 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                     </div>
                   )}
 
+                  {/* What the step PRINTED, verbatim and in mono, right where
+                      the step is — not behind a disclosure. This is the
+                      evidence the sentence above rests on, and the whole reason
+                      to trust the sentence is that you can read it without
+                      being asked to expand anything. */}
                   {s.stdout && (
-                    <details className="mt-1">
-                      <summary className="cursor-pointer list-none t-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]">
-                        View output
-                      </summary>
-                      <pre className="inset-well mt-1 max-h-52 overflow-auto p-2 font-mono t-2xs text-[var(--text-secondary)]">
-                        {s.stdout}
-                      </pre>
-                    </details>
+                    <pre
+                      data-selectable
+                      className="inset-well mt-2 max-h-40 overflow-auto p-2 font-mono t-2xs whitespace-pre-wrap text-[var(--text-secondary)]"
+                    >
+                      {s.stdout}
+                    </pre>
                   )}
 
+                  {/* The step's own chart, as the sandbox measured it. Absent
+                      on every step that produced none, which is most. */}
+                  <BarChart data={fromStepChart(s.chart)} className="mt-2" />
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ol>
         )}
       </div>

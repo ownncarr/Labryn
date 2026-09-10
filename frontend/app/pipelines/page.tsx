@@ -12,6 +12,7 @@ import {
   X as XIcon,
 } from 'lucide-react';
 
+import Sparkline, { type SparkPoint } from '@/components/workspace/Sparkline';
 import { pipelineFailure, pipelineResults } from '@/lib/api';
 import type {
   Listing,
@@ -42,6 +43,22 @@ import { useLabryn } from '@/lib/store';
  *   GET  /api/pipelines/{plid}/runs             -> PipelineRun[]
  * The last two are being added alongside this. Until they land the Run button
  * reports exactly that, rather than spinning.
+ *
+ * ON THE PANELS WITH NOTHING IN THEM
+ *
+ * The reference design for this screen carries an approval record, a version
+ * history with a change note per version, a per-run score plotted across every
+ * run, a preflight schema check against the columns the pipeline was approved
+ * against, and a manifest of the files the last run wrote. The wire carries
+ * NONE of those today — `SavedPipeline` is an id, a version, a name, steps and
+ * a created-at; `PipelineRun` is a status, a dataset, step counts, a duration
+ * and timestamps.
+ *
+ * So each of those panels is built in the reference's shape and says, inside
+ * itself, that the fact is not recorded. That is the deliberate choice: a
+ * missing panel hides a gap, and an invented figure on a provenance panel —
+ * a score nobody measured, a run hash nobody wrote — is the single worst thing
+ * this product could put on a screen. Every number below comes off the wire.
  */
 /** When a run happened, in the reader's own timezone.
  *
@@ -49,8 +66,7 @@ import { useLabryn } from '@/lib/store';
  * neither, under a comment asserting the row carried no timestamp — so nine
  * runs of one pipeline were nine identical lines and you could not find the one
  * you had just made. */
-function runWhen(run: PipelineRun): string {
-  const iso = run.startedAt || run.finishedAt;
+function whenLabel(iso: string | undefined | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -59,6 +75,21 @@ function runWhen(run: PipelineRun): string {
   return sameDay
     ? `today ${time}`
     : `${d.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })} ${time}`;
+}
+
+/** The same, for a run row — whichever of its two timestamps it carries. */
+function runWhen(run: PipelineRun): string {
+  return whenLabel(run.startedAt || run.finishedAt);
+}
+
+/** A date on its own, for a saved-at. `createdAt` arrives as
+ *  "2026-09-10 03:08:56" rather than ISO-8601, so an unparseable value is
+ *  echoed rather than rendered as "Invalid Date". */
+function shortDate(value: string | undefined | null): string {
+  if (!value) return '';
+  const d = new Date(value.replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
 }
 
 /** A step's outcome as the wire actually carries it — `ok` is declared
@@ -72,6 +103,39 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** The reference gives every step a short title and a sentence beneath it. A
+ *  saved step carries ONE prose field, `label`, so the title is its first
+ *  sentence and the sentence is the remainder — the same words, typeset. When
+ *  the label is a single sentence there is no remainder and the step is a title
+ *  alone; nothing is written to fill the gap.
+ *
+ *  The `\s+` after the full stop is load-bearing: without it
+ *  "Profile data/sales.csv to verify…" splits at "sales." */
+function splitLabel(label: string): [string, string] {
+  const m = /^(.+?[.!?])\s+(\S[\s\S]*)$/.exec(label);
+  return m ? [m[1], m[2]] : [label, ''];
+}
+
+/** The operation, as the saved step actually names it: the capability, the
+ *  arguments it was saved with, and which argument the dataset binds to.
+ *  `bindings` is the only meaningful field on a step whose `args` are `{}`. */
+function operationLine(step: SavedPipeline['steps'][number]): string {
+  const args = Object.entries(step.args || {}).map(
+    ([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`
+  );
+  const binds = step.bindings?.length ? ` — binds ${step.bindings.join(', ')}` : '';
+  const line = `${step.capability || 'step'}(${args.join(', ')})${binds}`;
+  // scrubPaths, because `args` is free-form and has already put a host path on
+  // this screen once.
+  const clean = scrubPaths(line);
+  return clean.length > 180 ? `${clean.slice(0, 179)}…` : clean;
+}
+
+/** One preflight line: what was checked, and whether it is satisfied.
+ *  `handled: true` is the reference's `!` — a condition that is not a failure
+ *  and will be dealt with and recorded, as against a tick's plain yes. */
+type Preflight = { satisfied: boolean; text: string };
 
 export default function PipelinesPage() {
   const { projects, projectsError } = useLabryn();
@@ -195,30 +259,65 @@ export default function PipelinesPage() {
     }
   };
 
+  const runRows = history?.rows ?? [];
+  const chosen = sources?.rows.find((s) => s.path === datasetPath) || null;
+
+  /* Every run's duration, oldest first — the ONE figure a run row actually
+     measures. The reference plots a score here; no run of any pipeline records
+     one, so the score is stated as unrecorded above and this plots what was
+     genuinely measured, labelled as itself. `Sparkline` renders nothing at all
+     when this array is empty. */
+  const durationPoints: SparkPoint[] = runRows
+    .filter((r) => typeof r.durationSec === 'number' && (r.startedAt || r.finishedAt))
+    .map((r) => ({ at: (r.startedAt || r.finishedAt)!, value: r.durationSec! }))
+    .reverse();
+
+  /* What is checked before the run, from what the wire carries. Three lines,
+     and the third is the honest one: the pipeline was saved without the schema
+     it was approved against, so there is nothing to check the file against. */
+  const preflight: Preflight[] = selected
+    ? [
+        chosen
+          ? typeof chosen.rowCount === 'number' && typeof chosen.columnCount === 'number'
+            ? {
+                satisfied: true,
+                text: `${chosen.name} has ${chosen.rowCount.toLocaleString()} rows and ${chosen.columnCount} columns.`,
+              }
+            : {
+                satisfied: false,
+                text: `${chosen.name} has not been profiled, so its rows and columns are not known before it runs.`,
+              }
+          : { satisfied: false, text: 'No file is chosen yet, so nothing has been checked.' },
+        {
+          satisfied: selected.steps.some((s) => s.bindings?.length),
+          text: `${selected.steps.filter((s) => s.bindings?.length).length} of ${
+            selected.steps.length
+          } steps are bound to the file you choose${
+            selected.steps.some((s) => s.bindings?.length)
+              ? '.'
+              : ' — the rest run on whatever they were saved with.'
+          }`,
+        },
+        {
+          satisfied: false,
+          text: 'The columns and types this pipeline was approved against were not recorded when it was saved, so no schema check runs and no cast is recorded.',
+        },
+      ]
+    : [];
+
   return (
     <div className="app-ground flex h-full w-full flex-col overflow-y-auto lg:overflow-hidden">
-      {/* `max-w-6xl` (1152px) left ~200px dead on a 1365px window while the
-          list column was too narrow for its own titles. Wider cap, and the
-          columns now share the viewport height and scroll INTERNALLY, so the
-          shelf is as tall as the page instead of stopping at 70vh with empty
-          ground beneath it. */}
+      {/* Three columns, as the reference: the shelf, the pipeline, its runs.
+          Each scrolls INTERNALLY so the rails are as tall as the page rather
+          than stopping short with empty ground beneath them. */}
       <div className="page-shell flex flex-col lg:min-h-0 lg:flex-1">
-        <header className="mb-3 shrink-0">
-          <h1 className="t-xl text-[var(--text-primary)]">Saved pipelines</h1>
-          <p className="t-sm mt-1 max-w-[68ch] text-[var(--text-secondary)]">
-            The steps of an investigation you already approved, on data you choose now. No
-            conversation, no model in the loop — the same operations in the same order, so two
-            runs differ only where the data differs.
-          </p>
-        </header>
-
-        <div className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
-          {/* -------------------------------------------------- the shelf */}
+        <div className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)_minmax(0,20rem)]">
+          {/* ============================================== the shelf */}
           <section className="pane flex min-h-[16rem] flex-col lg:h-full lg:min-h-0">
             <header className="pane-header flex shrink-0 items-center justify-between">
-              <span className="t-eyebrow">Pipelines</span>
+              <span className="t-eyebrow">Saved pipelines</span>
               {listing && !listing.error && (
-                <span className="t-sm text-[var(--text-faint)]">{listing.rows.length}</span>
+                <span className="t-mono text-[var(--text-faint)]">{listing.rows.length}</span>
               )}
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -267,7 +366,7 @@ export default function PipelinesPage() {
                           field was the workspace at the END of the meta line,
                           exactly where `truncate` cut it. A list you cannot
                           tell apart is a list you cannot use. */}
-                      <div className="t-2xs flex items-baseline gap-1 font-mono text-[var(--text-faint)]">
+                      <div className="t-mono flex items-baseline gap-1 text-[var(--text-faint)]">
                         <span className="truncate text-[var(--text-secondary)]">
                           {p.projectName || p.projectId}
                         </span>
@@ -282,15 +381,36 @@ export default function PipelinesPage() {
                       <div className="t-sm mt-1 line-clamp-2 text-[var(--text-secondary)]">
                         {p.name || p.pipelineId}
                       </div>
+                      {/* The reference's last-run line. How many times a
+                          pipeline has run is a per-pipeline request, and 27
+                          rows would be 27 of them, so the mono line carries
+                          the fact the list response does hold: when it was
+                          saved. The run count for the SELECTED pipeline is in
+                          the right rail's header, where it is free. */}
+                      <div className="t-mono mt-1 text-[var(--text-faint)]">
+                        saved {shortDate(p.createdAt) || 'date not recorded'}
+                      </div>
                     </button>
                   ))}
                 </div>
               )}
             </div>
+            {/* Pinned, as the reference pins it. Disabled and saying why: there
+                is no import endpoint in this build, and a button that silently
+                does nothing is worse than one that admits it. */}
+            <footer className="shrink-0 border-t border-[var(--line-faint)] p-2">
+              <button
+                disabled
+                title="This build of the harness has no pipeline import endpoint."
+                className="t-sm w-full cursor-not-allowed rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface-2)] px-3 py-1 text-[var(--text-faint)]"
+              >
+                Import a pipeline
+              </button>
+            </footer>
           </section>
 
-          {/* -------------------------------------------------- run it */}
-          <section className="min-w-0 space-y-4 lg:h-full lg:overflow-y-auto lg:pr-1">
+          {/* ============================================== the pipeline */}
+          <section className="min-w-0 lg:h-full lg:overflow-y-auto lg:pr-1">
             {!selected ? (
               <div className="pane empty-state">
                 <span className="empty-state-title">
@@ -303,34 +423,97 @@ export default function PipelinesPage() {
                 </p>
               </div>
             ) : (
-              <>
-                <div className="pane p-3">
-                  <div className="t-eyebrow mb-1">Steps this will run</div>
-                  <ol className="space-y-1">
-                    {selected.steps.map((st, i) => (
-                      <li key={i} className="t-sm flex gap-2 text-[var(--text-secondary)]">
-                        <span className="text-[var(--text-faint)]">{i + 1}.</span>
-                        <span className="min-w-0 truncate">
-                          {st.label || st.capability || 'step'}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
+              <div className="space-y-6">
+                {/* ------------------------------------------ the header */}
+                <header className="border-b border-[var(--line-faint)] pb-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+                    <h1 className="t-xl min-w-0 text-[var(--text-primary)]">
+                      {selected.name || selected.pipelineId}
+                    </h1>
+                    <span className="tag">v{selected.version}</span>
+                    {/* The reference reads "approved 6 Sep by you". Nothing on
+                        the wire records who approved a pipeline or when, so the
+                        slot says that rather than borrowing `createdAt` and
+                        calling it an approval. */}
+                    <span
+                      className="tag tag-withheld"
+                      title="No approval record exists on the wire — not who approved this, and not when."
+                    >
+                      approval not recorded
+                    </span>
+                    <span className="tag">
+                      {selected.steps.length} step{selected.steps.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <p className="t-md mt-2 max-w-[72ch] text-[var(--text-secondary)]">
+                    The steps of an investigation you already approved, on data you choose now.{' '}
+                    <strong className="font-semibold text-[var(--text-primary)]">
+                      No conversation, no model in the loop
+                    </strong>{' '}
+                    — the same operations in the same order, so two runs differ only where the
+                    data differs.
+                  </p>
+                  <p className="t-mono mt-2 text-[var(--text-faint)]">
+                    {selected.pipelineId} · {selected.projectName || selected.projectId}
+                  </p>
+                </header>
 
-                  <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--line-faint)] pt-3 sm:grid-cols-2">
+                {/* ------------------------------------------ what will run */}
+                <section>
+                  <div className="section-head">
+                    <span className="label">What will run</span>
+                    <span className="qualifier">in this order, nothing else</span>
+                  </div>
+                  <ol className="mt-3 space-y-4">
+                    {selected.steps.map((st, i) => {
+                      const [title, rest] = splitLabel(st.label || st.capability || 'step');
+                      return (
+                        <li
+                          key={i}
+                          className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 border-t border-[var(--line-faint)] pt-4 first:border-t-0 first:pt-0"
+                        >
+                          <span className="t-mono text-[var(--text-faint)]">
+                            {String(i + 1).padStart(2, '0')}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="t-md font-semibold text-[var(--text-primary)]">
+                              {scrubPaths(title)}
+                            </div>
+                            {rest && (
+                              <p className="t-sm mt-1 text-[var(--text-secondary)]">
+                                {scrubPaths(rest)}
+                              </p>
+                            )}
+                            <div className="inset-well mt-2 max-w-full overflow-x-auto px-2 py-1">
+                              <code className="t-mono whitespace-pre text-[var(--text-muted)]">
+                                {operationLine(st)}
+                              </code>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
+
+                {/* ------------------------------------------ run it */}
+                <div className="pane grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+                  <div className="space-y-3 p-3">
+                    <div className="t-eyebrow">Run these steps on</div>
+
+                    {/* An empty picker is not the same fact as an unreadable
+                        one, and picking a dataset is the whole screen. */}
+                    {projects.length === 0 && projectsError && (
+                      <p className="t-sm" style={{ color: 'var(--caution)' }}>
+                        {projectsError}
+                      </p>
+                    )}
                     <label className="block">
-                      <span className="t-eyebrow mb-1 block">Workspace</span>
-                      {/* An empty picker is not the same fact as an unreadable
-                          one, and picking a dataset is the whole screen. */}
-                      {projects.length === 0 && projectsError && (
-                        <p className="t-sm px-1 py-1" style={{ color: 'var(--caution)' }}>
-                          {projectsError}
-                        </p>
-                      )}
+                      <span className="t-mono mb-1 block text-[var(--text-faint)]">workspace</span>
                       <select
                         value={dataProjectId}
                         onChange={(e) => setDataProjectId(e.target.value)}
-                        className="t-sm w-full rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface-2)] px-2 py-1 text-[var(--text-secondary)] outline-none"
+                        className="inset-well t-mono w-full px-2 py-1 text-[var(--text-secondary)] outline-none"
                       >
                         {projects.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -340,140 +523,296 @@ export default function PipelinesPage() {
                       </select>
                     </label>
 
-                    <label className="block">
-                      <span className="t-eyebrow mb-1 block">Dataset</span>
-                      {sources === null ? (
-                        <div className="t-sm px-1 py-1 text-[var(--text-faint)]">Reading…</div>
-                      ) : sources.error ? (
-                        <div className="t-sm px-1 py-1" style={{ color: 'var(--caution)' }}>
-                          {sources.error}
-                        </div>
-                      ) : sources.rows.length === 0 ? (
-                        <div className="t-sm px-1 py-1 text-[var(--text-muted)]">
-                          This workspace has no files to run on.
-                        </div>
-                      ) : (
-                        <select
-                          value={datasetPath}
-                          onChange={(e) => setDatasetPath(e.target.value)}
-                          className="t-sm w-full rounded-[var(--radius)] border border-[var(--line)] bg-[var(--surface-2)] px-2 py-1 text-[var(--text-secondary)] outline-none"
-                        >
-                          {sources.rows.map((src) => (
-                            <option key={src.path} value={src.path}>
-                              {src.name} · {formatBytes(src.sizeBytes)}
-                              {src.rowCount ? ` · ${src.rowCount.toLocaleString()} rows` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </label>
-                  </div>
+                    {sources === null ? (
+                      <div className="t-sm text-[var(--text-faint)]">Reading…</div>
+                    ) : sources.error ? (
+                      <div className="t-sm" style={{ color: 'var(--caution)' }}>
+                        {sources.error}
+                      </div>
+                    ) : sources.rows.length === 0 ? (
+                      <div className="t-sm text-[var(--text-muted)]">
+                        This workspace has no files to run on.
+                      </div>
+                    ) : (
+                      <select
+                        value={datasetPath}
+                        onChange={(e) => setDatasetPath(e.target.value)}
+                        aria-label="Dataset"
+                        className="inset-well t-mono w-full px-2 py-2 text-[var(--text-secondary)] outline-none"
+                      >
+                        {sources.rows.map((src) => (
+                          <option key={src.path} value={src.path}>
+                            {src.name}
+                            {src.rowCount ? ` — ${src.rowCount.toLocaleString()} rows` : ''} —{' '}
+                            {formatBytes(src.sizeBytes)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
 
-                  <div className="mt-3 flex items-center gap-2">
-                    <button
-                      onClick={() => void start()}
-                      disabled={!datasetPath || starting}
-                      className="btn-primary t-sm flex items-center gap-1 rounded-[var(--radius)] px-3 py-1 disabled:opacity-40"
-                    >
-                      {starting ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )}
-                      {starting ? 'Running…' : 'Run on this data'}
-                    </button>
-                    <span className="t-sm text-[var(--text-faint)]">
-                      Same steps, new data. Nothing is asked of a model.
-                    </span>
-                  </div>
-
-                  {runError && (
-                    <div className="notice-warn t-sm mt-2 px-2 py-2">
-                      <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
-                      <span>{runError}</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {/* --projected: the action not yet taken, and the running
+                          state once it is. */}
+                      <button
+                        onClick={() => void start()}
+                        disabled={!datasetPath || starting}
+                        className="btn-primary t-sm flex items-center gap-1 rounded-[var(--radius)] px-3 py-2"
+                        style={
+                          !datasetPath || starting
+                            ? { background: 'var(--surface-4)', color: 'var(--text-faint)' }
+                            : { background: 'var(--projected)', color: 'var(--bg-base)' }
+                        }
+                      >
+                        {starting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                        {starting ? 'Running…' : 'Run on this data'}
+                      </button>
+                      <span className="t-sm text-[var(--text-faint)]">
+                        Same steps, new data. Nothing is asked of a model.
+                      </span>
                     </div>
-                  )}
+
+                    {runError && (
+                      <div className="notice-warn t-sm px-2 py-2">
+                        <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
+                        <span>{runError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* The preflight column. A tick is satisfied; `!` is a
+                      condition that is not a failure — it will be handled, and
+                      what happened is recorded. */}
+                  <div className="space-y-2 border-t border-[var(--line-faint)] p-3 lg:border-t-0 lg:border-l">
+                    <div className="t-eyebrow">Checked against this file first</div>
+                    <ul className="space-y-2">
+                      {preflight.map((line, i) => (
+                        <li key={i} className="flex gap-2">
+                          {line.satisfied ? (
+                            <Check
+                              className="mt-1 h-3 w-3 shrink-0"
+                              style={{ color: 'var(--measured)' }}
+                              aria-label="satisfied"
+                            />
+                          ) : (
+                            <span
+                              className="t-mono shrink-0 text-center"
+                              style={{ color: 'var(--projected)', width: '0.75rem' }}
+                              aria-label="handled and recorded"
+                            >
+                              !
+                            </span>
+                          )}
+                          <span className="t-sm text-[var(--text-secondary)]">{line.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 </div>
 
                 {run && <RunReport run={run} />}
 
-                <div className="pane p-3">
-                  <div className="t-eyebrow mb-2">Previous runs</div>
+                {/* ------------------------------------------ version history */}
+                <section>
+                  <div className="section-head">
+                    <span className="label">Version history</span>
+                    <span className="qualifier">a new version is cut whenever a step changes</span>
+                  </div>
+                  {/* One row, because the list endpoint returns the LATEST
+                      version of each pipeline and no earlier version, and no
+                      change note, is stored anywhere. The shape is the
+                      reference's; the missing halves say so. */}
+                  <div className="mt-2 grid grid-cols-[3rem_5rem_minmax(0,1fr)] items-baseline gap-x-3 border-t border-[var(--line-faint)] py-2">
+                    <span className="t-mono" style={{ color: 'var(--projected)' }}>
+                      v{selected.version}
+                    </span>
+                    <span className="t-mono text-[var(--text-faint)]">
+                      {shortDate(selected.createdAt) || '—'}
+                    </span>
+                    <span className="t-sm text-[var(--text-muted)]">
+                      What changed is not recorded. Only the current version is kept, so earlier
+                      versions of these steps cannot be shown or compared.
+                    </span>
+                  </div>
+                </section>
+              </div>
+            )}
+          </section>
+
+          {/* ============================================== previous runs */}
+          <section className="pane flex min-h-[16rem] flex-col lg:h-full lg:min-h-0">
+            <header className="pane-header flex shrink-0 items-center justify-between">
+              <span className="t-eyebrow">Previous runs</span>
+              {history && !history.error && (
+                <span className="t-mono text-[var(--text-faint)]">{runRows.length}</span>
+              )}
+            </header>
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {/* --------------------------------- the figure, and the chart */}
+              <div className="border-b border-[var(--line-faint)] p-3">
+                <div className="t-sm text-[var(--text-muted)]">
+                  Best score kept, across every run
+                  {selected ? ` of v${selected.version}` : ''}
+                </div>
+                {/* The reference's headline number. A run row carries no score
+                    — not a metric name, not a value — so there is no best to
+                    keep and none is displayed. The chart below plots the figure
+                    a run DOES measure. */}
+                <p className="t-sm mt-1" style={{ color: 'var(--caution)' }}>
+                  No run records a score, so there is no best score to keep.
+                </p>
+
+                <div className="mt-3">
+                  <div className="t-mono text-[var(--text-faint)]">
+                    duration of every run — seconds, oldest first
+                  </div>
                   {history === null ? (
-                    <div className="t-sm text-[var(--text-faint)]">Reading…</div>
-                  ) : history.error ? (
-                    <p className="t-sm" style={{ color: 'var(--caution)' }}>
-                      {history.error}
-                    </p>
-                  ) : history.rows.length === 0 ? (
-                    <p className="t-sm text-[var(--text-muted)]">
-                      This pipeline has not been run yet.
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-1">
-                      {/* WHEN comes first, because that is what the reader is
-                          scanning for: "the one I just ran". Then the file, how
-                          far it got, how long it took, and its id. */}
-                      {history.rows.map((r) => {
-                        const why = pipelineFailure(r);
-                        const when = runWhen(r);
-                        return (
-                          <div key={r.runId} className="row-quiet ">
-                            <div className="flex items-baseline gap-2">
-                              <span className="t-2xs w-[11ch] shrink-0 font-mono text-[var(--text-secondary)]">
-                                {when || '—'}
-                              </span>
-                              <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-muted)]">
-                                {r.datasetPath ? scrubPaths(r.datasetPath) : '—'}
-                                {typeof r.datasetRowCount === 'number'
-                                  ? ` · ${r.datasetRowCount.toLocaleString()} rows`
-                                  : ''}
-                              </span>
-                              {/* The DENOMINATOR is how many steps the pipeline
-                                  has, and `results[]` only holds the ones that
-                                  reported — live run `plrun-5ceb009d7a` died at
-                                  step 1 of 3 and carries one result, so this
-                                  read "1/1": a complete run. An unknown total
-                                  is a question mark, never the numerator. */}
-                              <span className="t-2xs shrink-0 font-mono text-[var(--text-faint)]">
-                                {r.stepsRun ?? pipelineResults(r).length}/{r.stepsTotal ?? '?'}
-                              </span>
-                              <span className="t-2xs w-[6ch] shrink-0 text-right font-mono text-[var(--text-faint)]">
-                                {typeof r.durationSec === 'number' ? `${r.durationSec.toFixed(2)}s` : ''}
-                              </span>
-                              <span
-                                className="t-2xs w-[8ch] shrink-0 text-right"
-                                style={{
-                                  color:
-                                    r.status === 'complete'
-                                      ? 'var(--text-muted)'
-                                      : 'var(--caution)',
-                                }}
-                              >
-                                {r.status}
-                              </span>
-                              <span className="t-2xs shrink-0 font-mono text-[var(--text-faint)]">
-                                {r.runId.replace(/^plrun-/, '')}
-                              </span>
-                            </div>
-                            {why && (
-                              // `cleanOutput`, not `scrubPaths`. scrubPaths only
-                              // reduces a host path to a filename — it leaves the
-                              // stack frame and the SOURCE LINE the frame echoes,
-                              // which is how this page came to print
-                              // `model = LogisticRegression(...).fit(X, y)`.
-                              <div className="t-2xs mt-1 truncate" style={{ color: 'var(--caution)' }}>
-                                {cleanOutput(why.error)}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                    <div className="t-sm mt-1 text-[var(--text-faint)]">Reading…</div>
+                  ) : durationPoints.length === 0 ? (
+                    <div className="t-sm mt-1 text-[var(--text-muted)]">
+                      Nothing measured yet.
                     </div>
+                  ) : (
+                    <>
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <span className="t-lg" style={{ color: 'var(--measured)' }}>
+                          {durationPoints[durationPoints.length - 1].value.toFixed(2)}s
+                        </span>
+                        <span className="t-mono text-[var(--text-faint)]">
+                          most recent of {durationPoints.length}
+                        </span>
+                      </div>
+                      <Sparkline
+                        points={durationPoints}
+                        label="seconds the run took"
+                        className="mt-2"
+                      />
+                      <div className="mt-1 flex justify-between border-t border-[var(--line-faint)] pt-1">
+                        <span className="t-mono text-[var(--text-faint)]">
+                          {whenLabel(durationPoints[0].at)}
+                        </span>
+                        <span className="t-mono text-[var(--text-faint)]">
+                          {whenLabel(durationPoints[durationPoints.length - 1].at)}
+                        </span>
+                      </div>
+                    </>
                   )}
                 </div>
-              </>
-            )}
+              </div>
+
+              {/* --------------------------------- the runs */}
+              <div className="p-1">
+                {history === null ? (
+                  <div className="t-sm p-2 text-[var(--text-faint)]">Reading…</div>
+                ) : history.error ? (
+                  <p className="t-sm p-2" style={{ color: 'var(--caution)' }}>
+                    {history.error}
+                  </p>
+                ) : runRows.length === 0 ? (
+                  <p className="t-sm p-2 text-[var(--text-muted)]">
+                    This pipeline has not been run yet.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {/* WHEN comes first, because that is what the reader is
+                        scanning for: "the one I just ran". Then the file, how
+                        far it got, how long it took, and its id. */}
+                    {runRows.map((r) => {
+                      const why = pipelineFailure(r);
+                      const when = runWhen(r);
+                      return (
+                        <div key={r.runId} className="row-quiet">
+                          <div className="flex items-baseline gap-2">
+                            <span className="t-mono shrink-0 text-[var(--text-secondary)]">
+                              {when || '—'}
+                            </span>
+                            <span className="t-mono min-w-0 flex-1 truncate text-[var(--text-muted)]">
+                              {r.datasetPath ? scrubPaths(r.datasetPath) : '—'}
+                            </span>
+                            <span
+                              className="t-mono shrink-0"
+                              style={{
+                                color:
+                                  r.status === 'complete'
+                                    ? 'var(--text-muted)'
+                                    : 'var(--caution)',
+                              }}
+                            >
+                              {r.status}
+                            </span>
+                          </div>
+                          {/* The DENOMINATOR is how many steps the pipeline
+                              has, and `results[]` only holds the ones that
+                              reported — live run `plrun-5ceb009d7a` died at
+                              step 1 of 3 and carries one result, so this
+                              read "1/1": a complete run. An unknown total
+                              is a question mark, never the numerator. */}
+                          <div className="t-mono mt-1 flex flex-wrap gap-x-2 text-[var(--text-faint)]">
+                            <span>
+                              {typeof r.datasetRowCount === 'number'
+                                ? `${r.datasetRowCount.toLocaleString()} rows`
+                                : 'rows not recorded'}
+                            </span>
+                            <span>
+                              {r.stepsRun ?? pipelineResults(r).length}/{r.stepsTotal ?? '?'} steps
+                            </span>
+                            <span>
+                              {typeof r.durationSec === 'number' ? `${r.durationSec.toFixed(2)}s` : ''}
+                            </span>
+                            {/* The run's own id, which IS a per-invocation
+                                hash the backend wrote. The reference also
+                                shows one; this is the real one, and the
+                                dataset's digest beside it is what makes two
+                                runs "on the same file" distinguishable. */}
+                            <span>{r.runId.replace(/^plrun-/, '')}</span>
+                            {r.datasetSha256 && <span>{r.datasetSha256.slice(0, 12)}</span>}
+                          </div>
+                          {why && (
+                            // `cleanOutput`, not `scrubPaths`. scrubPaths only
+                            // reduces a host path to a filename — it leaves the
+                            // stack frame and the SOURCE LINE the frame echoes,
+                            // which is how this page came to print
+                            // `model = LogisticRegression(...).fit(X, y)`.
+                            <div className="t-2xs mt-1 truncate" style={{ color: 'var(--caution)' }}>
+                              {cleanOutput(why.error)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* --------------------------------- files the last run wrote */}
+              <div className="border-t border-[var(--line-faint)] p-3">
+                <div className="section-head">
+                  <span className="label">Files the last run wrote</span>
+                </div>
+                {/* A run row has no manifest: no name, no row count, no size
+                    for anything it produced. The sandbox step output has an
+                    `artifacts` list, but it is empty on every live run and
+                    carries neither rows nor bytes, so nothing here is listed
+                    from it. */}
+                <p className="t-sm mt-1 text-[var(--text-muted)]">
+                  {runRows.length === 0
+                    ? 'Nothing has run yet.'
+                    : 'Not recorded. A run reports its status, steps and duration, but not the files it wrote.'}
+                </p>
+              </div>
+
+              {selected && (
+                <p className="t-sm border-t border-[var(--line-faint)] p-3 text-[var(--text-faint)]">
+                  Saved in {selected.projectName || selected.projectId}
+                  {shortDate(selected.createdAt) ? ` on ${shortDate(selected.createdAt)}` : ''}.
+                  The investigation it came from is not replayed when this pipeline runs.
+                </p>
+              )}
+            </div>
           </section>
         </div>
       </div>
@@ -508,12 +847,9 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
       <div className="flex items-center gap-2">
         <span className="t-eyebrow">Result</span>
         <span
-          className="t-2xs flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1"
-          style={
-            failed
-              ? { color: 'var(--caution)', background: 'var(--caution-dim)' }
-              : { color: 'var(--text-primary)', background: 'rgba(255,255,255,0.11)' }
-          }
+          className={`tag ${
+            run.status === 'running' ? 'tag-projected' : failed ? 'tag-withheld' : 'tag-measured'
+          }`}
         >
           {run.status === 'running' ? (
             <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -559,7 +895,7 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
           {steps.map((st, i) => (
             <li key={st.index ?? i} className="flex items-baseline gap-2">
               <span className="t-mono shrink-0 text-[var(--text-faint)]">
-                {(st.index ?? i) + 1}
+                {String((st.index ?? i) + 1).padStart(2, '0')}
               </span>
               <span className="t-sm min-w-0 flex-1 text-[var(--text-secondary)]">
                 {scrubPaths(st.label || st.capability || 'step')}
@@ -571,7 +907,7 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
                 )}
               </span>
               {typeof st.durationSec === 'number' && (
-                <span className="t-2xs shrink-0 font-mono text-[var(--text-faint)]">
+                <span className="t-mono shrink-0 text-[var(--text-faint)]">
                   {st.durationSec.toFixed(2)}s
                 </span>
               )}
@@ -584,7 +920,7 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
               {ok(st) === false ? (
                 <XIcon className="h-3 w-3 shrink-0" style={{ color: 'var(--caution)' }} />
               ) : ok(st) === true ? (
-                <Check className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                <Check className="h-3 w-3 shrink-0" style={{ color: 'var(--measured)' }} />
               ) : (
                 <HelpCircle
                   className="h-3 w-3 shrink-0 text-[var(--text-faint)]"
@@ -599,7 +935,7 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
       {/* The file, by name. The full host path was printed three times on this
           screen; the reader cannot act on `C:\\Users\\…` and it is not theirs. */}
       {run.datasetPath && (
-        <p className="t-2xs mt-2 flex items-center gap-1 border-t border-[var(--line-faint)] pt-2 font-mono text-[var(--text-faint)]">
+        <p className="t-mono mt-2 flex items-center gap-1 border-t border-[var(--line-faint)] pt-2 text-[var(--text-faint)]">
           <Repeat className="h-3 w-3" />
           ran on {scrubPaths(run.datasetPath)}
           {typeof run.datasetRowCount === 'number'
