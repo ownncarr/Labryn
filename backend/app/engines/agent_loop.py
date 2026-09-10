@@ -235,11 +235,40 @@ ACTION_SCHEMA: dict[str, Any] = {
             ),
         },
         "title": {"type": "string", "description": "Human title for a pipeline node."},
+        # Found by the tripwire below, not by reading: the SECOND field the
+        # design tool reads and the schema never declared. `pipeline_design`
+        # requires it to promote a draft (`_promote(..., name=...)`), so a
+        # validating provider dropping it meant the agent could not name the
+        # pipeline it was saving.
+        "name": {
+            "type": "string",
+            "description": "For design_pipeline promote: what to call the saved pipeline.",
+        },
         "capability": {
             "type": "string",
             "description": "What the node runs, e.g. external_api_fetch, data_transform.",
         },
         "node_id": {"type": "string", "description": "Stable id of a pipeline node."},
+        # `pipeline_design.apply` has always READ `args`, and `_execute` has
+        # always passed `action.get("args")` — and it was not declared here, so
+        # a provider validating against this schema dropped the key and every
+        # node was built with no arguments at all. The comment above this
+        # properties block already records that consequence in the abstract;
+        # this was it happening.
+        #
+        # An untyped object rather than a schema per capability: the registry
+        # owns each capability's `input_schema` and validates against it at
+        # invoke time, so a second description of seven contracts here is a
+        # second copy that drifts. `validate_portable_schema` keeps the
+        # registry's version honest; this only has to get the key through.
+        "args": {
+            "type": "object",
+            "description": (
+                "Arguments for a pipeline node, e.g. {\"target\": \"churned\"}. The "
+                "dataset and the project are supplied by the run, so do not set them; "
+                "set one only to point THIS node at a different file."
+            ),
+        },
         "source": {"type": "string", "description": "Node id an edge comes FROM."},
         "claim": {
             "type": "string",

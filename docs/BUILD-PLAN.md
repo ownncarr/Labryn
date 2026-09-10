@@ -277,14 +277,14 @@ accepts a chat POST mid-run quite happily. So:
 - [ ] **3.2 The run request carries per-node inputs.** `datasetPath` becomes one
       case of a general per-node binding rather than the only shape. Keep the
       single-dataset call working — every existing saved pipeline uses it.
-- [ ] **3.3 Fix the graph → steps drop.** `to_steps()` must carry real bindings,
+- [x] **3.3 Fix the graph → steps drop.** `to_steps()` must carry real bindings,
       and `from_dict` must keep `nodeId`, `nodeKind` and `credentials`. **Cover
       it with a test that actually runs a graph-promoted pipeline** — the gap
       that hid this.
 - [ ] **3.4 Explicit model references.** A node names a model by id; resolved at
       run time to the artefact, recorded in provenance. `_refuse_stale` keeps
       refusing implicit artefact reads.
-- [ ] **3.5 `args` into `ACTION_SCHEMA`** so the design conversation can set
+- [x] **3.5 `args` into `ACTION_SCHEMA`** so the design conversation can set
       what it already pretends to set.
 
 ## Block 4 — the visual editor
@@ -332,6 +332,12 @@ accepts a chat POST mid-run quite happily. So:
 Every block ends the same way: the full backend suite (2,593 passing at the time
 of writing), the four frontend checks, `tsc --noEmit` clean, and the change
 exercised against the running servers rather than only typechecked.
+
+One operational note, learned the hard way: **do not edit source while the
+full suite is running.** Several tripwires here use `inspect.getsource`, which
+resolves the loaded module's line numbers against the file ON DISK — so an
+edit mid-run makes them read shifted text and fail for no reason. One 7-minute
+run was wasted diagnosing exactly that.
 
 New guards are **mutation-checked** — reverted to the broken form to confirm
 they fail. This codebase has had guards that cited a nonexistent test, keyed off

@@ -927,6 +927,18 @@ class PipelineStep:
     label: str = ""
     #: Tokens this step expects the runtime to substitute, e.g. ["DATASET"].
     bindings: list[str] = field(default_factory=list)
+    #: Which NODE of the designed graph this step came from, when it came from
+    #: one. `to_steps` writes these so a run's log can be read back against the
+    #: graph the user drew rather than a flat list they never saw — and
+    #: `from_dict` dropped all three, which made them decoration. Empty for a
+    #: pipeline promoted from an investigation, which has no graph.
+    node_id: str = ""
+    node_kind: str = ""
+    #: Credential NAMES this node needs. Names only, never values — the vault
+    #: is the only thing that holds a value. Carried so a run can report what
+    #: it would have needed; nothing injects them yet, and
+    #: `test_credentials.py` is where that promise lives.
+    credentials: list[str] = field(default_factory=list)
 
     def validate(self) -> None:
         if self.capability not in REPLAYABLE:
@@ -1049,8 +1061,19 @@ class PipelineStep:
         return out
 
     def to_dict(self) -> dict[str, Any]:
-        return {"capability": self.capability, "args": self.args,
-                "label": self.label, "bindings": self.bindings}
+        out: dict[str, Any] = {
+            "capability": self.capability, "args": self.args,
+            "label": self.label, "bindings": self.bindings,
+        }
+        # Written back only when present, so a promoted pipeline's stored row
+        # does not grow three empty fields describing a graph it never had.
+        if self.node_id:
+            out["nodeId"] = self.node_id
+        if self.node_kind:
+            out["nodeKind"] = self.node_kind
+        if self.credentials:
+            out["credentials"] = list(self.credentials)
+        return out
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "PipelineStep":
@@ -1059,6 +1082,12 @@ class PipelineStep:
             args=dict(raw.get("args") or {}),
             label=str(raw.get("label") or ""),
             bindings=list(raw.get("bindings") or []),
+            # Read, not dropped. `to_steps` writes all three and this used to
+            # discard them, so the graph a run came from was unrecoverable
+            # from the run.
+            node_id=str(raw.get("nodeId") or ""),
+            node_kind=str(raw.get("nodeKind") or ""),
+            credentials=list(raw.get("credentials") or []),
         )
 
 

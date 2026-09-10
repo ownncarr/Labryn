@@ -217,6 +217,63 @@ def _required_args(capability: str) -> list[str]:
     return [r for r in required if r not in ("project_id", "dataset_path", "file_path")]
 
 
+#: Argument names through which a capability takes THIS RUN's dataset. Exactly
+#: the names `_required_args` strips, and that is the point: the same fact is
+#: read in one place and written in the other, so a capability whose parameter
+#: is renamed cannot end up stripped here and unfilled there.
+#:
+#: `project_id` is not in this tuple. It is also runtime-owned, and
+#: `PipelineEngine.run` already fills it for the capabilities that need it —
+#: doing it twice would be the duplication this comment is about.
+_DATASET_ARGS: tuple[str, ...] = ("dataset_path", "file_path")
+
+
+def _dataset_arg(capability: str) -> Optional[str]:
+    """Which argument this capability takes the run's dataset in, or None.
+
+    Read from the registry, never listed: `dataset_profile` takes `file_path`
+    and everything else takes `dataset_path`, and a hardcoded map of that would
+    be a second copy of seven capabilities' contracts.
+
+    Returning None is a real answer — a capability that declares neither takes
+    no dataset, and binding one into it would invent an argument.
+    """
+    try:
+        from app.engines.capabilities import get_registry
+
+        cap = get_registry().get(capability)
+    except Exception:
+        return None
+    if cap is None:
+        return None
+    props = (getattr(cap, "input_schema", None) or {}).get("properties") or {}
+    for name in _DATASET_ARGS:
+        if name in props:
+            return name
+    return None
+
+
+def bound_args(capability: str, args: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """A node's arguments with THIS RUN's dataset bound in, and the bindings.
+
+    A node that names its OWN input keeps it: the argument is only filled where
+    the node left it empty. That is what lets one pipeline read a different
+    file per node, and whatever a node names is still subject to the
+    absolute-path and staleness refusals in `PipelineStep.validate`.
+
+    Returns `([], )` bindings for a capability that takes no dataset. Binding
+    one into it would invent an argument.
+    """
+    from app.engines.pipeline_engine import DATASET_TOKEN
+
+    out = dict(args)
+    slot = _dataset_arg(capability)
+    if slot and not out.get(slot):
+        out[slot] = DATASET_TOKEN
+        return out, ["DATASET"]
+    return out, []
+
+
 def _new_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
@@ -642,13 +699,28 @@ class PipelineGraph:
             raise GraphError(
                 "this pipeline is not runnable yet:\n- " + "\n- ".join(problems)
             )
+        # The run's dataset, bound into each step that takes one.
+        #
+        # This emitted `"bindings": []` unconditionally, and the consequence was
+        # that a graph pipeline COULD NOT RUN AT ALL: `_required_args` strips
+        # `file_path`/`dataset_path` on the grounds that the runtime supplies
+        # them, nothing then did, and the step reached the registry with no file
+        # and raised `InvalidArguments`. Nothing caught it because no test ever
+        # ran a graph-promoted pipeline — the nearest one asserts the stored row
+        # and stops there, so "runnable" meant "passed validate()".
+        #
+        # A node that names its OWN input keeps it: the argument is only
+        # injected where the node left it empty. That is what lets one pipeline
+        # read a different file per node, and the absolute-path and staleness
+        # refusals still apply to whatever it names.
         steps: list[dict[str, Any]] = []
         for node in self.order():
+            args, bindings = bound_args(node.capability, node.args)
             steps.append({
                 "capability": node.capability,
-                "args": dict(node.args),
+                "args": args,
                 "label": node.title,
-                "bindings": [],
+                "bindings": bindings,
                 # Carried through so a run's log can be read back against the
                 # graph the user designed rather than a flat list they never saw.
                 "nodeId": node.id,
