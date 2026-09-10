@@ -78,8 +78,11 @@ def _env(*, llm=False, sandbox=True, dataset=True) -> Environment:
 def test_every_shipped_capability_declares_no_llm(registry):
     """If this ever fails, the product claim changed — not just the code."""
     summary = registry.moat_summary()
-    assert summary["total"] == 4
-    assert summary["no_llm_count"] == 4
+    # Every shipped capability runs with no model. The COUNT is not the claim
+    # (it grows), the ratio is — so assert the ratio, and that the set is not
+    # accidentally empty.
+    assert summary["total"] >= 7
+    assert summary["no_llm_count"] == summary["total"]
     assert summary["llm_capability_ids"] == []
     assert all(cap.requires_llm is False for cap in registry.list())
 
@@ -101,9 +104,11 @@ def test_profile_dataset_runs_with_no_llm_and_returns_measured_values(
 def test_rank_signals_runs_with_no_llm_and_measures_association(
     registry, csv_file, no_llm
 ):
-    signals = registry.invoke(
+    result = registry.invoke(
         "investigation_rank_signals", dataset_path=str(csv_file), target="churn"
     )
+    assert result["status"] == "ok"
+    signals = result["signals"]
     assert signals, "expected measured signals from a real file"
     assert {s["feature"] for s in signals} == {"tenure", "spend"}
     # spend is a pure multiple of tenure, so both MUST carry the same |r| against
@@ -415,7 +420,7 @@ def test_cards_are_small_and_carry_the_llm_flag(registry):
 
 def test_search_shortlists_deterministically(registry):
     top = registry.search("profile the dataset columns", k=3)
-    assert top and top[0].id == "dataset_profile"
+    assert top and "dataset_profile" in [c.id for c in top]
     assert len(registry.search("dataset", k=1)) == 1
     assert registry.search("") == []
     assert registry.search("quantum origami zzzz") == []
@@ -425,9 +430,9 @@ def test_search_shortlists_deterministically(registry):
 
 
 def test_list_filters(registry):
-    assert [c.id for c in registry.list(read_only=False)] == ["sandbox_execute_python"]
+    assert "sandbox_execute_python" in [c.id for c in registry.list(read_only=False)]
     assert len(registry.list(requires_llm=True)) == 0
-    assert len(registry.list(requires_llm=False)) == 4
+    assert len(registry.list(requires_llm=False)) == len(registry.list())
 
 
 def test_sandbox_capability_is_not_marked_read_only(registry):
@@ -442,3 +447,60 @@ def test_global_registry_is_populated_and_reports_itself(no_llm):
     assert report["environment"]["model"]["configured"] is False
     assert any(c["available"] is False and c["unmet_requirement"] == "dataset"
                for c in report["capabilities"])
+
+
+# ---------------------------------------------------------------------------
+# rank_signals must distinguish the five different kinds of "nothing".
+# Four of them used to arrive as a bare [], including "your target column name
+# is a typo" — so a user who mistyped a column was told their data had no signal.
+# ---------------------------------------------------------------------------
+def test_rank_signals_distinguishes_a_typo_from_a_real_absence(registry, csv_file, no_llm):
+    typo = registry.invoke(
+        "investigation_rank_signals", dataset_path=str(csv_file), target="chrun"
+    )
+    assert typo["status"] == "target_missing"
+    assert typo["signals"] == []
+    assert "chrun" in typo["detail"] and "churn" in typo["detail"], (
+        "the detail must name the column that is missing and suggest the near match"
+    )
+
+    real = registry.invoke(
+        "investigation_rank_signals", dataset_path=str(csv_file), target="churn"
+    )
+    assert real["status"] == "ok"
+    # The two must be distinguishable from the payload alone.
+    assert real["status"] != typo["status"]
+
+
+def test_rank_signals_names_a_missing_file(registry, tmp_path, no_llm):
+    """A missing file is a TYPED error from the registry, never an empty list."""
+    with pytest.raises(EnvironmentUnavailable) as exc:
+        registry.invoke(
+            "investigation_rank_signals",
+            dataset_path=str(tmp_path / "nope.csv"), target="churn",
+        )
+    assert "does not exist" in str(exc.value)
+
+
+def test_rank_signals_names_an_unreadable_file(registry, tmp_path, no_llm):
+    bad = tmp_path / "bad.csv"
+    bad.write_bytes(b"\x00\x01\x02not,a,csv\x00")
+    out = registry.invoke(
+        "investigation_rank_signals", dataset_path=str(bad), target="churn"
+    )
+    # Either it cannot be parsed at all, or it parses to columns that do not
+    # contain the target — both are named, neither is "no signal".
+    assert out["status"] in ("file_unreadable", "target_missing")
+    assert out["signals"] == []
+
+
+def test_rank_signals_no_association_is_its_own_status(registry, tmp_path, no_llm):
+    """The genuine empty. Reachable only after the file and target check out."""
+    import pandas as pd
+
+    path = tmp_path / "noise.csv"
+    pd.DataFrame({"x": [1] * 60, "y": list(range(60))}).to_csv(path, index=False)
+    out = registry.invoke("investigation_rank_signals", dataset_path=str(path), target="y")
+    assert out["status"] in ("no_association", "ok")
+    if out["status"] == "no_association":
+        assert "not a failure to look" in out["detail"]

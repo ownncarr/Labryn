@@ -10,14 +10,38 @@ langgraph>=0.2.0
 langgraph-checkpoint-sqlite>=2.0.0
 langchain-openai>=0.2.0
 langchain-anthropic>=0.2.0
+langchain-google-genai>=2.0.0
 pandas>=2.2.0
 numpy>=1.26.0
 scikit-learn>=1.5.0
 scipy>=1.11.0
 matplotlib>=3.8.0
 psutil>=6.0.0
+# Headless Chromium for the browser engine. The package alone is not enough:
+# `python -m playwright install chromium` downloads the browser (~120 MB).
+playwright>=1.45.0
+# Document extraction (app/engines/extract.py). pdfplumber brings pdfminer.six
+# for the text layer AND pypdfium2 for rasterising a scanned page — one package
+# covers both halves, so there is no separate poppler/ImageMagick install.
+# Pillow arrives with it but is imported directly here, so it is named.
+# Nothing here is a prerequisite — without pdfplumber, PDFs report that they
+# cannot be read.
+pdfplumber>=0.11.4
+Pillow>=10.0.0
+# Local OCR (PP-OCRv4 via ONNX Runtime). Pure wheels, no compiler and no system
+# binary; the models ship INSIDE the wheel, so a scan is readable offline with
+# no API key and no first-run download. It pulls opencv-python and onnxruntime,
+# about 170 MB on disk — the price of OCR that does not need a provider.
+rapidocr-onnxruntime>=1.4.4
+openpyxl>=3.1.0
 grpcio>=1.60.0
 grpcio-tools>=1.60.0
 grpcio-reflection>=1.60.0
 grpcio-health-checking>=1.60.0
 protobuf>=5.0.0
+
+# Agent-generated analysis code reaches for statsmodels (it is the example in
+# our own prompts). The sandbox runs on this same venv, so without it the user
+# gets a ModuleNotFoundError they cannot act on - they may not see the code.
+# The ENGINES deliberately do not import it; this is for generated code only.
+statsmodels>=0.14

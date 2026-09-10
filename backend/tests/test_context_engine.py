@@ -383,3 +383,70 @@ def test_budget_arithmetic():
 def test_empty_inputs_render_nothing(text):
     assert ContextEngine.render_observation(text) == ""
     assert compact_history(None) == ""
+
+
+# ---------------------------------------------------------------------------
+# Ordering the rows in time: parsed, never matched on a name
+# ---------------------------------------------------------------------------
+def _prof(*cols, rows=400):
+    return {"fileName": "f.csv", "rowCount": rows, "columnCount": len(cols),
+            "columns": list(cols)}
+
+
+def _c(name, dtype="object", values=(), distinct=None):
+    return {"name": name, "type": dtype, "sampleValues": list(values),
+            "distinctCount": distinct}
+
+
+def test_a_time_column_is_found_by_parsing_not_by_its_name():
+    """The gate was a 19-word English name list. `when_it_happened`, holding
+    twelve ordered months, was refused — and the refusal then asserted that
+    every column was "a single static snapshot per row", which nothing checked.
+    """
+    from app.engines.context_engine import order_columns
+
+    found = order_columns(_prof(
+        _c("when_it_happened", values=["Jan 2024", "Feb 2024", "Dec 2024"], distinct=12),
+        _c("churned", "int64", values=["0", "1"], distinct=2),
+    ))
+    assert [o.name for o in found] == ["when_it_happened"]
+    assert found[0].basis == "parsed from the values"
+
+
+def test_a_cross_sectional_file_has_no_order_column():
+    from app.engines.context_engine import order_columns
+
+    assert order_columns(_prof(
+        _c("cust", values=["C1", "C2"], distinct=400),
+        _c("spend", "float64", values=["12.5", "9.0"]),
+        _c("tier", values=["starter", "pro"], distinct=3),
+    )) == []
+
+
+def test_an_id_that_happens_to_parse_as_a_year_is_not_a_clock():
+    """`1001`, `1002` parse as dates. A year repeats across rows; an id does not."""
+    from app.engines.context_engine import order_columns
+
+    assert order_columns(_prof(_c("order_id", "int64", ["1001", "1002"], 400))) == []
+    assert [o.name for o in order_columns(
+        _prof(_c("fy", "int64", ["2019", "2020"], 6)))] == ["fy"]
+
+
+def test_the_dataset_block_states_what_was_checked_either_way():
+    """`render_dataset` passed names and dtypes only, so the composer had no way
+    to notice a claim about the contents was wrong."""
+    from app.engines.context_engine import render_dataset
+
+    with_time = render_dataset(_prof(_c("obs_date", values=["2024-03-15"], distinct=90)))
+    assert "Time/order columns: obs_date" in with_time
+    without = render_dataset(_prof(_c("tier", values=["starter"], distinct=3)))
+    assert "Time/order columns: none" in without
+    assert "what was checked" in without
+
+
+def test_the_unanswerable_brief_reports_a_check_not_a_claim_about_the_rows():
+    from app.engines.context_engine import no_time_dimension_brief
+
+    brief = no_time_dimension_brief(_prof(_c("tier", values=["starter"], distinct=3)))
+    assert "single" not in brief and "snapshot" not in brief
+    assert "checked" in brief

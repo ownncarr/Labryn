@@ -33,7 +33,18 @@ logger = logging.getLogger("labrynn.fact_checker")
 # Numeric literals, INCLUDING scientific notation. The previous pattern stopped
 # at the mantissa, so "p = 1.234e-05" was read as the two tokens "1.234" and
 # "-05" and the exponent half was always reported as ungrounded.
-_NUM_RE = re.compile(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?%?")
+#: A number as it is WRITTEN, thousands separators included. The grouped form
+#: has to be tried first, or `1,234,567` matches as `1` and the checker compares
+#: a fabricated `234` against evidence that says `1,234,567` — and finds it.
+_NUM_RE = re.compile(
+    r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:[eE][-+]?\d+)?%?"
+    r"|[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?%?"
+)
+
+
+def _ungrouped(token: str) -> str:
+    """The token as a parser wants it: separators removed, sign and % intact."""
+    return token.replace(",", "")
 
 # Decision thresholds the harness itself writes into its own prose ("significant
 # at alpha = 0.05") are protocol constants, not claims about the data, and they
@@ -44,13 +55,48 @@ _THRESHOLD_PHRASE_RE = re.compile(r"\b(alpha|significance level)\s*[=:]\s*[0-9]*
 
 _EXEC_ERROR_MARKERS = ("Traceback", "Error:", "Exception:", "KeyError", "SyntaxError")
 
+# Provenance sentences the harness writes about ITSELF, stripped before the
+# semantic gate runs for the same reason _THRESHOLD_PHRASE_RE exists: they are
+# not claims about the data. "All figures are read from the sandbox result
+# block" -- which InvestigationEngine appends to every finding it synthesises --
+# quantifies over our own prose, and the universal-claim checker would otherwise
+# refuse to certify every genuine finding the harness produces. Stripped, not
+# whitelisted: a real "all customers ..." claim is still checked.
+_HARNESS_BOILERPLATE_RE = re.compile(
+    r"All figures are read from the sandbox result block\.?"
+    r"|Labrynn reports the absence of evidence[^.]*\.?"
+    r"|No conclusion is drawn\.?",
+    re.I,
+)
+
+#: Shape the optional advisory channel must return. Enforced by the LLM layer's
+#: validator, so a malformed model reply degrades to "no advisories" instead of
+#: reaching the regex line-scraping this module used to do by hand.
+_LEAKAGE_ADVISORY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "suspicions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "column": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["column", "reason"],
+            },
+        }
+    },
+    "required": ["suspicions"],
+}
+
 
 def _numbers_in(text: str) -> list[float]:
     """Every numeric literal in a blob of text, as floats."""
     values: list[float] = []
     for tok in _NUM_RE.findall(text or ""):
         try:
-            values.append(float(tok.rstrip("%")))
+            values.append(float(_ungrouped(tok).rstrip("%")))
         except ValueError:
             continue
     return values
@@ -65,7 +111,7 @@ def _claim_targets(token: str) -> list[tuple[float, float]]:
     because Decimal's exponent already accounts for it: "1.234e-05" has an ulp
     of 1e-8.
     """
-    stripped = token.rstrip("%").lstrip("+")
+    stripped = _ungrouped(token).rstrip("%").lstrip("+")
     try:
         dec = Decimal(stripped)
     except InvalidOperation:
@@ -207,7 +253,7 @@ class FactCheckerEngine:
         grounded: list[str] = []
         unmatched: list[str] = []
         for token in _NUM_RE.findall(cleaned):
-            digits = token.rstrip("%").lstrip("+-")
+            digits = _ungrouped(token).rstrip("%").lstrip("+-")
             # ponytail: single-digit tokens are prose ("2 groups", "1 row") far
             # more often than fabricated statistics, and flagging them produces
             # noise instead of fabrication detection. They are also too weak to
@@ -336,6 +382,73 @@ class FactCheckerEngine:
         )
 
     # ------------------------------------------------------------------
+    # SEMANTIC GROUNDING -- everything the numeric gate cannot see
+    # ------------------------------------------------------------------
+    @classmethod
+    def _semantic_gate(
+        cls,
+        claim_text: str,
+        dataset_profile: dict[str, Any],
+        sandbox_stdout: str,
+        result: Optional[dict[str, Any]],
+    ) -> Optional[Any]:
+        """Run the shared anti-hallucination gate over a finding's prose.
+
+        ``ungrounded_numbers`` checks FIGURES and nothing else, so every other
+        claim class a finding can make -- "X drives Y", "the strongest
+        predictor", "all customers", "churn increased" -- reached the user
+        unchecked. This supplements that gate, it does not replace it, and both
+        must pass before anything is certified.
+
+        No ``ranked_features`` are supplied because this method sees ONE finding
+        in isolation: a superlative is therefore UNGROUNDED, which is correct.
+        Only the tested candidate can be described, never its rank among
+        candidates that were never tested.
+
+        Returns None -- which is not a pass -- if the gate module is
+        unavailable; the caller treats that as "no extra evidence", never as
+        clearance.
+
+        Two things this method used to do, and no longer does:
+
+        * it passed the raw ``sandbox_stdout`` as ``stdout=``, i.e. as GROUNDING
+          evidence. The model wrote the script, so its ``print()`` output is the
+          model's own assertion; six figures invented by a script's print
+          statements certified as ``VERIFIED_EMPIRICAL_FACT`` with
+          ``hallucinationScore 0.0``. Stdout is recorded as context and grounds
+          nothing (see ``GROUNDING_KINDS``).
+        * it passed the parsed result block BEFORE anything had checked it, so a
+          degenerate block ``{"feature": x, "target": x, "r": 1.0, "n": 99999,
+          ...}`` -- one ``cross_check_measurement`` explicitly REFUSES -- carried
+          its whole payload into the ledger. The block is admitted only once the
+          independent channel has stamped which of its keys it re-derived.
+        """
+        try:
+            from app.engines.antihallucination import (
+                VERIFIED_KEYS_FIELD,
+                AntiHallucinationEngine as Gate,
+            )
+        except Exception as e:  # pragma: no cover - defensive
+            logger.error("Anti-hallucination gate unavailable: %s", e)
+            return None
+        try:
+            cross_checked = (
+                isinstance(result, dict)
+                and isinstance(result.get(VERIFIED_KEYS_FIELD), (list, tuple, set))
+            )
+            ledger = Gate.ledger_for_run(
+                dataset_profile=dataset_profile,
+                stdout=sandbox_stdout or "",
+                test_result=result if cross_checked else None,
+            )
+            # allow_causal stays False: pearson and ANOVA are correlational, and
+            # nothing in this process can produce interventional evidence.
+            return Gate.check(_HARNESS_BOILERPLATE_RE.sub(" ", claim_text or ""), ledger)
+        except Exception as e:  # pragma: no cover - defensive
+            logger.warning("Anti-hallucination gate failed: %s", e)
+            return None
+
+    # ------------------------------------------------------------------
     # FINDING VERIFICATION
     # ------------------------------------------------------------------
     @classmethod
@@ -359,17 +472,27 @@ class FactCheckerEngine:
         # module can never take the gate offline; the gate is the safety-critical
         # half. See the ImportError branch below.
         try:
-            from app.engines.verification_engine import screen_leakage
+            from app.engines.verification_engine import cross_check_measurement, screen_leakage
         except Exception as e:  # pragma: no cover - defensive
             logger.error("Rigor module unavailable, leakage screen skipped: %s", e)
             screen_leakage = None  # type: ignore
+            cross_check_measurement = None  # type: ignore
 
         raw_columns = [c.get("name", "") for c in dataset_profile.get("columns", [])]
         raw_cols_lower = [c.lower() for c in raw_columns]
         evidence_chain: list[EvidenceTrace] = []
 
-        claim_text = " ".join([finding.title or "", finding.description or "",
-                               finding.metricImpact or ""])
+        # Terminated, not merely concatenated. Every sentence-scoped check in
+        # the gate — the relational licence, the assertion net, the time frame —
+        # reads one sentence at a time, and joining a title to a description
+        # with a bare space fuses them into one: the title's "Ticket volume
+        # tracks churn" then licensed the description's "Churn is governed by
+        # support_tickets", which certified as a VERIFIED_EMPIRICAL_FACT.
+        claim_text = " ".join(
+            part.strip() if part.strip().endswith((".", "!", "?")) else part.strip() + "."
+            for part in (finding.title, finding.description, finding.metricImpact)
+            if (part or "").strip()
+        )
         novelty_score = cls.evaluate_novelty_quotient(
             finding.description or "", finding.columnRef or "", raw_columns
         )
@@ -406,6 +529,33 @@ class FactCheckerEngine:
         result = cls._parse_result_block(sandbox_stdout or "")
         p_value = (result or {}).get("p_value")
 
+        # ---- 2b. THE INDEPENDENT CHANNEL. Re-derive from the file. ----
+        # `dataset_path` was declared in this signature and referenced nowhere
+        # in the file: the hook was cut and never connected, so the only
+        # verification channel that does not re-ask the script that produced the
+        # claim has had zero production callers since it was written.
+        #
+        # This runs BEFORE the gate, not after it. `cross_check_measurement`
+        # stamps onto the block the list of keys it actually re-derived, and the
+        # gate's ledger admits exactly those; running it afterwards meant the
+        # gate saw an unstamped block and admitted every figure in it — which is
+        # how a degenerate self-correlation laundered four fabricated numbers
+        # past a check written to stop that exact block.
+        independent: Optional[dict[str, Any]] = None
+        if dataset_path and cross_check_measurement is not None:
+            try:
+                independent = cross_check_measurement(result, dataset_path, alpha=alpha)
+            except Exception as e:  # pragma: no cover - defensive
+                logger.warning("Independent re-derivation failed: %s", e)
+        recompute_disagrees = bool(independent and independent.get("agrees") is False)
+
+        # ---- 2c. THE SEMANTIC GATE. Numbers are only one claim class. ----
+        # Everything else the finding asserts -- causality above all, since
+        # every test Labrynn runs is correlational -- is checked against a
+        # ledger built from the same artefacts, and blocks certification.
+        gate = cls._semantic_gate(claim_text, dataset_profile, sandbox_stdout or "", result)
+        gate_blocking = list(gate.blocking) if gate is not None else []
+
         # ---- 3. Deterministic rigor: leakage, multiplicity, assumptions. ----
         leakage = None
         if screen_leakage is not None:
@@ -417,7 +567,16 @@ class FactCheckerEngine:
         adjusted = None
         if budget is not None and p_value is not None:
             try:
-                adjusted = budget.debit(p_value, label=finding.columnRef or finding.id)
+                # `p_value_kind` travels WITH the p. A cointegrating
+                # regression's t has no t distribution, so its p is not uniform
+                # under the null and the budget must not pool it with the Wald
+                # p-values — doing so misreports that test and corrupts the
+                # correction for every other test in the run.
+                adjusted = budget.debit(
+                    p_value,
+                    label=finding.columnRef or finding.id,
+                    p_value_kind=(result or {}).get("p_value_kind"),
+                )
             except Exception as e:  # pragma: no cover - defensive
                 logger.warning("Error budget debit failed: %s", e)
 
@@ -428,7 +587,7 @@ class FactCheckerEngine:
         is_quarantined = bool(finding.columnRef) and finding.columnRef in quarantined
         blocking = [v for v in diagnostics.get("violations", []) if v.get("severity") == "blocking"]
 
-        hallucination_score = min(len(unmatched) * 0.25, 1.0)
+        hallucination_score = min((len(unmatched) + len(gate_blocking)) * 0.25, 1.0)
 
         # Certification requires POSITIVE evidence, not merely the absence of
         # problems. `not unmatched and not is_quarantined and not blocking` is a
@@ -443,9 +602,38 @@ class FactCheckerEngine:
             executed_ok                 # the test actually ran to a usable result
             and bool(grounded_figures)  # and the claim cites at least one measured figure
             and not unmatched           # and every figure it cites traces to the output
+            and gate is not None        # and the claim gate actually RAN
+            and not gate_blocking       # and no other claim it makes is unsupported
+            # `not gate_blocking` is an ABSENCE. `certifiable` is the presence of
+            # a claim that reached recorded evidence — the property the gate
+            # computes for exactly this decision and that nothing consulted.
+            and gate.certifiable
             and not is_quarantined
             and not blocking
+            # A statistic that a second, independent derivation from the raw
+            # file does not reproduce is not certifiable, however well its
+            # figures match the stdout that asserted them — and an independent
+            # derivation that never RAN is not one that agreed. Matching a
+            # claim's figures against the stdout of the script that produced
+            # them is provenance matching; certification needs the channel that
+            # never saw the claim.
+            and not recompute_disagrees
+            and bool(independent and independent.get("agrees") is True)
         )
+        if gate is None:
+            # A gate that threw returned None, `gate_blocking` was [], and the
+            # conjunction above was satisfied — so an ImportError inside the
+            # gate module silently certified every causal claim it exists to
+            # stop. An absent check is not a passed check.
+            evidence_chain.append(EvidenceTrace(
+                source="antihallucination_gate",
+                fact_statement=(
+                    "The claim gate did not run for this finding, so its non-numeric "
+                    "claims are UNCHECKED. This is not a pass."
+                ),
+                raw_snippet="",
+                is_verified=False,
+            ))
 
         if not executed_ok:
             evidence_chain.append(EvidenceTrace(
@@ -489,6 +677,53 @@ class FactCheckerEngine:
                 ),
                 raw_snippet=(sandbox_stdout or "")[:250].strip() or "(no execution output)",
                 is_verified=True,
+            ))
+
+        if gate is not None:
+            evidence_chain.append(EvidenceTrace(
+                source="antihallucination_gate",
+                fact_statement="Claim gate: " + gate.summary(),
+                # The annotated text marks every unsupported span inline, which
+                # is what makes a refusal explainable instead of merely final.
+                raw_snippet=(gate.annotated() if gate_blocking else claim_text)[:400].strip(),
+                is_verified=gate.safe,
+            ))
+            # Per-claim verdicts, unsupported ones first, so the UI can show WHY
+            # a finding was refused. Capped: a long finding emits one numeric
+            # claim per figure and the numeric gate already reports those.
+            for v in sorted(gate.verdicts, key=lambda v: not v.blocks)[:12]:
+                evidence_chain.append(EvidenceTrace(
+                    source=f"claim_check:{v.claim.kind.value}",
+                    fact_statement=f"[{v.verdict.value}] {v.claim.text}",
+                    raw_snippet=v.reason[:400],
+                    is_verified=not v.blocks,
+                ))
+
+        if independent is not None:
+            evidence_chain.append(EvidenceTrace(
+                source="independent_recomputation",
+                fact_statement=(
+                    "Independent re-derivation: "
+                    + {True: "AGREES with the run.", False: "DISAGREES with the run.",
+                       None: "could not be compared."}[independent.get("agrees")]
+                ),
+                raw_snippet=str(independent.get("reason") or "")[:400],
+                is_verified=independent.get("agrees") is True,
+            ))
+        else:
+            # Said plainly, because the alternative is a certification that
+            # reads as if this channel had passed.
+            evidence_chain.append(EvidenceTrace(
+                source="independent_recomputation",
+                fact_statement=(
+                    "No independent re-derivation ran for this finding"
+                    + ("" if dataset_path else " (no dataset path was supplied)")
+                    + ". Matching the claim's figures against the stdout of the script "
+                    "that produced them is provenance matching, not verification, so "
+                    "nothing here is certified."
+                ),
+                raw_snippet="",
+                is_verified=False,
             ))
 
         if finding.columnRef and finding.columnRef.lower() in raw_cols_lower:
@@ -553,6 +788,8 @@ class FactCheckerEngine:
             p_value=p_value,
             novelty_score=novelty_score,
             column=finding.columnRef,
+            gate=gate,
+            independent=independent,
         )
 
         if not certified:
@@ -573,6 +810,12 @@ class FactCheckerEngine:
             evidenceChain=evidence_chain,
         )
         finding.factCheck = audit
+        # Carry the machine-readable verdict, not just its prose flattening into
+        # EvidenceTrace strings. The SSE emitter and store.save_gate_result both
+        # key off `finding["gate"]`; without this assignment the gate ran on
+        # every finding and its verdict reached nobody.
+        if gate is not None:
+            finding.gate = {**gate.to_dict(), "finding_id": finding.id}
         return finding, audit
 
     # ------------------------------------------------------------------
@@ -588,9 +831,13 @@ class FactCheckerEngine:
         p_value: Optional[float],
         novelty_score: float,
         column: str,
+        gate: Optional[Any] = None,
+        independent: Optional[dict[str, Any]] = None,
     ) -> tuple[str, str, str]:
         """Build (status, evidenceSummary, reconciliationNotes). Pure string work."""
         reasons: list[str] = []
+        if independent is not None and independent.get("agrees") is False:
+            reasons.append(str(independent.get("reason") or "Independent re-derivation disagrees."))
         if unmatched:
             reasons.append(
                 f"{len(unmatched)} figure(s) could not be matched to the execution output "
@@ -605,8 +852,17 @@ class FactCheckerEngine:
             if v.get("severity") == "blocking":
                 reasons.append(str(v.get("detail")))
 
+        gate_blocking = list(gate.blocking) if gate is not None else []
+        for v in gate_blocking[:3]:
+            reasons.append(f"{v.claim.kind.value} claim {v.claim.text!r}: {v.reason}")
+
         if not certified:
-            status = "HALLUCINATION_DETECTED" if unmatched else "POTENTIAL_FALSE_POSITIVE"
+            # A claim naming a column that does not exist is a fabrication in
+            # the same sense an unmatched figure is: same status.
+            fabricated = bool(unmatched) or any(
+                v.verdict.value == "contradicted" for v in gate_blocking
+            )
+            status = "HALLUCINATION_DETECTED" if fabricated else "POTENTIAL_FALSE_POSITIVE"
             summary = "NOT CERTIFIED. " + " ".join(reasons)
             notes = (
                 "[NOT CERTIFIED] " + " ".join(reasons)
@@ -617,6 +873,26 @@ class FactCheckerEngine:
 
         # Certified: state precisely what that does and does not cover.
         parts = ["Every figure in this finding was matched to the sandbox execution output."]
+        if independent is not None and independent.get("agrees") is True:
+            parts.append(
+                "The headline statistic was also independently re-derived from the source file "
+                "in a channel that never saw the claim, and the two agree."
+            )
+        if gate is not None and gate.certifiable:
+            # Say what the OTHER gate covered too; "every figure matched" alone
+            # understates the check and reads as if figures were all we look at.
+            # Branching on `safe` here produced "cleared 0 non-numeric claim(s)"
+            # — a sentence claiming a check, built from the fact that nothing
+            # was checkable. `certifiable` is safe AND non-vacuous.
+            parts.append(
+                f"The claim gate additionally cleared {len(gate.verdicts)} non-numeric claim(s) "
+                "(causal, superlative, universal, temporal and entity language)."
+            )
+        elif gate is not None and gate.vacuous:
+            parts.append(
+                "The claim gate found no non-numeric claim to check in this finding, "
+                "so it neither cleared nor blocked anything."
+            )
         if adjusted is not None:
             parts.append(
                 f"Multiplicity: {adjusted['adjusted_verdict'].replace('_', ' ')} across "
@@ -642,6 +918,13 @@ class FactCheckerEngine:
                 + str(diagnostics.get("reason", "no result block to read them from."))
             )
 
+        if gate is not None and gate.unverifiable:
+            parts.append(
+                f"{len(gate.unverifiable)} claim(s) could not be checked by the claim gate "
+                "and are surfaced rather than endorsed: "
+                + "; ".join(v.claim.text for v in gate.unverifiable[:3])
+            )
+
         advisories = (leakage or {}).get("advisories") or []
         if advisories:
             parts.append(f"{len(advisories)} leakage advisory/-ies raised (hints, not conclusions).")
@@ -660,11 +943,15 @@ class FactCheckerEngine:
         """
         import json
 
-        match = re.search(r"<<<LABRYNN_RESULT>>>(.*?)<<<END>>>", stdout or "", re.DOTALL)
-        if not match:
+        # LAST block, not first. The harness prints its result block at the END
+        # of the script, but data summaries are printed BEFORE it — so a CSV
+        # value containing the marker produced a forged block that won the
+        # search and supplied the harness's own trust keys.
+        matches = re.findall(r"<<<LABRYNN_RESULT>>>(.*?)<<<END>>>", stdout or "", re.DOTALL)
+        if not matches:
             return None
         try:
-            parsed = json.loads(match.group(1))
+            parsed = json.loads(matches[-1])
         except json.JSONDecodeError:
             return None
         return parsed if isinstance(parsed, dict) else None
@@ -771,7 +1058,8 @@ class FactCheckerEngine:
 
         budget = ErrorBudget(alpha=alpha)
         for t in tests:
-            budget.debit(t.get("p_value"), label=str(t.get("label", "")))
+            budget.debit(t.get("p_value"), label=str(t.get("label", "")),
+                         p_value_kind=t.get("p_value_kind"))
         return budget.summary()
 
     # ------------------------------------------------------------------
@@ -796,47 +1084,75 @@ class FactCheckerEngine:
         """
         if not column_names:
             return []
+        # Routed through the LLM layer rather than get_llm().invoke(): that is
+        # where the budget, the structured-output ladder and the honest
+        # "unavailable" result live. The old hand-rolled call scraped free text
+        # with a regex, which is precisely how a model gets to invent a column.
         try:
-            from app.engines.llm_factory import describe_active_model, get_llm
+            from app.engines.llm import Budget, LabrynnLLM, PromptPlan, turn_scope
 
-            llm = get_llm()
-            active = describe_active_model()
-            if active.get("is_mock"):
-                # Honest no-op. The deterministic screen already ran; we simply
-                # do not have this extra channel, and we do not pretend to.
-                return []
-            prompt = (
-                "You are screening for target leakage in a tabular dataset.\n"
-                f"Target column: {target or 'unknown'}\n"
-                f"Feature columns: {', '.join(column_names[:200])}\n\n"
-                "List ONLY column names that are likely recorded at or after the target is "
-                "determined, or that restate it. One per line as 'column: reason'. If none are "
-                "suspicious, reply with the single word NONE."
-            )
-            text = str(getattr(llm.invoke(prompt), "content", "") or "").strip()
-            if not text or text.upper().startswith("NONE"):
-                return []
-            known = {c.lower(): c for c in column_names}
-            out: list[dict[str, Any]] = []
-            for line in text.splitlines():
-                if ":" not in line:
-                    continue
-                name, _, reason = line.partition(":")
-                col = known.get(name.strip().strip("-* ").lower())
-                if col:
-                    out.append({
-                        "column": col,
-                        "check": "semantic_name_hint",
-                        "severity": "advisory",
-                        "source": f"{active.get('provider')}/{active.get('model')}",
-                        "detail": (
-                            f"Model suspicion (advisory, not a verdict): {reason.strip()[:240]}"
-                        ),
-                    })
-            return out
-        except Exception as e:
+            with turn_scope("factcheck/leakage_advisory") as scope:
+                res = LabrynnLLM(scope=scope, temperature=0.0).complete(
+                    PromptPlan(
+                        # STABLE first and byte-identical every call, so the cached
+                        # prefix survives across findings and runs.
+                        stable=[
+                            "You are screening for target leakage in a tabular dataset. A "
+                            "leaking column is one recorded at or after the target is "
+                            "determined, or one that restates the target. Name ONLY columns "
+                            "given to you; never invent, complete or correct a column name. "
+                            "If nothing is suspicious, return an empty list."
+                        ],
+                        volatile=[
+                            f"Target column: {target or 'unknown'}",
+                            "Feature columns: " + ", ".join(column_names[:200]),
+                        ],
+                    ),
+                    schema=_LEAKAGE_ADVISORY_SCHEMA,
+                    # Small on purpose: this is one optional hint per run, not a
+                    # channel worth letting a repair loop spend a run's budget on.
+                    budget=Budget(max_total_tokens=20_000, max_calls=3, scope=scope),
+                )
+        except Exception as e:  # pragma: no cover - the gate never goes offline
             logger.warning("LLM leakage advisory channel unavailable: %s", e)
             return []
+
+        if not res.ok:
+            # The normal path with no key configured. The deterministic screen in
+            # VerificationEngine.screen_leakage has already run; we simply do not
+            # have this extra channel, and we do not pretend to.
+            logger.debug("Leakage advisory channel produced nothing: %s", res.reason)
+            return []
+
+        data = res.data if isinstance(res.data, dict) else {}
+        suspicions = data.get("suspicions")
+        if not isinstance(suspicions, list):
+            return []
+
+        # UNCHANGED AND LOAD-BEARING: a model may only point at a column that
+        # actually exists. Anything else it names is dropped silently rather
+        # than surfaced, because a hallucinated column name in an advisory is
+        # still a hallucinated column name.
+        known = {c.lower(): c for c in column_names}
+        out: list[dict[str, Any]] = []
+        for item in suspicions:
+            if not isinstance(item, dict):
+                continue
+            col = known.get(str(item.get("column", "")).strip().strip("-* `\'\"").lower())
+            if not col:
+                continue
+            out.append({
+                "column": col,
+                "check": "semantic_name_hint",
+                # advisory, always: a model may flag, never block.
+                "severity": "advisory",
+                "source": f"{res.provider}/{res.model}",
+                "detail": (
+                    "Model suspicion (advisory, not a verdict): "
+                    + str(item.get("reason", "")).strip()[:240]
+                ),
+            })
+        return out
 
     # ------------------------------------------------------------------
     @classmethod

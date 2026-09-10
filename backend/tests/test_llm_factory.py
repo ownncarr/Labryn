@@ -7,6 +7,7 @@ API key was ignored and every call silently returned canned text.
 import pytest
 
 from app.config import settings
+from tests.conftest import PROVIDER_KEYS
 from app.engines import llm_factory
 from app.engines.llm_factory import (
     MockLabrynnChatModel,
@@ -25,8 +26,10 @@ def test_falls_back_to_mock_without_keys(no_llm):
 
 
 def test_raises_when_mock_disabled_and_no_key(monkeypatch):
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
-    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    # Clear via the shared constant, not an inline list: enumerating providers
+    # here is how this test silently passed a live Gemini key through.
+    for key in PROVIDER_KEYS:
+        monkeypatch.setattr(settings, key, "")
     monkeypatch.setattr(settings, "USE_MOCK_FALLBACK", False)
     with pytest.raises(NoModelAvailableError):
         get_llm()

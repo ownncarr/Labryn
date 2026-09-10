@@ -1,4 +1,36 @@
+"""Monitored subprocess execution for model-authored Python.
+
+What this DOES enforce, measured and real: a wall-clock ceiling, a peak-RSS
+ceiling that counts grandchildren, a kill-tree on breach, a per-project working
+directory, and an environment with provider secrets and PYTHONPATH stripped.
+
+Two targets are also denied outright, by an audit hook installed in the child
+before any generated code runs (see `sandbox_guard/sitecustomize.py`): provider
+secrets (`.env`) and the evidence ledger (anything under `.labrynn/`). Those are
+not "somewhere else on disk" problems — a script that reads `../../.env` has the
+live API key, and a script that can WRITE `findings` and `gate_results` can
+certify its own numbers, which makes the whole anti-hallucination layer
+decorative. The hook is inherited by processes the child spawns, because the
+guard directory is the child's entire PYTHONPATH.
+
+What it does NOT enforce, stated plainly so nobody reads "sandbox" as more than
+it is: there is no seccomp, no container, no chroot, no network namespace and no
+user drop. Code run here has the filesystem and network privileges of the
+backend process. Containment is by convention (cwd + injected paths), not by the
+OS. Treat generated code as trusted-by-the-operator, not as untrusted input.
+
+And the ceiling on the deny hook specifically, because an overclaimed boundary
+is worse than a named one: it is an in-process check, not an OS one. Code that
+launches `python -E` (ignores PYTHONPATH) or `python -S` (skips site, so
+sitecustomize never loads) gets a clean interpreter with no hook and can read
+both targets. `ctypes` bypasses the interpreter entirely. So this closes the
+whole accidental class and the casual deliberate one; it does not stop an
+adversary who is specifically trying to escape it. The only thing that would is
+a real OS boundary — a container, or a second OS user that owns `.env` and
+`.labrynn/` — and that is not what this is.
+"""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -8,6 +40,42 @@ from typing import Any, Optional
 import psutil
 
 from app.config import settings
+
+#: Environment variables never exposed to sandboxed, model-authored code.
+_SECRET_ENV = re.compile(r"API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL", re.I)
+
+
+def is_secret_env(name: str) -> bool:
+    """True if this environment variable must not reach model-authored code."""
+    return bool(_SECRET_ENV.search(name))
+
+
+#: Ships next to this module; contains ONLY `sitecustomize.py`, so putting it
+#: on the child's PYTHONPATH exposes the guard and nothing else (in particular
+#: not the `app` package, whose store module is the ledger's own writer).
+_GUARD_DIR = Path(__file__).resolve().parent / "sandbox_guard"
+
+
+def deny_paths() -> list[str]:
+    """The absolute paths generated code may not open. Resolved at CALL time.
+
+    Both are named explicitly rather than left to the guard's name matching, so
+    a `.env` or a database that has been moved is still covered.
+    """
+    from app import store
+
+    return [
+        str(settings.BASE_DIR / ".env"),
+        str(settings.BASE_DIR / ".env.example"),
+        str(store.db_path()),
+    ]
+
+
+#: Injected into every execution so a script's own randomness is pinned. A
+#: pipeline you cannot trust to repeat is not reusable, and "it was a different
+#: shuffle" is indistinguishable from "the data changed" after the fact.
+_SEED = 42
+
 
 
 class ExecutionResult:
@@ -56,17 +124,63 @@ class ExecutionSandbox:
         max_ram_mb: int = 1024,
     ) -> ExecutionResult:
         """Executes a Python snippet in a monitored subprocess with memory and time caps."""
-        plots_dir = self.workspace_path / "plots"
-        plots_dir.mkdir(parents=True, exist_ok=True)
+        # Only ever create these UNDER an existing workspace. `mkdir(parents=True)`
+        # here would rebuild the whole tree for a project that was deleted while
+        # this run was in flight — the run then finishes writing plots into a
+        # workspace nobody can reach, and `delete_project` has no row left to
+        # clean them up from. The deletion is the user's instruction; a run that
+        # outlives it does not get to undo it.
+        if self.workspace_path.is_dir():
+            plots_dir = self.workspace_path / "plots"
+            plots_dir.mkdir(parents=True, exist_ok=True)
+            state_dir = self.workspace_path / "state"
+            state_dir.mkdir(parents=True, exist_ok=True)
 
         # Inject environment helper preamble.
         # matplotlib is optional: importing it unconditionally makes EVERY execution
         # fail with ModuleNotFoundError when the extra isn't installed.
+        #
+        # save_state/load_state exist because every execution is a FRESH
+        # interpreter: a name bound in step 2 is gone in step 3, so without a
+        # place to put an intermediate frame the agent must re-derive its whole
+        # upstream chain from the raw file inside every script it writes — which
+        # is both slow and the source of transformation drift between steps.
+        # Files on disk, not a live kernel: it survives a process restart, and a
+        # later run (or a pipeline replay) can name the same checkpoint.
         preamble = (
-            "import os, sys\n"
+            "import os, sys, random\n"
+            "import pickle as _pickle\n"
             f"DATASET_PATH = {repr(str(dataset_path or ''))}\n"
             f"WORKSPACE_DIR = {repr(str(self.workspace_path))}\n"
             f"PLOTS_DIR = {repr(str(plots_dir))}\n"
+            f"STATE_DIR = {repr(str(state_dir))}\n"
+            # Reproducibility: the same script on the same data gives the same
+            # answer. PYTHONHASHSEED is set on the child's environment, not here
+            # — by the time this line runs the interpreter has already started.
+            f"SEED = {_SEED}\n"
+            "random.seed(SEED)\n"
+            "try:\n"
+            "    import numpy as _np\n"
+            "    _np.random.seed(SEED)\n"
+            "except ImportError:\n"
+            "    pass\n"
+            "def _state_path(name):\n"
+            "    safe = ''.join(c for c in str(name) if c.isalnum() or c in '._-')\n"
+            "    if not safe:\n"
+            "        raise ValueError('state name must contain alphanumerics')\n"
+            "    return os.path.join(STATE_DIR, safe + '.pkl')\n"
+            "def save_state(name, obj):\n"
+            "    p = _state_path(name)\n"
+            "    with open(p, 'wb') as _f:\n"
+            "        _pickle.dump(obj, _f)\n"
+            "    return p\n"
+            "def load_state(name):\n"
+            "    with open(_state_path(name), 'rb') as _f:\n"
+            "        return _pickle.load(_f)\n"
+            "def has_state(name):\n"
+            "    return os.path.exists(_state_path(name))\n"
+            "def list_state():\n"
+            "    return sorted(f[:-4] for f in os.listdir(STATE_DIR) if f.endswith('.pkl'))\n"
             "# Configure headless matplotlib when available\n"
             "try:\n"
             "    import matplotlib\n"
@@ -116,13 +230,32 @@ class ExecutionSandbox:
             return so, se
 
         try:
-            child_env = {
-                **os.environ,
-                # Force UTF-8 in the child so print() of non-ASCII doesn't crash under
-                # the Windows cp1252 console codepage.
-                "PYTHONIOENCODING": "utf-8",
-                "PYTHONUTF8": "1",
-            }
+            # The child runs LLM-authored code. Inheriting os.environ wholesale
+            # handed it every provider API key, and a single print(os.environ)
+            # would put them into stdout — which the harness returns as an
+            # "observation", persists to the step, and streams to the browser.
+            # Nothing the sandbox legitimately does needs a secret.
+            child_env = {k: v for k, v in os.environ.items() if not is_secret_env(k)}
+            # Force UTF-8 in the child so print() of non-ASCII doesn't crash under
+            # the Windows cp1252 console codepage.
+            child_env["PYTHONIOENCODING"] = "utf-8"
+            child_env["PYTHONUTF8"] = "1"
+            # Deterministic string hashing (set ordering, dict-key ordering in
+            # older paths). Must be in the ENVIRONMENT: setting it inside the
+            # script is too late, the interpreter has already seeded.
+            child_env["PYTHONHASHSEED"] = str(_SEED)
+            # Do not let the child import the app package. `import app.store`
+            # from generated code would hand it the integrity ledger's own
+            # writer, complete with a connection helper.
+            child_env.pop("PYTHONPATH", None)
+            # ...and put back exactly one directory: the guard. `site` imports
+            # `sitecustomize` from it before the script's first line runs, and
+            # an audit hook cannot be removed once installed. PYTHONPATH is used
+            # rather than a preamble line because it is inherited: a subprocess
+            # or a joblib/multiprocessing worker the script spawns is guarded
+            # too, and a preamble is trivially escaped by spawning one.
+            child_env["PYTHONPATH"] = str(_GUARD_DIR)
+            child_env["LABRYNN_SANDBOX_DENY"] = os.pathsep.join(deny_paths())
             proc = subprocess.Popen(
                 [sys.executable, script_path],
                 stdout=out_file,
@@ -174,6 +307,10 @@ class ExecutionSandbox:
                         )
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     break
+                # ponytail: 50 ms sampling, so a fast allocator overshoots the
+                # RAM ceiling by whatever it can allocate in one tick (measured
+                # ~9% at 1 GB). Upgrade path if that matters: a hard rlimit on
+                # POSIX / job object on Windows, which caps rather than samples.
                 time.sleep(0.05)
 
             proc.wait()

@@ -1,9 +1,24 @@
+"""Every operation the harness serves, behind one guard.
+
+`NoSourceRoute` used to be installed on `projects` and nowhere else, so 25 of
+45 operations were served with no redaction of any kind — including
+`GET /api/models`, which returned a field named `code`, and
+`GET /api/projects/{id}/pipelines`, a URL under `/api/projects/` that is defined
+on the pipelines router. Six routers, six chances to forget.
+
+So it is applied HERE, to the whole tree, after everything is included: a new
+route on any of these routers — or a seventh router — is covered because it is
+mounted, not because someone remembered a keyword argument.
+"""
 from fastapi import APIRouter
+from app.api.projects import harden
 from app.api.workflows import router as workflows_router
 from app.api.datasets import router as datasets_router
 from app.api.projects import router as projects_router
 from app.api.models import router as models_router
 from app.api.workspace import router as workspace_router
+from app.api.pipelines import router as pipelines_router
+from app.api.signals import router as signals_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -12,3 +27,16 @@ api_router.include_router(datasets_router)
 api_router.include_router(projects_router)
 api_router.include_router(models_router)
 api_router.include_router(workspace_router)
+# Saving, listing and RE-RUNNING a pipeline, plus scoring a saved model.
+# `PipelineEngine` and five store functions were finished and correct with zero
+# callers, so the `pipelines` table had never held a row: the doorway was the
+# only missing piece.
+api_router.include_router(pipelines_router)
+# Standing pipelines: declaring, scheduling, refreshing and retracting a signal.
+# The EXTERNAL read surface for the same signals is a separate router mounted at
+# /v1 on the app itself (`main.py`), versioned in the path because other software
+# pins to it.
+api_router.include_router(signals_router)
+
+#: The choke point. Must stay last in this module.
+GUARDED_ROUTES = harden(api_router)

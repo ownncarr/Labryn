@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import platform
 import sys
@@ -48,14 +49,39 @@ class SandboxGrpcService(sandbox_pb2_grpc.SandboxServiceServicer):
         )
 
     async def StreamExecution(self, request: sandbox_pb2.ExecuteCodeRequest, context):
-        """Streams real-time stdout, stderr, and memory telemetry chunks during code execution."""
+        """Chunks a COMPLETED execution's output. Not live, and no longer pretending.
+
+        What this used to claim, in this docstring, was "real-time stdout,
+        stderr and memory telemetry chunks DURING code execution". What it did
+        was await the entire run, then replay the captured stdout one line at a
+        time with `await asyncio.sleep(0.005)` between lines to simulate
+        progress, stamping the FINAL peak RAM on every "live" reading and
+        emitting "Spawning execution subprocess..." before anything was spawned.
+        Three fabrications in forty lines, in a codebase whose rule is NEVER
+        PRESENT AN ESTIMATE AS A MEASUREMENT.
+
+        The fake sleep and the fabricated per-chunk RAM are gone. Chunking is
+        still post-hoc, and every chunk now says so: `current_ram_mb` is 0.0 on
+        output chunks because no per-line reading exists, and the one real
+        measurement — the peak — is reported once, on the final METRIC chunk,
+        which is the only place it is true.
+
+        Genuinely live telemetry is available and thrown away: `ExecutionSandbox`
+        samples RAM every 50 ms in its own poll loop. Streaming for real needs a
+        callback parameter on `execute_python` so this service can forward each
+        sample as it is taken. That parameter does not exist yet.
+        """
         exec_id = request.execution_id or f"exec-{int(time.time()*1000)}"
 
-        # 1. Yield start heartbeat
+        # 1. Heartbeat: this is what is TRUE at this point — the request was
+        #    accepted. Nothing has been spawned yet.
         yield sandbox_pb2.ExecutionChunk(
             execution_id=exec_id,
             chunk_type=sandbox_pb2.ChunkType.CHUNK_TYPE_HEARTBEAT,
-            payload="Sandbox worker initialized. Spawning execution subprocess...",
+            payload=(
+                "Execution accepted. Output is chunked after the run completes; "
+                "this stream does not report progress while it is running."
+            ),
             timestamp_ms=int(time.time() * 1000),
             current_ram_mb=0.0,
         )
@@ -75,7 +101,9 @@ class SandboxGrpcService(sandbox_pb2_grpc.SandboxServiceServicer):
             ),
         )
 
-        # 3. Stream stdout line chunks
+        # 3. Stream stdout line chunks. current_ram_mb=0.0: there is no per-line
+        #    reading, and the final peak stamped on every line was a measurement
+        #    of one moment presented as a measurement of every moment.
         if result.stdout:
             for line in result.stdout.splitlines():
                 yield sandbox_pb2.ExecutionChunk(
@@ -83,9 +111,8 @@ class SandboxGrpcService(sandbox_pb2_grpc.SandboxServiceServicer):
                     chunk_type=sandbox_pb2.ChunkType.CHUNK_TYPE_STDOUT,
                     payload=line,
                     timestamp_ms=int(time.time() * 1000),
-                    current_ram_mb=result.peak_ram_mb,
+                    current_ram_mb=0.0,
                 )
-                await asyncio.sleep(0.005)
 
         # 4. Stream stderr line chunks if any
         if result.stderr:
@@ -95,7 +122,7 @@ class SandboxGrpcService(sandbox_pb2_grpc.SandboxServiceServicer):
                     chunk_type=sandbox_pb2.ChunkType.CHUNK_TYPE_STDERR,
                     payload=line,
                     timestamp_ms=int(time.time() * 1000),
-                    current_ram_mb=result.peak_ram_mb,
+                    current_ram_mb=0.0,
                 )
 
         # 5. Stream final metric summary
@@ -117,7 +144,15 @@ class SandboxGrpcService(sandbox_pb2_grpc.SandboxServiceServicer):
                 import importlib.metadata
                 packages = [f"{dist.metadata['Name']}=={dist.version}" for dist in list(importlib.metadata.distributions())[:50]]
             except Exception:
-                packages = ["pandas", "numpy", "scikit-learn"]
+                # An empty list, not a guess. This branch used to return
+                # ["pandas", "numpy", "scikit-learn"] in the `installed_packages`
+                # field of an EnvironmentInfoResponse — three package names the
+                # process never looked for, presented as a measurement of what is
+                # installed, on the exact failure path where it could not know.
+                logging.getLogger("labrynn.grpc.sandbox").warning(
+                    "Could not enumerate installed packages", exc_info=True
+                )
+                packages = []
 
         return sandbox_pb2.EnvironmentInfoResponse(
             python_version=sys.version.split()[0],
@@ -125,8 +160,10 @@ class SandboxGrpcService(sandbox_pb2_grpc.SandboxServiceServicer):
             total_ram_mb=int(mem.total / (1024 * 1024)),
             cpu_count=cpu_count,
             installed_packages=packages,
+            # Not measured. There is no GPU probe in this process, so this is a
+            # statement about what the sandbox WILL USE, which is the CPU.
             gpu_available=False,
-            gpu_device_name="CPU Execution Mode",
+            gpu_device_name="CPU Execution Mode (no GPU probe was performed)",
         )
 
     async def ResetSandbox(self, request: sandbox_pb2.ResetRequest, context) -> sandbox_pb2.ResetResponse:

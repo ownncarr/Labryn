@@ -229,6 +229,24 @@ _CAPABILITY_ERRORS = (
     "invalid_request_error", "does not support", "unknown parameter",
     "tool_choice", "tools are not",
 )
+#: Substrings that mean "the provider rejected the KEY". Checked BEFORE
+#: _CAPABILITY_ERRORS, and that ordering is the fix: OpenAI returns
+#: `invalid_request_error` for an auth failure too, so a wrong API key matched
+#: "the provider refused this feature", walked the whole strategy ladder, and
+#: came back as "structured output failed on every available strategy — try a
+#: different model". Two different facts needing two different user actions, and
+#: the wrong one was reported. Worse, each rung of that ladder DEMOTED a
+#: capability, so a transient 401 durably wrote `supports_tools: false` into
+#: llm_observed_capabilities.json and the model stayed marked incapable after
+#: the key was fixed.
+_AUTH_ERRORS = (
+    "error code: 401", "status_code: 401", "status code: 401",
+    "invalid_api_key", "invalid api key", "api key not valid",
+    "incorrect api key", "api_key_invalid", "no api key provided",
+    "authentication_error", "authentication failed", "invalid x-api-key",
+    "unauthenticated", "unauthorized", "permission_denied",
+)
+
 _REFUSAL_MARKERS = ("refusal", "i cannot", "i can't help")
 
 
@@ -403,8 +421,31 @@ class LabrynnLLM:
                 if error is not None:
                     total = total + error.usage
                     self.ledger.record(self.scope, error.usage)
+                    if error.kind == "auth":
+                        # Stop here. Stepping down a tier would demote a
+                        # capability on evidence that is about the key, and
+                        # would bill two more rejected calls to learn nothing.
+                        # The wording matters as much as the abort: `classify_stop`
+                        # reads this text, and anything containing "structured
+                        # output failed" is reported to the user as "try a
+                        # different model" — which is the wrong instruction for
+                        # a key that needs replacing.
+                        logger.error(
+                            "Provider rejected the API key for %s/%s: %s",
+                            provider, model, error.detail[:300],
+                        )
+                        return unavailable(
+                            "authentication failed: " + provider + " rejected the API key. "
+                            "Set a valid key for this provider in backend/.env and restart. "
+                            "(" + error.detail + ")",
+                            provider=provider, model=model, usage=total, attempts=attempts,
+                            notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
+                        )
                     if error.kind == "capability":
-                        _demote(provider, model, strategy, error.detail)
+                        _demote(
+                            provider, model, strategy, error.detail,
+                            extra_keys=tuple(provider_extra or ()),
+                        )
                         last_reason = error.detail
                         break  # step down a tier
                     # transport
@@ -510,7 +551,9 @@ class LabrynnLLM:
         try:
             bound = _bind(llm, strategy, wire, provider, provider_extra)
         except Exception as e:  # binding a kwarg the SDK rejects is a capability signal
-            return None, _CallError("capability", _describe(e), TokenUsage())
+            detail = _describe(e)
+            kind = "auth" if _is_auth_error(detail) else "capability"
+            return None, _CallError(kind, detail, TokenUsage())
 
         attempt = 0
         while True:
@@ -518,6 +561,10 @@ class LabrynnLLM:
                 return bound.invoke(messages), None
             except Exception as e:
                 detail = _describe(e)
+                if _is_auth_error(detail):
+                    # Never retried: a rejected key is rejected identically the
+                    # second and third time, and each attempt is billed.
+                    return None, _CallError("auth", detail, TokenUsage())
                 if _is_capability_error(detail):
                     return None, _CallError("capability", detail, TokenUsage())
                 if attempt >= self.max_transport_retries:
@@ -529,7 +576,7 @@ class LabrynnLLM:
 
 @dataclass
 class _CallError:
-    kind: str  # "capability" | "transport"
+    kind: str  # "auth" | "capability" | "transport"
     detail: str
     usage: TokenUsage
 
@@ -659,7 +706,11 @@ def _parse_structured(
         try:
             data = _json.loads(stripped)
             # Whole response parsed as-is: the model emitted clean JSON.
-            native = True
+            # But for forced_tool the ONLY evidence of tool support is an actual
+            # tool call. JSON in the message body means the pinned tool was
+            # ignored -- evidence AGAINST supports_tools -- so it must not
+            # promote it. (We already reach here only when tool_calls was empty.)
+            native = strategy != "forced_tool"
         except Exception:
             data = extract_json(text)  # deterministic repair: free, but NOT native
             native = False
@@ -690,8 +741,17 @@ def _describe(e: Exception) -> str:
     return type(e).__name__ + ": " + str(e)
 
 
+def _is_auth_error(detail: str) -> bool:
+    """True if the provider rejected the credential rather than the request."""
+    lowered = detail.lower()
+    return any(marker in lowered for marker in _AUTH_ERRORS)
+
+
 def _is_capability_error(detail: str) -> bool:
     lowered = detail.lower()
+    if _is_auth_error(lowered):
+        # An auth failure says nothing whatsoever about what the model supports.
+        return False
     return any(marker in lowered for marker in _CAPABILITY_ERRORS)
 
 
@@ -702,10 +762,27 @@ _STRATEGY_FEATURE = {
 }
 
 
-def _demote(provider: str, model: Optional[str], strategy: str, detail: str) -> None:
+def _demote(
+    provider: str,
+    model: Optional[str],
+    strategy: str,
+    detail: str,
+    extra_keys: tuple[str, ...] = (),
+) -> None:
     feature = _STRATEGY_FEATURE.get(strategy)
-    if feature:
-        record_unsupported(provider, model, feature, detail)
+    if not feature:
+        return
+    # provider_extra is merged into the same call kwargs as the strategy's own.
+    # If the SDK rejected one of THOSE keys, that is evidence about the caller's
+    # unportable escape hatch, not about the model. Demoting on it would persist
+    # a false "does not support schemas" for the life of the workspace.
+    lowered = detail.lower()
+    if any(str(k).lower() in lowered for k in extra_keys):
+        logger.warning(
+            "Not demoting %s: rejection names a provider_extra key (%s)", feature, detail[:200]
+        )
+        return
+    record_unsupported(provider, model, feature, detail)
 
 
 def _promote(provider: str, model: Optional[str], strategy: str) -> None:

@@ -111,12 +111,64 @@ def _resolve_provider(model: str) -> Optional[str]:
         return "openai" if settings.OPENAI_API_KEY else None
     if "claude" in lowered:
         return "anthropic" if settings.ANTHROPIC_API_KEY else None
+    if "gemini" in lowered:
+        return "google" if settings.GEMINI_API_KEY else None
     # Unrecognised/mock model name: fall back to whichever key is configured.
     if settings.ANTHROPIC_API_KEY:
         return "anthropic"
     if settings.OPENAI_API_KEY:
         return "openai"
+    if settings.GEMINI_API_KEY:
+        return "google"
     return None
+
+
+#: The model id used when DEFAULT_MODEL is a placeholder that the resolved
+#: provider would reject (the shipped .env.example sets 'mock-labrynn-agent').
+_PROVIDER_DEFAULT_MODEL = {
+    "openai": "gpt-4o",
+    "anthropic": "claude-sonnet-5",
+    "google": "gemini-3.6-flash",
+}
+
+
+def _target_model(provider: str, model: str) -> str:
+    """The model id that will actually be sent to `provider`."""
+    lowered = model.lower()
+    named_for_provider = {
+        "openai": "gpt" in lowered or lowered.startswith(("o1", "o3")),
+        "anthropic": "claude" in lowered,
+        "google": "gemini" in lowered,
+    }.get(provider, False)
+    return model if named_for_provider else _PROVIDER_DEFAULT_MODEL[provider]
+
+
+def configured_model() -> dict[str, Any]:
+    """What the harness WOULD use, resolved from the environment alone.
+
+    `describe_active_model` reports the last get_llm() call, so it reads "none"
+    until something has run. This answers "is a model configured?" before any
+    work starts, which is what a status display needs.
+    """
+    model = settings.DEFAULT_MODEL
+    provider = _resolve_provider(model)
+    if not provider:
+        return {
+            "provider": "none",
+            "model": None,
+            "configured": False,
+            "source": "environment",
+            "reason": "No OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY set in backend/.env.",
+            "mockFallback": bool(settings.USE_MOCK_FALLBACK),
+        }
+    return {
+        "provider": provider,
+        "model": _target_model(provider, model),
+        "configured": True,
+        "source": "environment",
+        "reason": "",
+        "mockFallback": bool(settings.USE_MOCK_FALLBACK),
+    }
 
 
 def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseChatModel:
@@ -131,8 +183,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
     failure_reason = "no API key configured"
 
     if provider == "openai":
-        # A mock/placeholder DEFAULT_MODEL is not a valid OpenAI model id.
-        target = model if "gpt" in model.lower() or model.lower().startswith(("o1", "o3")) else "gpt-4o"
+        target = _target_model("openai", model)
         try:
             from langchain_openai import ChatOpenAI
 
@@ -145,7 +196,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
             logger.warning("Failed to initialize ChatOpenAI: %s", e)
 
     elif provider == "anthropic":
-        target = model if "claude" in model.lower() else "claude-sonnet-5"
+        target = _target_model("anthropic", model)
         try:
             from langchain_anthropic import ChatAnthropic
 
@@ -156,6 +207,21 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
         except Exception as e:
             failure_reason = f"ChatAnthropic init failed: {e}"
             logger.warning("Failed to initialize ChatAnthropic: %s", e)
+
+    elif provider == "google":
+        target = _target_model("google", model)
+        try:
+            from langchain_google_genai import ChatGoogleGenerativeAI
+
+            llm = ChatGoogleGenerativeAI(
+                model=target, google_api_key=settings.GEMINI_API_KEY, temperature=temperature
+            )
+            _ACTIVE_MODEL.update(provider="google", model=target, is_mock=False, reason="ok")
+            logger.info("LLM resolved: google/%s", target)
+            return llm
+        except Exception as e:
+            failure_reason = f"ChatGoogleGenerativeAI init failed: {e}"
+            logger.warning("Failed to initialize ChatGoogleGenerativeAI: %s", e)
 
     if not settings.USE_MOCK_FALLBACK:
         _ACTIVE_MODEL.update(provider="none", model=None, is_mock=True, reason=failure_reason)

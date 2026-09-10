@@ -1,6 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { BACKEND } from '@/lib/api';
+import type { AgentPlan, ChatMessage, SourceCandidate, Understanding } from '@/lib/api';
 import {
   AutonomyMode,
   DatasetProfile,
@@ -11,27 +13,47 @@ import {
   SocraticFraming,
 } from '@/types/labryn';
 
+/** No 'code' member. Generated code is never shown, so there is no tab for
+ *  it — a dead one in the type is how it comes back. */
+export type CanvasTab = 'data' | 'evidence' | 'models' | 'hypotheses' | 'brief';
+
+/** What the live stream is doing. `reconnecting` and `lost` exist because a
+ *  spinner cannot say either of them, and the user acts on both. */
+export type StreamStatus =
+  | { state: 'idle' | 'live' }
+  | { state: 'reconnecting'; attempt: number; max: number }
+  // `headline` separates the two ways a stream ends in nothing: the transport
+  // died (a connection problem the user may be able to fix), or the server
+  // answered and said the run is not there (nothing to fix, start again).
+  // Saying "not connected" for the second is how the UI came to keep retrying
+  // into a run that no longer existed.
+  | { state: 'lost'; reason: string; headline?: string };
+
 interface LabrynnContextType {
   projects: Project[];
   activeProjectId: string;
   activeProject: Project | null;
-  activeCanvasTab: 'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief';
-  setActiveCanvasTab: (tab: 'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief') => void;
-  isStreamMaximized: boolean;
-  isCanvasMaximized: boolean;
-  toggleStreamMaximize: () => void;
-  toggleCanvasMaximize: () => void;
+  activeCanvasTab: CanvasTab;
+  setActiveCanvasTab: (tab: CanvasTab) => void;
   createProject: (name: string, description: string) => string;
   createProjectAsync: (name: string, objective?: string) => Promise<string>;
   deleteProject: (id: string) => Promise<void>;
+  renameProject: (id: string, name: string) => Promise<void>;
   selectProject: (id: string) => void;
-  updateDataset: (dataset: DatasetProfile) => void;
-  updateObjective: (objective: string) => void;
+  updateDataset: (dataset: DatasetProfile, projectId?: string) => void;
+  updateObjective: (objective: string, projectId?: string) => void;
   updateConstraints: (constraints: OperationalConstraints) => void;
   updateAutonomyMode: (mode: AutonomyMode) => void;
   startInvestigation: () => void;
   executeNextAction: (actionId: string) => void;
-  submitCustomPrompt: (prompt: string) => void;
+  submitCustomPrompt: (prompt: string) => Promise<void>;
+  messages: ChatMessage[];
+  messagesLoading: boolean;
+  activePlan: AgentPlan | null;
+  runPlan: () => void;
+  dismissPlan: () => void;
+  thinking: Understanding | null;
+  sendTurn: (projectId: string, text: string) => Promise<void>;
   resetActiveProjectDataset: () => void;
   synthesizeDataset: (objective: string) => Promise<DatasetProfile>;
   // Socratic Thinking Partner (Jarvis Mode)
@@ -42,12 +64,69 @@ interface LabrynnContextType {
   runSocraticFraming: (objective?: string, intuition?: string) => Promise<SocraticFraming | null>;
   runHypothesisChallenge: (hypothesis: string) => Promise<HypothesisChallenge | null>;
   saveFramingAnswer: (questionId: string, answer: string, notes?: string) => void;
+  /** Where the user's framing answers stand with the server. */
+  framingSaveState: { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string };
+  streamStatus: StreamStatus;
+  /** Set when the workspace list could not be READ after every retry.
+   *  An empty switcher then means "could not ask", not "you have none" —
+   *  and the two send the user somewhere completely different. */
+  projectsError: string | null;
+  projectsLoading: boolean;
+  /** Sources Labrynn found and probed, waiting on the user's approval. The
+   *  backend has downloaded NOTHING at this point. */
+  offeredSources: SourceCandidate[] | null;
+  /** Fetch exactly these links — the ones ticked, or one pasted by hand. */
+  approveSources: (urls: string[]) => Promise<void>;
+  dismissOffered: () => void;
+  fetchingSources: boolean;
   applyFramingToProject: () => void;
 }
 
 export type LabrynContextType = LabrynnContextType;
 
 const DEFAULT_PROJECT_ID = 'proj-initial';
+
+/**
+ * Browser-local UI memory. Everything kept here is either a pure UI choice or a
+ * CACHE of something the harness owns, so a private window that throws it all
+ * away costs the user nothing. Every access is wrapped: reading localStorage
+ * THROWS outright in some contexts, and a workspace switcher must not be able
+ * to take the app down.
+ */
+const LS = {
+  read<T>(key: string): T | null {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  },
+  write(key: string, value: unknown): void {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* private window, or storage disabled. Not worth a word on screen. */
+    }
+  },
+};
+
+/** The workspace you had open. Without this every reload landed you in the
+ *  NEWEST workspace — on this machine, silently, in someone else's data. */
+const ACTIVE_KEY = 'labrynn.activeProjectId';
+/** Probed source candidates, per workspace. The backend does not persist them
+ *  (the chat response carries them and the messages table has no column), so
+ *  this is what keeps the approval card alive across a reload or a switch. */
+const OFFERED_KEY = (id: string) => `labrynn.offered.${id}`;
+/** Plans the user has already run or waved away. `plans.run_id` is never set
+ *  when a filed plan executes, so the server cannot tell us this yet. */
+const HANDLED_PLANS = 'labrynn.handledPlans';
+
+const handledPlans = (): string[] => LS.read<string[]>(HANDLED_PLANS) ?? [];
+const markPlanHandled = (planId: string | null) => {
+  if (!planId) return;
+  LS.write(HANDLED_PLANS, [planId, ...handledPlans().filter((p) => p !== planId)].slice(0, 50));
+};
 
 // A blank workspace. This used to ship a fictional "Customer Churn Analysis"
 // project with a pre-written objective, which made every new install look like
@@ -78,32 +157,109 @@ export const LabrynContext = LabrynnContext;
 export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
-  const [activeCanvasTab, setActiveCanvasTab] = useState<'data' | 'evidence' | 'models' | 'code' | 'hypotheses' | 'brief'>('data');
-  const [isStreamMaximized, setIsStreamMaximized] = useState(false);
-  const [isCanvasMaximized, setIsCanvasMaximized] = useState(false);
+  const [activeCanvasTab, setActiveCanvasTab] = useState<CanvasTab>('data');
   const [socraticFraming, setSocraticFraming] = useState<SocraticFraming | null>(null);
   const [hypothesisChallenge, setHypothesisChallenge] = useState<HypothesisChallenge | null>(null);
   const [isSocraticModalOpen, setIsSocraticModalOpen] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>({ state: 'idle' });
+  const [offeredSources, setOfferedSources] = useState<SourceCandidate[] | null>(null);
+  const [fetchingSources, setFetchingSources] = useState(false);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  // `hydrated` flips after the FIRST attempt (its `finally` runs on the retry
+  // path too), so it cannot gate the empty state: it would show "no workspaces
+  // yet" for the six seconds the retries are still running. This settles only
+  // when the answer is known either way.
+  const [projectsSettled, setProjectsSettled] = useState(false);
+  const [framingSaveState, setFramingSaveState] = useState<
+    { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string }
+  >({ state: 'idle' });
 
-  const activeProject = projects.find((p) => p.id === activeProjectId) || projects[0] || null;
+  // NO `|| projects[0]` fallback. That single expression is how one workspace
+  // came to render another's identity: an id that had not landed in `projects`
+  // yet — or had just been deleted — silently resolved to the newest workspace,
+  // while the transcript, the SSE subscription and the sources panel all still
+  // keyed off `activeProjectId`. Two workspaces on one screen at once. An
+  // unresolvable id is now null, and the screens say so.
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+
+  // The open workspace, readable from an async callback. A stream that resolves
+  // after a switch must be able to tell that it is no longer the one on screen.
+  const activeIdRef = useRef('');
+  useEffect(() => {
+    activeIdRef.current = activeProjectId;
+    if (activeProjectId) LS.write(ACTIVE_KEY, activeProjectId);
+  }, [activeProjectId]);
+
+  /** The project whose live stream we currently hold open. */
+  const streamedProject = useRef<string | null>(null);
+  /** Runs the harness has told us it no longer has. Kept so a `analyzing` row
+   *  that the server will never update again cannot re-lock the workspace on
+   *  the next list refresh. */
+  const reconciled = useRef<Set<string>>(new Set());
+  /** The project whose live run we have taken responsibility for (probed, and
+   *  either attached or reconciled). Cleared on every workspace switch. */
+  const attachedTo = useRef<string | null>(null);
 
   // Load persisted workspaces from the backend once on mount. Without this the
   // SQLite store was write-only from the UI's point of view: projects survived
   // restarts on disk but never reappeared in the switcher.
   const [hydrated, setHydrated] = useState(false);
+
+  // The conversation lives in SQLite, not in React. Keeping it only in
+  // component state meant the agent's reply vanished on reload and, worse, the
+  // welcome screen's first message was never in the transcript at all.
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  // The plan the agent proposed for the current turn, shown before compute is spent.
+  const [activePlan, setActivePlan] = useState<AgentPlan | null>(null);
+  // The id of the plan currently on screen. `Run this` executes THIS plan,
+  // not a fresh one — otherwise the thing that runs is not the thing the
+  // user approved.
+  const activePlanId = useRef<string | null>(null);
+  // What the model understood the last turn to be asking. Shown under the
+  // user's message while the reply is still coming, so the wait says
+  // something instead of spinning.
+  const [thinking, setThinking] = useState<Understanding | null>(null);
+  // Bumped by every send. A transcript load that started before a send must
+  // not land after it and wipe the turn — the welcome screen creates a
+  // workspace and sends immediately, so the two always race.
+  const transcriptSeq = useRef(0);
+  // Closes the live SSE stream. Discarding it leaked one open connection
+  // per run, on both sides.
+  const sseDisposer = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const RETRIES = 4;
+    // Why it failed, not just that it did. A 500 on this endpoint is stripped of
+    // its CORS headers on the way out, so the browser console blames CORS and
+    // the reader goes hunting for a proxy problem that does not exist.
+    let lastReason = '';
+
+    const load = async (attempt: number): Promise<void> => {
       try {
         const { listProjectsAPI } = await import('@/lib/api');
+        const { cleanStep } = await import('@/lib/redact');
         const rows = await listProjectsAPI();
-        if (cancelled || rows.length === 0) return;
+        if (cancelled) return;
+        setProjectsError(null);
+        setProjectsSettled(true);
+        // An empty list is a real answer (a fresh install), so it is applied —
+        // but only when the request SUCCEEDED. The failure path retries above.
+        if (rows.length === 0) return;
         setProjects((local) => {
           const byId = new Map<string, Project>();
           for (const r of rows) {
             byId.set(r.id, {
               ...initialDefaultProject,
               ...r,
+              // A row still saying `analyzing` for a run the harness has already
+              // told us is gone would re-lock the workspace on every refresh.
+              status: reconciled.current.has(r.id) ? 'ready' : r.status,
+              // Persisted steps are the OTHER door into this component tree, and
+              // rows written before the server redactor still carry code. One
+              // allow-list, every ingestion point.
+              steps: (r.steps ?? []).map(cleanStep),
               nextActionOptions: [],
               models: [],
             } as Project);
@@ -114,17 +270,197 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
           }
           return Array.from(byId.values());
         });
-        setActiveProjectId((cur) => (rows.some((r: Project) => r.id === cur) ? cur : rows[0].id));
-      } catch {
-        // Backend offline: keep the local workspace rather than blanking the UI.
+        // Which workspace to open, in order: the one already open, the one you
+        // were last in, then the newest. The middle clause is the fix — without
+        // it every reload dropped the user into `rows[0]`, which on a machine
+        // with fifty workspaces is a different workspace than the one they were
+        // reading. A stored id for a workspace that has since been deleted
+        // simply fails the membership test and falls through.
+        setActiveProjectId((cur) => {
+          if (rows.some((r: Project) => r.id === cur)) return cur;
+          const remembered = LS.read<string>(ACTIVE_KEY);
+          if (remembered && rows.some((r: Project) => r.id === remembered)) return remembered;
+          return rows[0].id;
+        });
+      } catch (e) {
+        lastReason = e instanceof Error ? e.message : String(e);
+        // A ONE-SHOT load that happens to land during a backend restart left the
+        // switcher permanently empty — six saved workspaces on disk, none on
+        // screen, and no way back without a manual refresh. Retry instead of
+        // treating a transient outage as "there is nothing here".
+        if (!cancelled && attempt < RETRIES) {
+          const wait = 400 * 2 ** attempt;
+          window.setTimeout(() => void load(attempt + 1), wait);
+          return;
+        }
+        // Every retry is spent. Record WHY the list is empty, so the screen
+        // does not tell a user with six saved workspaces that they have none.
+        if (!cancelled) {
+          setProjectsError(
+            `Could not read your workspaces from ${BACKEND} after ${RETRIES + 1} attempts` +
+              (lastReason ? ` — ${lastReason}.` : '.')
+          );
+          // For whoever opens the console next, printed beside the misleading
+          // error itself: a 500 on this route is returned before CORSMiddleware
+          // adds its headers, so the browser reports a CORS failure for what is
+          // actually a server-side exception. Two people have now gone hunting
+          // for a proxy problem that does not exist.
+          console.warn(
+            `[Labrynn] GET ${BACKEND}/api/projects failed (${lastReason}). If the console ` +
+              'above blames CORS, check the backend log first: a 500 on this route loses ' +
+              'its CORS headers on the way out and is reported by the browser as a CORS error.'
+          );
+          setProjectsSettled(true);
+        }
       } finally {
         if (!cancelled) setHydrated(true);
+      }
+    };
+
+    void load(0);
+    // Re-check when the tab regains focus: the usual way a user notices the
+    // list is wrong is by coming back to it.
+    const onFocus = () => void load(0);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
+  // Reload the transcript when the open workspace changes. A workspace that has
+  // never been chatted to legitimately returns [], which is not an error.
+  useEffect(() => {
+    // EVERYTHING that belongs to the workspace you were in goes now. The live
+    // stream is closed first: a run whose connection dies AFTER a switch used to
+    // write "I lost contact with the run" into whichever transcript happened to
+    // be on screen, and its retry banner into whichever header. That is a
+    // workspace showing you someone else's work, which is the worst thing a
+    // multi-workspace product can do.
+    sseDisposer.current?.();
+    sseDisposer.current = null;
+    streamedProject.current = null;
+    attachedTo.current = null;
+    setStreamStatus({ state: 'idle' });
+    // The approval card, restored synchronously — before the transcript request
+    // that may never answer. Candidates are persisted nowhere server-side, so
+    // hanging their recovery off a successful message load meant a backend blip
+    // took the whole ask-before-downloading flow with it.
+    const cachedOffer = activeProjectId
+      ? LS.read<SourceCandidate[]>(OFFERED_KEY(activeProjectId))
+      : null;
+    setOfferedSources(cachedOffer?.length ? cachedOffer : null);
+    setActivePlan(null);
+    activePlanId.current = null;
+    // Drop what belongs to the workspace we just left, KEEP what belongs to this
+    // one: the welcome screen creates a workspace and sends its first message in
+    // the same tick, so a blanket clear would wipe the turn the user just typed.
+    // Every row carries its own projectId, so no guess is needed.
+    setMessages((prev) => prev.filter((m) => m.projectId === activeProjectId));
+    if (!activeProjectId) {
+      setMessagesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const forProject = activeProjectId;
+    const seq = transcriptSeq.current;
+    setMessagesLoading(true);
+    (async () => {
+      try {
+        const { fetchMessagesAPI } = await import('@/lib/api');
+        const rows = await fetchMessagesAPI(forProject);
+        // Two guards, not one: `cancelled` covers the effect being torn down,
+        // and the id comparison covers a response that resolves after the user
+        // has already moved on.
+        if (cancelled || activeIdRef.current !== forProject) return;
+        // Server rows, plus any client-side notice this session has already
+        // written for THIS workspace. Without the second half a transcript load
+        // that resolves late silently erased the sentence explaining why the
+        // workspace had just unlocked itself.
+        if (transcriptSeq.current === seq)
+          setMessages((prev) => [
+            ...rows,
+            ...prev.filter(
+              (m) => m.role === 'system' && m.id.startsWith('local-') && m.projectId === forProject
+            ),
+          ]);
+        // If the backend ever starts persisting `offered` with the message, its
+        // copy is the truth and wins over the cache restored above.
+        const fromMessage = [...rows]
+          .reverse()
+          .find((m) => m.offered && m.offered.length)?.offered;
+        if (fromMessage) setOfferedSources(fromMessage);
+      } catch {
+        if (!cancelled && transcriptSeq.current === seq) setMessages([]);
+      } finally {
+        // Same guard: a turn that landed while this was in flight owns the
+        // spinner now, and clearing it here made the agent's "Reading that as…"
+        // row vanish in the middle of its own turn.
+        if (!cancelled && transcriptSeq.current === seq) setMessagesLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeProjectId]);
+
+  // The plan waiting on your approval, recovered from the harness.
+  //
+  // `GET /api/projects/{id}/plans` has always existed and the frontend never
+  // called it, so the card that stands between a question and a sandbox run was
+  // React-only: it died on reload while the agent's own persisted message still
+  // read "hit Run on the card".
+  useEffect(() => {
+    if (!activeProjectId) return;
+    let cancelled = false;
+    const forProject = activeProjectId;
+    void (async () => {
+      try {
+        const { fetchProjectPlansAPI } = await import('@/lib/api');
+        const rows = await fetchProjectPlansAPI(forProject);
+        if (cancelled || activeIdRef.current !== forProject) return;
+        // ONLY the newest. Every earlier plan in this workspace is superseded
+        // by definition, and the server cannot tell us which have been run —
+        // `plans.run_id` stays null for a plan the chat filed even after the
+        // agent executes it — so walking the list would resurrect every plan
+        // the user ever declined, one per decline.
+        const pending = rows[0];
+        if (!pending) return;
+        if (pending.runId || pending.divergence?.length) return;
+        if (new Set(handledPlans()).has(pending.id)) return;
+        setActivePlan((cur) => {
+          if (cur) return cur; // a fresh turn beat us to it; that one is newer
+          activePlanId.current = pending.id;
+          return pending.plan;
+        });
+      } catch {
+        // The card is a convenience, not the transcript. Its absence is already
+        // visible; a banner about it would be noise.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProjectId]);
+
+  // The framing the user last answered for THIS workspace. Reopening the modal
+  // on a workspace with saved answers must show them, not a blank question set.
+  // Read on OPEN, not on every workspace switch: the endpoint answers 404 for
+  // a workspace that has never been framed, and a 404 on every navigation is
+  // console noise that hides the errors worth seeing.
+  useEffect(() => {
+    if (!activeProjectId || !isSocraticModalOpen) return;
+    let cancelled = false;
+    setFramingSaveState({ state: 'idle' });
+    void (async () => {
+      const { fetchSocraticAPI } = await import('@/lib/api');
+      const saved = await fetchSocraticAPI(activeProjectId, 'framing');
+      if (!cancelled && saved) setSocraticFraming(saved as unknown as SocraticFraming);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProjectId, isSocraticModalOpen]);
 
   /** Create a workspace that exists in SQLite, not just in React state. */
   const createProjectAsync = async (name: string, objective = ''): Promise<string> => {
@@ -163,6 +499,16 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     return newId;
   };
 
+  const renameProject = async (id: string, name: string): Promise<void> => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const { renameProjectAPI } = await import('@/lib/api');
+    // Server first: an optimistic rename that fails leaves the switcher showing
+    // a name the workspace does not have.
+    await renameProjectAPI(id, trimmed);
+    setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, name: trimmed } : p)));
+  };
+
   const deleteProject = async (id: string): Promise<void> => {
     // Remove server-side first; if that fails we keep the workspace rather than
     // hiding a project that still exists in the database.
@@ -181,14 +527,21 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
 
   const selectProject = (id: string) => {
     setActiveProjectId(id);
-    setIsStreamMaximized(false);
-    setIsCanvasMaximized(false);
+    // A workspace opens on what it is DOING; the Brief is where the store
+    // switches you when a run finishes.
+    setActiveCanvasTab('data');
   };
 
-  const updateDataset = (dataset: DatasetProfile) => {
+  // `projectId` is optional and defaults to the open workspace. The welcome
+  // screen must pass it explicitly: it creates a workspace and uploads in the
+  // same tick, and `activeProjectId` still holds the PREVIOUS id at that point,
+  // so the profile was applied to the wrong workspace (or to none at all) while
+  // the file went to the right directory on disk.
+  const updateDataset = (dataset: DatasetProfile, projectId?: string) => {
+    const target = projectId || activeProjectId;
     setProjects((prev) =>
       prev.map((p) =>
-        p.id === activeProjectId
+        p.id === target
           ? {
               ...p,
               dataset,
@@ -203,10 +556,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const updateObjective = (objective: string) => {
-    setProjects((prev) =>
-      prev.map((p) => (p.id === activeProjectId ? { ...p, objective } : p))
-    );
+  const updateObjective = (objective: string, projectId?: string) => {
+    const target = projectId || activeProjectId;
+    setProjects((prev) => prev.map((p) => (p.id === target ? { ...p, objective } : p)));
   };
 
   const updateConstraints = (constraints: OperationalConstraints) => {
@@ -221,6 +573,169 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  /** Subscribe to the live run stream. One definition, both engines.
+   *
+   * Takes the project id explicitly: the recovery path below runs during
+   * hydration, when `activeProjectId` has not settled, and the callbacks used
+   * to write a run's steps into whichever workspace happened to be open.
+   */
+  const subscribe = async (pid?: string) => {
+    const target = pid || activeProjectId;
+    if (!target) return;
+    const { connectWorkflowSSE } = await import('@/lib/api');
+    sseDisposer.current?.();
+    streamedProject.current = target;
+    // So the recovery probe does not open a second stream behind this one.
+    attachedTo.current = target;
+    // Screen-level state — the status pill, the transcript, the canvas tab —
+    // belongs to whatever workspace is OPEN, not to whichever run happens to
+    // still be talking. Everything that writes it goes through this guard, so a
+    // late frame for a workspace the user has left is dropped instead of
+    // rendered over the one they are reading.
+    const ifOpen = (fn: () => void) => {
+      if (activeIdRef.current === target) fn();
+    };
+    ifOpen(() => setStreamStatus({ state: 'live' }));
+    const patch = (fn: (p: Project) => Project) =>
+      setProjects((prev) => prev.map((p) => (p.id === target ? fn(p) : p)));
+
+    /** Both failure exits land here: unlock the composer, say what happened.
+     *  The old code left `status: 'analyzing'` and a breathing dot forever. */
+    const stop = (sentence: string) => {
+      patch((p) => ({ ...p, status: 'ready' }));
+      if (activeIdRef.current !== target) return;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `local-sse-${Date.now()}`,
+          projectId: target,
+          role: 'system',
+          content: sentence,
+          stepId: null,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    };
+
+    sseDisposer.current = connectWorkflowSSE(target, {
+      onStep: (step) => {
+        patch((p) => ({ ...p, steps: [...p.steps.filter((x) => x.id !== step.id), step] }));
+      },
+      onFinding: (finding) => {
+        patch((p) => ({
+          ...p,
+          findings: [...p.findings.filter((f) => f.id !== finding.id), finding],
+        }));
+      },
+      onActionOptions: (actionOptions, models) => {
+        patch((p) => ({
+          ...p,
+          nextActionOptions: actionOptions,
+          models: models.length ? models : p.models,
+        }));
+      },
+      onSynthesis: (synthesis) => patch((p) => ({ ...p, synthesis })),
+      onResearchState: (researchProgramState) => patch((p) => ({ ...p, researchProgramState })),
+      onComplete: () => {
+        streamedProject.current = null;
+        patch((p) => ({ ...p, status: 'ready' }));
+        ifOpen(() => {
+          setStreamStatus({ state: 'idle' });
+          setActiveCanvasTab('brief');
+        });
+      },
+      onLive: () => ifOpen(() => setStreamStatus({ state: 'live' })),
+      onReconnecting: (attempt, max) =>
+        ifOpen(() => setStreamStatus({ state: 'reconnecting', attempt, max })),
+      onError: (err) => {
+        // The RUN failed and said so. That is an answer, not a lost connection.
+        streamedProject.current = null;
+        ifOpen(() => setStreamStatus({ state: 'idle' }));
+        stop(
+          'The investigation stopped before it finished. ' +
+            (err instanceof Error ? err.message : String(err ?? 'the harness reported an error'))
+        );
+      },
+      onLost: (reason) => {
+        // Recovery is over and it failed. Nothing further will arrive on this
+        // stream, so the workspace must not keep claiming to be working.
+        streamedProject.current = null;
+        ifOpen(() => setStreamStatus({ state: 'lost', reason }));
+        stop(
+          `I lost contact with the run — ${reason}. Anything it had already ` +
+            'reported is above. The run may still be finishing on the server: ' +
+            'reload to pick it up, or ask again to start over.'
+        );
+      },
+    });
+  };
+
+  /** The harness has no such run. Reconcile the workspace to that fact.
+   *
+   *  Not a lost connection and not a retry: the server answered, and its answer
+   *  was "that run is not here". Retrying into it is how the workspace came to
+   *  sit at "Investigating · retrying (4/4)" with a locked composer for a run
+   *  that had died with a process minutes earlier.
+   */
+  const markRunGone = (pid: string) => {
+    reconciled.current.add(pid);
+    setProjects((prev) => prev.map((p) => (p.id === pid ? { ...p, status: 'ready' } : p)));
+    if (activeIdRef.current !== pid) return;
+    setStreamStatus({
+      state: 'lost',
+      reason: 'the harness has no record of that run',
+      headline: 'run no longer on the server',
+    });
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `local-gone-${Date.now()}`,
+        projectId: pid,
+        role: 'system',
+        content:
+          'That run is not on the server any more — the harness was restarted while it ' +
+          'was in flight, so it did not finish and nothing further will arrive. Whatever ' +
+          'it reported before then is above. Ask again to start it over.',
+        stepId: null,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+  };
+
+  // A workspace the server still has at `analyzing`. ASK FIRST.
+  //
+  // The persisted row outlives the process that was doing the analysing, so
+  // `analyzing` on a fresh page load means "a run was in flight when we last
+  // wrote this", not "a run is in flight". An EventSource cannot read a status
+  // code, so attaching blind made a 404 and a dropped cable look identical: four
+  // retries, nine seconds, and a terminal "retrying" state. One probe separates
+  // them, and each answer gets the behaviour it deserves.
+  useEffect(() => {
+    if (!hydrated || !activeProjectId) return;
+    if (attachedTo.current === activeProjectId) return;
+    if (reconciled.current.has(activeProjectId)) return;
+    const p = projects.find((x) => x.id === activeProjectId);
+    if (p?.status !== 'analyzing') return;
+    const target = activeProjectId;
+    attachedTo.current = target;
+    let cancelled = false;
+    void (async () => {
+      const { probeRunAlive } = await import('@/lib/api');
+      const state = await probeRunAlive(target);
+      if (cancelled || activeIdRef.current !== target) return;
+      if (state === 'gone') {
+        markRunGone(target);
+        return;
+      }
+      // 'live' replays the backlog and any terminal event; 'unreachable' means
+      // the backend is down, and the retry ladder is exactly right for that.
+      void subscribe(target);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, activeProjectId, projects]);
+
   const startInvestigation = async () => {
     if (!activeProject || !activeProject.dataset) return;
 
@@ -229,7 +744,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     );
 
     try {
-      const { checkBackendHealth, startWorkflowAPI, connectWorkflowSSE } = await import('@/lib/api');
+      const { checkBackendHealth, startWorkflowAPI } = await import('@/lib/api');
       const isBackendLive = await checkBackendHealth();
 
       if (isBackendLive) {
@@ -242,55 +757,8 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
           autonomyMode: activeProject.autonomyMode,
         });
 
-        // Listen to live SSE Stream
-        connectWorkflowSSE(activeProjectId, {
-          onStep: (step) => {
-            setProjects((prev) =>
-              prev.map((p) =>
-                p.id === activeProjectId
-                  ? { ...p, steps: [...p.steps.filter((s) => s.id !== step.id), step] }
-                  : p
-              )
-            );
-          },
-          onFinding: (finding) => {
-            setProjects((prev) =>
-              prev.map((p) =>
-                p.id === activeProjectId
-                  ? { ...p, findings: [...p.findings.filter((f) => f.id !== finding.id), finding] }
-                  : p
-              )
-            );
-          },
-          onActionOptions: (actionOptions, models) => {
-            setProjects((prev) =>
-              prev.map((p) =>
-                p.id === activeProjectId
-                  ? { ...p, nextActionOptions: actionOptions, models: models.length ? models : p.models }
-                  : p
-              )
-            );
-          },
-          onSynthesis: (synthesis) => {
-            setProjects((prev) =>
-              prev.map((p) => (p.id === activeProjectId ? { ...p, synthesis } : p))
-            );
-          },
-          onResearchState: (researchProgramState) => {
-            setProjects((prev) =>
-              prev.map((p) => (p.id === activeProjectId ? { ...p, researchProgramState } : p))
-            );
-          },
-          onComplete: () => {
-            setProjects((prev) =>
-              prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'ready' } : p))
-            );
-            setActiveCanvasTab('brief');
-          },
-          onError: (err) => {
-            console.warn('Backend SSE notice:', err);
-          },
-        });
+        // subscribe() closes any previous stream before opening this one.
+        await subscribe(activeProjectId);
         return;
       }
     } catch (e) {
@@ -314,7 +782,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
                   type: 'OBSERVATION',
                   title: 'Backend unreachable',
                   description:
-                    'Could not reach the Labrynn backend at http://localhost:8000, so no analysis was run. ' +
+                    `Could not reach the Labrynn backend at ${BACKEND}, so no analysis was run. ` +
                     'Start it with: cd backend && ./run.sh (or uvicorn app.main:app --port 8000).',
                 } as InvestigationStep,
               ],
@@ -406,15 +874,270 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       });
   };
 
-  const submitCustomPrompt = (prompt: string) => {
-    if (!activeProject || !prompt.trim()) return;
-
-    // Actually run the user's direction. This previously appended a step with
-    // invented telemetry (peakRamMb: 190, durationSec: 1.2) for work that was
-    // never dispatched anywhere.
-    updateObjective(prompt.trim());
-    void startInvestigation();
+  const submitCustomPrompt = async (prompt: string) => {
+    if (!activeProjectId || !prompt.trim()) return;
+    const text = prompt.trim();
+    await sendTurn(activeProjectId, text);
   };
+
+  /**
+   * One conversational turn, transcript-first.
+   *
+   * Takes the project id explicitly rather than reading `activeProjectId` from
+   * the closure: the welcome screen creates a workspace and immediately sends
+   * the first message, and React has not committed the new id by then.
+   *
+   * The agent's answer used to be pushed into `project.steps` as a FINDING,
+   * which renders in the ACTIVITY panel, not the conversation — so a reply that
+   * arrived correctly was still invisible. Both sides of the turn are persisted
+   * server-side; this just mirrors the rows the backend returns.
+   */
+  /** Run the proposed plan. The ONLY thing that spends sandbox time. */
+  /** Start the agent loop, streaming its steps over the same SSE channel.
+   *
+   * Shares `subscribe()` with the deterministic path so both engines report
+   * through one mechanism — a second streaming path is how the two would come
+   * to disagree about what a run did.
+   */
+  const startAgentRun = async (planId: string | null) => {
+    if (!activeProjectId) return;
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === activeProjectId ? { ...p, status: 'analyzing', steps: [], findings: [] } : p
+      )
+    );
+    try {
+      const { startAgentRunAPI } = await import('@/lib/api');
+      await startAgentRunAPI(activeProjectId, {
+        objective: activeProject?.objective || undefined,
+        planId: planId ?? undefined,
+      });
+      await subscribe(activeProjectId);
+    } catch (e) {
+      setProjects((prev) =>
+        prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'ready' } : p))
+      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `local-agent-${Date.now()}`,
+          projectId: activeProjectId,
+          role: 'system',
+          content: `I couldn't start that run. ${e instanceof Error ? e.message : String(e)}`,
+          stepId: null,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    }
+  };
+
+  /** Execute the approved plan.
+   *
+   * This used to call `startInvestigation()`, which starts the DETERMINISTIC
+   * graph — a fixed profile/hypothesise/execute sequence that ignores the plan
+   * entirely. So the user approved "screen_leakage, train_model, summarise" and
+   * the harness ran something else, trained nothing, and saved nothing. The
+   * agent loop is the engine that executes a plan's steps, so that is what
+   * `Run this` starts.
+   */
+  const runPlan = () => {
+    const planId = activePlanId.current;
+    // Both exits record the decision locally: the card is restored from
+    // `GET /plans` now, and the server does not mark a filed plan as executed,
+    // so without this a plan you already ran or declined comes straight back on
+    // the next reload.
+    markPlanHandled(planId);
+    setActivePlan(null);
+    void startAgentRun(planId);
+  };
+
+  /** Decline the plan. The objective stays, so a reworded ask starts fresh. */
+  const dismissPlan = () => {
+    markPlanHandled(activePlanId.current);
+    setActivePlan(null);
+    activePlanId.current = null;
+  };
+
+  const sendTurn = async (projectId: string, text: string): Promise<void> => {
+    const optimistic: ChatMessage = {
+      id: `local-${Date.now()}`,
+      projectId,
+      role: 'user',
+      content: text,
+      stepId: null,
+      createdAt: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setMessagesLoading(true);
+    setThinking(null);
+    // A new question supersedes the last proposal. Recorded, or the superseded
+    // plan would be restored from `GET /plans` on the next reload.
+    markPlanHandled(activePlanId.current);
+    activePlanId.current = null;
+    setActivePlan(null);
+    rememberOffered(projectId, null);
+
+    try {
+      const { sendChatAPI } = await import('@/lib/api');
+      const result = await sendChatAPI(projectId, text);
+      // The user may have switched workspaces during the turn. Both halves of
+      // the answer are persisted server-side, so dropping them here loses
+      // nothing — writing them into the workspace now on screen would put one
+      // conversation's reply under another's question.
+      if (activeIdRef.current !== projectId) return;
+
+      // Swap the optimistic row for the persisted pair — WITHOUT re-adding a
+      // row the transcript load already wrote.
+      //
+      // The first question on a new workspace rendered TWICE, with React's
+      // "two children with the same key" error over the composer, because the
+      // backend persists the user row immediately: the workspace-switch
+      // transcript load resolves during the ~20 s turn and writes `[userRow]`,
+      // then this merge appended `[userRow, agentRow]` on top of it. The
+      // optimistic filter is by a `local-` id and never saw the server row.
+      // Deduping by id is what makes the merge correct no matter which of the
+      // two requests lands first.
+      setMessages((prev) => {
+        const incoming = new Set(result.messages.map((m) => m.id));
+        return [
+          ...prev.filter((m) => m.id !== optimistic.id && !incoming.has(m.id)),
+          ...result.messages,
+        ];
+      });
+      // Now — not at the top of this function — invalidate any transcript load
+      // still in flight. Bumping it before the effect captured it made the
+      // guard a no-op: the effect read the ALREADY-incremented value, so
+      // `transcriptSeq.current === seq` passed and the stale write went
+      // through. Bumping it here is what the guard was always meant to do.
+      transcriptSeq.current += 1;
+      setActivePlan(result.plan);
+      activePlanId.current = result.planId ?? null;
+      setThinking(result.understanding ?? null);
+      // The backend already probed these and downloaded none of them. Until
+      // this line the field was returned and dropped, so the whole
+      // ask-before-downloading flow existed only as prose in the reply.
+      rememberOffered(projectId, result.offered?.length ? result.offered : null);
+
+      // The plan is PROPOSED, not executed. Auto-starting meant one vague
+      // sentence ("analyze this file") spent twenty-five sandbox steps testing
+      // every column pair before the user had said what they wanted to know.
+      // The objective is recorded so the run is ready to go the moment they
+      // confirm; `runPlan()` is what actually spends anything.
+      if (result.shouldInvestigate) {
+        updateObjective(text);
+      }
+    } catch (e) {
+      // Say so IN THE CONVERSATION. This used to append an OBSERVATION step,
+      // which the transcript filters out, so every failure was silent.
+      transcriptSeq.current += 1;
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== optimistic.id),
+        optimistic,
+        {
+          id: `local-err-${Date.now()}`,
+          projectId,
+          role: 'system',
+          content:
+            `I could not reach the Labrynn backend on ${BACKEND}, so this ` +
+            `message was not processed. ${e instanceof Error ? e.message : String(e)}`,
+          stepId: null,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setMessagesLoading(false);
+    }
+  };
+
+  /**
+   * Fetch the links the user approved — or the one they pasted.
+   *
+   * Approval decides WHETHER to fetch; the backend still refuses to attach
+   * anything that does not parse into rows, and says which. Both halves of that
+   * answer are reported here, because "3 attached" and "3 attached, 2 were HTML
+   * pages" are different facts.
+   */
+  /** The one writer for the candidate list: state and its cache together, so
+   *  they cannot disagree about what is on screen. */
+  const rememberOffered = (pid: string, list: SourceCandidate[] | null) => {
+    setOfferedSources(list);
+    if (pid) LS.write(OFFERED_KEY(pid), list);
+  };
+
+  const approveSources = async (urls: string[]): Promise<void> => {
+    const pid = activeProjectId;
+    const wanted = urls.map((u) => u.trim()).filter(Boolean);
+    if (!pid || wanted.length === 0) return;
+    setFetchingSources(true);
+    try {
+      const { fetchApprovedSourcesAPI, appendMessageAPI } = await import('@/lib/api');
+      const result = await fetchApprovedSourcesAPI(pid, wanted);
+      const lines: string[] = [];
+      if (result.attached.length) {
+        lines.push(
+          `Fetched and attached ${result.attached.length} source` +
+            `${result.attached.length === 1 ? '' : 's'}:`
+        );
+        for (const c of result.attached) {
+          const rows = (c.profile as { rowCount?: number } | undefined)?.rowCount;
+          lines.push(
+            `- ${c.title || c.url}` +
+              (typeof rows === 'number' ? ` — ${rows.toLocaleString()} rows` : '') +
+              (c.provenance?.url ? ` (from ${c.provenance.url})` : '')
+          );
+        }
+      }
+      if (result.failed.length) {
+        if (lines.length) lines.push('');
+        lines.push('These did not attach:');
+        for (const c of result.failed) lines.push(`- ${c.url} — ${c.error}`);
+      }
+      if (!lines.length) lines.push('Nothing came back from that fetch.');
+
+      const text = lines.join('\n');
+      const saved = await appendMessageAPI(pid, 'system', text);
+      setMessages((prev) => [
+        ...prev,
+        saved ?? {
+          id: `local-fetch-${Date.now()}`,
+          projectId: pid,
+          role: 'system',
+          content: text,
+          stepId: null,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      // Keep candidates that failed on screen so the user can retry or pick a
+      // different one; clear the whole card once everything asked for landed.
+      const attached = new Set(result.attached.map((c) => c.url));
+      const left = (offeredSources ?? []).filter((c) => !attached.has(c.url));
+      rememberOffered(pid, left.length ? left : null);
+      if (result.attached.length) {
+        // The profiled dataset on the project row may have changed.
+        const { listProjectsAPI } = await import('@/lib/api');
+        const rows = await listProjectsAPI().catch(() => null);
+        const fresh = rows?.find((r: Project) => r.id === pid);
+        if (fresh?.dataset) updateDataset(fresh.dataset, pid);
+      }
+    } catch (e) {
+      if (activeIdRef.current !== pid) return;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `local-fetch-err-${Date.now()}`,
+          projectId: pid,
+          role: 'system',
+          content: `I could not fetch that. ${e instanceof Error ? e.message : String(e)}`,
+          stepId: null,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setFetchingSources(false);
+    }
+  };
+
+  const dismissOffered = () => rememberOffered(activeProjectId, null);
 
   const resetActiveProjectDataset = () => {
     setProjects((prev) =>
@@ -435,21 +1158,14 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     setActiveCanvasTab('data');
   };
 
-  const toggleStreamMaximize = () => {
-    setIsStreamMaximized((prev) => !prev);
-    setIsCanvasMaximized(false);
-  };
-
-  const toggleCanvasMaximize = () => {
-    setIsCanvasMaximized((prev) => !prev);
-    setIsStreamMaximized(false);
-  };
-
   const runSocraticFraming = async (objectiveText?: string, intuitionText?: string): Promise<SocraticFraming | null> => {
     const targetObjective = objectiveText || activeProject?.objective || 'Understand the primary drivers of variance';
     try {
       const { fetchSocraticFramingAPI } = await import('@/lib/api');
       const framing = await fetchSocraticFramingAPI({
+        // Without this the backend's own `if req.projectId: save_socratic(...)`
+        // never fires, so not even the QUESTIONS were persisted.
+        projectId: activeProjectId || undefined,
         objective: targetObjective,
         dataset: activeProject?.dataset || null,
         scientistIntuition: intuitionText,
@@ -547,15 +1263,47 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  /** Persist the framing, answers included.
+   *
+   * Debounced because the write-in field calls this on every keystroke. The
+   * modal's own copy says "answers refine the autonomous research harness";
+   * this used to be `setState` and nothing else, so the most explicit capture
+   * of the user's thinking in the product died on reload.
+   */
+  const framingSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const persistFraming = (framing: SocraticFraming) => {
+    const pid = activeProjectId;
+    if (!pid) return;
+    if (framingSaveTimer.current) clearTimeout(framingSaveTimer.current);
+    setFramingSaveState({ state: 'saving' });
+    framingSaveTimer.current = setTimeout(() => {
+      void (async () => {
+        try {
+          const { saveSocraticAPI } = await import('@/lib/api');
+          await saveSocraticAPI(pid, 'framing', framing);
+          setFramingSaveState({ state: 'saved' });
+        } catch (e) {
+          // Say it. A silent failure here is the bug this replaced.
+          setFramingSaveState({
+            state: 'error',
+            message: e instanceof Error ? e.message : 'Could not save your answers.',
+          });
+        }
+      })();
+    }, 600);
+  };
+
   const saveFramingAnswer = (questionId: string, answer: string, notes?: string) => {
     setSocraticFraming((prev) => {
       if (!prev) return null;
-      return {
+      const next = {
         ...prev,
         questions: prev.questions.map((q) =>
           q.id === questionId ? { ...q, user_selected_option: answer, user_notes: notes } : q
         ),
       };
+      persistFraming(next);
+      return next;
     });
   };
 
@@ -608,13 +1356,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         activeProject,
         activeCanvasTab,
         setActiveCanvasTab,
-        isStreamMaximized,
-        isCanvasMaximized,
-        toggleStreamMaximize,
-        toggleCanvasMaximize,
         createProject,
         createProjectAsync,
         deleteProject,
+        renameProject,
         selectProject,
         updateDataset,
         updateObjective,
@@ -623,6 +1368,13 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         startInvestigation,
         executeNextAction,
         submitCustomPrompt,
+        messages,
+        messagesLoading,
+        activePlan,
+        runPlan,
+        dismissPlan,
+        thinking,
+        sendTurn,
         resetActiveProjectDataset,
         synthesizeDataset,
         socraticFraming,
@@ -632,6 +1384,14 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         runSocraticFraming,
         runHypothesisChallenge,
         saveFramingAnswer,
+        framingSaveState,
+        streamStatus,
+        projectsError,
+        projectsLoading: !projectsSettled,
+        offeredSources,
+        approveSources,
+        dismissOffered,
+        fetchingSources,
         applyFramingToProject,
       }}
     >

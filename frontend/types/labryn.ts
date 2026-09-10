@@ -16,7 +16,7 @@ export interface ColumnProfile {
 export interface InformationSource {
   name: string;
   source_type: string;
-  authority_score: number;
+  authority_score: number | null;
   records_extracted: number;
   citation_url?: string;
 }
@@ -46,9 +46,13 @@ export interface DatasetLineageReport {
   sources: InformationSource[];
   entity_resolutions: EntityResolutionRecord[];
   transformations: string[];
-  verified_field_pct: number;
-  conflicting_observations_resolved: number;
-  look_ahead_leakage_detected: boolean;
+  // Measured validation outcomes. Replaced verified_field_pct /
+  // conflicting_observations_resolved / look_ahead_leakage_detected, which the
+  // backend deleted because they defaulted to flattering constants nobody
+  // computed — the frontend kept declaring them non-optional, so TypeScript
+  // never warned that every read was hitting a hardcoded fallback.
+  validations: string[];
+  requirements?: DatasetRequirements | null;
   markdown_documentation: string;
 }
 
@@ -106,18 +110,61 @@ export interface FactCheckAudit {
   evidenceChain?: EvidenceTrace[];
 }
 
+/**
+ * Mirrors AntiHallucinationEngine GateResult.to_dict() on the backend.
+ * `safe` is the only field a caller should branch on; the verdicts explain why.
+ */
+export interface GateClaimVerdict {
+  kind: string;
+  text: string;
+  span: number[];
+  verdict: string;
+  reason: string;
+  supporting_ref: string | null;
+  blocks: boolean;
+}
+
+export interface GateResult {
+  /** Nothing blocked. True even when nothing was checkable — do not branch on it. */
+  safe: boolean;
+  /** Safe AND at least one claim was actually checked. Branch on this. */
+  certifiable: boolean;
+  /** No checkable claim was found in the text. */
+  vacuous: boolean;
+  /**
+   * Share of the claims actually judged that reached recorded evidence, 0..1.
+   * 0 means something blocked, or nothing grounded — never "we did not look".
+   */
+  confidence: number;
+  summary: string;
+  /** Claims EXAMINED — not claims that held. `verdicts` says which held;
+   *  see `gateWording` in lib/verdict.ts, which is the only place either
+   *  number is turned into words. */
+  claims_checked: number;
+  blocking_count: number;
+  /** Which finding this gate ran on. On the wire on every live gate row
+   *  (/gate-results, /messages, /research-state); it was undeclared. */
+  finding_id?: string | null;
+  verdicts: GateClaimVerdict[];
+}
+
 export interface InvestigationStep {
   id: string;
   timestamp: string;
   type: StepType;
   title: string;
   description: string;
-  codeSnippet?: string;
+  /** Never sent by the API: the generated analysis code is pipeline
+   *  internals and is redacted server-side. Kept in the type only
+   *  because older persisted steps may still carry the key. */
+  codeSnippet?: never;
   stdout?: string;
   peakRamMb?: number;
   durationSec?: number;
   chart?: StepChart;
   factCheck?: FactCheckAudit;
+  /** Absent on every path the gate has not run on yet — render as before. */
+  gate?: GateResult | null;
 }
 
 export interface Finding {
@@ -129,6 +176,32 @@ export interface Finding {
   columnRef: string;
   chart?: StepChart;
   factCheck?: FactCheckAudit;
+  /** Absent on every path the gate has not run on yet — render as before. */
+  gate?: GateResult | null;
+  /** Per-hypothesis pre-registration status, with the step indices that decide
+   *  it. `preRegistered: false` means the claim was recorded AFTER the feature
+   *  was first tested — a narrative, not a prediction. */
+  preRegistration?: {
+    key: string;
+    hypothesis: string;
+    falsifier: string;
+    feature: string;
+    source: string;
+    registeredAtStep: number | null;
+    firstTestedAtStep: number | null;
+    tested: boolean;
+    preRegistered: boolean | null;
+    matchedBy?: string | null;
+  }[] | null;
+  /** Tests run outside the multiple-comparisons denominator, so any corrected
+   *  p-value shown alongside this finding is a floor, not the true rate. */
+  uncountedTests?: {
+    source: string;
+    step: number;
+    detected_call_sites: number;
+    counted_in_denominator: boolean;
+    detail: string;
+  }[] | null;
 }
 
 export interface DynamicActionOption {

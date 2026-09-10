@@ -32,6 +32,7 @@ Design notes that are load-bearing, not decoration:
 from __future__ import annotations
 
 import ast
+import math
 import re
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
@@ -39,6 +40,26 @@ from typing import Any, Iterable, Optional, Sequence
 import numpy as np
 import pandas as pd
 from scipy import stats
+
+from app.engines.antihallucination import VERIFIED_KEYS_FIELD
+
+
+def _order_kind(series: "pd.Series") -> Optional[dict[str, Any]]:
+    """Is this column a time axis? Imported late to keep the import graph flat.
+
+    One detector, in `data_engine`, shared by every caller that needs to know.
+    Two implementations is how this check came to be right in one file and blind
+    in another — `screen_leakage` typed columns by dtype and missed every string
+    date and integer epoch, while the profiler beside it parsed the values.
+    """
+    try:
+        from app.engines.data_engine import order_kind
+    except Exception:  # pragma: no cover - import guard
+        return None
+    try:
+        return order_kind(series)
+    except Exception:
+        return None
 
 # Feature names that HINT at leakage. A name is never a conclusion -- these only
 # ever produce advisory flags that cannot, on their own, quarantine a column.
@@ -165,11 +186,19 @@ class ErrorBudget:
         decision about test #1 legitimately changes once test #7 arrives.
         """
         p = float(p_value) if p_value is not None and np.isfinite(p_value) else None
+        # BH and e-BH both need p ~ U(0,1) under the null. The t from a
+        # cointegrating regression does not have a t distribution, and the
+        # producers now SAY so on the flat contract (`p_value_kind` reads
+        # "nonstandard(...)"). Pooling such a p corrupts the correction for
+        # every other test in the run as well as misreporting its own, so it is
+        # recorded, reported, and kept out of the pool.
+        poolable = not str(extra.get("p_value_kind") or "").lower().startswith("nonstandard")
         self._tests.append({
             "label": label,
             "p_value": p,
-            "e_value": e_value_from_p(p),
-            "naive_significant": (p is not None and p < self.alpha),
+            "poolable": poolable,
+            "e_value": e_value_from_p(p) if poolable else 0.0,
+            "naive_significant": (poolable and p is not None and p < self.alpha),
             **extra,
         })
         return self.verdicts()[-1]
@@ -180,12 +209,30 @@ class ErrorBudget:
 
     def verdicts(self) -> list[dict[str, Any]]:
         """Per-test adjusted verdicts over everything debited so far."""
-        bh = benjamini_hochberg([t["p_value"] for t in self._tests], self.alpha)
+        bh = benjamini_hochberg(
+            [t["p_value"] if t.get("poolable", True) else None for t in self._tests], self.alpha)
         ebh = e_benjamini_hochberg([t["e_value"] for t in self._tests], self.alpha)
 
         rows: list[dict[str, Any]] = []
         for i, t in enumerate(self._tests):
             bh_rej, ebh_rej = bh["rejected"][i], ebh["rejected"][i]
+            if not t.get("poolable", True):
+                rows.append({
+                    **t,
+                    "n_tests_in_run": self.n_tests,
+                    "bh_adjusted_p": None,
+                    "bh_significant": False,
+                    "ebh_significant": False,
+                    "adjusted_verdict": "not_corrected_nonstandard_p_value",
+                    "verdict_basis": (
+                        f"This test reports p_value_kind={t.get('p_value_kind')!r}, so its p is "
+                        "not uniform under the null. Benjamini-Hochberg and e-BH both assume "
+                        "that it is, so this p was NOT pooled with the others and carries no "
+                        "multiplicity-corrected verdict — reading it beside one would be "
+                        "comparing two different quantities."
+                    ),
+                })
+                continue
             rows.append({
                 **t,
                 "n_tests_in_run": self.n_tests,
@@ -497,8 +544,15 @@ def _column_stats(
                 "name": str(c),
                 "distinct": int(series.nunique(dropna=True)),
                 "nulls": int(series.isna().sum()),
-                "type": ("numeric" if numeric
-                         else "datetime" if pd.api.types.is_datetime64_any_dtype(series)
+                # A time axis is decided by PARSING the values, not by the dtype.
+                # `is_datetime64_any_dtype` was the whole test here, so a string
+                # column of "Jan 2024" or an integer epoch read as "other" and
+                # `screen_leakage` stayed silent on exactly the columns that
+                # leak the future. The profile-shaped sibling of this check was
+                # fixed; this branch runs whenever a live frame is handed in,
+                # and it was still blind.
+                "type": ("datetime" if _order_kind(series) is not None
+                         else "numeric" if numeric
                          else "other"),
                 "min": float(vals.min()) if numeric and not vals.empty else None,
                 "max": float(vals.max()) if numeric and not vals.empty else None,
@@ -652,7 +706,14 @@ def screen_leakage(
 # ----------------------------------------------------------------------------
 # INDEPENDENT RE-DERIVATION CHANNEL
 # ----------------------------------------------------------------------------
-def _read_sample(path: Path, max_rows: int = 200_000) -> pd.DataFrame:
+#: The row cap on the independent channel's read. When a file is bigger than
+#: this the two channels genuinely saw different data, and neither the row count
+#: nor the p-value can be compared — which is a reason to verify LESS, never a
+#: reason to accuse.
+READ_ROW_CAP = 200_000
+
+
+def _read_sample(path: Path, max_rows: int = READ_ROW_CAP) -> pd.DataFrame:
     suffix = path.suffix.lower()
     if suffix == ".parquet":
         return pd.read_parquet(path)
@@ -724,8 +785,210 @@ def audit_measurement(
         out["statistic_name"] = "welch_f"
         out["recomputed_statistic"] = diag.get("welch_f")
         out["recomputed_p"] = diag.get("recommended_p")
+    # Rows the statistic was actually computed on, after dropping incomplete
+    # pairs. A run that honestly reports THAT number must not be accused of
+    # inventing it because the file has more lines than the test could use.
+    out["n_used"] = int(len(pair))
+    out["truncated"] = bool(out["rows_read"] >= READ_ROW_CAP)
     out["diagnostics"] = diag
     return out
+
+
+#: How far the re-derived statistic may sit from the claimed one before the two
+#: channels are called disagreeing. Both compute the same closed-form statistic
+#: over the same rows, so the only legitimate gap is float noise and the
+#: 200k-row read cap; anything larger means the two channels saw different data.
+_RECOMPUTE_TOLERANCE = 5e-3
+
+#: Keys in a result block that name what was measured rather than assert a
+#: figure. They carry nothing to fabricate, so they are not reported as
+#: unverified passengers.
+_NON_MEASUREMENT_KEYS = frozenset({
+    "status", "test", "feature", "target", "controls", "stratify_by",
+    "statistic_name", "effect_measure", "model", "reason", "alpha",
+})
+
+
+def cross_check_measurement(
+    result: Optional[dict[str, Any]],
+    dataset_path: Optional[str],
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Re-derive the run's headline statistic from the file and compare.
+
+    This is the ONLY channel in the product that does not depend on the process
+    that produced the claim: ``audit_measurement`` reloads the raw rows and
+    recomputes the number without ever seeing what was asserted. Everything else
+    called "verification" here matches a claim against the stdout of the same
+    script that generated it, which is provenance matching, not verification.
+
+    Returns ``{"available": bool, "agrees": bool|None, ...}``. ``agrees=False``
+    is a BLOCKING condition for the caller: two independent derivations of one
+    statistic that differ mean at least one of them is wrong, and the honest
+    output of a disagreement is "the channels disagree", never a middle value.
+    """
+    out: dict[str, Any] = {"available": False, "agrees": None, "channel": "independent_recomputation"}
+    if not result or not isinstance(result, dict):
+        out["reason"] = "No result block was produced, so there is nothing to re-derive."
+        return out
+    feature, target = str(result.get("feature") or ""), str(result.get("target") or "")
+    if not feature or not target:
+        out["reason"] = "The result block does not name the feature and target it measured."
+        return out
+    # A DEGENERATE test agrees with its own re-derivation by construction, so
+    # the agreement is evidence of nothing — and everything else in the block
+    # used to ride into the ledger on it. Correlating a column with itself is
+    # r = 1.0 whatever the data says; it is the cheapest way to manufacture a
+    # passing cross-check, and it needs no knowledge of the file at all.
+    if feature.strip().lower() == target.strip().lower():
+        out["reason"] = (
+            f"The block names {feature!r} as both feature and target. A column correlated with "
+            "itself is 1.0 by construction, so re-deriving it agrees without reading the data: "
+            "this is not a measurement and nothing in the block is grounded by it."
+        )
+        return out
+
+    audit = audit_measurement(dataset_path, feature, target, alpha=alpha)
+    out.update({k: v for k, v in audit.items() if k != "diagnostics"})
+    if not audit.get("available"):
+        return out
+
+    # Match the claimed statistic to the re-derived one BY NAME. Comparing a
+    # claimed Pearson r against a re-derived Welch F would manufacture a
+    # disagreement out of a units difference.
+    name = str(audit.get("statistic_name") or "")
+    claimed_key = {"pearson_r": ("r", "pearson_r"), "welch_f": ("welch_f", "f_stat")}.get(name, ())
+    claimed = next((result[k] for k in claimed_key if result.get(k) is not None), None)
+    if claimed is None:
+        out["agrees"] = None
+        out["reason"] = (
+            f"The run reported no {name}, so the independently re-derived value "
+            f"({audit.get('recomputed_statistic')}) has nothing to be compared against."
+        )
+        return out
+
+    recomputed = audit.get("recomputed_statistic")
+    try:
+        gap = abs(float(claimed) - float(recomputed))
+    except (TypeError, ValueError):
+        out["agrees"] = None
+        out["reason"] = "One of the two channels produced a non-numeric statistic."
+        return out
+
+    out["claimed_statistic"] = float(claimed)
+    out["gap"] = gap
+    out["agrees"] = bool(gap <= _RECOMPUTE_TOLERANCE)
+    out["reason"] = (
+        f"Independently re-derived {name} = {float(recomputed):.6g} from {audit.get('rows_read')} "
+        f"raw rows; the run reported {float(claimed):.6g}."
+        + ("" if out["agrees"] else
+           f" These differ by {gap:.6g}, which is more than float noise: the claimed statistic "
+           "was not reproduced from the source file.")
+    )
+    if not out["agrees"]:
+        return out
+
+    # The statistic agreed. Now check the OTHER figures this channel can also
+    # re-derive — the row count and the p-value — and name exactly which keys
+    # were re-derived, so the caller admits those and not the passengers.
+    # `n = 99999` beside a measured 800 rows used to certify itself purely
+    # because it shared a block with an honest r.
+    verified = [k for k in claimed_key if result.get(k) is not None]
+    rows_read = audit.get("rows_read")
+    # The file was bigger than this channel reads, so the two channels really
+    # did see different data. Verify the statistic and stop there.
+    capped = bool(audit.get("truncated"))
+    honest_counts = {float(x) for x in (rows_read, audit.get("n_used")) if x is not None}
+    for key in ("n", "rows", "n_used", "sample_size"):
+        stated = result.get(key)
+        if stated is None or capped:
+            continue
+        try:
+            stated_n = float(stated)
+        except (TypeError, ValueError):
+            continue
+        if honest_counts and not any(abs(stated_n - c) <= 0.5 for c in honest_counts):
+            out["agrees"] = False
+            out["reason"] = (
+                f"The block reports {key} = {stated_n:g}, but the source file yielded "
+                f"{' or '.join(f'{c:g}' for c in sorted(honest_counts))} usable rows for this "
+                "measurement. A row count that does not match the file is not a rounding "
+                "difference: the two channels did not see the same data."
+            )
+            return out
+        verified.append(key)
+    # A p-value that does not reproduce is NOT treated as a refusal. The two
+    # channels legitimately compute it differently (exact vs asymptotic,
+    # one- vs two-sided, a permutation test), and refusing on that would block
+    # honest work. It simply does not get verified, so it cannot be cited.
+    recomputed_p = audit.get("recomputed_p")
+    unreproduced_p: list[str] = []
+    for key in ("p_value", "p", "recommended_p"):
+        stated = result.get(key)
+        if stated is None or recomputed_p is None or capped:
+            continue
+        try:
+            stated_p = float(stated)
+        except (TypeError, ValueError):
+            continue
+        if _p_agrees(stated_p, float(recomputed_p)):
+            verified.append(key)
+        else:
+            unreproduced_p.append(f"{key} = {stated_p:.4g} (re-derived {float(recomputed_p):.4g})")
+
+    out["verified_keys"] = verified
+    unverified = sorted(
+        k for k in result
+        if k not in verified and k not in _NON_MEASUREMENT_KEYS and not str(k).startswith("_")
+    )
+    out["unverified_keys"] = unverified
+    if unreproduced_p:
+        out["reason"] += (
+            " The p-value did not reproduce (" + "; ".join(unreproduced_p)
+            + "), so it is not grounded — the two channels compute it differently often "
+            "enough that this is not, by itself, evidence of fabrication."
+        )
+    if capped:
+        out["reason"] += (
+            f" The file is larger than the {READ_ROW_CAP:,}-row read cap, so the row count and "
+            "p-value in the block could not be compared and are not grounded."
+        )
+    if unverified:
+        out["reason"] += (
+            " Re-derived: " + ", ".join(verified) + ". Not re-derived: "
+            + ", ".join(unverified)
+            + " appears nowhere in that recomputation and is NOT grounded by it."
+        )
+    # Stamped onto the block itself so `EvidenceLedger.add_test` admits the
+    # re-derived figures and drops the passengers, without every call site
+    # having to thread the list through by hand.
+    if isinstance(result, dict):
+        result[VERIFIED_KEYS_FIELD] = list(verified)
+    return out
+
+
+#: How far apart two p-values may sit, in orders of magnitude, once both are
+#: deep in the tail. Generous on purpose: an exact test against an asymptotic
+#: one, or the 200k-row read cap against the full file, legitimately move a
+#: p-value a decade or two down there, and none of that changes any decision.
+#: A claimed 1e-30 against a measured 4.7e-08 is 22 decades and is not that.
+_P_TAIL_DECADES = 2.0
+
+
+def _p_agrees(stated: float, recomputed: float) -> bool:
+    """Do two derivations of the same p-value agree?
+
+    Near the decision boundary the comparison is absolute — 0.04 against 0.06 is
+    the difference between a finding and a null, and must not pass. Deep in the
+    tail an absolute comparison is meaningless (every pair of tiny p-values is
+    within 5e-3 of every other, which is how a fabricated 1e-30 rode along
+    beside a real 4.7e-08), so the comparison moves to the log scale.
+    """
+    if stated <= 0 or recomputed <= 0:
+        return abs(stated - recomputed) <= _RECOMPUTE_TOLERANCE
+    if stated >= 0.01 and recomputed >= 0.01:
+        return abs(stated - recomputed) <= _RECOMPUTE_TOLERANCE
+    return abs(math.log10(stated) - math.log10(recomputed)) <= _P_TAIL_DECADES
 
 
 class VerificationEngine:
@@ -744,6 +1007,7 @@ class VerificationEngine:
     welch_anova = staticmethod(welch_anova)
     screen_leakage = staticmethod(screen_leakage)
     audit_measurement = staticmethod(audit_measurement)
+    cross_check_measurement = staticmethod(cross_check_measurement)
     ErrorBudget = ErrorBudget
 
     @classmethod

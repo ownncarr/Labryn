@@ -38,6 +38,7 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
     applyFramingToProject,
     runSocraticFraming,
     startInvestigation,
+    framingSaveState,
   } = useLabryn();
 
   const [loading, setLoading] = useState(false);
@@ -79,22 +80,24 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
   const questions = socraticFraming?.questions || [];
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-      <div className="w-full max-w-3xl max-h-[90vh] bg-[#12141a] border border-[#2b3042] rounded-xl shadow-2xl flex flex-col overflow-hidden animate-fade-in text-slate-200 select-text">
+    <div className="fixed inset-0 scrim flex items-center justify-center z-50 p-4">
+      <div className="w-full max-w-3xl max-h-[90vh] bg-[var(--surface-1)] border border-[var(--line)] rounded-[var(--radius-xl)] shadow-[var(--shadow-float)] flex flex-col overflow-hidden animate-fade-in text-[var(--text-secondary)] select-text">
         {/* Modal Header */}
-        <div className="p-4 border-b border-[#232737] bg-[#151822] flex items-center justify-between shrink-0">
+        <div className="pane-header p-4 flex items-center justify-between shrink-0">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-violet-950/70 border border-violet-700/60 text-violet-300 font-mono text-[10px] font-semibold tracking-wide uppercase">
-                <FlaskConical className="w-3 h-3 text-violet-400" />
-                Jarvis Thinking Partner
+              {/* The badge here read "JARVIS THINKING PARTNER" — a different
+                  product's name, on the demo path. */}
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--surface-3)] border border-[var(--line)] text-[var(--text-secondary)] font-mono text-[10px] font-semibold tracking-wide uppercase">
+                <FlaskConical className="w-3 h-3 text-[var(--text-muted)]" />
+                Framing
               </span>
-              <span className="text-[11px] text-slate-400 font-mono">
-                Socratic Framing Session
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                {activeProject?.name || 'This workspace'}
               </span>
             </div>
-            <h2 className="text-sm font-semibold tracking-tight text-slate-100">
-              Human-Directed Autonomous Research • Inquiry Formulation
+            <h2 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+              Frame the question before you spend a run on it
             </h2>
           </div>
 
@@ -102,14 +105,14 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
             <button
               onClick={handleRefresh}
               disabled={loading}
-              className="p-1.5 rounded hover:bg-[#202534] text-slate-400 hover:text-slate-200 transition-colors disabled:opacity-40"
+              className="p-1.5 rounded hover:bg-[rgba(255,255,255,0.06)] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors disabled:opacity-40"
               title="Regenerate Socratic questions"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={handleClose}
-              className="p-1.5 rounded hover:bg-[#202534] text-slate-400 hover:text-slate-200 transition-colors"
+              className="p-1.5 rounded hover:bg-[rgba(255,255,255,0.06)] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -119,21 +122,21 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* Objective & Strategic Context Banner */}
-          <div className="p-3.5 bg-[#171a24] border border-[#282d3e] rounded-lg space-y-2">
+          <div className="p-3.5 bg-[var(--surface-2)] border border-[var(--line-faint)] rounded-lg space-y-2">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-0.5">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-semibold">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold">
                   Underlying Research Objective:
                 </div>
-                <div className="text-xs font-medium text-slate-100 italic">
+                <div className="text-xs font-medium text-[var(--text-primary)] italic">
                   &ldquo;{socraticFraming?.objective || activeProject?.objective || 'Investigate primary drivers of variance'}&rdquo;
                 </div>
               </div>
             </div>
 
             {socraticFraming?.recommended_focus && (
-              <div className="flex items-start gap-2 pt-2 border-t border-[#232838] text-[11px] text-emerald-300">
-                <Lightbulb className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2 pt-2 border-t border-[var(--line-faint)] text-[11px] text-[var(--text-secondary)]">
+                <Lightbulb className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
                 <p className="leading-relaxed font-sans">{socraticFraming.recommended_focus}</p>
               </div>
             )}
@@ -141,14 +144,59 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
 
           {/* Socratic Questions List */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span className="font-semibold text-slate-300 uppercase tracking-wider text-[10px]">
-                Rigorous Hypothesis Framing Inquiries ({questions.length})
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <span className="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">
+                Framing questions ({questions.length})
               </span>
-              <span className="text-[10px] italic">
-                Answers refine the autonomous research harness
-              </span>
+              {/* This line used to be a claim with nothing behind it:
+                  `saveFramingAnswer` was `setState` only, so the most explicit
+                  capture of the user's thinking died on reload. It is persisted
+                  now, and this says which of the three states it is in —
+                  never a silent failure. */}
+              {framingSaveState?.state === 'error' ? (
+                <span
+                  className="flex items-center gap-1 text-[10px]"
+                  style={{ color: 'var(--caution)' }}
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  Not saved — {framingSaveState.message}
+                </span>
+              ) : framingSaveState?.state === 'saving' ? (
+                <span className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  Saving your answers…
+                </span>
+              ) : framingSaveState?.state === 'saved' ? (
+                <span className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Saved to this workspace
+                </span>
+              ) : (
+                /* This said "Your answers are kept with this workspace" while
+                   the save endpoint answers 405 — a claim sitting directly
+                   above its own contradiction. Revert this line the day
+                   POST /api/projects/{id}/socratic/{kind} exists. */
+                <span className="text-[10px] italic">
+                  Answers stay on screen for this session
+                </span>
+              )}
             </div>
+
+            {/* Between the header and the buttons there used to be NOTHING
+                while the questions were being generated — an empty modal that
+                looks broken and says nothing. The engine falls back to a fixed
+                question set when the request fails, so an empty list can only
+                mean it is still working. */}
+            {questions.length === 0 && (
+              <div className="empty-state">
+                <RefreshCw className="w-4 h-4 animate-spin text-[var(--text-faint)]" />
+                <span className="empty-state-title">Working out the questions…</span>
+                <p className="empty-state-body">
+                  Reading your objective and the dataset profile to ask about this
+                  investigation rather than research in general.
+                </p>
+              </div>
+            )}
 
             {questions.map((q, idx) => {
               const isSelected = !!q.user_selected_option;
@@ -156,17 +204,17 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
               return (
                 <div
                   key={q.id}
-                  className="p-4 bg-[#14161f] border border-[#232737] rounded-lg space-y-3 transition-colors hover:border-[#32384e]"
+                  className="p-4 bg-[var(--surface-1)] border border-[var(--line-faint)] rounded-lg space-y-3 transition-colors hover:border-[var(--line)]"
                 >
                   {/* Question Header */}
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded bg-[#1e2332] text-slate-300 font-mono text-[10px] flex items-center justify-center shrink-0 font-bold border border-[#2d3448]">
+                      <span className="w-5 h-5 rounded bg-[var(--surface-3)] text-[var(--text-secondary)] font-mono text-[10px] flex items-center justify-center shrink-0 font-bold border border-[var(--line)]">
                         {idx + 1}
                       </span>
-                      <span className="font-semibold text-slate-100 text-xs">{q.question}</span>
+                      <span className="font-semibold text-[var(--text-primary)] text-xs">{q.question}</span>
                     </div>
-                    <p className="text-[11px] text-slate-400 pl-7 leading-relaxed font-sans">
+                    <p className="text-[11px] text-[var(--text-muted)] pl-7 leading-relaxed font-sans">
                       {q.rationale}
                     </p>
                   </div>
@@ -183,11 +231,11 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
                             onClick={() => handleSelectOption(q.id, opt)}
                             className={`px-2.5 py-1 rounded text-[11px] font-sans transition-all text-left flex items-center gap-1.5 border ${
                               active
-                                ? 'bg-violet-950/80 border-violet-500 text-violet-200 font-medium shadow-xs'
-                                : 'bg-[#181b26] border-[#292f42] text-slate-300 hover:text-slate-100 hover:border-slate-500'
+                                ? 'bg-[rgba(255,255,255,0.12)] border-[var(--line-strong)] text-[var(--text-primary)] font-medium shadow-xs'
+                                : 'bg-[var(--surface-2)] border-[var(--line-faint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--line)]'
                             }`}
                           >
-                            {active && <CheckCircle2 className="w-3 h-3 text-violet-400 shrink-0" />}
+                            {active && <CheckCircle2 className="w-3 h-3 text-[var(--text-primary)] shrink-0" />}
                             <span>{opt}</span>
                           </button>
                         );
@@ -201,7 +249,7 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
                         value={customInputs[q.id] || (q.user_notes || '')}
                         onChange={(e) => handleCustomInputChange(q.id, e.target.value)}
                         placeholder="Or customize with your own scientific intuition or constraints..."
-                        className="w-full bg-[#181b26] border border-[#262c3e] focus:border-violet-400 rounded px-2.5 py-1 text-slate-200 text-[11px] outline-hidden placeholder:text-slate-600 font-sans"
+                        className="w-full bg-[var(--bg-sunken)] border border-[var(--line-faint)] focus:border-[var(--line-strong)] rounded px-2.5 py-1 text-[var(--text-secondary)] text-[11px] outline-hidden placeholder:text-[var(--text-faint)] font-sans"
                       />
                     </div>
                   </div>
@@ -212,34 +260,34 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
         </div>
 
         {/* Modal Footer Actions */}
-        <div className="p-3.5 border-t border-[#232737] bg-[#151822] flex items-center justify-between shrink-0 text-xs">
-          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono">
-            <Cpu className="w-3 h-3 text-slate-500" />
-            <span>Preserves Scientist Judgment • Executes Tireless Investigation</span>
+        <div className="pane-header p-3.5 border-b-0 border-t border-t-[var(--line-faint)] flex items-center justify-between shrink-0 text-xs">
+          <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-faint)] font-mono">
+            <Cpu className="w-3 h-3 text-[var(--text-faint)]" />
+            <span>You frame the question. Labrynn runs it.</span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleClose}
-              className="px-3 py-1.5 rounded hover:bg-[#1f2432] text-slate-400 hover:text-slate-200 transition-colors"
+              className="px-3 py-1.5 rounded hover:bg-[rgba(255,255,255,0.06)] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={applyFramingToProject}
-              className="px-3.5 py-1.5 rounded bg-[#202535] hover:bg-[#2b3145] border border-[#333a50] text-slate-200 font-medium flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-1.5 rounded raised text-[var(--text-secondary)] font-medium flex items-center gap-1.5 transition-colors"
             >
-              <span>Save to Research Session</span>
+              <span>Keep these answers</span>
             </button>
             <button
               type="button"
               onClick={handleApplyAndLaunch}
-              className="px-4 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white font-medium flex items-center gap-1.5 transition-colors shadow-md"
+              className="px-4 py-1.5 btn-primary rounded flex items-center gap-1.5 transition-colors shadow-md"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Launch Research Engine</span>
+              <span>Start the investigation</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

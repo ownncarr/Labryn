@@ -17,9 +17,15 @@ def temp_workspace(tmp_path, monkeypatch):
     return root
 
 
+# Every provider key the factory can route on. Adding a provider without
+# adding it here silently turns every degradation test into a LIVE test that
+# bills a real API — which is exactly what happened when GEMINI_API_KEY landed.
+PROVIDER_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY")
+
+
 @pytest.fixture()
 def no_llm(monkeypatch):
     """Force the no-provider path deterministically."""
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
-    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    for key in PROVIDER_KEYS:
+        monkeypatch.setattr(settings, key, "")
     monkeypatch.setattr(settings, "USE_MOCK_FALLBACK", True)

@@ -15,8 +15,10 @@ Two rules this module exists to enforce:
 from __future__ import annotations
 
 import threading
+import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 
 def estimate_tokens(text: str) -> int:
@@ -155,7 +157,29 @@ class TokenLedger:
 # Process-wide ledger. Scope keys are "<project_id>/<run_id>" by convention.
 LEDGER = TokenLedger()
 
+@contextmanager
+def turn_scope(label: str) -> Iterator[str]:
+    """A budget bucket for ONE turn, discarded when that turn ends.
+
+    The ledger accumulates per scope for the life of the process, so a fixed
+    label ("understanding", "planner") turns max_calls into a LIFETIME cap: the
+    third message of a session is refused and the engine silently degrades to
+    its offline path, with no way to recover short of a restart. That failure is
+    invisible — the caller just sees method="heuristic".
+
+    A per-turn engine wants max_calls to bound the retry/repair loop within the
+    turn, which is what a fresh bucket per turn gives it. Run-scoped work keeps
+    using the "<project_id>/<run_id>" convention, where a cumulative ceiling is
+    exactly the point.
+    """
+    key = f"{label}:{uuid.uuid4().hex}"
+    try:
+        yield key
+    finally:
+        LEDGER.reset(key)
+
+
 __all__ = [
     "Budget", "TokenLedger", "TokenUsage", "LEDGER",
-    "estimate_tokens", "usage_from_message", "replace",
+    "estimate_tokens", "usage_from_message", "replace", "turn_scope",
 ]

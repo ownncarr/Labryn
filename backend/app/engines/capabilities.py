@@ -756,10 +756,65 @@ def _profile_dataset(file_path: str) -> dict[str, Any]:
 
 def _rank_signals(
     dataset_path: str, target: str, max_signals: int = 8
-) -> list[dict[str, Any]]:
-    # Returns [] when no association is measurable. That empty list is the
-    # honest answer; it must never be padded with plausible-looking features.
-    return InvestigationEngine.rank_candidate_signals(dataset_path, target, max_signals)
+) -> dict[str, Any]:
+    """Rank features by measured association, and SAY WHICH KIND of empty it is.
+
+    The engine returns a bare list, and five different facts all arrive as `[]`:
+    no target given, file missing, file unreadable, target column not present
+    (a typo), and the one genuine answer — "we measured and there is nothing
+    there". A user who mistypes a column name was told their data has no signal.
+
+    So the caller gets a status, not a shape. `signals` is still the measured
+    list and is still never padded; `status` is what distinguishes acting on the
+    result from fixing the input.
+    """
+    def out(status: str, detail: str, signals: Optional[list] = None) -> dict[str, Any]:
+        return {"status": status, "detail": detail, "signals": signals or [],
+                "target": target, "datasetPath": dataset_path}
+
+    if not target.strip():
+        return out("no_target", "No target column was given, so there is nothing to rank against.")
+    path = Path(dataset_path)
+    if not path.exists():
+        return out("file_missing", f"No file at {dataset_path}.")
+    try:
+        columns = _column_names(path)
+    except Exception as e:
+        return out("file_unreadable", f"{type(e).__name__}: {e}")
+    if target not in columns:
+        near = [c for c in columns if c.lower() == target.lower()] or [
+            c for c in columns if target.lower() in c.lower() or c.lower() in target.lower()
+        ]
+        return out(
+            "target_missing",
+            f"'{target}' is not a column in this file. Columns: {columns}."
+            + (f" Did you mean {near[0]!r}?" if near else ""),
+        )
+
+    signals = InvestigationEngine.rank_candidate_signals(dataset_path, target, max_signals)
+    if not signals:
+        # The genuine empty. Only reachable once the file read and the target
+        # name have both been confirmed above.
+        return out(
+            "no_association",
+            f"Measured every other column against '{target}' and none reached the "
+            "reporting threshold. This is a real result, not a failure to look.",
+        )
+    return out("ok", f"{len(signals)} feature(s) ranked by measured association.", signals)
+
+
+def _column_names(path: Path) -> list[str]:
+    """Header only — enough to tell a typo from an unreadable file, cheaply."""
+    import pandas as pd
+
+    ext = path.suffix.lower()
+    if ext == ".parquet":
+        return [str(c) for c in pd.read_parquet(path).columns]
+    if ext == ".jsonl":
+        return [str(c) for c in pd.read_json(path, lines=True, nrows=1).columns]
+    if ext == ".json":
+        return [str(c) for c in pd.read_json(path).columns]
+    return [str(c) for c in pd.read_csv(path, nrows=0).columns]
 
 
 def _parse_result_block(stdout: str) -> Optional[dict[str, Any]]:
@@ -773,10 +828,29 @@ def _execute_python(
     dataset_path: Optional[str] = None,
     max_time_sec: int = 30,
     max_ram_mb: int = 1024,
+    project_id: Optional[str] = None,
 ) -> dict[str, Any]:
     # Constructed per call so a monkeypatched WORKSPACE_ROOT (tests, per-run
     # workspaces) is honoured instead of frozen at import time.
-    result = ExecutionSandbox().execute_python(
+    #
+    # project_id is what makes this the same workspace every other tool uses.
+    # Without it the child ran with cwd = the SHARED workspace root, which was
+    # both a containment hole (project B's script read and wrote project A's
+    # files) and a functional break: a script written with write_file could not
+    # be opened by run_python at a relative path, so the write-run-fix loop
+    # never closed. One argument fixes both.
+    workspace = None
+    if project_id:
+        from app.engines import workspace_tools as _wt
+
+        try:
+            workspace = _wt.project_root(project_id)
+        except _wt.WorkspacePathError as e:
+            raise InvalidArguments(
+                str(e), capability_id="sandbox_execute_python",
+                remediation="project_id must be a single alphanumeric path segment.",
+            )
+    result = ExecutionSandbox(workspace).execute_python(
         code=code, dataset_path=dataset_path,
         max_time_sec=max_time_sec, max_ram_mb=max_ram_mb,
     )
@@ -799,6 +873,156 @@ def _execute_python(
                              remediation="Raise max_ram_mb or process the data in chunks.",
                              details=payload)
     return payload
+
+
+def _data_transform(
+    dataset_path: str,
+    ops: list,
+    output_path: Optional[str] = None,
+) -> dict[str, Any]:
+    """Apply typed data operations and write the result next to the source."""
+    from app.engines.data_engine import TransformError, transform_dataset
+
+    try:
+        return transform_dataset(dataset_path, ops, output_path)
+    except FileNotFoundError as e:
+        raise EnvironmentUnavailable(
+            str(e), capability_id="data_transform",
+            remediation="Upload the dataset, or profile the workspace to find its real path.",
+        )
+    except TransformError as e:
+        # The op list is wrong, not the environment: a corrected op list is
+        # exactly the retry that succeeds.
+        raise InvalidArguments(
+            str(e), capability_id="data_transform",
+            remediation="Fix the operation that failed and re-send the whole op list.",
+        )
+
+
+def _train_model(
+    dataset_path: str,
+    target: Optional[str] = None,
+    project_id: Optional[str] = None,
+    run_id: Optional[str] = None,
+    max_ram_mb: int = 1024,
+    max_time_min: int = 5,
+) -> dict[str, Any]:
+    """Cross-validated model tournament that PERSISTS its champion."""
+    from app.engines.model_engine import ModelEngine
+
+    path = Path(dataset_path)
+    if not path.exists():
+        raise EnvironmentUnavailable(
+            f"no dataset at {dataset_path}", capability_id="model_train",
+            remediation="Upload or build the dataset before training on it.",
+        )
+    profile = DataEngine.profile_file(path).model_dump()
+    if target:
+        columns = [c["name"] for c in profile.get("columns", [])]
+        if target not in columns:
+            raise InvalidArguments(
+                f"target {target!r} is not a column in {path.name}; have {columns}",
+                capability_id="model_train",
+                remediation="Name a column that exists, or omit target to use the detected one.",
+            )
+        profile["targetCandidate"] = target
+
+    artifact_dir = (
+        _project_models_dir(project_id) if project_id
+        else settings.WORKSPACE_ROOT / "models"
+    )
+    result = ModelEngine.train_and_persist(
+        profile,
+        {"maxRamMb": max_ram_mb, "maxTimeMin": max_time_min},
+        artifact_dir=artifact_dir,
+        run_id=run_id,
+    )
+    if result.get("error"):
+        # Training could not honestly be attempted. Not a crash and not a
+        # result — the environment says why, in its own words.
+        raise EnvironmentUnavailable(
+            result["error"], capability_id="model_train",
+            remediation="Fix the target/data problem named above, then train again.",
+        )
+    report = result["report"]
+    # Record the champion against its baseline in the PROGRAM ledger. This is
+    # the one place both the agent loop and the API reach training, so a
+    # champion recorded here cannot be recorded twice or missed once.
+    #
+    # `differential` is the out-of-sample margin over the best honest baseline,
+    # so its null is 0.0 and a champion that falls behind REVERSES SIGN — which
+    # is what makes "v2 no longer beats v1" arrive through `stopped_working`
+    # instead of needing a fourth list nobody reads.
+    try:
+        from app.engines import program
+
+        wf = report.get("walk_forward") or {}
+        if project_id and wf.get("ran"):
+            program.record(project_id, {
+                "kind": program.KIND_MODEL,
+                "key": f"model:{report.get('target')}",
+                "claim": f"{report.get('selected')} beats the best honest baseline "
+                         f"for {report.get('target')}",
+                "run_id": run_id or "",
+                "verdict": ("supported" if wf.get("verdict") == "ROBUST"
+                            else "supported_in_sample_only" if wf.get("verdict") == "NOT_ROBUST"
+                            else "inconclusive"),
+                "reason": wf.get("sentence") or wf.get("reason") or "",
+                # `differential` is a DICT (baseline, mean, per_fold, dm,
+                # sign_test) — storing it whole put `value: None` on every model
+                # entry, so a champion falling behind its baseline could never
+                # reverse sign and "v2 no longer beats v1" was undetectable.
+                "value": (wf.get("differential") or {}).get("mean"),
+                "effect_measure": "coefficient",
+                "out_of_sample": wf,
+            })
+    except Exception:  # pragma: no cover - a ledger write must not fail a training run
+        logger.warning("program ledger write failed for the champion", exc_info=True)
+    return {
+        "models": result["models"],
+        "selected": report.get("selected"),
+        "selectionReason": report.get("selection_reason"),
+        "baseline": report.get("baseline"),
+        # The out-of-sample verdict, not just its side effects. A cross-validated
+        # score can look excellent on a target that a naive "same as last time"
+        # baseline beats outright — a random-walk target scored CV R2 0.9953 and
+        # was persisted. `walk_forward` is what catches that, and only its
+        # caveats were reaching the agent; the verdict, the winning baseline, the
+        # per-window differential and the computed sentence were dropped here.
+        "walkForward": report.get("walk_forward"),
+        "metricName": report.get("metric_name"),
+        "task": report.get("task"),
+        "target": report.get("target"),
+        "nRows": report.get("n_rows"),
+        "nFeatures": report.get("n_features"),
+        "seed": report.get("seed"),
+        "splitter": report.get("splitter"),
+        "caveats": report.get("caveats"),
+        "leakageFindings": report.get("leakage_findings"),
+        "artifact": result.get("artifact"),
+        "artifactNote": result.get("artifactNote"),
+    }
+
+
+def _score_model(artifact_path: str, dataset_path: str) -> dict[str, Any]:
+    """Apply a saved model to a new file."""
+    from app.engines.model_engine import ModelArtifactError, score_with_artifact
+
+    try:
+        return score_with_artifact(artifact_path, dataset_path)
+    except ModelArtifactError as e:
+        raise EnvironmentUnavailable(
+            str(e), capability_id="model_score",
+            remediation="Retrain the model, or score a file with the columns it was trained on.",
+        )
+
+
+def _project_models_dir(project_id: str) -> Path:
+    from app.engines import workspace_tools as _wt
+
+    directory = _wt.project_root(project_id) / "models"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
 
 
 def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
@@ -839,8 +1063,10 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         description=(
             "Loads a sample of the dataset and ranks every other column against the target "
             "by effect size: |pearson r| for numeric columns, group-mean spread over standard "
-            "deviation for low-cardinality categoricals. Returns an empty list when the file "
-            "is unreadable or the target is unusable, rather than inventing candidates."
+            "deviation for low-cardinality categoricals. Returns {status, detail, signals}: "
+            "status is ok | no_association | target_missing | file_missing | file_unreadable | "
+            "no_target, so 'we measured and found nothing' is distinguishable from 'your "
+            "target column name is a typo'. Candidates are never invented to fill the list."
         ),
         input_schema={
             "type": "object",
@@ -854,7 +1080,7 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             },
             "required": ["dataset_path", "target"],
         },
-        output_type="array<signal>",
+        output_type="RankedSignals",
         fn=_rank_signals,
         requires=Requires(dataset=True),
         read_only=True, destructive=False, idempotent=True, tier="L1",
@@ -905,6 +1131,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
                                  "description": "Wall-clock ceiling in seconds."},
                 "max_ram_mb": {"type": "integer",
                                "description": "Peak RSS ceiling in MB, including child processes."},
+                "project_id": {"type": "string",
+                               "description": "Project whose workspace becomes the working "
+                                              "directory. Omit only for project-less use."},
             },
             "required": ["code"],
         },
@@ -923,6 +1152,111 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         # is false here — mislabelling it would licence unsafe parallel fan-out.
         read_only=False, destructive=True, idempotent=False, tier="L1",
     ))
+
+    registry.register(Capability(
+        id="data_transform",
+        name="Transform a dataset",
+        summary="Apply an ordered list of typed data operations and write the result.",
+        description=(
+            "Runs join, pivot, resample, aggregate, dedupe, impute, encode, scale, "
+            "outlier handling, filter, select, drop, rename, astype and sort over a data "
+            "file, in the order given, and writes the result beside the source. Returns a "
+            "per-operation record of the row and column counts either side of it plus the "
+            "constants it fitted (scale means/sds, encode mappings, outlier bounds). A join "
+            "whose key is not unique on the right-hand side is REFUSED rather than silently "
+            "multiplying rows, and an operation that leaves zero rows stops the chain."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "dataset_path": {"type": "string",
+                                 "description": "Absolute path to the input data file."},
+                "ops": {"type": "array",
+                        "description": (
+                            "Ordered operations. Each is an object with 'op' plus that op's "
+                            "arguments, e.g. {'op':'dedupe','subset':['id']}, "
+                            "{'op':'impute','columns':['age'],'strategy':'median'}, "
+                            "{'op':'join','right':'lookup.csv','on':['id'],'how':'left'}, "
+                            "{'op':'resample','on':'date','freq':'ME','agg':'sum'}, "
+                            "{'op':'encode','columns':['plan'],'method':'onehot'}, "
+                            "{'op':'scale','columns':['spend'],'method':'standard'}, "
+                            "{'op':'outliers','columns':['spend'],'method':'iqr',"
+                            "'action':'remove'}, {'op':'filter','query':'spend > 0'}."
+                        )},
+                "output_path": {"type": "string",
+                                "description": "Relative file name for the result. "
+                                               "Defaults to <source>__transformed.csv."},
+            },
+            "required": ["dataset_path", "ops"],
+        },
+        output_type="TransformRecord",
+        fn=_data_transform,
+        requires=Requires(dataset=True),
+        read_only=False, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    registry.register(Capability(
+        id="model_train",
+        name="Train a model",
+        summary="Cross-validated model tournament against a dummy baseline; persists the winner.",
+        description=(
+            "Fits a fixed ladder of candidates (dummy baseline, linear, gradient boosting, "
+            "random forest) under real k-fold cross-validation with the splitter chosen from "
+            "the data's own structure, measures wall time and peak RSS for each, and selects "
+            "a champion ONLY if it beats the baseline by more than its corrected standard "
+            "error. The champion is refit on all rows and written to disk with its "
+            "preprocessing, feature order, class encoding and seed, so it can score a new "
+            "file later. Reports the baseline, the selection reason and every caveat."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "dataset_path": {"type": "string",
+                                 "description": "Absolute path to the training data file."},
+                "target": {"type": "string",
+                           "description": "Target column. Omitted, the profiler's candidate is used."},
+                "project_id": {"type": "string",
+                               "description": "Project whose models/ directory receives the artifact."},
+                "run_id": {"type": "string",
+                           "description": "Run this training belongs to; prefixes the model ids."},
+                "max_ram_mb": {"type": "integer", "description": "RAM ceiling for the fits."},
+                "max_time_min": {"type": "integer", "description": "Wall-clock budget in minutes."},
+            },
+            "required": ["dataset_path"],
+        },
+        output_type="TournamentResult",
+        fn=_train_model,
+        requires=Requires(dataset=True),
+        bounds={"max_ram_mb": (64, 65536), "max_time_min": (1, 120)},
+        read_only=False, destructive=False, idempotent=True, tier="L2",
+    ))
+
+    registry.register(Capability(
+        id="model_score",
+        name="Score with a saved model",
+        summary="Apply a persisted model to a new data file.",
+        description=(
+            "Loads a fitted pipeline written by model_train and predicts on a new file. The "
+            "columns are reindexed to the exact feature order the model was trained on; a "
+            "file missing any of those features is REFUSED rather than scored with nulls "
+            "standing in for data the model never saw. Extra columns are ignored and named."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "artifact_path": {"type": "string",
+                                  "description": "Path recorded on the model as artifactPath."},
+                "dataset_path": {"type": "string",
+                                 "description": "Absolute path to the file to score."},
+            },
+            "required": ["artifact_path", "dataset_path"],
+        },
+        output_type="ScoreResult",
+        fn=_score_model,
+        requires=Requires(dataset=True),
+        read_only=True, destructive=False, idempotent=True, tier="L1",
+    ))
+
     return registry
 
 

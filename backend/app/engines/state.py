@@ -38,6 +38,11 @@ class LabrynnState(TypedDict):
 
     # Context & token management
     context_package: dict[str, Any]
+
+    # Run-scoped multiple-comparisons budget, SERIALISED so LangGraph state stays
+    # JSON-safe: {"alpha", "run_id", "tests": [{"label", "p_value"}], "summary": {...}}.
+    # Nodes rebuild an ErrorBudget from "tests"; the object itself never sits on state.
+    error_budget: dict[str, Any]
     active_code_snippet: Optional[str]
     last_observation: Optional[str]
 

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { TopBar } from "@/components/header/TopBar";
@@ -19,6 +19,15 @@ export const metadata: Metadata = {
   description: "An autonomous research environment for data scientists and analytical researchers.",
 };
 
+// Tints the browser's own chrome to match the app instead of leaving a bright
+// strip above a dark product. `colorScheme` also makes native widgets — the
+// scrollbars, form controls and the tab strip on supporting browsers — render
+// in their dark variants rather than default light.
+export const viewport: Viewport = {
+  themeColor: "#0c0c0d",
+  colorScheme: "dark",
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -36,7 +45,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body
-        className="h-full w-full flex flex-col overflow-hidden bg-[#0c0d10] text-[#f0f1f4]"
+        className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-base)] text-[var(--text-primary)]"
         suppressHydrationWarning
       >
         <Providers>

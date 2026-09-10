@@ -9,3 +9,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+
+# The SQLite store, after it moved OUT of workspace/ to put it beyond a
+# sandboxed script's relative reach. workspace/ was the only rule covering it,
+# so for a while `git add -A` would have committed the live 5 MB database --
+# every project, message, finding and gate verdict -- into the repository.
+.labrynn/

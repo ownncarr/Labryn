@@ -8,8 +8,16 @@ StepType = Literal["PROFILE", "HYPOTHESIS", "EXECUTION", "OBSERVATION", "FINDING
 
 
 class OperationalConstraints(BaseModel):
-    maxRamMb: int = 1024
-    maxTimeMin: int = 10
+    """Sandbox ceilings for a run.
+
+    Bounded HERE rather than at one call site: the capability registry checked
+    its own range, but the orchestrator calls the sandbox directly and skipped
+    it, so a request could ask for a one-year wall clock and an unreachable RAM
+    ceiling — a subprocess plus a polling loop that never ends.
+    """
+
+    maxRamMb: int = Field(default=1024, ge=64, le=65_536)
+    maxTimeMin: int = Field(default=10, ge=1, le=180)
     hardware: Literal["CPU Only", "GPU Accelerated"] = "CPU Only"
 
 
@@ -21,6 +29,14 @@ class InvestigationStep(BaseModel):
     description: str
     codeSnippet: str | None = None
     stdout: str | None = None
+    #: EvidenceKind this step's stdout may be cited as, or None if it may not
+    #: ground anything. The agent loop decides provenance per tool at run time
+    #: (a file read is not a measurement), but that decision used to be dropped
+    #: when the step was persisted — so a later reader saw only "a step with
+    #: stdout" and re-admitted `write_file` -> `read_file` output as evidence,
+    #: letting a model's own invented figure ground itself. Provenance is
+    #: recorded once, where it is known, and travels with the step.
+    groundingKind: str | None = None
     peakRamMb: float | None = None
     durationSec: float | None = None
     chart: StepChart | None = None

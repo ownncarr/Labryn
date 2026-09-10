@@ -7,12 +7,15 @@ class Settings(BaseSettings):
     """Configuration settings for the Labrynn Agent Harness backend."""
 
     # Server settings
-    HOST: str = "0.0.0.0"
+    # Loopback by default. Binding 0.0.0.0 published an unauthenticated API —
+    # and the gRPC code-execution service — to every machine on the network.
+    # Labrynn is a local-first desktop tool; override only deliberately.
+    HOST: str = "127.0.0.1"
     PORT: int = 8000
     DEBUG: bool = True
 
     # Internal gRPC Bus settings
-    GRPC_HOST: str = "0.0.0.0"
+    GRPC_HOST: str = "127.0.0.1"
     GRPC_PORT: int = 50051
     ENABLE_GRPC_SERVER: bool = True
 
@@ -23,6 +26,10 @@ class Settings(BaseSettings):
     # LLM Settings
     OPENAI_API_KEY: str = ""
     ANTHROPIC_API_KEY: str = ""
+    # Google AI Studio / Gemini. Without this field pydantic-settings
+    # (extra="ignore") silently discards GEMINI_API_KEY from .env, so the key
+    # appears set to the user and invisible to the app.
+    GEMINI_API_KEY: str = ""
     DEFAULT_MODEL: str = "gpt-4o"
     USE_MOCK_FALLBACK: bool = True
 

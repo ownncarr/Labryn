@@ -53,6 +53,17 @@ def _hypothesis_id(target: Optional[str], feature: str) -> str:
     return f"hypo-{digest}"
 
 
+def _rejection_confidence(p_value: Any) -> float:
+    """Confidence that a rejection is correct, from the p-value that caused it.
+
+    Returns 0.0 when no p-value is available rather than guessing: an absent
+    measurement is not weak evidence, it is no evidence.
+    """
+    if not isinstance(p_value, (int, float)):
+        return 0.0
+    return round(float(min(0.99, max(0.0, 1.0 - float(p_value)))), 3)
+
+
 class InvestigationEngine:
     """Hypothesis formation, evidence testing, and epistemic state tracking."""
 
@@ -292,6 +303,21 @@ else:
         if len(pair) < 3:
             RESULT["status"] = "insufficient_data"
             RESULT["n"] = int(len(pair))
+        elif not np.isfinite(stats.pearsonr(pair["x"], pair["y"])[0]):
+            # A column with no variance across the rows where the target is
+            # observed yields r = NaN. Reporting status "ok" with r = NaN was
+            # wrong three ways at once: NaN is not valid JSON, so any response
+            # carrying it 500s; "direction" was manufactured from NaN > 0 ==
+            # False and asserted "negative" about a statistic that does not
+            # exist; and the diagnostics then returned ZERO violations, turning
+            # an honest UNCHECKED into a silent clean bill of health.
+            RESULT["test"] = "pearson"
+            RESULT["n"] = int(len(pair))
+            RESULT["status"] = "degenerate"
+            RESULT["reason"] = (
+                "The correlation is undefined: one of the two columns has no "
+                "variance across the rows where both are observed."
+            )
         else:
             r, p = stats.pearsonr(pair["x"], pair["y"])
             RESULT["status"] = "ok"
@@ -300,6 +326,39 @@ else:
             RESULT["r"] = float(r)
             RESULT["p_value"] = float(p)
             RESULT["direction"] = "positive" if r > 0 else "negative"
+
+            # Assumption diagnostics. These four keys are not extras: they are
+            # exactly what FactCheckerEngine._diagnostics_from_result reads. The
+            # sandbox holds the rows and this process does not, so a key missing
+            # here is not a missing nicety -- it makes the checker report
+            # linearity and outlier sensitivity as UNCHECKED for every finding
+            # Labrynn has ever produced, which is what it did.
+            rho, rho_p = stats.spearmanr(pair["x"], pair["y"])
+            RESULT["spearman_rho"] = float(rho)
+            RESULT["spearman_p"] = float(rho_p)
+
+            # Exact leave-one-out r for every row, vectorised (O(n), no refits).
+            # Mirrors verification_engine._loo_pearson so the two agree.
+            _xv = pair["x"].to_numpy(dtype=float)
+            _yv = pair["y"].to_numpy(dtype=float)
+            if _xv.size >= 4:
+                _m = _xv.size - 1
+                _ax, _ay = _xv.sum() - _xv, _yv.sum() - _yv
+                _axx = (_xv * _xv).sum() - _xv * _xv
+                _ayy = (_yv * _yv).sum() - _yv * _yv
+                _axy = (_xv * _yv).sum() - _xv * _yv
+                _num = _m * _axy - _ax * _ay
+                _den = np.sqrt(
+                    np.clip(_m * _axx - _ax * _ax, 0, None)
+                    * np.clip(_m * _ayy - _ay * _ay, 0, None)
+                )
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    _loo = np.where(_den > 0, _num / _den, np.nan)
+                if np.isfinite(_loo).any():
+                    RESULT["max_loo_influence"] = float(np.nanmax(np.abs(_loo - r)))
+            print("--- assumptions ---")
+            print(f"spearman_rho={{rho:.4f}} max_loo_influence={{RESULT.get('max_loo_influence')}}")
+
             lo, hi = pair["x"].quantile(0.25), pair["x"].quantile(0.75)
             RESULT["chart"] = [
                 {{"label": f"{{FEATURE}} <= p25", "value": float(pair[pair["x"] <= lo]["y"].mean())}},
@@ -326,11 +385,49 @@ else:
             RESULT["p_value"] = float(p)
             RESULT["groups"] = int(len(groups))
             RESULT["spread"] = float(summary["mean"].max() - summary["mean"].min())
+
+            # Welch's F and eta-squared, for the same reason as above: the
+            # checker reads welch_p to see whether unequal group variances were
+            # ever looked at, and screen_leakage reads eta_squared to quarantine
+            # a perfect proxy for the target. Neither was emitted, so the
+            # variance check reported UNCHECKED on every ANOVA and the
+            # categorical half of the leakage quarantine never fired at all.
+            _arrs = [np.asarray(g, dtype=float) for g in groups]
+            _arrs = [a[np.isfinite(a)] for a in _arrs]
+            _usable = [a for a in _arrs if a.size >= 2 and np.var(a, ddof=1) > 0]
+            if len(_usable) >= 2:
+                _n = np.array([a.size for a in _usable], dtype=float)
+                _mu = np.array([a.mean() for a in _usable], dtype=float)
+                _v = np.array([a.var(ddof=1) for a in _usable], dtype=float)
+                _w = _n / _v
+                _W = _w.sum()
+                _mbar = (_w * _mu).sum() / _W
+                _k = len(_usable)
+                _A = (_w * (_mu - _mbar) ** 2).sum() / (_k - 1)
+                _lam = ((1 - _w / _W) ** 2 / (_n - 1)).sum()
+                if _lam > 0:
+                    _wf = _A / (1 + (2 * (_k - 2) / (_k * _k - 1)) * _lam)
+                    _df2 = (_k * _k - 1) / (3 * _lam)
+                    RESULT["welch_f"] = float(_wf)
+                    RESULT["welch_p"] = float(stats.f.sf(_wf, _k - 1, _df2))
+                    RESULT["welch_df2"] = float(_df2)
+
+            _all = np.concatenate([np.asarray(g, dtype=float) for g in groups])
+            _ss_total = float(((_all - _all.mean()) ** 2).sum())
+            if _ss_total > 0:
+                _ss_between = float(sum(
+                    np.asarray(g, dtype=float).size
+                    * (np.asarray(g, dtype=float).mean() - _all.mean()) ** 2
+                    for g in groups
+                ))
+                RESULT["eta_squared"] = _ss_between / _ss_total
+
             RESULT["chart"] = [
                 {{"label": str(idx), "value": float(row["mean"])}}
                 for idx, row in summary.tail(6).iterrows()
             ]
             print(f"F={{f_stat:.4f}} p={{p:.3e}} groups={{len(groups)}}")
+            print(f"welch_p={{RESULT.get('welch_p')}} eta_squared={{RESULT.get('eta_squared')}}")
 
 print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
 '''
@@ -452,25 +549,48 @@ print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
         """Report only hypotheses this run actually tested and failed to support."""
         rejected: list[RejectedExplanation] = []
         for h in hypotheses:
-            if h.get("status") != "refuted":
+            # 'refuted'      -> the raw test itself did not reach alpha
+            # 'not_supported'-> raw-significant, but withdrawn by the run's
+            #                   multiplicity correction (Benjamini-Hochberg)
+            status = h.get("status")
+            if status not in ("refuted", "not_supported"):
                 continue
             ev = h.get("evidence", {}) or {}
             p = ev.get("p_value")
+            adjusted = ev.get("adjusted_p")
+            n_tests = ev.get("n_tests_in_run")
+
+            if status == "not_supported":
+                # Must NOT say "p exceeds alpha": this hypothesis's raw p was
+                # BELOW alpha. Saying otherwise would misreport the evidence in
+                # the one place the product exists to be trustworthy.
+                reason = (
+                    f"Reached raw significance (p = {p:.3e}) but did not survive "
+                    f"multiplicity correction across {n_tests} test(s) in this run"
+                    + (f" (adjusted p = {adjusted:.3e})." if isinstance(adjusted, (int, float)) else ".")
+                    if isinstance(p, (int, float)) else
+                    "Withdrawn by multiplicity correction across this run's tests."
+                )
+            elif isinstance(p, (int, float)):
+                reason = f"Tested and not supported: p = {p:.3e} exceeds alpha = 0.05."
+            else:
+                reason = "Tested and not supported by the executed statistical test."
+
             rejected.append(
                 RejectedExplanation(
                     id=f"rej-{uuid.uuid4().hex[:6]}",
                     hypothesis_statement=str(h.get("statement", "")),
-                    rejection_reason=(
-                        f"Tested and not supported: p = {p:.3e} exceeds alpha = 0.05."
-                        if isinstance(p, (int, float)) else
-                        "Tested and not supported by the executed statistical test."
-                    ),
+                    rejection_reason=reason,
                     falsification_test=str(ev.get("test", "statistical test")),
                     counter_evidence=str(ev.get("summary", "see sandbox result block")),
                     falsified_in_step_id=h.get("tested_in_step_id") or step_id,
-                    confidence_in_rejection=(
-                        round(float(min(0.99, max(0.0, 1.0 - float(p)))), 3)
-                        if isinstance(p, (int, float)) else 0.0
+                    # Confidence must derive from the p-value that ACTUALLY drove
+                    # the rejection. For 'not_supported' that is the adjusted p:
+                    # using the raw p would report 0.999 confidence in rejecting a
+                    # hypothesis whose raw evidence was strong (p=0.001) and which
+                    # only fell to multiplicity correction — an inverted meaning.
+                    confidence_in_rejection=_rejection_confidence(
+                        adjusted if status == "not_supported" else p
                     ),
                 )
             )

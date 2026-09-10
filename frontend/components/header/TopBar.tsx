@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import type { SystemStatus } from '@/lib/api';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   FolderGit2,
   Plus,
@@ -11,17 +13,132 @@ import {
   ChevronDown,
   Settings,
   Trash2,
+  Pencil,
   Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 
 import { useLabryn } from '@/lib/store';
 
+/** One reading in the resource strip.
+ *
+ * `null` means the figure could not be measured — the backend is down, or
+ * psutil could not read it. It shows an em dash rather than a zero or a
+ * comforting word: this strip exists to tell you what the machine is doing, and
+ * a made-up value defeats the only reason to look at it.
+ */
+const Stat: React.FC<{ icon: React.ReactNode; label: string; value: string | null }> = ({
+  icon,
+  label,
+  value,
+}) => (
+  <div className="flex items-center gap-1.5">
+    {icon}
+    <span>
+      {label}{' '}
+      <span className={value ? 'text-[var(--text-secondary)]' : 'text-[var(--text-faint)]'}>
+        {value ?? '—'}
+      </span>
+    </span>
+  </div>
+);
+
 export const TopBar: React.FC = () => {
+  const router = useRouter();
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  // Inline rename: the row becomes an input rather than opening a dialog,
+  // because renaming is a correction, not a decision worth a modal.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [status, setStatus] = useState<SystemStatus | null>(null);
+  // A FAILED read is its own state. `catch { setStatus(null) }` blanked the
+  // whole strip — including the "mock fallback armed" chip — and said nothing,
+  // so the one permanent honesty signal in the product disappeared silently
+  // whenever the backend was busy. Failing open on an honesty chip is worse
+  // than the condition it was reporting.
+  const [statusError, setStatusError] = useState<string | null>(null);
+  // Measurements go stale; a configuration does not. So the host readings are
+  // dropped on a failed read (they would be a made-up number) while the model
+  // config is kept and shown beside an explicit "unread" chip.
+  const host = statusError ? undefined : status?.host;
+  useEffect(() => {
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const { fetchSystemStatusAPI } = await import('@/lib/api');
+        const s = await fetchSystemStatusAPI();
+        if (!cancelled) {
+          setStatus(s);
+          setStatusError(null);
+        }
+      } catch (e) {
+        if (!cancelled) setStatusError(e instanceof Error ? e.message : 'System status could not be read.');
+      }
+    };
+    void read();
+    const t = setInterval(read, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, []);
+  // A popover that only closes by pressing its own trigger traps the user: they
+  // click elsewhere, nothing happens, and the menu sits over the page.
+  const switcherRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!projectMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (!switcherRef.current?.contains(e.target as Node)) setProjectMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProjectMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [projectMenuOpen]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const { projects, activeProjectId, activeProject, selectProject, deleteProject } = useLabryn();
+  // Collateral in OTHER workspaces. The answer carries the id it is FOR, so an
+  // answer for the workspace you were looking at a moment ago cannot be read as
+  // an answer about this one — and no reset-on-open is needed to make that true.
+  const [depAnswer, setDepAnswer] = useState<{
+    id: string;
+    dependents: { slug: string; projectId: string }[];
+    warning: string | null;
+  } | null>(null);
+  const dependents = depAnswer?.id === confirmDeleteId ? depAnswer : undefined;
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    let cancelled = false;
+    void (async () => {
+      const { fetchSignalDependentsAPI } = await import('@/lib/api');
+      const r = await fetchSignalDependentsAPI(confirmDeleteId);
+      if (!cancelled) setDepAnswer({ id: confirmDeleteId, ...r });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [confirmDeleteId]);
+  const {
+    projects,
+    activeProjectId,
+    activeProject,
+    selectProject,
+    deleteProject,
+    renameProject,
+    projectsError,
+    projectsLoading,
+  } = useLabryn();
+  // The home screen ALWAYS starts a new workspace — it never continues the one
+  // you last had open. Showing a selected workspace there said the opposite,
+  // and the highlighted row in the switcher implied your next question would
+  // land in it.
+  const onHome = usePathname() === '/';
 
   const pendingDelete = projects.find((p) => p.id === confirmDeleteId) || null;
 
@@ -41,101 +158,159 @@ export const TopBar: React.FC = () => {
   };
 
   return (
-    <header className="pane-header shrink-0 select-none z-30">
-      {/* Top Utility Bar */}
-      <div className="h-12 px-4 flex items-center justify-between text-xs">
-        {/* Left: Branding (Home link) & Workspace Switcher + Settings */}
+    <header className="pane-header z-30 shrink-0 select-none">
+      <div className="flex h-12 items-center justify-between px-4">
+        {/* Left: identity, then the workspace you are in. */}
         <div className="flex items-center gap-3.5">
           <Link
             href="/"
             title="Labrynn"
-            className="flex items-center gap-2.5 hover:opacity-90 transition-opacity"
+            className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo.png" alt="Labrynn" className="h-7 w-auto shrink-0 drop-shadow-sm" />
-            <span className="font-semibold tracking-tight text-[var(--text-primary)] text-[15px]">
+            <span className="t-md font-semibold tracking-[-0.014em] text-[var(--text-primary)]">
               Labrynn
             </span>
           </Link>
 
-          <div className="h-4 w-[1px] bg-[#222532]" />
+          <div className="h-4 w-px bg-[var(--line)]" />
 
-          {/* Workspace Switcher Dropdown */}
-          <div className="relative flex items-center gap-1.5">
+          {/* Workspace switcher */}
+          <div ref={switcherRef} className="relative flex items-center gap-1.5">
             <button
               onClick={() => setProjectMenuOpen(!projectMenuOpen)}
-              className="raised flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-secondary)]"
+              aria-expanded={projectMenuOpen}
+              className="raised t-sm flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-secondary)]"
             >
-              <FolderGit2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <FolderGit2 className="h-3.5 w-3.5" />
               <span className="max-w-[170px] truncate font-medium">
-                {activeProject?.name || 'Select Workspace'}
+                {onHome ? 'New workspace' : activeProject?.name || 'Select workspace'}
               </span>
-              <ChevronDown className="w-3 h-3 text-[var(--text-secondary)]" />
+              <ChevronDown
+                className="h-3 w-3 transition-transform duration-200"
+                style={{ transform: projectMenuOpen ? 'rotate(180deg)' : 'none' }}
+              />
             </button>
 
-            {/* Settings Icon beside Select Workspace */}
             <Link
               href="/settings"
               title="Settings"
-              className="raised p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center"
+              className="raised flex items-center justify-center rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
-              <Settings className="w-3.5 h-3.5" />
+              <Settings className="h-3.5 w-3.5" />
             </Link>
 
+            {/* The popover is real floating chrome — it sits above content, so
+                it is the one place a translucent material earns its cost. It
+                scales out of its trigger's top-left corner, so the thing you
+                pressed is visibly where it came from. */}
             {projectMenuOpen && (
-              <div className="pane absolute top-9 left-0 w-64 py-1 z-50 animate-fade-in text-xs">
-                <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Active Research Workspaces
-                </div>
+              <div
+                className="material-popover animate-material-in absolute left-0 top-9 z-50 w-64 py-1"
+                style={{ ['--origin' as string]: 'top left' }}
+              >
+                <div className="t-eyebrow on-material px-3 py-1.5">Research workspaces</div>
+                {/* An empty switcher used to mean two things at once: you have
+                    none, and we could not ask. The second is the one that has
+                    stranded a user with fifty saved workspaces. */}
+                {projects.length === 0 && (
+                  <p
+                    className="t-sm on-material px-3 pb-2 leading-relaxed"
+                    style={{ color: projectsError ? 'var(--caution)' : 'var(--text-muted)' }}
+                  >
+                    {projectsLoading
+                      ? 'Reading your workspaces…'
+                      : projectsError
+                        ? 'Could not read your workspaces — this list is unread, not empty.'
+                        : 'No workspaces yet.'}
+                  </p>
+                )}
                 <div className="max-h-48 overflow-y-auto">
                   {projects.map((p) => (
                     <div
                       key={p.id}
                       className={`group flex items-center transition-colors ${
-                        p.id === activeProjectId
-                          ? 'bg-[var(--surface-3)] text-[var(--text-primary)] font-medium'
-                          : 'text-[var(--text-secondary)] hover:bg-[var(--surface-3)]'
+                        !onHome && p.id === activeProjectId
+                          ? 'bg-[rgba(255,255,255,0.06)] text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.045)]'
                       }`}
                     >
+                      {renamingId === p.id ? (
+                        <input
+                          autoFocus
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              void renameProject(p.id, renameDraft).finally(() =>
+                                setRenamingId(null)
+                              );
+                            }
+                            if (e.key === 'Escape') setRenamingId(null);
+                          }}
+                          // Committing on blur too, so clicking away saves rather
+                          // than silently discarding what was typed.
+                          onBlur={() => {
+                            void renameProject(p.id, renameDraft).finally(() =>
+                              setRenamingId(null)
+                            );
+                          }}
+                          className="t-sm min-w-0 flex-1 rounded bg-[rgba(255,255,255,0.06)] px-2.5 py-1.5 text-[var(--text-primary)] outline-none ring-1 ring-[var(--line-strong)]"
+                        />
+                      ) : (
+                        <button
+                          onClick={() => {
+                            selectProject(p.id);
+                            setProjectMenuOpen(false);
+                            router.push('/analysis');
+                          }}
+                          className="t-sm on-material flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left"
+                        >
+                          <span className="truncate">{p.name}</span>
+                          {!onHome && p.id === activeProjectId && (
+                            <span className="ml-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
+                          )}
+                        </button>
+                      )}
                       <button
                         onClick={() => {
-                          selectProject(p.id);
-                          setProjectMenuOpen(false);
+                          setRenamingId(p.id);
+                          setRenameDraft(p.name);
                         }}
-                        className="flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left"
+                        title={`Rename "${p.name}"`}
+                        aria-label={`Rename workspace ${p.name}`}
+                        className="shrink-0 rounded p-1.5 text-[var(--text-muted)] opacity-0 transition-all duration-200 hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100"
                       >
-                        <span className="truncate font-sans">{p.name}</span>
-                        {p.id === activeProjectId && (
-                          <span className="ml-2 h-1.5 w-1.5 shrink-0 rounded-full bg-violet-400" />
-                        )}
+                        <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
                         onClick={() => setConfirmDeleteId(p.id)}
                         title={`Delete "${p.name}"`}
                         aria-label={`Delete workspace ${p.name}`}
-                        className="mr-1.5 shrink-0 rounded p-1.5 text-[var(--text-muted)] opacity-0 transition-all hover:bg-[#2a1a1e] hover:text-red-300 focus:opacity-100 group-hover:opacity-100"
+                        className="mr-1.5 shrink-0 rounded p-1.5 text-[var(--text-muted)] opacity-0 transition-all duration-200 hover:bg-[var(--danger-dim)] hover:text-[var(--danger)] focus:opacity-100 group-hover:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   ))}
                 </div>
-                <div className="border-t border-[var(--line)] mt-1 pt-1 px-1">
+                <div className="mt-1 border-t border-[var(--line-faint)] px-1 pt-1">
                   <Link
-                    href="/projects/new"
+                    href="/"
                     onClick={() => setProjectMenuOpen(false)}
-                    className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--surface-3)] flex items-center gap-2 text-[var(--text-primary)]"
+                    className="t-sm on-material flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[rgba(255,255,255,0.05)]"
                   >
-                    <Plus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    <span>New Workspace (Advanced Config)</span>
+                    <Plus className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    <span>New workspace</span>
                   </Link>
                   <Link
                     href="/projects"
                     onClick={() => setProjectMenuOpen(false)}
-                    className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--surface-3)] flex items-center gap-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="t-sm on-material flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[var(--text-secondary)] transition-colors hover:bg-[rgba(255,255,255,0.05)] hover:text-[var(--text-primary)]"
                   >
-                    <FolderGit2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    <span>View All Workspaces</span>
+                    <FolderGit2 className="h-3.5 w-3.5" />
+                    <span>View all workspaces</span>
                   </Link>
                 </div>
               </div>
@@ -143,63 +318,146 @@ export const TopBar: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: System Telemetry HUD */}
-        <div className="raised flex items-center gap-4 px-3 py-1.5 rounded-lg text-[11px] text-[var(--text-secondary)] font-mono">
-          <div className="flex items-center gap-1.5">
-            <HardDrive className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-            <span>RAM: <span className="text-[var(--text-primary)]">Idle</span></span>
-          </div>
-          <div className="h-3 w-[1px] bg-[#252834]" />
-          <div className="flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-            <span>Compute: <span className="text-[var(--text-primary)]">Ready</span></span>
-          </div>
-          <div className="h-3 w-[1px] bg-[#252834]" />
-          <div className="flex items-center gap-1.5">
-            <Cpu className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-            <span>Sandbox: <span className="text-[var(--text-primary)]">Local subprocess</span></span>
-          </div>
+        {/* Right: sandbox HUD. Reference information, not a control — so it is
+            set at the lowest contrast on the bar and is not a pressable-looking
+            raised object. Labels recede, values read. */}
+        <div className="t-mono flex items-center gap-4 px-1 text-[var(--text-faint)]">
+          {/* Honesty about the model, permanently on screen.
+              `/health` reports `mockFallback: true`, which means the harness is
+              PERMITTED to answer with the deterministic mock when the provider
+              fails — and no surface in the product said so, on any screen. A
+              demo could therefore run end-to-end on placeholder output and look
+              pixel-identical to a real one. It is one chip; it is not optional. */}
+          {statusError && (
+            <>
+              <span
+                className="t-2xs flex items-center gap-1.5 rounded-full px-2 py-0.5"
+                style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
+                title={statusError}
+              >
+                <AlertTriangle className="h-3 w-3" />
+                status unread
+              </span>
+              <div className="h-3 w-px bg-[var(--line-faint)]" />
+            </>
+          )}
+          {status?.model && (status.model.mockFallback || !status.model.configured) && (
+            <>
+              <span
+                className="t-2xs flex items-center gap-1.5 rounded-full px-2 py-0.5"
+                style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
+                title={
+                  status.model.configured
+                    ? 'A provider is configured, but USE_MOCK_FALLBACK is on: if the provider fails, answers come from the deterministic mock instead of failing loudly.'
+                    : status.model.reason || 'No provider key is set.'
+                }
+              >
+                <AlertTriangle className="h-3 w-3" />
+                {status.model.configured ? 'mock fallback armed' : 'no model configured'}
+              </span>
+              <div className="h-3 w-px bg-[var(--line-faint)]" />
+            </>
+          )}
+          <Stat
+            icon={<HardDrive className="h-3.5 w-3.5" />}
+            label="RAM"
+            value={
+              host?.availableRamMb != null && host?.totalRamMb != null
+                ? `${(host.availableRamMb / 1024).toFixed(1)} / ${(host.totalRamMb / 1024).toFixed(1)} GB free`
+                : null
+            }
+          />
+          <div className="h-3 w-px bg-[var(--line-faint)]" />
+          <Stat
+            icon={<Cpu className="h-3.5 w-3.5" />}
+            label="CPU"
+            value={
+              host?.cpuCount != null
+                ? `${host.cpuCount} cores${host.cpuPercent != null ? ` · ${Math.round(host.cpuPercent)}%` : ''}`
+                : null
+            }
+          />
+          <div className="h-3 w-px bg-[var(--line-faint)]" />
+          <Stat
+            icon={<Clock className="h-3.5 w-3.5" />}
+            label="Sandbox"
+            value={
+              status?.limits
+                ? `${(status.limits.maxRamMb / 1024).toFixed(0)} GB · ${status.limits.sandboxTimeoutSec}s cap`
+                : null
+            }
+          />
         </div>
       </div>
 
       {/* Delete confirmation. Deleting a workspace removes its persisted runs,
-          steps and findings, so it asks first rather than acting on one click. */}
+          steps and findings, so it asks first rather than acting on one click.
+          A blocking, irreversible task, so it dims and blurs everything behind
+          it — the page is pushed back rather than merely darkened. */}
       {pendingDelete && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="scrim animate-scrim-in fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="delete-workspace-title"
           onClick={() => !deleting && setConfirmDeleteId(null)}
         >
           <div
-            className="pane w-full max-w-sm p-5"
+            className="material-popover animate-sheet-in w-full max-w-sm p-5"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">Delete workspace</h2>
-            <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-              <span className="text-[var(--text-primary)]">{pendingDelete.name}</span> and everything recorded in
-              it — runs, steps, findings and hypotheses — will be permanently removed. Files already
-              downloaded are unaffected.
+            <h2 id="delete-workspace-title" className="t-lg on-material text-[var(--text-primary)]">
+              Delete workspace
+            </h2>
+            <p className="t-md on-material mt-2 text-pretty text-[var(--text-secondary)]">
+              <span className="text-[var(--text-primary)]">{pendingDelete.name}</span> and everything
+              recorded in it — runs, steps, findings and hypotheses — will be permanently removed.
+              Files already downloaded are unaffected.
             </p>
 
-            {deleteError && (
-              <p className="mt-3 rounded-lg border border-amber-900/40 bg-amber-950/20 px-3 py-2 text-[12px] text-amber-200/90">
-                {deleteError}
+            {/* What this delete costs SOMEONE ELSE'S workspace. Deletion still
+                proceeds — the rule is absolute — but not silently. Three
+                distinct answers, never collapsed into one: still asking,
+                nothing depends on it, and we could not find out. */}
+            {dependents === undefined ? (
+              <p className="t-xs on-material mt-3 flex items-center gap-1.5 text-[var(--text-muted)]">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Checking what else reads this workspace…
               </p>
+            ) : dependents.warning === null ? (
+              <p className="notice-warn animate-fade-in t-sm mt-3 px-3 py-2">
+                I could not check whether other workspaces read this one&apos;s signals. That is
+                unknown, not none.
+              </p>
+            ) : dependents.dependents.length > 0 ? (
+              <p className="notice-warn animate-fade-in t-sm mt-3 px-3 py-2">
+                {dependents.warning}{' '}
+                <span className="font-mono">
+                  {dependents.dependents.map((d) => d.slug).join(' · ')}
+                </span>
+              </p>
+            ) : (
+              <p className="t-xs on-material mt-3 text-[var(--text-muted)]">
+                No signal in another workspace reads this one.
+              </p>
+            )}
+
+            {deleteError && (
+              <p className="notice-warn animate-fade-in t-sm mt-3 px-3 py-2">{deleteError}</p>
             )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setConfirmDeleteId(null)}
                 disabled={deleting}
-                className="rounded-lg border border-[var(--line-strong)] px-3 py-1.5 text-[12.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-3)] disabled:opacity-50"
+                className="raised t-sm rounded-lg px-3 py-1.5 text-[var(--text-secondary)] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 onClick={() => void confirmDelete()}
                 disabled={deleting}
-                className="flex items-center gap-1.5 rounded-lg bg-red-900/80 px-3 py-1.5 text-[12.5px] font-medium text-red-50 transition-colors hover:bg-red-800/80 disabled:opacity-50"
+                className="btn-danger t-sm flex items-center gap-1.5 px-3 py-1.5 disabled:opacity-50"
               >
                 {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Delete

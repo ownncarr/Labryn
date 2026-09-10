@@ -1,36 +1,146 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Loader2, User, Check, X as XIcon } from 'lucide-react';
+import {
+  ArrowUp,
+  Loader2,
+  Check,
+  X as XIcon,
+  ShieldAlert,
+  ShieldCheck,
+  AlertTriangle,
+  PlugZap,
+  Link2,
+  Download,
+} from 'lucide-react';
 
+import { Markdown } from '@/components/workspace/Markdown';
 import { useLabryn } from '@/lib/store';
+import { gateWording, isNotSupported } from '@/lib/verdict';
+import type { ProjectSource, SourceCandidate, Understanding } from '@/lib/api';
 import type { InvestigationStep } from '@/types/labryn';
 
 type ChatEntry =
   | { kind: 'user'; id: string; text: string; at: string }
   | { kind: 'agent'; id: string; step: InvestigationStep };
 
-/** Steps that read as conversation rather than machinery. Raw execution and
- *  observation frames belong in the activity panel, not the transcript. */
-const CONVERSATIONAL: InvestigationStep['type'][] = ['HYPOTHESIS', 'FINDING', 'PROFILE'];
-
 export const ChatPanel: React.FC = () => {
-  const { activeProject, submitCustomPrompt, executeNextAction } = useLabryn();
+  const {
+    activeProject,
+    submitCustomPrompt,
+    executeNextAction,
+    // Defaulted: this panel is rendered by a server-side probe with a minimal
+    // context, and a missing transcript must degrade to "no messages yet",
+    // never to a crash on `.map` of undefined.
+    messages = [],
+    messagesLoading = false,
+    thinking = null,
+    activePlan = null,
+    runPlan,
+    dismissPlan,
+    streamStatus = { state: 'idle' as const },
+    offeredSources = null,
+    approveSources,
+    dismissOffered,
+    fetchingSources = false,
+  } = useLabryn();
   const [input, setInput] = useState('');
-  const [sent, setSent] = useState<ChatEntry[]>([]);
+  // `/source` picker: reference an uploaded file by name so the instruction says
+  // WHICH file it means. Without this, "compare these two" is ambiguous and the
+  // agent silently picks whichever dataset happens to be attached.
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sources, setSources] = useState<ProjectSource[]>([]);
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const projectId = activeProject?.id;
+
+  useEffect(() => {
+    if (!sourceOpen || !projectId) return;
+    let cancelled = false;
+    void (async () => {
+      const { fetchProjectSourcesAPI } = await import('@/lib/api');
+      const rows = await fetchProjectSourcesAPI(projectId);
+      if (!cancelled) {
+        setSources(rows);
+        setSourceIndex(0);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceOpen, projectId]);
+
+  /** Replace the trailing `/source…` token with an @reference. */
+  const insertSource = (name: string) => {
+    // Names with spaces are backticked so the reference ends where the name
+    // ends rather than at the first space.
+    const ref = /\s/.test(name) ? `@\`${name}\`` : `@${name}`;
+    setInput((cur) => `${cur.replace(/\/source\S*\s*$/i, '').trimEnd()} ${ref} `.trimStart());
+    setSourceOpen(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const running = activeProject?.status === 'analyzing';
-  const steps = activeProject?.steps ?? [];
+  const datasetName = activeProject?.dataset?.fileName ?? '';
+  const hasDataset = !!activeProject?.dataset;
+  // Openers written from what this workspace actually has, so they are never a
+  // suggestion to analyse a file that is not there.
+  const openers = hasDataset
+    ? [
+        `What drives ${activeProject?.dataset?.targetCandidate || 'the outcome'} in ${datasetName}?`,
+        'Screen this data for leakage before I model it.',
+        'Rank the columns by how much signal they carry.',
+      ]
+    : [
+        'Find me a dataset for this question and show me what you found.',
+        'What kind of data would answer this?',
+        'Explain what you can and cannot do without a file.',
+      ];
+  // A lost stream means nothing more is arriving, so the composer must not stay
+  // locked behind a run nobody can observe any more. The banner above says why.
+  const streamLost = streamStatus.state === 'lost';
+  const locked = running && !streamLost;
 
-  // Interleave what the user asked with what the agent reported.
+  // The transcript is the persisted `messages` table, plus the conversational
+  // frames a live investigation produces. It used to be built from React-local
+  // state plus FINDING steps, which meant the agent's chat reply — pushed as a
+  // step — rendered in the activity panel and never here.
   const transcript: ChatEntry[] = [
-    ...sent,
-    ...steps
-      .filter((s) => CONVERSATIONAL.includes(s.type))
-      .map((s) => ({ kind: 'agent' as const, id: s.id, step: s })),
+    ...messages.map((m) =>
+      m.role === 'user'
+        ? {
+            kind: 'user' as const,
+            id: m.id,
+            text: m.content,
+            at: m.createdAt.slice(11, 16),
+          }
+        : {
+            kind: 'agent' as const,
+            id: m.id,
+            step: {
+              id: m.id,
+              timestamp: m.createdAt.slice(11, 19),
+              type: m.role === 'system' ? 'OBSERVATION' : 'FINDING',
+              // No title. It was the first line of the message, which
+              // AgentMessage then rendered ABOVE the same message — so every
+              // reply appeared twice, once truncated.
+              title: '',
+              description: m.content,
+              // The gate now runs on every reply, not just on findings from a
+              // run. Carrying it here is what lets AgentMessage withhold an
+              // unsupported chat answer instead of rendering it like any other.
+              gate: m.gate ?? null,
+            } as InvestigationStep,
+          }
+    ),
   ];
+  // NOTHING from the run belongs in the transcript. Every hypothesis, profile
+  // and test result used to be replayed here as well as in the activity panel,
+  // so a single "analyze this file" buried the conversation under twenty-five
+  // machine frames. The filter that enforced it was `steps.filter(s =>
+  // [].includes(s.type))` — dead code guarding a rule that is simply "do not
+  // read `steps` here", so it is expressed as not reading them.
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -38,43 +148,107 @@ export const ChatPanel: React.FC = () => {
 
   const send = () => {
     const text = input.trim();
-    if (!text || running) return;
-    setSent((prev) => [
-      ...prev,
-      { kind: 'user', id: `u-${Date.now()}`, text, at: new Date().toTimeString().slice(0, 5) },
-    ]);
+    if (!text || locked) return;
     setInput('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     submitCustomPrompt(text);
   };
 
-  const objective = activeProject?.objective;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="pane-header flex h-11 shrink-0 items-center gap-2 px-4">
         <span className="text-[12px] font-medium text-[var(--text-secondary)]">Conversation</span>
-        {running && (
+        {locked && streamStatus.state !== 'reconnecting' && (
           <span className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
             <Loader2 className="h-3 w-3 animate-spin" />
             working
           </span>
         )}
+        {/* The two states a spinner cannot express. Losing the stream used to
+            show the same breathing dot as a healthy run, forever. */}
+        {streamStatus.state === 'reconnecting' && (
+          <span
+            className="flex items-center gap-1.5 text-[11px]"
+            style={{ color: 'var(--caution)' }}
+          >
+            <PlugZap className="h-3 w-3" />
+            connection dropped — retrying ({streamStatus.attempt}/{streamStatus.max})
+          </span>
+        )}
+        {streamLost && (
+          <span
+            className="flex items-center gap-1.5 text-[11px]"
+            style={{ color: 'var(--caution)' }}
+          >
+            <PlugZap className="h-3 w-3" />
+            {streamStatus.state === 'lost' ? streamStatus.headline ?? 'not connected' : ''}
+          </span>
+        )}
       </div>
 
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
-        {objective && (
-          <div className="flex justify-end">
-            <div className="bubble-user max-w-[85%] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[var(--text-primary)]">
-              {objective}
+        {/* An empty transcript was one centred sentence over ~750px of unpainted
+            ground. The space is used to say what actually happens next and to
+            offer three openers that fill the composer — and it is mutually
+            exclusive with the loading row below, which used to render a
+            spinning "Thinking" agent beside "Ask a question to begin", implying
+            the agent was working on nothing. */}
+        {transcript.length === 0 && !messagesLoading && (
+          <div className="flex h-full flex-col justify-center gap-4 px-1 py-6">
+            <div>
+              <p className="text-[15px] font-medium text-[var(--text-primary)]">
+                {activeProject?.objective
+                  ? 'Pick this up where it left off.'
+                  : 'Ask the first question.'}
+              </p>
+              <p className="mt-1.5 max-w-[46ch] text-[13px] leading-relaxed text-[var(--text-muted)]">
+                {hasDataset
+                  ? `${datasetName} is profiled and its columns are listed under Source. ` +
+                    'Labrynn proposes a plan first — nothing runs in the sandbox until you press Run.'
+                  : 'Attach a file under Upload, or ask Labrynn to go and find the data. ' +
+                    'It shows you what it found and downloads nothing until you approve it.'}
+              </p>
             </div>
+            <div className="space-y-1">
+              <div className="t-eyebrow px-1">Try</div>
+              {openers.map((o) => (
+                <button
+                  key={o}
+                  onClick={() => {
+                    setInput(o);
+                    requestAnimationFrame(() => textareaRef.current?.focus());
+                  }}
+                  className="row-quiet block w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-muted)]"
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+            {/* What happens after you press Enter. Three sentences of real
+                information in the space a single centred line used to leave
+                blank — and the answer to "will this start spending compute
+                without asking me", which is the first thing anyone wants to
+                know about an agent. */}
+            <ol className="mt-auto space-y-2 border-t border-[var(--line-faint)] pt-3.5">
+              {[
+                'Labrynn reads the question and proposes a plan.',
+                'Nothing runs until you press Run on that plan.',
+                'Each hypothesis is tested in the sandbox, and what survives is written into the Brief.',
+              ].map((line, i) => (
+                <li key={i} className="flex gap-2.5">
+                  <span className="t-2xs mt-0.5 shrink-0 font-mono text-[var(--text-faint)]">
+                    {i + 1}
+                  </span>
+                  <span className="text-[12px] leading-relaxed text-[var(--text-muted)]">{line}</span>
+                </li>
+              ))}
+              <li className="pt-1 text-[11.5px] leading-relaxed text-[var(--text-faint)]">
+                Every figure it writes is checked against the run that produced it. What it cannot
+                support, it withholds and says so.
+              </li>
+            </ol>
           </div>
-        )}
-
-        {transcript.length === 0 && !objective && (
-          <p className="pt-8 text-center text-[13px] text-[var(--text-muted)]">
-            Ask a question to begin. Labrynn will profile your data and test it.
-          </p>
         )}
 
         {transcript.map((entry) =>
@@ -89,6 +263,59 @@ export const ChatPanel: React.FC = () => {
           )
         )}
 
+        {messagesLoading && <ThinkingRow understanding={thinking} />}
+
+        {/* What we found, before anything is downloaded. The backend has
+            probed these links and fetched no bodies; approving is what fetches.
+            This existed server-side and had no interface at all — the reply
+            said "tell me which you want" and there was no way to tell it. */}
+        {offeredSources && (
+          <SourceOffer
+            candidates={offeredSources}
+            busy={fetchingSources}
+            onApprove={(urls) => void approveSources?.(urls)}
+            onDismiss={() => dismissOffered?.()}
+          />
+        )}
+
+        {/* The plan, waiting on you. Labrynn used to start the moment it decided
+            a message needed analysis, so a vague ask spent twenty-five sandbox
+            steps before you had said what you wanted to know. It proposes; you
+            decide. */}
+        {activePlan && !running && (
+          <div className="pane p-3.5">
+            <div className="t-eyebrow mb-1.5">Proposed plan</div>
+            <p className="t-md text-[var(--text-primary)]">{activePlan.objective}</p>
+            {activePlan.approach && (
+              <p className="t-sm mt-1 leading-relaxed text-[var(--text-muted)]">
+                {activePlan.approach}
+              </p>
+            )}
+            <ol className="mt-2.5 space-y-1">
+              {activePlan.steps.map((st, i) => (
+                <li key={i} className="t-sm flex gap-2 text-[var(--text-secondary)]">
+                  <span className="text-[var(--text-faint)]">{i + 1}.</span>
+                  <span>
+                    <span className="font-mono text-[var(--text-primary)]">{st.action}</span>
+                    {st.purpose ? ` — ${st.purpose}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-3 flex items-center gap-2">
+              <button onClick={() => runPlan?.()} className="btn-primary t-sm rounded-lg px-3 py-1.5">
+                Run this
+              </button>
+              <button
+                onClick={() => dismissPlan?.()}
+                className="btn-ghost t-sm rounded-lg px-3 py-1.5 text-[var(--text-muted)]"
+              >
+                Not this — let me rephrase
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Next directions the agent derived from the evidence. */}
         {(activeProject?.nextActionOptions?.length ?? 0) > 0 && (
           <div className="space-y-1.5 pt-1">
@@ -99,7 +326,7 @@ export const ChatPanel: React.FC = () => {
               <button
                 key={a.id}
                 onClick={() => executeNextAction(a.id)}
-                disabled={running}
+                disabled={locked}
                 className="raised w-full rounded-xl px-3.5 py-2.5 text-left disabled:opacity-40"
               >
                 <div className="text-[13px] text-[var(--text-primary)]">{a.title}</div>
@@ -113,7 +340,24 @@ export const ChatPanel: React.FC = () => {
       </div>
 
       <div className="shrink-0 border-t border-[var(--line-faint)] p-3">
-        <div className="composer-raised">
+        {/* The harness saying, in its own words, that it answered this turn
+            WITHOUT its language model. The backend has published `degradedNote`
+            on every turn all along and no surface in the product read it, so a
+            degraded answer was pixel-identical to a real one. That is the one
+            failure this product cannot afford to hide. */}
+        {(thinking?.degradedNote || thinking?.method === 'unavailable') && (
+          <div className="notice-warn t-sm mb-2.5 px-3 py-2">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-80" />
+            <span>
+              {thinking?.degradedNote ||
+                'My language model was unreachable for that turn, so I could not read it properly.'}{' '}
+              Treat the answer above as degraded, not as analysis.
+            </span>
+          </div>
+        )}
+        {/* One row: the button sits beside the textarea and grows with it,
+            instead of on its own line underneath adding dead space. */}
+        <div className="composer-raised relative">
           <textarea
             ref={textareaRef}
             value={input}
@@ -130,34 +374,77 @@ export const ChatPanel: React.FC = () => {
               }
             }}
             rows={1}
-            placeholder={running ? 'Investigation running…' : 'Ask a follow-up…'}
-            className="max-h-40 w-full resize-none bg-transparent px-3.5 py-3 text-[13.5px] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            placeholder={
+              streamLost
+                ? streamStatus.state === 'lost' && streamStatus.headline
+                  ? 'That run is gone — ask again to start over…'
+                  : 'Connection lost — ask again to start over…'
+                : locked
+                  ? 'Investigation running…'
+                  : 'Ask a follow-up…'
+            }
+            className="block max-h-40 w-full resize-none bg-transparent py-2.5 pl-3.5 pr-12 text-[13.5px] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
-          <div className="flex items-center justify-end px-2.5 pb-2.5">
-            <button
-              onClick={send}
-              disabled={!input.trim() || running}
-              aria-label="Send"
-              className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                input.trim() && !running
-                  ? 'btn-primary'
-                  : 'cursor-not-allowed bg-[var(--surface-4)] text-[var(--text-faint)]'
-              }`}
-            >
-              <ArrowUp className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <button
+            onClick={send}
+            disabled={!input.trim() || locked}
+            aria-label="Send"
+            className={`absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
+              input.trim() && !locked
+                ? 'btn-primary opacity-100'
+                : 'cursor-not-allowed bg-transparent text-[var(--text-faint)] opacity-40'
+            }`}
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     </div>
   );
 };
 
+/** The agent's turn, before it has an answer.
+ *
+ * A spinner labelled "working" tells the user only that time is passing. The
+ * understanding engine has already decided what the message is asking and why,
+ * so show that: the wait becomes evidence the agent read the question, and a
+ * misread is visible immediately rather than after a wrong answer arrives.
+ */
+const ThinkingRow: React.FC<{ understanding: Understanding | null }> = ({ understanding }) => (
+  <div className="flex gap-2.5">
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    <img src="/logo.png" alt="" className="mt-0.5 h-5 w-5 shrink-0 opacity-40" />
+    <div className="min-w-0 flex-1 pt-0.5">
+      <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        <span>{understanding ? 'Reading that as' : 'Thinking'}</span>
+      </div>
+      {understanding && (
+        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+          {understanding.restatement}
+        </p>
+      )}
+    </div>
+  </div>
+);
+
 const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
   // A finding carries a verdict; surface it rather than making every result
   // look like a confirmation.
-  const isFinding = step.type === 'FINDING';
-  const notSupported = /not supported|inconclusive/i.test(step.title);
+  // A titled step comes from the investigation stream; a chat reply has no
+  // title and is simply prose. Only the former carries a verdict chip.
+  const titled = !!step.title;
+  const isFinding = step.type === 'FINDING' && titled;
+  // One shared reader for the verdict. This test was unanchored while the
+  // Brief's was anchored, so the same finding rendered two different chips.
+  const notSupported = isNotSupported(step.title);
+
+  // The anti-hallucination gate ran on this text and blocked it. Showing the
+  // prose as usual would be the product's worst failure mode: an unverified
+  // claim indistinguishable from a verified one. Withhold it instead.
+  const gate = step.gate;
+  const withheld = !!gate && !gate.safe;
+  const firstBlocking = gate?.verdicts?.find((v) => v.blocks);
 
   return (
     <div className="flex gap-2.5">
@@ -165,21 +452,251 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
       <img src="/logo.png" alt="" className="mt-0.5 h-5 w-5 shrink-0 opacity-80" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="text-[13px] font-medium text-[var(--text-primary)]">{step.title}</span>
-          {isFinding && (
+          {titled && (
+            <span className="text-[13px] font-medium text-[var(--text-primary)]">{step.title}</span>
+          )}
+          {isFinding && !withheld && (
             <span
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+              // Monochrome verdicts: LUMINANCE carries the meaning. A supported
+              // finding is the brighter chip because it survived the gate; an
+              // unsupported one recedes to the same surface as the panel it
+              // sits on. No colour needed, and none spent.
+              className={`flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] ${
                 notSupported
-                  ? 'bg-slate-800/70 text-[var(--text-secondary)]'
-                  : 'bg-emerald-950/50 text-emerald-300/90'
+                  ? 'bg-[var(--surface-2)] text-[var(--text-muted)]'
+                  : 'bg-[rgba(255,255,255,0.11)] text-[var(--text-primary)]'
               }`}
             >
               {notSupported ? <XIcon className="h-2.5 w-2.5" /> : <Check className="h-2.5 w-2.5" />}
               {notSupported ? 'not supported' : 'supported'}
             </span>
           )}
+          {withheld && (
+            <span
+              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px]"
+              style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
+            >
+              <ShieldAlert className="h-2.5 w-2.5" />
+              withheld
+            </span>
+          )}
+          {/* Render what the gate MEASURED.
+              This branched on `blocking_count === 0`, which is true of an answer
+              in which every claim came back UNVERIFIABLE — nothing blocked
+              because nothing could be judged. So an answer the gate had stamped
+              `certifiable: false, confidence: 0.0` carried a verified tick and
+              the sentence "1 claim verified". A verification badge on an
+              unverified answer is the worst lie this product can tell, so the
+              two states are now separate objects, and the confidence the gate
+              measured is printed beside the count rather than implied. */}
+          {!withheld && gate && gate.certifiable && (
+            <span className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+              <ShieldCheck className="h-2.5 w-2.5" />
+              {gateWording(gate)}
+            </span>
+          )}
+          {!withheld && gate && !gate.certifiable && gate.claims_checked > 0 && (
+            <span
+              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px]"
+              style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
+              title={gate.summary}
+            >
+              <ShieldAlert className="h-2.5 w-2.5" />
+              not verified — {gate.claims_checked} claim
+              {gate.claims_checked === 1 ? '' : 's'} could not be checked
+            </span>
+          )}
         </div>
-        <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">{step.description}</p>
+
+        {withheld ? (
+          <div
+            className="raised mt-1.5 rounded-xl px-3 py-2.5"
+            style={{ borderLeft: '2px solid var(--caution)' }}
+          >
+            <div className="text-[12px] leading-snug" style={{ color: 'var(--caution)' }}>
+              {gate!.blocking_count} unsupported claim{gate!.blocking_count === 1 ? '' : 's'} — answer withheld
+            </div>
+            {firstBlocking && (
+              <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-muted)]">
+                {firstBlocking.reason}
+              </p>
+            )}
+            <details className="mt-1.5">
+              <summary className="cursor-pointer list-none text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]">
+                Show unverified text
+              </summary>
+              <Markdown
+                text={step.description}
+                className="mt-1 text-[12.5px] text-[var(--text-faint)]"
+              />
+            </details>
+          </div>
+        ) : (
+          <Markdown
+            text={step.description}
+            className="mt-1 text-[13px] text-[var(--text-secondary)]"
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * The three things the founder asked for, in one card.
+ *
+ *   1. show what we found      — publisher, format, size, why, and the probe
+ *                                error when there is one.
+ *   2. ask before downloading  — nothing is fetched until Approve is pressed.
+ *   3. paste a link            — same endpoint, same verification.
+ *
+ * A candidate that failed its probe is shown but cannot be ticked: the honest
+ * distinction between "you could have this" and "this did not answer" is the
+ * whole reason to render a list rather than a sentence.
+ */
+const SourceOffer: React.FC<{
+  candidates: SourceCandidate[];
+  busy: boolean;
+  onApprove: (urls: string[]) => void;
+  onDismiss: () => void;
+}> = ({ candidates, busy, onApprove, onDismiss }) => {
+  const reachable = candidates.filter((c) => !c.error);
+  const [ticked, setTicked] = useState<string[]>(() => []);
+  const [pasted, setPasted] = useState('');
+  // A fetched candidate leaves the list, so a tick that outlived it would keep
+  // the button reading "Approve and fetch (1)" with nothing selected.
+  const picked = ticked.filter((u) => candidates.some((c) => c.url === u));
+  const setPicked = setTicked;
+
+  const toggle = (url: string) =>
+    setPicked((prev) => (prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]));
+
+  const host = (url: string) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  };
+  const kb = (n?: number) => (n ? `${(n / 1024).toFixed(0)} KB` : null);
+  const format = (c: SourceCandidate) => {
+    const ct = c.provenance?.contentType?.split(';')[0];
+    if (ct) return ct.replace(/^(application|text)\//, '');
+    const ext = c.url.split('?')[0].split('.').pop();
+    return ext && ext.length <= 5 ? ext.toLowerCase() : null;
+  };
+
+  return (
+    <div className="pane p-3.5">
+      <div className="t-eyebrow mb-1.5">Sources found — nothing downloaded yet</div>
+      <p className="t-sm leading-relaxed text-[var(--text-muted)]">
+        {reachable.length > 0
+          ? `${reachable.length} of these answered a probe — nothing has been read from them yet. Pick the ones you want and Labrynn will fetch, parse and attach them.`
+          : 'None of these answered. Paste a link you would rather it used.'}
+      </p>
+
+      <div className="mt-2.5 space-y-0.5">
+        {candidates.map((c) => {
+          const on = picked.includes(c.url);
+          const dead = !!c.error;
+          // A blank licence is never rendered as if it were permission: the
+          // publisher said nothing, and that is the thing to show.
+          const licence = c.provenance
+            ? c.provenance.licence || (c.provenance.licenceKnown ? null : 'licence not stated')
+            : null;
+          const meta = [
+            host(c.provenance?.url || c.url),
+            format(c),
+            kb(c.provenance?.sizeBytes),
+            licence,
+          ].filter(Boolean);
+          return (
+            <label
+              key={c.url}
+              className={`row-quiet flex cursor-pointer items-start gap-2.5 px-2.5 py-2 ${
+                dead ? 'cursor-default opacity-55' : ''
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={on}
+                disabled={dead || busy}
+                onChange={() => toggle(c.url)}
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--text-primary)]"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="t-sm block truncate text-[var(--text-secondary)]">
+                  {c.title || c.url}
+                </span>
+                <span className="t-2xs mt-0.5 block truncate font-mono text-[var(--text-faint)]">
+                  {meta.join(' · ')}
+                </span>
+                {(c.why || c.error) && (
+                  <span
+                    className="t-2xs mt-0.5 block leading-snug"
+                    style={{ color: dead ? 'var(--caution)' : 'var(--text-muted)' }}
+                  >
+                    {c.error || c.why}
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          onClick={() => onApprove(picked)}
+          disabled={picked.length === 0 || busy}
+          className="btn-primary t-sm flex items-center gap-1.5 rounded-lg px-3 py-1.5 disabled:opacity-40"
+        >
+          {busy ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <Download className="h-3 w-3" />
+          )}
+          {busy
+            ? 'Fetching…'
+            : `Approve and fetch${picked.length ? ` (${picked.length})` : ''}`}
+        </button>
+        <button
+          onClick={onDismiss}
+          disabled={busy}
+          className="btn-ghost t-sm rounded-lg px-3 py-1.5 text-[var(--text-muted)]"
+        >
+          None of these
+        </button>
+      </div>
+
+      {/* Paste a specific link. Same endpoint, same verification — an approved
+          link still has to parse into rows before it becomes a source. */}
+      <div className="mt-3 border-t border-[var(--line-faint)] pt-3">
+        <div className="composer-raised relative flex items-center">
+          <Link2 className="ml-3 h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />
+          <input
+            value={pasted}
+            onChange={(e) => setPasted(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && pasted.trim() && !busy) {
+                onApprove([pasted.trim()]);
+                setPasted('');
+              }
+            }}
+            placeholder="…or paste a link you want fetched"
+            className="t-sm w-full bg-transparent py-2 pl-2.5 pr-20 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+          />
+          <button
+            onClick={() => {
+              onApprove([pasted.trim()]);
+              setPasted('');
+            }}
+            disabled={!pasted.trim() || busy}
+            className="btn-ghost t-sm absolute right-1.5 rounded-lg px-2.5 py-1 text-[var(--text-secondary)] disabled:opacity-40"
+          >
+            Fetch
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -90,16 +90,50 @@ def detect_token_counter(llm: Any = None) -> Optional[Callable[[str], int]]:
 
 @dataclass
 class ContextBudget:
+    """One derivation of "how much room is there", for every caller of it.
+
+    There used to be two. `context.default_budget_tokens()` spent
+    ``(window - output_reserve) * utilization`` on the transcript, while its own
+    consumer capped the whole call at ``window * utilization`` and then had to
+    carry a fixed system prompt and JSON schema on top of it. Measured on the
+    default 32k window: the transcript could cost 25,500, the call was capped at
+    27,200, and `understanding`'s fixed prompt was 1,952 — larger than the 1,700
+    of headroom between them. So once a transcript filled, the understanding
+    call was refused ARITHMETICALLY, on every subsequent turn, for the life of
+    the workspace, and every gate that reads its output defaulted open.
+
+    Two numbers come out of this object and they cannot collide, because one is
+    defined by subtracting the other's cost:
+
+        input_ceiling  the hard cap on ONE prompt: everything the window has
+                       left once the answer's own space is reserved.
+        available      what CONTENT may occupy, at `utilization` of that — the
+                       remainder is deliberate slack for the small blocks a
+                       caller appends after assembly (style measurements, a
+                       screening block, the user's own message).
+
+    `for_prompt(stable_tokens)` is the constructor a caller with a fixed system
+    prompt should use: its `available` is what is left for assembled context
+    AFTER that prompt is paid for.
+    """
+
     window: int = DEFAULT_WINDOW_TOKENS
     output_reserve: int = DEFAULT_OUTPUT_RESERVE
     tool_schema_reserve: int = 0  # tool schemas are a real line item, not zero by nature
+    #: The caller's own fixed prompt (system text + JSON schema), measured by the
+    #: caller rather than guessed here. Charged before anything else.
+    prompt_reserve: int = 0
     utilization: float = DEFAULT_UTILIZATION
     window_source: str = "default"
 
     @property
+    def input_ceiling(self) -> int:
+        """The largest prompt this window can take, reserving room for the reply."""
+        return max(0, self.window - self.output_reserve - self.tool_schema_reserve)
+
+    @property
     def available(self) -> int:
-        usable = self.window - self.output_reserve - self.tool_schema_reserve
-        return max(0, int(usable * self.utilization))
+        return max(0, int(self.input_ceiling * self.utilization) - self.prompt_reserve)
 
     @classmethod
     def detect(
@@ -108,6 +142,7 @@ class ContextBudget:
         window: Optional[int] = None,
         output_reserve: Optional[int] = None,
         tool_schema_reserve: int = 0,
+        prompt_reserve: int = 0,
         utilization: float = DEFAULT_UTILIZATION,
     ) -> "ContextBudget":
         source = "explicit"
@@ -117,16 +152,29 @@ class ContextBudget:
             window=window,
             output_reserve=DEFAULT_OUTPUT_RESERVE if output_reserve is None else output_reserve,
             tool_schema_reserve=tool_schema_reserve,
+            prompt_reserve=max(0, int(prompt_reserve)),
             utilization=utilization,
             window_source=source,
         )
+
+    @classmethod
+    def for_prompt(cls, stable_tokens: int, llm: Any = None, **kwargs: Any) -> "ContextBudget":
+        """Room left for assembled context, once a caller's fixed prompt is paid.
+
+        `stable_tokens` is measured from the caller's own SYSTEM text and schema
+        — never a constant here, because a constant would go stale the first
+        time either of them is edited.
+        """
+        return cls.detect(llm, prompt_reserve=stable_tokens, **kwargs)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "window": self.window,
             "output_reserve": self.output_reserve,
             "tool_schema_reserve": self.tool_schema_reserve,
+            "prompt_reserve": self.prompt_reserve,
             "utilization": self.utilization,
+            "input_ceiling": self.input_ceiling,
             "available": self.available,
             "window_source": self.window_source,
         }
@@ -287,6 +335,215 @@ def render_objective(objective: str, constraints: dict[str, Any]) -> str:
     )
 
 
+# ----------------------------------------------------------------------
+# ORDERING THE ROWS IN TIME
+# ----------------------------------------------------------------------
+# One detector, shared. The chat route had a 19-word English column-name regex
+# (`date|time|month|quarter|...`) deciding whether a whole class of question was
+# answerable. It refused a column of `Jan 2024`...`Dec 2024` called
+# `when_it_happened` — twelve ordered months — and the refusal then asserted, as
+# fact, that "every column is a single static snapshot per row", a claim about
+# the user's data that nothing had measured. The name list also fails on
+# `fecha`, on a Japanese header, and on anything a profiler typed as text.
+#
+# So: PARSE THE VALUES. The profile already carries `sampleValues`, and pandas
+# — already a dependency, and the thing that read the file in the first place —
+# already knows every date grammar this would otherwise enumerate by hand,
+# including `2024Q1` and `Jan 2024`.
+@dataclass(frozen=True)
+class OrderColumn:
+    """A column that could put this dataset in order, and how we know."""
+
+    name: str
+    #: "declared by the profiler" | "parsed from the values"
+    basis: str
+    #: Share of the sampled values that parsed as a point in time, 0..1.
+    coverage: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "basis": self.basis, "coverage": round(self.coverage, 3)}
+
+    def __str__(self) -> str:
+        pct = f"{self.coverage:.0%} of sampled values parse as a date/period"
+        return f"{self.name} ({self.basis}" + (f"; {pct}" if self.coverage else "") + ")"
+
+
+#: The canonical order-column detector lives in `data_engine` (it takes a
+#: DataFrame; `model_engine`'s splitter and the three time-series modules use
+#: it). This module answers the same question about a PROFILE, because the chat
+#: route holds no DataFrame — it has column names, dtypes and `sampleValues`,
+#: and loading the file to answer "can this be forecast" would be a file read on
+#: every turn. Both must agree, so the value-level parse is delegated whenever
+#: `data_engine` exposes one: ONE call site, one line to swap.
+#: The canonical detector landed as `data_engine.order_kind(series) -> dict|None`
+#: carrying a measured `coverage`. The older spellings stay in the tuple so this
+#: keeps working either way — what matters is that ONE parser decides, not which
+#: name it arrived under.
+_DELEGATES = ("order_kind", "time_coverage", "parse_time_values")
+
+
+#: Below this the canonical detector declines to answer at all (`len(vals) < 3`),
+#: because "is this column an ordering axis" needs enough of the column to see an
+#: order. A profile's `sampleValues` is often two or three values, and asking a
+#: question the detector cannot answer and reading its refusal as "no" is how a
+#: real date column came back as not-a-clock.
+_DELEGATE_MIN_SAMPLES = 3
+
+
+def _delegated_coverage(samples: list[str]) -> Optional[float]:
+    """`data_engine`'s own answer, if it publishes one AND can give one.
+
+    Not a rival detector: the delegate answers a column-level question and this
+    module's `time_coverage` is the value-level primitive underneath it. On a
+    sample too small for the delegate, the primitive is the honest answer —
+    which is why the fall-through below is not a second opinion.
+    """
+    if len(samples) < _DELEGATE_MIN_SAMPLES:
+        return None
+    try:
+        import pandas as pd
+
+        from app.engines import data_engine
+    except Exception:  # pragma: no cover - partial app
+        return None
+    for name in _DELEGATES:
+        fn = getattr(data_engine, name, None)
+        if not callable(fn):
+            continue
+        try:
+            if name == "order_kind":
+                # A profile stores `sampleValues` as STRINGS, but the detector's
+                # year / yyyymm / epoch branches key on an integer dtype — they
+                # have to, because that is where the plausibility ranges live
+                # that stop a row id being read as nanoseconds. Handing it the
+                # raw strings meant `fy = ["2019","2020"]` never reached the
+                # year branch at all. So give it what a real frame would: the
+                # numeric dtype when every sample is numeric, text otherwise.
+                series = pd.Series(samples)
+                numeric = pd.to_numeric(series, errors="coerce")
+                out = fn(numeric if numeric.notna().all() else series)
+            else:
+                out = fn(samples)
+        except Exception:  # pragma: no cover - a detector that raises
+            return None
+        if out is None:
+            # It looked and found no time axis. That is an answer — 0.0 — not a
+            # reason to fall through to a second opinion.
+            return 0.0
+        if isinstance(out, dict):
+            return float(out.get("coverage") or 0.0)
+        try:
+            return float(out)
+        except (TypeError, ValueError):  # pragma: no cover - unexpected shape
+            return None
+    return None
+
+
+def time_coverage(values: Any) -> float:
+    """Fraction of these values that parse as a point in time. 0.0 when none do.
+
+    Structural, not lexical: it asks the parser, so `2024-03-15`, `2024Q1`,
+    `Jan 2024`, `15/03/2024` and `2024` all answer for themselves, and `starter`,
+    `123.45`, `+1 415 555 0132` and `123-45-6789` all decline.
+    """
+    samples = [str(v).strip() for v in (values or []) if str(v).strip() not in ("", "null", "None", "nan")]
+    if not samples:
+        return 0.0
+    delegated = _delegated_coverage(samples)
+    if delegated is not None:
+        return delegated
+    try:
+        import warnings
+
+        import pandas as pd
+
+        with warnings.catch_warnings():
+            # A column of mixed junk warns about inferred formats on every call.
+            warnings.simplefilter("ignore")
+            parsed = pd.to_datetime(pd.Series(samples), errors="coerce")
+        return float(parsed.notna().mean())
+    except Exception:  # pragma: no cover - pandas absent or a pathological input
+        return 0.0
+
+
+def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
+    """Columns that could order this dataset in time, measured from the data.
+
+    Two ways a column qualifies, in this order:
+
+      1. the PROFILER typed it as a date or a time — it read the whole file, so
+         its answer beats any sniff of ten sampled values;
+      2. `data_engine.order_key` — THE canonical primitive — makes a sortable
+         time key out of its sampled values.
+
+    The second route used to be a local `pd.to_datetime` coverage check plus an
+    id-guard of its own: "values made only of digits parse as years, so they
+    count only when the column does not have a distinct value for every row".
+    That guard stripped `-` and `+` before `isdigit()`, which makes `2024-01-01`
+    and `2024-01` all-digits — and a real time series normally DOES have one row
+    per date. So an ISO-dated column the profiler happened to type as text, and
+    a `202401` yyyymm key, were both thrown away as identifiers, and whether a
+    date was detected depended on its separator.
+
+    `data_engine.order_key` already carries the plausibility ranges that guard
+    said it existed to provide (1800..2200 for a year, 180001..220012 for a
+    yyyymm, two epoch windows), and it gets all three of those columns right.
+    Second-guessing the canonical detector with a weaker copy is what produced
+    the false negatives; the copy is gone.
+
+    ONE guard survives, and only for the case that is genuinely ambiguous: a
+    bare four-digit number is both a year and a perfectly good id. A year
+    repeats across rows; an id does not. Nothing else is second-guessed.
+    """
+    rows = (profile or {}).get("rowCount")
+    out: list[OrderColumn] = []
+    for col in (profile or {}).get("columns") or []:
+        if not isinstance(col, dict):
+            continue
+        name = str(col.get("name") or "")
+        if not name:
+            continue
+        dtype = str(col.get("type") or col.get("dtype") or "").lower()
+        if "date" in dtype or "time" in dtype:
+            out.append(OrderColumn(name, "declared by the profiler", 1.0))
+            continue
+        samples = [str(v).strip() for v in (col.get("sampleValues") or []) if str(v).strip()]
+        if not samples:
+            continue
+        coverage = _order_coverage(samples)
+        if coverage < 1.0:
+            # Every sampled value, or it is not an axis: one date in a column of
+            # free text orders nothing, and a partial match is how a "possible"
+            # becomes a promise.
+            continue
+        if all(len(s) == 4 and s.isdigit() for s in samples):
+            distinct, count = col.get("distinctCount"), rows
+            if isinstance(distinct, int) and isinstance(count, int) and count and distinct >= count:
+                continue  # unique per row: an identifier, not a clock
+        out.append(OrderColumn(name, "parsed from the values", coverage))
+    return out
+
+
+def _order_coverage(samples: list[str]) -> float:
+    """How much of a sample the CANONICAL detector can order in time.
+
+    Delegates to `data_engine.order_key`, which handles integer calendar codes
+    (`202401`), period labels (`2024-01`, `2024 Q3`) and parsed dates behind one
+    contract. Falls back to the local date sniff only when pandas or the data
+    engine is unavailable, which is the only thing the local copy was ever
+    needed for.
+    """
+    try:
+        import pandas as pd
+
+        from app.engines.data_engine import order_key
+
+        key = order_key(pd.Series(samples))
+        return 0.0 if key is None else float(pd.Series(key).notna().mean())
+    except Exception:  # pragma: no cover - pandas absent or a pathological input
+        return time_coverage(samples)
+
+
 def render_dataset(profile: Optional[dict[str, Any]], max_columns: int = 20) -> str:
     """Schema summary only. previewRows are deliberately never inlined."""
     if not profile:
@@ -309,12 +566,45 @@ def render_dataset(profile: Optional[dict[str, Any]], max_columns: int = 20) -> 
         lines.append(
             "Columns: " + ", ".join(f"{c.get('name')} ({c.get('type')})" for c in shown)
         )
+    # MEASURED, and stated either way. Withholding this is what let a refusal
+    # invent a reason: the composer was handed names and dtypes only, so when
+    # the harness told it there was no time column it had no way to notice that
+    # `when_it_happened` held twelve ordered months.
+    ordering = order_columns(profile)
+    lines.append(
+        "Time/order columns: " + "; ".join(str(o) for o in ordering)
+        if ordering else
+        "Time/order columns: none — no column is typed as a date and no column's "
+        "sampled values parse as dates or periods. That is what was checked; it "
+        "is not a claim about anything else in these rows."
+    )
     omitted = len(columns) - len(shown)
     if omitted > 0:
         lines.append(
             f"[{omitted} of {len(columns)} columns omitted -- full schema in the dataset profile]"
         )
     return "\n".join(lines)
+
+
+def no_time_dimension_brief(profile: Optional[dict[str, Any]]) -> str:
+    """What to tell the composer when a time question meets timeless data.
+
+    Reports what was CHECKED. The sentence this replaces asserted what was true
+    — "every column is a single snapshot per row" — about data the harness had
+    not looked at, and the model repeated it to the user as a finding about
+    their file.
+    """
+    name = (profile or {}).get("fileName") or "this dataset"
+    columns = [str(c.get("name")) for c in (profile or {}).get("columns") or [] if isinstance(c, dict)]
+    return (
+        f"you checked every column in {name} for a time axis: none is typed as a "
+        "date or a time by the profiler, and none of the sampled values parse as "
+        f"a date or a period ({len(columns)} column(s) checked). So a forecast, "
+        "trend or before/after comparison cannot be ordered, and no plan was "
+        "filed. Say exactly that — what was checked, not what their rows are — "
+        "then say what WOULD make it answerable (a dated file, or this same "
+        "table with a period column) and offer what this data can answer."
+    )
 
 
 def render_findings(findings: list[dict[str, Any]], limit: int = 6) -> str:
@@ -341,10 +631,73 @@ def render_findings(findings: list[dict[str, Any]], limit: int = 6) -> str:
     return "\n".join(lines)
 
 
+#: How much of a finding's own text the chat context carries. A finding's
+#: `description` IS the answer — the reversal, the adjusted effect, the
+#: mechanism — and the chat route used to pass the title alone.
+FINDING_BODY_CHARS = 700
+
+
+def render_finding(finding: dict[str, Any], body_chars: int = FINDING_BODY_CHARS) -> str:
+    """One finding, with the thing that makes it worth having.
+
+    The chat route rendered findings as ``f"{title}  [{id}]"``. Measured live:
+    an agent run found a genuine Simpson's reversal — crude OR 0.8936, adjusted
+    OR 1.1111, labelled a reversal in the finding's own first paragraph — and
+    the reply to "whats the result" was "Your hunch is right on the money.
+    Higher ticket volume reliably predicts churn." The single most valuable
+    thing the harness produced was not in the composer's context at all, so it
+    could not be in the answer, and the user was left with the naive story the
+    analysis had just overturned.
+
+    So a finding renders as what was adjudicated (`verdict`, which is the same
+    sentence `adjudicate.Adjudication.headline()` builds), what was measured
+    (`metricImpact`), how much of it survived the gate (`confidence`), and the
+    opening of the finding's own text. Truncation is labelled: a half-answer
+    that hides its own edge is how "describe the 5th idea" invented one.
+    """
+    if not isinstance(finding, dict):
+        return ""
+    fid = finding.get("id") or "no-id"
+    lines = [f"{finding.get('title') or 'untitled finding'}  [{fid}]"]
+
+    verdicts = []
+    for entry in finding.get("preRegistration") or []:
+        verdict = (entry.get("verdict") or {}) if isinstance(entry, dict) else {}
+        standing = verdict.get("verdict") or verdict.get("standing_verdict")
+        if not standing:
+            continue
+        hyp = verdict.get("hypothesis") or {}
+        controls = hyp.get("controls") or []
+        verdicts.append(
+            f"{str(standing).replace('_', ' ').upper()}: "
+            f"{hyp.get('feature') or 'feature'} -> {hyp.get('target') or 'target'}"
+            + (f" (adjusted for {', '.join(controls)})" if controls else "")
+        )
+    if verdicts:
+        lines.append("    adjudicated: " + "; ".join(verdicts[:3]))
+    if finding.get("metricImpact"):
+        lines.append(f"    measured: {finding['metricImpact']}")
+    if finding.get("confidence") is not None:
+        lines.append(f"    gate confidence: {finding['confidence']}")
+
+    body = " ".join(str(finding.get("description") or "").split())
+    if body:
+        shown = body[:body_chars]
+        dropped = len(body) - len(shown)
+        lines.append(
+            f"    what it said: {shown}"
+            + (f" […{dropped} more characters; ask for the full finding]" if dropped else "")
+        )
+    return "\n".join(lines)
+
+
 def render_ruled_out(hypotheses: list[dict[str, Any]], limit: int = 6) -> str:
     tested = [
         h for h in (hypotheses or [])
-        if h.get("status") in ("supported", "refuted", "inconclusive")
+        # 'not_supported' = raw-significant but withdrawn by multiplicity
+        # correction. Omitting it here hid a tested hypothesis from the
+        # ALREADY-TESTED block, so the agent could re-propose what it just ruled out.
+        if h.get("status") in ("supported", "refuted", "inconclusive", "not_supported")
     ]
     if not tested:
         return ""

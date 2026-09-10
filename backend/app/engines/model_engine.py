@@ -17,9 +17,21 @@ CONTRACT
   a fold boundary is real and there is no train/test leakage (sklearn's own docs
   measure this at 0.76 vs 0.50 accuracy on pure noise).
 * A Dummy baseline is always fit through the same pipeline and the same splitter
-  and always reported, so a model that beats nothing is visibly worthless.
+  and always reported, so a model that beats nothing is visibly worthless. On a
+  numeric target that is not enough on its own -- beating the train mean only
+  means the model learned the level -- so a champion is also scored against
+  PERSISTENCE, MOMENTUM and CONSTANT on expanding-origin out-of-sample windows
+  (``walkforward.walk_forward``) and is NOT persisted when that comes back
+  NOT_ROBUST. Measured: a random-walk target scored CV R2 0.9953 against the
+  train mean and -306.6 against naive-last, and was persisted with
+  ``artifact_note: None``.
 * The headline metric is D2 (skill vs. the class prior / the mean) — it is
   <= 0 exactly when the model is no better than the trivial predictor.
+* The time axis comes from ONE detector, ``data_engine.order_column``, which
+  decides by PARSING VALUES. The column it names is dropped from the feature
+  matrix whatever its dtype, and both the splitter and the leakage advisory read
+  that one answer -- a name-based rule gave byte-identical daily values a
+  TimeSeriesSplit under the name `date` and a shuffled one under `as_of`.
 * RAM and wall time are measured (psutil RSS sampled at 25ms during the fit).
   The only estimated quantities are the pre-flight extrapolations from a pilot
   fit, and they are used solely to decide whether to *attempt* a full run.
@@ -39,9 +51,11 @@ import logging
 import math
 import threading
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
+import joblib
 import numpy as np
 import pandas as pd
 import psutil
@@ -68,6 +82,7 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from app.engines.data_engine import order_column, order_key, order_kind
 from app.schemas.experiment import ModelExperiment
 
 logger = logging.getLogger("labrynn.model_engine")
@@ -172,8 +187,33 @@ def _infer_task(y: pd.Series) -> tuple[str, str]:
     )
 
 
-def _split_columns(df: pd.DataFrame, target: str) -> tuple[list[str], list[str], dict[str, str]]:
-    """Partition features into numeric / categorical, recording what was dropped and why."""
+def _is_time_axis(series: pd.Series) -> bool:
+    """Does this column order rows in time? The ONE canonical detector."""
+    try:
+        return order_kind(series) is not None
+    except Exception:  # pragma: no cover - a pathological column
+        return False
+
+
+def _split_columns(
+    df: pd.DataFrame, target: str, time_col: Optional[str] = None
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Partition features into numeric / categorical, recording what was dropped and why.
+
+    EVERY time axis is dropped, not just the one chosen to split on. Dropping
+    only datetime-dtype columns is what let a string `month` become seven
+    one-hot features and an integer `epoch` become a numeric one, next to a
+    shuffled splitter: the model then reads the target level for a period off
+    other rows in the same period. That is the strongest form of look-ahead
+    leakage and it was constructed silently.
+
+    ``time_col`` alone was not enough, because `_choose_splitter` returns ONE
+    winner. Measured on a shuffled frame carrying `quarter`, `month` and `date`:
+    ``time_col=None`` (nothing is monotone, so KFold), `date` dropped only by
+    accident as identifier-like, and **`quarter` and `month` both entered as
+    one-hot FEATURES**. Cost on a monthly random-walk level with a
+    RandomForest: KFold R2 -0.0001 against an honest out-of-time R2 of -2.82.
+    """
     numeric: list[str] = []
     categorical: list[str] = []
     dropped: dict[str, str] = {}
@@ -183,7 +223,11 @@ def _split_columns(df: pd.DataFrame, target: str) -> tuple[list[str], list[str],
             continue
         s = df[col]
         distinct = int(s.nunique(dropna=True))
-        if distinct <= 1:
+        if time_col is not None and col == time_col:
+            dropped[col] = "time/order column (used for ordering, not as a feature)"
+        elif _is_time_axis(s):
+            dropped[col] = "time/order column (a second time axis is not a feature)"
+        elif distinct <= 1:
             dropped[col] = f"constant ({distinct} distinct value)"
         elif pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
             numeric.append(col)
@@ -222,34 +266,30 @@ def _preprocessor(numeric: list[str], categorical: list[str]) -> ColumnTransform
 # ---------------------------------------------------------------------------
 # CV design
 # ---------------------------------------------------------------------------
-def _to_datetime(s: pd.Series) -> pd.Series:
-    """Parse to datetime or return all-NaT; never raise on a column of junk."""
-    if pd.api.types.is_datetime64_any_dtype(s):
-        return s
-    try:
-        return pd.to_datetime(s, errors="coerce", format="mixed")
-    except Exception:
-        return pd.Series(pd.NaT, index=s.index)
+def _order_info(df: pd.DataFrame, target: str) -> Optional[dict[str, Any]]:
+    """The frame's time axis, from the ONE canonical detector.
+
+    ``data_engine.order_column`` decides by PARSING VALUES. The rule this
+    replaced was ``is_datetime64_any_dtype(s) or`` a name containing
+    date/time/ts/timestamp/period, which meant byte-identical daily values got a
+    TimeSeriesSplit under the name `date` and a shuffled StratifiedKFold under
+    the name `as_of` -- and the integer pair `timestamp` / `epoch` did the same.
+    """
+    return order_column(df, exclude=[target])
 
 
 def _detect_time_column(df: pd.DataFrame, target: str) -> Optional[str]:
-    """A datetime-parsable column whose values are >=95% non-decreasing."""
-    for col in df.columns:
-        if col == target:
-            continue
-        s = df[col]
-        named = any(k in str(col).lower() for k in ("date", "time", "ts", "timestamp", "period"))
-        if not (pd.api.types.is_datetime64_any_dtype(s) or named):
-            continue
-        parsed = _to_datetime(s)
-        if parsed.notna().mean() < 0.95:
-            continue
-        vals = parsed.dropna()
-        if len(vals) < 3:
-            continue
-        if (vals.diff().dropna() >= pd.Timedelta(0)).mean() >= 0.95:
-            return col
-    return None
+    """The column that orders these rows, if the file is (nearly) sorted by it.
+
+    ``monotone_frac`` is the gate for *ordered folds specifically*: folds may be
+    ordered only when the rows are. A time column that is present but shuffled
+    is still detected -- ``_order_info`` returns it and ``_leakage_findings``
+    raises the advisory -- it just cannot be used to split.
+    """
+    info = _order_info(df, target)
+    if info is None or info["monotone_frac"] < 0.95:
+        return None
+    return info["column"]
 
 
 def _detect_group_column(df: pd.DataFrame, target: str, n_splits: int) -> tuple[Optional[str], str]:
@@ -283,12 +323,19 @@ def _detect_group_column(df: pd.DataFrame, target: str, n_splits: int) -> tuple[
 
 
 def _choose_splitter(df: pd.DataFrame, target: str, task: str, n_splits: int) -> dict[str, Any]:
-    time_col = _detect_time_column(df, target)
+    order = _order_info(df, target)
+    time_col = order["column"] if order and order["monotone_frac"] >= 0.95 else None
     if time_col is not None:
         return {
             "splitter": TimeSeriesSplit(n_splits=n_splits),
             "name": "TimeSeriesSplit",
-            "reason": f"'{time_col}' parses as datetime and is >=95% non-decreasing; folds are ordered, never shuffled",
+            "reason": (
+                f"'{time_col}' parses as a {order['kind']} ({order['unit']}) on "
+                f"{order['coverage']:.0%} of its values over {order['n_periods']} distinct "
+                f"periods and is {order['monotone_frac']:.0%} non-decreasing; folds are "
+                "ordered, never shuffled"
+            ),
+            "order": order,
             "time_col": time_col,
             "group_col": None,
             "groups": None,
@@ -305,6 +352,7 @@ def _choose_splitter(df: pd.DataFrame, target: str, task: str, n_splits: int) ->
                 "time_col": None,
                 "group_col": group_col,
                 "groups": groups,
+                "order": order,
             }
         return {
             "splitter": StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=_SEED),
@@ -313,6 +361,7 @@ def _choose_splitter(df: pd.DataFrame, target: str, task: str, n_splits: int) ->
             "time_col": None,
             "group_col": group_col,
             "groups": groups,
+            "order": order,
         }
 
     if task == "regression":
@@ -323,6 +372,7 @@ def _choose_splitter(df: pd.DataFrame, target: str, task: str, n_splits: int) ->
             "time_col": None,
             "group_col": None,
             "groups": None,
+            "order": order,
         }
     return {
         "splitter": StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=_SEED),
@@ -331,21 +381,49 @@ def _choose_splitter(df: pd.DataFrame, target: str, task: str, n_splits: int) ->
         "time_col": None,
         "group_col": None,
         "groups": None,
+        "order": order,
     }
 
 
-def _corrected_se(fold_scores: np.ndarray, n_test: int, n_train: int) -> float:
+def _fold_sizes(split: dict[str, Any], X: pd.DataFrame, y: pd.Series) -> list[tuple[int, int]]:
+    """``[(n_train, n_test), ...]`` from the splitter itself, not from arithmetic."""
+    try:
+        return [
+            (int(len(tr)), int(len(te)))
+            for tr, te in split["splitter"].split(X, y, groups=split["groups"])
+        ]
+    except Exception:  # pragma: no cover - a splitter that will fail in CV anyway
+        return []
+
+
+def _corrected_se(fold_scores: np.ndarray, fold_sizes: "Sequence[tuple[int, int]]") -> float:
     """Nadeau-Bengio corrected standard error of the k-fold mean.
 
     std/sqrt(k) understates the true variance because the training sets overlap
     (Bengio & Grandvalet, JMLR 5: no unbiased estimator exists). The correction
-    replaces the 1/k variance factor with 1/k + n_test/n_train.
+    replaces the 1/k variance factor with ``1/k + n_test/n_train``.
+
+    THE FOLD SIZES COME FROM THE SPLITTER. The code passed
+    ``n_test = n_rows // n_splits`` and ``n_train = n_rows - n_test`` for every
+    splitter, which is right only when the folds are equal. Measured on 1000
+    rows, 5 splits::
+
+        TimeSeriesSplit  assumed n_test=200 n_train=800   -> factor 0.4500
+                         real    n_test=166 (x5)
+                                 n_train=[170, 336, 502, 668, 834] -> factor 0.6497
+
+    a 16.8% understatement of the SE. That SE **is** the selection gate
+    (``if gap <= se: nothing is selected``), so the gate was at its most
+    permissive on exactly the data where look-ahead makes a score least
+    trustworthy. GroupKFold and StratifiedGroupKFold folds are uneven too.
     """
     k = len(fold_scores)
-    if k < 2 or n_train <= 0:
+    sizes = [(a, b) for a, b in (fold_sizes or []) if a > 0 and b > 0]
+    if k < 2 or not sizes:
         return float("nan")
     var = float(np.var(fold_scores, ddof=1))
-    return float(math.sqrt(max(var, 0.0) * (1.0 / k + n_test / n_train)))
+    factor = float(np.mean([1.0 / k + b / a for a, b in sizes]))
+    return float(math.sqrt(max(var, 0.0) * factor))
 
 
 # ---------------------------------------------------------------------------
@@ -384,13 +462,18 @@ def _leakage_findings(
                 )
 
     if splitter["time_col"] is None:
-        has_datetime = any(
-            pd.api.types.is_datetime64_any_dtype(df[c]) for c in df.columns if c != target
-        )
-        if has_datetime:
+        # The screen keys on the canonical detector, not on
+        # `is_datetime64_any_dtype`. That dtype test is false for every string a
+        # CSV ever produced, which is why a file with a `month` column got a
+        # shuffled splitter AND zero leakage findings.
+        order = splitter.get("order")
+        if order:
             findings.append(
-                "a datetime column is present but no usable time ordering was detected, so a "
-                "shuffled splitter was used; if the rows are time-ordered this leaks the future into the past"
+                f"'{order['column']}' orders these rows in time (parses as a {order['kind']}, "
+                f"{order['unit']}, over {order['n_periods']} distinct periods) but the file is "
+                f"only {order['monotone_frac']:.0%} non-decreasing, so a shuffled splitter was "
+                "used: the model trains on later periods and tests on earlier ones. Sort the "
+                "file by that column before training."
             )
     return findings
 
@@ -475,6 +558,7 @@ class ModelEngine:
         cls,
         dataset_profile: dict[str, Any],
         constraints: dict[str, Any],
+        **kwargs: Any,
     ) -> list[ModelExperiment]:
         """Project the measured tournament onto the ModelExperiment schema.
 
@@ -483,11 +567,69 @@ class ModelEngine:
         ``run_tournament()['error']`` and in the log — it is never papered over
         with placeholder candidates.
         """
-        report = cls.run_tournament(dataset_profile, constraints)
+        report = cls.run_tournament(dataset_profile, constraints, **kwargs)
         if report.get("error"):
             logger.warning("Model tournament not run: %s", report["error"])
             return []
+        return cls._project_experiments(report)
 
+    @classmethod
+    def train_and_persist(
+        cls,
+        dataset_profile: dict[str, Any],
+        constraints: dict[str, Any],
+        *,
+        artifact_dir: Path,
+        run_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Train, persist the champion, and return rows ready for `store.save_models`.
+
+        The single entry point the agent loop and the API both use, so there is
+        one definition of "a trained model was saved" rather than two that drift.
+        """
+        report = cls.run_tournament(
+            dataset_profile, constraints,
+            artifact_dir=artifact_dir, model_id_prefix=run_id,
+        )
+        if report.get("error"):
+            return {"error": report["error"], "models": [], "report": report}
+
+        artifact = report.get("artifact") or {}
+        rows: list[dict[str, Any]] = []
+        for exp in cls._project_experiments(report):
+            row = exp.model_dump()
+            row["targetColumn"] = report.get("target")
+            row["seed"] = report.get("seed")
+            row["splitter"] = report.get("splitter")
+            row["sklearnVersion"] = report.get("sklearn_version")
+            if artifact and exp.status == "BEST_FEASIBLE":
+                # Only the selected model has a fitted artifact — the others were
+                # cross-validated and discarded, which is what they are for.
+                row["artifactPath"] = artifact.get("path")
+                row["featureOrder"] = artifact.get("featureOrder")
+                row["classEncoding"] = artifact.get("classEncoding")
+                row["scoreable"] = True
+            else:
+                row["scoreable"] = False
+            rows.append(row)
+        return {
+            "error": None,
+            "models": rows,
+            "artifact": artifact or None,
+            "artifactNote": report.get("artifact_note"),
+            "report": report,
+        }
+
+    @classmethod
+    def _project_experiments(cls, report: dict[str, Any]) -> list[ModelExperiment]:
+        # `models.id` is the PRIMARY KEY and save_models does INSERT OR REPLACE,
+        # so ids of "exp-01".."exp-04" meant every project's models overwrote
+        # every other project's. The run prefix narrows that but does NOT close
+        # it: `run_id` is a caller-supplied `model_train` argument, so two
+        # projects passing the same one still collide. The project component is
+        # added by `store.scoped_model_id` at the single write path, which is
+        # the only place that knows which project a row belongs to.
+        prefix = report.get("model_id_prefix") or f"mrun-{uuid.uuid4().hex[:8]}"
         experiments: list[ModelExperiment] = []
         for i, c in enumerate(report["candidates"]):
             if c["status"] == "error":
@@ -497,7 +639,7 @@ class ModelEngine:
                 continue
             experiments.append(
                 ModelExperiment(
-                    id=f"exp-{i + 1:02d}",
+                    id=f"{prefix}-exp-{i + 1:02d}",
                     name=c["name"],
                     algorithm=c["algorithm"],
                     featuresUsed=report["n_features"],
@@ -531,8 +673,17 @@ class ModelEngine:
         cls,
         dataset_profile: dict[str, Any],
         constraints: dict[str, Any],
+        *,
+        artifact_dir: Optional[Path] = None,
+        model_id_prefix: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Fit every candidate under real CV and return the full measured report."""
+        """Fit every candidate under real CV and return the full measured report.
+
+        With `artifact_dir`, the selected champion is refit on all rows and
+        written to disk with its preprocessing, feature order, class encoding
+        and seed — so the saved model can score a new file instead of being a
+        row of numbers about a model that no longer exists.
+        """
         max_ram_mb = float(constraints.get("maxRamMb", 1024) or 1024)
         time_budget = float(constraints.get("maxTimeMin", 10) or 10) * 60.0
         # auto-sklearn 2.0's rule: no single candidate may eat the whole budget.
@@ -541,6 +692,10 @@ class ModelEngine:
 
         report: dict[str, Any] = {
             "error": None,
+            "model_id_prefix": model_id_prefix or f"mrun-{uuid.uuid4().hex[:8]}",
+            "artifact": None,
+            "seed": _SEED,
+            "sklearn_version": sklearn.__version__,
             "caveats": [],
             "leakage_findings": [],
             "candidates": [],
@@ -560,7 +715,27 @@ class ModelEngine:
             return report
 
         y = df[target]
-        numeric, categorical, dropped = _split_columns(df, target)
+        order = _order_info(df, target)
+        if order is not None and order["monotone_frac"] >= 0.95:
+            # A row with no readable time value cannot be placed on the axis, and
+            # `argsort` put every one of them at the END: measured, 10 of 200
+            # rows with an unparseable date landed at positions 190-199, i.e.
+            # entirely inside the final TimeSeriesSplit test fold, and nothing
+            # said so. The detector already requires 95% coverage, so at most one
+            # row in twenty is lost here, and the loss is reported.
+            key = order_key(df[order["column"]])
+            unreadable = int(key.isna().sum())
+            if unreadable:
+                df = df[key.notna()].reset_index(drop=True)
+                y = df[target]
+                report["caveats"].append(
+                    f"dropped {unreadable:,} row(s) with no readable value in "
+                    f"'{order['column']}': they cannot be placed in a time-ordered fold, and "
+                    "sorting puts every one of them inside the final test window"
+                )
+        numeric, categorical, dropped = _split_columns(
+            df, target, order["column"] if order else None
+        )
         if not numeric and not categorical:
             report["error"] = (
                 "no usable feature columns after dropping constants, identifiers and datetimes: "
@@ -592,9 +767,13 @@ class ModelEngine:
 
         split = _choose_splitter(df, target, task, n_splits)
         if split["time_col"]:
-            # Time-ordered folds are only meaningful on time-ordered rows.
-            order = np.asarray(_to_datetime(df[split["time_col"]]).argsort())
-            df = df.iloc[order].reset_index(drop=True)
+            # Time-ordered folds are only meaningful on time-ordered rows, and
+            # the sort key comes from the same detector that chose the column --
+            # re-parsing here is how two spellings of the same values diverged.
+            key = order_key(df[split["time_col"]])
+            # Stable, so rows sharing a period (a monthly file has many) keep
+            # their file order instead of being permuted inside the period.
+            df = df.iloc[np.asarray(key.argsort(kind="mergesort"))].reset_index(drop=True)
             y = df[target]
 
         X = df[numeric + categorical]
@@ -615,6 +794,7 @@ class ModelEngine:
             "splitter_reason": split["reason"],
             "group_col": split["group_col"],
             "time_col": split["time_col"],
+            "order_column": split.get("order"),
             "n_splits": n_splits,
             "metric_name": metric_name,
             "metric_key": headline,
@@ -676,6 +856,46 @@ class ModelEngine:
 
             cls._select(report, headline)
             cls._permutation_gate(report, X, y, preprocessor, split, headline, scoring, spent, time_budget)
+            cls._robustness_gate(report, df, target, X, preprocessor, task,
+                                 max(0.0, time_budget - spent))
+
+            if artifact_dir is not None:
+                champion = None if report.get("persist_blocked") else _refit_champion(
+                    report, X, y, preprocessor)
+                # A run with the same run_id and the same artifact_dir used to
+                # leave the PREVIOUS run's champion on disk, so anyone holding
+                # that artifactPath kept scoring a model trained on entirely
+                # different data while this run's report said "no model was
+                # persisted".
+                stale = Path(artifact_dir) / f"{report['model_id_prefix']}-champion.joblib"
+                if champion is None and stale.exists():
+                    try:
+                        stale.unlink()
+                        report["caveats"].append(
+                            f"removed the previous champion at {stale.name}: this run selected "
+                            "nothing, and leaving it there would keep an artifact whose report "
+                            "no longer exists")
+                    except OSError as exc:  # pragma: no cover - locked file
+                        logger.warning("stale artifact not removed: %s", exc)
+                if champion is None:
+                    # Nothing beat the baseline by more than its corrected SE.
+                    # Persisting a model the harness just declined to select
+                    # would hand the user an artifact its own report says is
+                    # noise, so it says so instead.
+                    report["artifact_note"] = (
+                        "no model was persisted: "
+                        + str(report.get("persist_blocked")
+                              or report.get("selection_reason") or "no champion")
+                    )
+                else:
+                    try:
+                        report["artifact"] = save_model_artifact(
+                            champion, report, Path(artifact_dir),
+                            f"{report['model_id_prefix']}-champion",
+                        )
+                    except Exception as exc:  # disk full, permissions
+                        report["artifact_note"] = f"could not write the model artifact: {exc}"
+                        logger.warning("model artifact not written: %s", exc)
 
         report["caveats"].append(
             "no hyperparameters were searched, so these scores carry no selection-optimism bias; "
@@ -701,11 +921,16 @@ class ModelEngine:
             raise _Unsupported(f"dataset file no longer exists at {path}")
 
         df = _read_frame(path, row_cap)
-        total = int(dataset_profile.get("rowCount") or len(df))
-        if total > len(df):
+        total = int(dataset_profile.get("rowCount") or 0)
+        # `or len(df)` made the caveat conditional on the CALLER: with no
+        # rowCount key, total == len(df) and a 250k-row file capped at 100k
+        # reported no caveat at all. Hitting the cap is evidence in itself.
+        if total > len(df) or len(df) >= row_cap:
             report["caveats"].append(
-                f"trained on the first {len(df):,} of {total:,} rows (row cap {row_cap:,}); "
-                "this is a head sample, not a random sample, so an ordered file biases it"
+                f"trained on the first {len(df):,} of "
+                f"{format(total, ',') if total > len(df) else 'at least ' + format(len(df), ',')}"
+                f" rows (row cap {row_cap:,}); this is a head sample, not a random sample, so an "
+                "ordered file biases it"
             )
 
         target = dataset_profile.get("targetCandidate")
@@ -858,10 +1083,11 @@ class ModelEngine:
             base.update(status="error", reason=f"every fold returned a non-finite {headline}")
             return base
 
-        n_test = n_rows // n_splits
+        sizes = _fold_sizes(split, X, y)
         base["fold_scores"] = [round(float(v), 6) for v in folds]
         base["mean"] = float(np.nanmean(folds))
-        base["corrected_se"] = _corrected_se(folds[np.isfinite(folds)], n_test, n_rows - n_test)
+        base["corrected_se"] = _corrected_se(folds[np.isfinite(folds)], sizes)
+        base["fold_sizes"] = [{"train": a, "test": b} for a, b in sizes]
         base["secondary"] = {
             key: round(float(np.nanmean(cv[f"test_{key}"])), 6)
             for key in scoring if key != headline and f"test_{key}" in cv
@@ -937,6 +1163,112 @@ class ModelEngine:
 
     # ------------------------------------------------------------------
     @staticmethod
+    def _robustness_gate(
+        report: dict[str, Any],
+        df: pd.DataFrame,
+        target: str,
+        X: pd.DataFrame,
+        preprocessor: ColumnTransformer,
+        task: str,
+        remaining: float,
+    ) -> None:
+        """Score the champion against PERSISTENCE, and refuse to persist what fails.
+
+        The only baselines in the tournament are ``DummyRegressor(strategy="mean")``
+        and ``DummyClassifier(strategy="prior")``, so "beat the baseline" means
+        "learned the level". Measured, 3000 rows, target = a random walk, the
+        only informative feature the row index::
+
+            splitter KFold, time_col None, leakage findings []
+            selected  Random Forest (200 trees), reason "scored 0.9953 vs the
+                      baseline's -0.0053 (gap 1.0006 > corrected SE 0.0005)"
+            artifact written True, artifact_note None
+            permutation_test  skipped: 30 permutations would cost about 217s
+
+            honest out-of-time R2 vs the TRAIN MEAN  = +0.6217
+            honest out-of-time R2 vs NAIVE-LAST      = -306.6
+
+        and on a pure trend a CONSTANT scores R2 = 0.9416 against the harness's
+        own baseline. So the gate certified nothing, and the one check that
+        would have caught it -- the permutation test -- was skipped for budget
+        and downgraded to a caveat.
+
+        ``walkforward.walk_forward`` already implements persistence, momentum,
+        constant and previous-champion baselines on identical expanding-origin
+        folds with an embargo, and it had ZERO callers. This is the caller.
+        ``horizon=0`` is the faithful evaluation of what was trained (features at
+        t predicting y at t), which makes persistence ``y[t-1]`` -- the naive-last
+        baseline the random walk beats nobody at.
+
+        NOT_ROBUST blocks persistence. UNDERPOWERED and ASSUMPTION_VIOLATED do
+        not: "not robust" is itself a finding and has to be earned like any
+        other, and refusing on a test that could not run would be the same
+        overclaim in the other direction.
+        """
+        winner = next((c for c in report["candidates"] if c["status"] == "selected"), None)
+        if winner is None:
+            report["walk_forward"] = {"ran": False, "reason": "no candidate was selected"}
+            return
+        if task != "regression":
+            report["walk_forward"] = {"ran": False, "reason": (
+                "persistence and momentum are defined for a numeric forecast target; this is a "
+                f"{task} task, so the out-of-sample baselines that would test it do not apply")}
+            return
+        cost = float(winner["measured_seconds"])
+        if cost > max(10.0, remaining * 0.5):
+            report["walk_forward"] = {"ran": False, "reason": (
+                f"skipped: a walk-forward is about {cost:.0f}s more of fitting, over the "
+                f"{max(10.0, remaining * 0.5):.0f}s allowed")}
+            report["caveats"].append(
+                "out-of-sample robustness was NOT tested for budget; the reported score is a "
+                "cross-validated interpolation, not a forecast — see walk_forward.reason")
+            return
+
+        from app.engines import walkforward
+
+        cand = next((c for c in _candidates(task) if c["name"] == winner["name"]), None)
+        if cand is None:  # pragma: no cover - the ladder is fixed
+            report["walk_forward"] = {"ran": False, "reason": "the champion is not in the ladder"}
+            return
+        pipe = Pipeline([("prep", preprocessor), ("model", cand["make"]())])
+        # The order column is NOT a feature but it IS needed to order the folds,
+        # so it travels with the frame.
+        needed = [*X.columns, target] + ([report["time_col"]] if report.get("time_col") else [])
+        frame = df[[c for i, c in enumerate(needed) if c not in needed[:i]]]
+        try:
+            wf = walkforward.walk_forward(
+                frame, target=target, order_col=report.get("time_col"),
+                horizon=0, features=list(X.columns), estimator=pipe,
+            )
+        except Exception as exc:  # pragma: no cover - estimator dependent
+            report["walk_forward"] = {"ran": False, "reason": f"failed: {type(exc).__name__}: {exc}"}
+            return
+
+        report["walk_forward"] = {
+            "ran": True,
+            "verdict": wf.get("verdict"),
+            "best_baseline": wf.get("best_baseline"),
+            "out_of_sample": wf.get("out_of_sample"),
+            "last_window": wf.get("last_window"),
+            "differential": wf.get("differential"),
+            "assumptions": wf.get("assumptions"),
+            "sentence": wf.get("sentence"),
+            "reason": wf.get("reason", ""),
+            "order_axis": report.get("time_col") or "file row order (no time column was detected)",
+        }
+        if wf.get("verdict") == "NOT_ROBUST":
+            report["persist_blocked"] = (
+                f"the champion does not beat the {wf.get('best_baseline')} baseline out of "
+                f"sample. {wf.get('sentence')}"
+            )
+            report["caveats"].append("possible zero skill: " + str(wf.get("sentence")))
+        elif wf.get("verdict") in ("UNDERPOWERED", "ASSUMPTION_VIOLATED"):
+            report["caveats"].append(
+                f"out-of-sample robustness is {wf.get('verdict')}, so this model is neither shown "
+                f"to generalise nor shown not to: {wf.get('sentence') or wf.get('reason')}")
+
+    # ------------------------------------------------------------------
+    @staticmethod
     def _permutation_gate(
         report: dict[str, Any],
         X: pd.DataFrame,
@@ -991,3 +1323,292 @@ class ModelEngine:
                 f"permutation test p={p_value:.3f}: the score is not distinguishable from what this "
                 "model achieves on shuffled labels"
             )
+
+
+# ===========================================================================
+# PERSISTENCE — a saved model must be able to score a new file
+# ===========================================================================
+# Before this, a "saved model" was thirteen scalars. ModelEngine really trained,
+# and the fitted Pipeline objects were local variables inside cross_validate
+# that got garbage collected: no estimator, no preprocessing, no feature order,
+# no class encoding. Nothing that could be handed a new row.
+#
+# The ColumnTransformer lives INSIDE the sklearn Pipeline, so dumping the whole
+# Pipeline carries imputation, scaling and one-hot encoding with it — the saved
+# artifact and the thing that was cross-validated are the same object.
+
+#: Bumped when the recorded shape changes, so a stale artifact is refused rather
+#: than silently loaded into code that expects different keys.
+MODEL_ARTIFACT_VERSION = 1
+
+
+class ModelArtifactError(RuntimeError):
+    """A saved model could not be loaded or applied to the given data."""
+
+
+def _api_version(version: str) -> tuple[str, str]:
+    """``major.minor`` of a version string; sklearn's own compatibility boundary."""
+    parts = str(version).split(".")
+    return (parts[0] if parts else "", parts[1] if len(parts) > 1 else "")
+
+
+def _refit_champion(
+    report: dict[str, Any],
+    X: pd.DataFrame,
+    y: pd.Series,
+    preprocessor: ColumnTransformer,
+) -> Optional[Pipeline]:
+    """Refit the selected candidate on ALL rows.
+
+    Cross-validation measures; it does not leave a model behind. The champion is
+    refit on the full frame here because that is the model you would deploy —
+    and the score reported next to it stays the CV score, which is the honest
+    out-of-sample estimate, never a re-scoring of this fit on its own data.
+    """
+    name = report.get("selected")
+    if not name:
+        return None
+    cand = next((c for c in _candidates(report["task"]) if c["name"] == name), None)
+    if cand is None:
+        return None
+    pipe = Pipeline([("prep", preprocessor), ("model", cand["make"]())])
+    pipe.fit(X, y)
+    return pipe
+
+
+def save_model_artifact(
+    pipe: Pipeline,
+    report: dict[str, Any],
+    directory: Path,
+    model_id: str,
+) -> dict[str, Any]:
+    """Write the fitted pipeline plus everything needed to reuse it."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{model_id}.joblib"
+    bundle = {
+        "artifactVersion": MODEL_ARTIFACT_VERSION,
+        "pipeline": pipe,
+        "target": report.get("target"),
+        # Column ORDER, not just names: a ColumnTransformer selects by name, but
+        # a frame with the columns in a different order and duplicate dtypes is
+        # exactly the kind of difference that produces a wrong answer quietly.
+        "featureOrder": list(report.get("numeric_features", []))
+        + list(report.get("categorical_features", [])),
+        "numericFeatures": list(report.get("numeric_features", [])),
+        "categoricalFeatures": list(report.get("categorical_features", [])),
+        "task": report.get("task"),
+        "classEncoding": report.get("class_encoding"),
+        "seed": _SEED,
+        "metricName": report.get("metric_name"),
+        "metricKey": report.get("metric_key"),
+        "splitter": report.get("splitter"),
+        "sklearnVersion": sklearn.__version__,
+        "trainedRows": report.get("n_rows"),
+    }
+    joblib.dump(bundle, path)
+    return {"path": str(path), **{k: v for k, v in bundle.items() if k != "pipeline"}}
+
+
+def load_model_artifact(path: str | Path) -> dict[str, Any]:
+    p = Path(path)
+    if not p.exists():
+        raise ModelArtifactError(
+            f"model artifact is missing at {p}. The model row survives, but the fitted "
+            "estimator does not — retrain to score new data."
+        )
+    bundle = joblib.load(p)
+    version = bundle.get("artifactVersion")
+    if version != MODEL_ARTIFACT_VERSION:
+        raise ModelArtifactError(
+            f"artifact at {p} was written by version {version}, this build reads "
+            f"{MODEL_ARTIFACT_VERSION}. Retrain rather than guess at the difference."
+        )
+    # `sklearnVersion` was written into every bundle and READ BY NOTHING. A
+    # bundle rewritten to claim 0.19.1 scored 900 rows with no error and no
+    # warning. sklearn does not promise that a pickled estimator unpickles
+    # correctly across versions -- it warns and keeps going, and "keeps going"
+    # here means predictions from an object whose internals may have been
+    # reinterpreted. The pin is on major.minor, which is sklearn's own
+    # compatibility boundary; a patch bump is fine.
+    written = str(bundle.get("sklearnVersion") or "")
+    if _api_version(written) != _api_version(sklearn.__version__):
+        raise ModelArtifactError(
+            f"artifact at {p} was fitted with scikit-learn {written or 'an unrecorded version'} "
+            f"and this build runs {sklearn.__version__}. scikit-learn does not guarantee that a "
+            "pickled estimator unpickles correctly across versions, so its predictions here "
+            "would be unverifiable. Retrain on this build."
+        )
+    return bundle
+
+
+def score_with_artifact(artifact_path: str | Path, dataset_path: str | Path) -> dict[str, Any]:
+    """Apply a saved model to a new file. The point of saving one at all."""
+    bundle = load_model_artifact(artifact_path)
+    source = Path(dataset_path)
+    if not source.exists():
+        raise ModelArtifactError(f"no file to score at {source}")
+    df = _read_frame(source, _DEFAULT_ROW_CAP)
+
+    order = list(bundle["featureOrder"])
+    missing = [c for c in order if c not in df.columns]
+    if missing:
+        # Silently filling these with NaN would produce predictions from a model
+        # that never saw those features. Refuse.
+        raise ModelArtifactError(
+            f"this file is missing {len(missing)} feature(s) the model was trained on: "
+            f"{missing[:20]}. Scoring it would be a prediction from data the model "
+            "was not given."
+        )
+    X = df[order]
+    coverage, refusals = _score_coverage(bundle, X)
+    if refusals:
+        raise ModelArtifactError(
+            "this file cannot be scored by this model: "
+            + " ".join(refusals)
+            + " Imputing the training median or mode for these and returning predictions "
+            "anyway is a prediction from data the model was not given -- the same refusal the "
+            "missing-column check makes, for the same reason."
+        )
+
+    pipe = bundle["pipeline"]
+    try:
+        preds = pipe.predict(X)
+    except Exception as exc:
+        # Everything except the missing-column case used to escape as a raw
+        # ValueError, which `capabilities.invoke` classifies as InvalidArguments
+        # with the remediation "correct the arguments" -- so an agent retried the
+        # identical call forever on what is a FILE problem.
+        raise ModelArtifactError(
+            f"this model could not be applied to {source.name}: {type(exc).__name__}: {exc}. "
+            "The arguments are fine; the file is not what the model was trained on."
+        ) from exc
+
+    out: dict[str, Any] = {
+        "rowsScored": int(len(X)),
+        "coverage": coverage,
+        "target": bundle.get("target"),
+        "task": bundle.get("task"),
+        "featureOrder": order,
+        "extraColumnsIgnored": [c for c in df.columns if c not in order][:20],
+        "predictions": [_py(v) for v in preds[:50]],
+        "predictionsTruncated": len(preds) > 50,
+    }
+    encoding = bundle.get("classEncoding")
+    if encoding:
+        inverse = {v: k for k, v in encoding.items()}
+        out["labels"] = [inverse.get(int(v), _py(v)) for v in preds[:50]]
+        out["classEncoding"] = encoding
+    if hasattr(pipe, "predict_proba"):
+        try:
+            proba = pipe.predict_proba(X)
+            out["probabilities"] = [[round(float(p), 6) for p in row] for row in proba[:50]]
+        except Exception:  # some estimators expose it but cannot compute it here
+            pass
+    out["allPredictions"] = [_py(v) for v in preds]
+    if coverage.get("warnings"):
+        out["warnings"] = coverage["warnings"]
+    if len(X) >= _DEFAULT_ROW_CAP:
+        out["warnings"] = list(out.get("warnings") or []) + [
+            f"only the first {_DEFAULT_ROW_CAP:,} rows of {source.name} were read and scored; "
+            "the rest of the file has no predictions here"
+        ]
+    return out
+
+
+#: A trained feature this empty (or this unrecognisable) in the file being
+#: scored carries no information at all, so a prediction from it is a prediction
+#: from the training median.
+_UNUSABLE_SHARE = 1.0
+
+#: Below this the column still carries information but the predictions lean on
+#: imputed values often enough that the caller has to be told.
+_NOTABLE_SHARE = 0.2
+
+
+def _score_coverage(bundle: dict[str, Any], X: pd.DataFrame) -> tuple[dict[str, Any], list[str]]:
+    """How much real data each trained feature actually carries in this file.
+
+    THE REFUSAL WAS NAME-ONLY. The docstring's own justification -- "silently
+    filling these with NaN would produce predictions from a model that never saw
+    those features; refuse" -- applies word for word to a column that is present
+    and ENTIRELY NULL, and to a categorical column whose every value is a level
+    the model never saw. `OneHotEncoder(handle_unknown="ignore")` emits an
+    all-zero row for an unseen level, which is exactly the encoding of the
+    dropped reference level: the same "a NaN silently became level `a`" failure
+    `multivariate._design_columns` has a nine-line comment about.
+
+    Measured, 900 rows, four trained features::
+
+        file                      accuracy   mean predicted code   warning fields
+        intact                      0.7511                0.2800   none
+        amount all-null             0.6656                0.1811   none
+        ALL FOUR all-null           0.6356                0.0000   none
+        plan -> an unseen level     0.7211                0.2744   none
+        tenure -> bool dtype        0.6100                0.6211   none
+
+    A file carrying no data at all in any trained column was scored for 900
+    rows, collapsed to a single predicted class, and the returned dict had no
+    null rate, no coverage and no warning key.
+    """
+    numeric = list(bundle.get("numericFeatures") or [])
+    categorical = list(bundle.get("categoricalFeatures") or [])
+    seen = _encoder_categories(bundle, categorical)
+
+    columns: dict[str, Any] = {}
+    refusals: list[str] = []
+    warnings: list[str] = []
+    n = max(len(X), 1)
+    for col in X.columns:
+        s = X[col]
+        entry: dict[str, Any] = {"nullShare": round(float(s.isna().mean()), 6)}
+        usable = ~s.isna()
+        if col in numeric:
+            coerced = pd.to_numeric(s, errors="coerce")
+            entry["nonNumericShare"] = round(float((s.notna() & coerced.isna()).mean()), 6)
+            usable = coerced.notna()
+            if pd.api.types.is_bool_dtype(s):
+                warnings.append(
+                    f"'{col}' was trained as a number and arrives as a boolean; True/False are "
+                    "being scored as 1/0, which is a different scale from the training values"
+                )
+        elif col in seen:
+            known = s.astype(str).isin(seen[col])
+            entry["unseenLevelShare"] = round(float((s.notna() & ~known).mean()), 6)
+            entry["unseenLevels"] = sorted({str(v) for v in pd.unique(s[s.notna() & ~known])})[:10]
+            usable = s.notna() & known
+        share = 1.0 - float(usable.mean())
+        entry["unusableShare"] = round(share, 6)
+        columns[str(col)] = entry
+        if share >= _UNUSABLE_SHARE:
+            why = ("is entirely empty" if float(s.isna().mean()) >= 1.0
+                   else "carries no value the model was trained on"
+                   if col in seen else "has no readable number in any row")
+            refusals.append(f"the trained feature '{col}' {why} ({n} rows).")
+        elif share > _NOTABLE_SHARE:
+            warnings.append(
+                f"'{col}' is unusable in {share:.1%} of rows (null, non-numeric, or an unseen "
+                "level); those rows are predicted from the training median or mode, not from data"
+            )
+    return {"rows": int(len(X)), "columns": columns, "warnings": warnings}, refusals
+
+
+def _encoder_categories(bundle: dict[str, Any], categorical: list[str]) -> dict[str, set]:
+    """The levels the fitted OneHotEncoder actually saw, per categorical column."""
+    if not categorical:
+        return {}
+    try:
+        prep = bundle["pipeline"].named_steps["prep"]
+        encoder = prep.named_transformers_["cat"].named_steps["onehot"]
+        cats = encoder.categories_
+    except Exception:  # pragma: no cover - a differently shaped pipeline
+        return {}
+    if len(cats) != len(categorical):
+        return {}
+    return {col: {str(v) for v in levels} for col, levels in zip(categorical, cats)}
+
+
+def _py(value: Any) -> Any:
+    try:
+        return value.item()
+    except AttributeError:
+        return value

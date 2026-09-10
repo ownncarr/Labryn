@@ -1,5 +1,4 @@
 import datetime
-import json
 import logging
 import re
 import uuid
@@ -10,7 +9,8 @@ import pandas as pd
 
 from app.config import settings
 from app.engines.data_engine import DataEngine
-from app.engines.llm_factory import describe_active_model, get_llm
+from app.engines.llm import Budget, LabrynnLLM, PromptPlan
+from app.engines.llm_factory import describe_active_model
 from app.schemas.dataset import (
     DatasetLineageReport,
     DatasetProfile,
@@ -24,6 +24,27 @@ logger = logging.getLogger("labrynn.data_foundry")
 
 # File types the foundry can actually ingest today.
 _INGESTIBLE_SUFFIXES = {".csv", ".tsv", ".parquet", ".json", ".jsonl"}
+
+# The seven keys analyze_requirements consumes. Every field is required and none
+# is nullable: an absent key would arrive as null, be stripped by the LLM layer,
+# and silently become "Unspecified" — a fabricated spec wearing a model's badge.
+_REQUIREMENTS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "target_domain": {"type": "string"},
+        "entity_type": {"type": "string"},
+        "temporal_window": {"type": "string"},
+        "granularity": {"type": "string"},
+        "required_features": {"type": "array", "items": {"type": "string"}},
+        "derived_metrics": {"type": "array", "items": {"type": "string"}},
+        "validation_criteria": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "target_domain", "entity_type", "temporal_window", "granularity",
+        "required_features", "derived_metrics", "validation_criteria",
+    ],
+}
 
 
 class DatasetSourcingError(RuntimeError):
@@ -59,35 +80,48 @@ class DatasetSynthesisEngine:
         model-derived; otherwise a transparent heuristic is used and labelled as
         such, so nobody mistakes keyword matching for domain understanding.
         """
-        active = describe_active_model()
-        if not active.get("is_mock", True):
-            try:
-                return cls._llm_requirements(objective)
-            except Exception as e:  # pragma: no cover - provider/runtime dependent
-                logger.warning("LLM requirement analysis failed (%s); using heuristic.", e)
-
-        return cls._heuristic_requirements(objective)
+        # No is-a-model-configured gate here: LabrynnLLM.complete() resolves the
+        # provider itself and returns ok=False when there is none, so the check
+        # and the call can no longer disagree (describe_active_model() reports
+        # the LAST resolution, which may be stale).
+        return cls._llm_requirements(objective) or cls._heuristic_requirements(objective)
 
     @classmethod
-    def _llm_requirements(cls, objective: str) -> DatasetRequirements:
-        """Ask the configured model for a dataset spec, parsed strictly."""
-        llm = get_llm(temperature=0.0)
-        prompt = (
-            "You are a data engineer. Given a research objective, produce a dataset "
-            "specification as STRICT JSON with exactly these keys:\n"
-            '{"target_domain": str, "entity_type": str, "temporal_window": str, '
-            '"granularity": str, "required_features": [str], "derived_metrics": [str], '
-            '"validation_criteria": [str]}\n\n'
-            "Only describe what the objective actually implies. Do not invent a domain "
-            "the objective does not mention. Output JSON only, no prose.\n\n"
-            f"OBJECTIVE: {objective}"
-        )
-        raw = str(llm.invoke(prompt).content)
-        match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if not match:
-            raise ValueError("model did not return JSON")
-        data = json.loads(match.group(0))
+    def _llm_requirements(cls, objective: str) -> Optional[DatasetRequirements]:
+        """Ask the configured model for a dataset spec via the LLM choke point.
 
+        Returns None — never a partial or invented spec — whenever the layer
+        could not produce a schema-valid answer, so the caller falls through to
+        the honest heuristic.
+        """
+        from app.engines.llm import turn_scope
+
+        with turn_scope("data_foundry/requirements") as scope:
+            result = LabrynnLLM(scope=scope, temperature=0.0).complete(
+                PromptPlan(
+                    # Stable prefix: fixed instructions only. The objective is the
+                    # single volatile block, so the cacheable prefix is
+                    # byte-identical across objectives.
+                    stable=[
+                        "You are a data engineer. Given a research objective, produce a "
+                        "dataset specification.",
+                        "Only describe what the objective actually implies. Do not invent "
+                        "a domain the objective does not mention. If the objective does "
+                        "not state something, say so in that field rather than guessing.",
+                    ],
+                    volatile=[f"OBJECTIVE: {objective}"],
+                ),
+                schema=_REQUIREMENTS_SCHEMA,
+                # One analysis call; the layer's own repair attempt is the only reask.
+                budget=Budget(max_total_tokens=20_000, max_calls=3, scope=scope),
+            )
+        if not result.ok or not isinstance(result.data, dict):
+            logger.info(
+                "LLM requirement analysis unavailable (%s); using heuristic.", result.reason
+            )
+            return None
+
+        data = result.data
         return DatasetRequirements(
             target_domain=str(data.get("target_domain") or "Unspecified"),
             entity_type=str(data.get("entity_type") or "Unspecified"),
@@ -96,7 +130,10 @@ class DatasetSynthesisEngine:
             required_features=[str(x) for x in (data.get("required_features") or [])],
             derived_metrics=[str(x) for x in (data.get("derived_metrics") or [])],
             validation_criteria=[str(x) for x in (data.get("validation_criteria") or [])],
-            derivation_method=f"llm:{active.get('provider')}/{active.get('model')}",
+            # Provenance comes from what actually answered, not from what was
+            # configured. This marker is what stops a keyword guess being read as
+            # model-derived understanding.
+            derivation_method=f"llm:{result.provider}/{result.model}",
         )
 
     @classmethod

@@ -77,7 +77,10 @@ def build_grpc_server() -> grpc.aio.Server:
 async def start_grpc_server(host: Optional[str] = None, port: Optional[int] = None) -> grpc.aio.Server:
     """Binds and starts the async Labrynn gRPC server."""
     global _grpc_server
-    host = host or getattr(settings, "GRPC_HOST", "0.0.0.0")
+    # Loopback if the setting is ever missing. This bus exposes
+    # SandboxService.ExecuteCode — arbitrary Python, unauthenticated — so the
+    # fallback has to be the safe one, not the convenient one.
+    host = host or getattr(settings, "GRPC_HOST", "127.0.0.1")
     port = port or getattr(settings, "GRPC_PORT", 50051)
 
     _grpc_server = build_grpc_server()

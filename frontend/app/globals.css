@@ -1,52 +1,159 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   Labrynn design tokens
+   Labrynn design system
 
-   Two principles carry most of the "finished" feel:
+   Four rules carry the whole thing:
 
-   1. Borders are translucent white, not fixed hex. A hard #252834 line reads
-      as a seam wherever the surface underneath differs; rgba blends into
-      whatever it sits on, so panels feel layered instead of stitched.
-   2. Elevation is expressed as a lighter surface + a soft shadow together.
-      Either alone looks flat.
+   1. MATERIAL. A surface has a defined relationship to what is behind it.
+      Opaque panes for content that owns its space; genuinely translucent
+      materials ONLY for chrome that floats above content (top bar, popover,
+      dialog). Blur on a static panel is noise, not hierarchy.
+   2. HAIRLINES ARE TRANSLUCENT. A fixed hex line reads as a seam wherever the
+      surface underneath differs; rgba blends into whatever it sits on.
+   3. TYPE IS A SCALE, NOT A PILE OF PIXEL VALUES. Size, leading and tracking
+      move together, and tracking tightens as size grows.
+   4. MOTION IS SPRING, NOT EASE. Every transition uses a sampled spring
+      (damping ratio + response, Apple's two parameters) expressed as CSS
+      linear(). No library, no keyframe scripting.
    ========================================================================== */
 :root {
-  /* Ground → elevated. Each step is small on purpose; big jumps look cheap. */
-  --bg-base: #0a0b0e;
-  --bg-sunken: #08090b;
-  --surface-1: #101116;
-  --surface-2: #15171d;
-  --surface-3: #1b1e26;
-  --surface-4: #22262f;
+  /* ======================================================================
+     PALETTE — strictly monochrome. White, black, and the greys between.
 
-  /* Translucent hairlines. */
-  --line-faint: rgba(255, 255, 255, 0.045);
-  --line: rgba(255, 255, 255, 0.075);
-  --line-strong: rgba(255, 255, 255, 0.12);
+     The ramp is neutral (R=G=B ±2). A tinted grey reads as "a colour someone
+     chose"; a neutral grey reads as material. Steps are ~6/255 apart in the
+     dark end, which is the smallest gap that still separates two surfaces at
+     a glance without a border between them.
 
-  /* Type: four steps, clear contrast between them. */
-  --text-primary: #ececf1;
-  --text-secondary: #a6a9b6;
-  --text-muted: #6b6f7d;
-  --text-faint: #4c505c;
+     ELEVATION LADDER — each step means one thing, everywhere:
+       L0 --bg-sunken   the ground. Panes float ON it; wells are cut INTO it.
+       L1 --bg-base     the page itself.
+       L2 --surface-1   a pane's body — the resting surface for content.
+       L3 --surface-2   chrome inside a pane (header strips), hover of L2.
+       L4 --surface-3   a raised control at rest; an inline code token.
+       L5 --surface-4   the nearest surface: a raised control under the
+                        pointer, the lit top edge of the user's own bubble.
+     ====================================================================== */
+  --bg-sunken: #060607;
+  --bg-base: #0c0c0d;
+  --surface-1: #131315;
+  --surface-2: #19191c;
+  --surface-3: #212124;
+  --surface-4: #2a2a2e;
 
-  --accent: #a3a7f7;
-  --accent-dim: rgba(163, 167, 247, 0.12);
-  --positive: #6ee7a8;
-  --caution: #f0c674;
+  /* ---- Translucent hairlines. A little stronger than before: with no accent
+     left to mark regions, the edge itself has to do that work. ---- */
+  --line-faint: rgba(255, 255, 255, 0.055);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.15);
 
-  /* Soft, wide, low-opacity — a tight dark shadow reads as a border. */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 2px 4px rgba(0, 0, 0, 0.28), 0 8px 20px -8px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.32), 0 24px 48px -20px rgba(0, 0, 0, 0.6);
+  /* ---- The lit lip. One token, so every surface catches light identically
+     instead of each component inventing its own highlight. ---- */
+  --edge: rgba(255, 255, 255, 0.055);
+  --edge-strong: rgba(255, 255, 255, 0.085);
 
-  --radius-sm: 7px;
+  /* ---- Text: four steps. Contrast measured against --surface-1, the surface
+     text actually sits on: 17.0 / 10.8 / 6.7 / 4.6 : 1. Every step clears
+     WCAG AA for body copy — "quiet" is a lower rung on the ladder, never a
+     step off it. ---- */
+  --text-primary: #f4f4f5;
+  --text-secondary: #c4c5c9;
+  --text-muted: #9b9da2;
+  --text-faint: #7e8085;
+
+  /* The accent is now light, not violet. On a dark ground, luminance IS the
+     accent: a near-white dot on grey reads "live" exactly the way a coloured
+     one did, and costs the scheme nothing. */
+  --accent: #ededee;
+  --accent-dim: rgba(255, 255, 255, 0.09);
+
+  /* ---- The three places colour survives, because greyscale cannot say them.
+     All heavily desaturated (S ≈ 30–40%) so they read as a tinted grey that
+     happens to mean something, not as a second palette shouting over the
+     first. Used on state only, never on decoration. ---- */
+  --caution: #d3bd91;                          /* withheld / unverified */
+  --caution-dim: rgba(211, 189, 145, 0.09);
+  --caution-line: rgba(211, 189, 145, 0.26);
+  --danger: #cf9a9a;                            /* destructive / failed */
+  --danger-dim: rgba(207, 154, 154, 0.12);
+  --positive: #a9bdb0;                          /* settled, complete */
+  --ok: #a9bdb0;
+
+  /* ======================================================================
+     TYPE SCALE
+
+     Eight steps. Each step is a triple — size, leading, tracking — because
+     they are not independent: leading loosens as text gets smaller and denser,
+     tracking goes POSITIVE at caption sizes (letters read too tight when
+     small) and NEGATIVE at display sizes (they read too loose when large).
+     A single global letter-spacing is wrong at one end or the other.
+     ====================================================================== */
+  --text-2xs: 10px;    --lh-2xs: 1.4;      --tr-2xs: 0.022em;
+  --text-xs: 11px;     --lh-xs: 1.45;      --tr-xs: 0.014em;
+  --text-sm: 12px;     --lh-sm: 1.5;       --tr-sm: 0.005em;
+  --text-md: 13px;     --lh-md: 1.55;      --tr-md: -0.003em;
+  --text-base: 14px;   --lh-base: 1.55;    --tr-base: -0.008em;
+  --text-lg: 17px;     --lh-lg: 1.38;      --tr-lg: -0.015em;
+  --text-xl: 21px;     --lh-xl: 1.24;      --tr-xl: -0.021em;
+  --text-display: clamp(29px, 4.4vw, 40px);
+  --lh-display: 1.05;  --tr-display: -0.03em;
+
+  /* ======================================================================
+     MOTION
+
+     Springs sampled from x(t) for a given damping ratio ζ and response r,
+     emitted as linear(). ζ = 1.0 is critically damped — the default for
+     anything that did not carry momentum. ζ = 0.8 overshoots slightly, and
+     is reserved for things that arrive under their own force (a popover
+     springing from its trigger, a step landing in the timeline).
+
+     Duration is the spring's SETTLE time, not an arbitrary number.
+     ====================================================================== */
+  /* ζ 1.0 — no overshoot. Self-similar under time scaling, so one shape
+     serves every response; --dur-* picks the response. */
+  --spring: linear(0.000 0%,0.037 3%,0.123 6%,0.229 9%,0.339 13%,0.444 16%,0.539 19%,0.622 22%,0.693 25%,0.753 28%,0.802 31%,0.843 34%,0.876 38%,0.902 41%,0.923 44%,0.940 47%,0.953 50%,0.963 53%,0.972 56%,0.978 59%,0.983 63%,0.987 66%,0.990 69%,0.992 72%,0.994 75%,0.995 78%,0.996 81%,0.997 84%,0.998 88%,0.998 91%,0.999 94%,0.999 97%,1.000 100%);
+
+  /* ζ 0.85 — a hint of overshoot; menus and sheets arriving. */
+  --spring-gentle: linear(0.000 0%,0.035 3%,0.119 6%,0.227 9%,0.344 13%,0.458 16%,0.563 19%,0.655 22%,0.735 25%,0.801 28%,0.854 31%,0.896 34%,0.929 38%,0.953 41%,0.971 44%,0.984 47%,0.993 50%,0.999 53%,1.003 56%,1.005 59%,1.006 63%,1.006 66%,1.006 69%,1.005 72%,1.005 75%,1.004 78%,1.003 81%,1.003 84%,1.002 88%,1.002 91%,1.001 94%,1.001 97%,1.000 100%);
+
+  /* ζ 0.8 — visible bounce. Only for momentum-flavoured arrivals. */
+  --spring-bounce: linear(0.000 0%,0.032 3%,0.112 6%,0.217 9%,0.332 13%,0.447 16%,0.554 19%,0.651 22%,0.734 25%,0.804 28%,0.860 31%,0.906 34%,0.940 38%,0.966 41%,0.985 44%,0.998 47%,1.007 50%,1.012 53%,1.014 56%,1.015 59%,1.015 63%,1.014 66%,1.012 69%,1.010 72%,1.009 75%,1.007 78%,1.005 81%,1.004 84%,1.003 88%,1.002 91%,1.001 94%,1.001 97%,1.000 100%);
+
+  --dur-press: 110ms;   /* pointer-down feedback — must be imperceptible */
+  --dur-fast: 200ms;    /* hover, colour, small state */
+  --dur: 320ms;         /* the default: a control changing state */
+  --dur-slow: 460ms;    /* something arriving on screen */
+
+  /* Kept: existing consumers reference --ease. Now spring-shaped. */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ---- Elevation. Each step is a CONTACT shadow (tight, 1–4px, says the
+     object touches the surface) plus a CAST shadow (wide, negative spread,
+     says how far above it floats). A single mid-size shadow reads as a grey
+     border; these two together read as height. ---- */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.34), 0 8px 20px -10px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 2px 4px rgba(0, 0, 0, 0.38), 0 24px 48px -20px rgba(0, 0, 0, 0.66);
+  /* Chrome floating over content casts further and softer than a pane. */
+  --shadow-float: 0 1px 1px rgba(0, 0, 0, 0.34), 0 8px 16px -6px rgba(0, 0, 0, 0.52),
+    0 32px 64px -24px rgba(0, 0, 0, 0.78);
+
+  /* ---- Material: the only place backdrop-filter is legitimate. Saturation is
+     pulled back to 118% — a monochrome scheme has nothing to saturate, and
+     pushing it only tints whatever colour bleeds through. ---- */
+  --material-tint: rgba(24, 24, 27, 0.74);
+  --material-tint-thick: rgba(19, 19, 21, 0.88);
+  --material-blur: saturate(118%) blur(24px);
+  --material-edge: rgba(255, 255, 255, 0.085);
+
+  /* ---- Radii. A geometric family: each step is the one below + 4px, so a
+     control nested in a container always has a visibly tighter corner and
+     the two never look like they were drawn by different hands. ---- */
+  --radius-sm: 6px;
   --radius: 10px;
   --radius-lg: 14px;
   --radius-xl: 18px;
-
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -58,17 +165,71 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* Deliberately NOT setting a body font-size/leading here: every text element
+     picks its step from the .t-* scale below, which carries its own leading
+     and tracking. Forcing a base size would silently re-flow screens that have
+     not adopted the scale yet. */
   overflow: hidden;
-  user-select: none;
+  /* Selectable by default. This was `none` with a short opt-in list, which is a
+     desktop-app instinct — and wrong for a product whose entire output is text
+     you want to take away: findings, p-values, column names, generated code,
+     an answer worth pasting into a doc. Nothing here is worth protecting from
+     a copy. */
+  user-select: text;
 }
 
-/* Long-form regions opt back into selection. */
-input,
-textarea,
-pre,
-code,
-[data-selectable] {
+/* Chrome opts OUT. Drag-selecting the label on a button or a nav item is never
+   intended and leaves stray highlights behind while you click around. */
+button,
+[role='button'],
+label,
+nav,
+summary {
+  user-select: none;
+}
+/* ...but a button that exists to carry copyable content keeps it. */
+[data-selectable],
+[data-selectable] * {
   user-select: text;
+}
+
+/* --------------------------------------------------------------------------
+   TYPE UTILITIES
+
+   Use these instead of ad-hoc text-[12.5px]. Each applies its own leading and
+   tracking, so a size change never leaves the wrong spacing behind.
+   -------------------------------------------------------------------------- */
+.t-2xs { font-size: var(--text-2xs); line-height: var(--lh-2xs); letter-spacing: var(--tr-2xs); }
+.t-xs { font-size: var(--text-xs); line-height: var(--lh-xs); letter-spacing: var(--tr-xs); }
+.t-sm { font-size: var(--text-sm); line-height: var(--lh-sm); letter-spacing: var(--tr-sm); }
+.t-md { font-size: var(--text-md); line-height: var(--lh-md); letter-spacing: var(--tr-md); }
+.t-base { font-size: var(--text-base); line-height: var(--lh-base); letter-spacing: var(--tr-base); }
+.t-lg { font-size: var(--text-lg); line-height: var(--lh-lg); letter-spacing: var(--tr-lg); font-weight: 590; }
+.t-xl { font-size: var(--text-xl); line-height: var(--lh-xl); letter-spacing: var(--tr-xl); font-weight: 600; }
+.t-display {
+  font-size: var(--text-display);
+  line-height: var(--lh-display);
+  letter-spacing: var(--tr-display);
+  font-weight: 620;
+}
+
+/* Section label. Uppercase needs positive tracking or it sets as a block. */
+.t-eyebrow {
+  font-size: var(--text-2xs);
+  line-height: 1.4;
+  letter-spacing: 0.085em;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Monospace metadata: timings, sizes, counts. Always tabular. */
+.t-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* --------------------------------------------------------------------------
@@ -110,20 +271,22 @@ code,
   background: var(--surface-1);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-sm);
   transition:
-    border-color 0.18s var(--ease),
-    background-color 0.18s var(--ease),
-    box-shadow 0.18s var(--ease),
-    transform 0.18s var(--ease);
+    border-color var(--dur-fast) var(--spring),
+    background-color var(--dur-fast) var(--spring),
+    box-shadow var(--dur-fast) var(--spring),
+    transform var(--dur-fast) var(--spring);
 }
 .card-interactive:hover {
   background: var(--surface-2);
   border-color: var(--line-strong);
-  box-shadow: var(--shadow-md);
+  box-shadow: inset 0 1px 0 var(--edge-strong), var(--shadow-md);
 }
+/* Feedback on pointer-DOWN, and fast enough to feel like the press itself. */
 .card-interactive:active {
-  transform: translateY(0.5px);
+  transform: scale(0.988);
+  transition-duration: var(--dur-press);
 }
 
 .panel {
@@ -145,7 +308,7 @@ code,
   outline: none;
   box-shadow:
     0 0 0 2px var(--bg-base),
-    0 0 0 4px rgba(163, 167, 247, 0.55);
+    0 0 0 4px rgba(255, 255, 255, 0.62);
   border-radius: var(--radius-sm);
 }
 
@@ -156,16 +319,16 @@ code,
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-md);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-md);
   transition:
-    border-color 0.2s var(--ease),
-    box-shadow 0.2s var(--ease),
-    background-color 0.2s var(--ease);
+    border-color var(--dur) var(--spring),
+    box-shadow var(--dur) var(--spring),
+    background-color var(--dur) var(--spring);
 }
 .composer:focus-within {
   border-color: var(--line-strong);
   background: var(--surface-3);
-  box-shadow: var(--shadow-lg);
+  box-shadow: inset 0 1px 0 var(--edge-strong), var(--shadow-lg);
 }
 .composer textarea:focus-visible {
   box-shadow: none;
@@ -174,56 +337,137 @@ code,
 /* --------------------------------------------------------------------------
    Buttons
    -------------------------------------------------------------------------- */
+/* The primary action is the brightest object on the screen. In a monochrome
+   scheme that is the whole hierarchy: nothing else is allowed to be this
+   light, so it needs no colour to be found. */
 .btn-primary {
-  background: var(--text-primary);
-  color: #0d0e12;
+  background: linear-gradient(180deg, #ffffff 0%, var(--text-primary) 100%);
+  color: var(--bg-base);
   border-radius: var(--radius);
-  font-weight: 500;
+  font-weight: 550;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   transition:
-    background-color 0.15s var(--ease),
-    opacity 0.15s var(--ease),
-    transform 0.15s var(--ease);
+    background-color var(--dur-fast) var(--spring),
+    opacity var(--dur-fast) var(--spring),
+    box-shadow var(--dur-fast) var(--spring),
+    transform var(--dur-fast) var(--spring);
 }
 .btn-primary:hover:not(:disabled) {
   background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 4px rgba(255, 255, 255, 0.07);
 }
 .btn-primary:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.94);
+  transition-duration: var(--dur-press);
 }
 .btn-primary:disabled {
   background: var(--surface-4);
   color: var(--text-faint);
+  box-shadow: none;
   cursor: not-allowed;
+}
+/* Tailwind's utilities sit in @layer utilities, which loses to these unlayered
+   component rules — so a button asking to be a circle would silently render as
+   a 10px squircle. Honour the explicit shape. */
+.btn-primary.rounded-full {
+  border-radius: 999px;
 }
 
 .btn-ghost {
   color: var(--text-secondary);
   border-radius: var(--radius);
   transition:
-    background-color 0.15s var(--ease),
-    color 0.15s var(--ease);
+    background-color var(--dur-fast) var(--spring),
+    color var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
 }
 .btn-ghost:hover {
   background: var(--surface-3);
   color: var(--text-primary);
 }
+.btn-ghost:active {
+  transform: scale(0.96);
+}
 
-/* Segmented tab control. */
+/* Destructive. One of the two places colour survives the monochrome pass,
+   because "this deletes your work" is not a thing greyscale can say. Pulled
+   right down in chroma so it reads as a warm-grey button that means business
+   rather than a red alert borrowed from another product. */
+.btn-danger {
+  background: linear-gradient(180deg, #7a4247 0%, #63343a 100%);
+  color: #f7ecec;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius);
+  font-weight: 550;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 0, 0.4);
+  transition:
+    filter var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
+}
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.16);
+}
+.btn-danger:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* --------------------------------------------------------------------------
+   Segmented tab control
+
+   The selected pill is a real object that MOVES between tabs rather than
+   disappearing here and reappearing there — the eye keeps hold of it, so the
+   switch explains itself. .tab-strip positions the shared indicator; the tab
+   buttons only carry text.
+   -------------------------------------------------------------------------- */
 .tab {
+  position: relative;
+  z-index: 1;
   color: var(--text-muted);
   border-radius: var(--radius-sm);
   transition:
-    background-color 0.15s var(--ease),
-    color 0.15s var(--ease);
+    color var(--dur-fast) var(--spring),
+    background-color var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
 }
 .tab:hover {
   color: var(--text-secondary);
   background: var(--surface-2);
 }
+.tab:active {
+  transform: scale(0.97);
+}
 .tab[data-active="true"] {
   color: var(--text-primary);
   background: var(--surface-3);
   box-shadow: var(--shadow-sm);
+}
+
+/* When a .tab-strip wraps the tabs, the moving indicator takes over the fill
+   and the per-tab background is dropped so the two do not double up. */
+.tab-strip {
+  position: relative;
+}
+.tab-strip .tab[data-active="true"],
+.tab-strip .tab:hover {
+  background: transparent;
+  box-shadow: none;
+}
+/* Equal-width segments, so the pill's position is arithmetic rather than a
+   DOM measurement: index × 100% of one segment. Same reason UISegmentedControl
+   is equal-width — the control has a fixed geometry the eye can predict. */
+.tab-indicator {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: calc(100% / var(--tab-count, 3));
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--edge), 0 1px 2px rgba(0, 0, 0, 0.32);
+  transform: translateX(calc(var(--tab-index, 0) * 100%));
+  pointer-events: none;
+  transition: transform var(--dur) var(--spring-gentle);
 }
 
 /* --------------------------------------------------------------------------
@@ -243,9 +487,14 @@ code,
   background: var(--bg-sunken);
   border: 1px solid var(--line-faint);
   border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.5),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.028);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.65;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
@@ -253,15 +502,30 @@ pre,
 code,
 .font-mono {
   font-family: var(--font-mono);
+  letter-spacing: 0;
 }
 
-/* Numeric columns should not shift width as values change. */
+/* Numeric columns should not shift width as values change. This is a data
+   product: a jittering column is a correctness signal, not a style choice. */
 .tabular {
+  font-variant-numeric: tabular-nums;
+}
+/* Everything monospaced, every table cell, and every input is numeric-stable
+   by default — you have to opt OUT, not opt in. */
+pre,
+code,
+.font-mono,
+table,
+input,
+.t-mono {
   font-variant-numeric: tabular-nums;
 }
 
 /* --------------------------------------------------------------------------
-   Motion
+   MOTION PRIMITIVES
+
+   Each animation says where the thing came from. Nothing simply fades in from
+   nowhere except text, which has no spatial origin.
    -------------------------------------------------------------------------- */
 @keyframes fadeIn {
   from {
@@ -274,7 +538,80 @@ code,
   }
 }
 .animate-fade-in {
-  animation: fadeIn 0.22s var(--ease) forwards;
+  animation: fadeIn var(--dur) var(--spring) both;
+}
+
+/* A step landing in the timeline: it arrives from below and from the rail on
+   the left, which is where the timeline itself grows from. Slight overshoot,
+   because it lands under its own momentum. */
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-step-in {
+  animation: stepIn var(--dur-slow) var(--spring-gentle) both;
+}
+
+/* A material arriving: blur and scale animate together so it reads as glass
+   condensing into place rather than a rectangle fading up. */
+@keyframes materialIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+.animate-material-in {
+  animation: materialIn var(--dur) var(--spring-gentle) both;
+  transform-origin: var(--origin, top left);
+}
+
+/* Tab panels. A panel enters from the side its tab sits on, so the switch
+   reads as sliding across a strip rather than a hard content swap. Enter and
+   exit share the axis — spatial consistency. */
+@keyframes panelFromRight {
+  from { opacity: 0; transform: translate3d(12px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes panelFromLeft {
+  from { opacity: 0; transform: translate3d(-12px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+.animate-from-right { animation: panelFromRight var(--dur) var(--spring) both; }
+.animate-from-left { animation: panelFromLeft var(--dur) var(--spring) both; }
+
+/* A modal sheet: enters along the axis it will leave on. */
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-sheet-in {
+  animation: sheetIn var(--dur) var(--spring-gentle) both;
+}
+
+@keyframes scrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-scrim-in {
+  animation: scrimIn var(--dur-fast) linear both;
 }
 
 @keyframes pulseSoft {
@@ -290,19 +627,120 @@ code,
   animation: pulseSoft 1.8s ease-in-out infinite;
 }
 
+/* A running indicator that breathes rather than blinks. Slow, low-contrast:
+   present in peripheral vision, never demanding. */
+@keyframes breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.86); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.animate-breathe {
+  animation: breathe 2.4s var(--spring) infinite;
+}
+
+/* The one place a travelling element is allowed: a hairline that sweeps the
+   top edge of whichever pane is currently doing work. It encodes a real state
+   (a run is in flight) and nothing else. */
+@keyframes railSweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* --------------------------------------------------------------------------
+   ACCESSIBILITY
+
+   Reduced motion means a gentler equivalent, not a dead interface. Transforms
+   and travel go; opacity cross-fades and colour changes stay, because they are
+   what tells the user something happened. A blanket
+   `transition-duration: 0.01ms !important` removes the feedback too.
+   -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  :root {
+    --dur-press: 1ms;
+    --dur-fast: 120ms;
+    --dur: 160ms;
+    --dur-slow: 180ms;
+    --spring: ease-out;
+    --spring-gentle: ease-out;
+    --spring-bounce: ease-out;
+  }
+  /* Keep the fade; drop the travel. */
+  .animate-fade-in,
+  .animate-step-in,
+  .animate-sheet-in,
+  .animate-material-in,
+  .animate-from-left,
+  .animate-from-right {
+    animation: scrimIn var(--dur) ease-out both;
+  }
+  /* The tab pill still moves — it is the one piece of travel that carries
+     meaning here, and it is small, local, and short. Everything else stops. */
+  .tab-indicator {
+    transition-duration: var(--dur-fast);
+  }
+  /* Scale/translate feedback is vestibular; colour feedback is not. */
+  .card-interactive:active,
+  .btn-primary:active:not(:disabled),
+  .btn-danger:active:not(:disabled),
+  .btn-ghost:active,
+  .tab:active,
+  .raised:active:not(:disabled) {
+    transform: none;
+  }
+  /* Looping motion near 0.2 Hz is the worst offender — stop it entirely. */
+  .animate-breathe,
+  .animate-pulse-soft {
+    animation: none;
+    opacity: 0.85;
+  }
+  .pane-rail::after {
+    animation: none;
+    opacity: 0.5;
+    transform: none;
+  }
+  .composer-raised:focus-within,
+  .composer-focus-lift:focus-within {
+    transform: none;
+  }
+  * {
+    scroll-behavior: auto !important;
   }
 }
 
+/* Frosted chrome becomes solid rather than merely less blurry — half-blur is
+   the worst of both. */
+@media (prefers-reduced-transparency: reduce) {
+  .material-chrome,
+  .material-popover {
+    background: var(--surface-1);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .scrim {
+    background: rgba(0, 0, 0, 0.82);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line-faint: rgba(255, 255, 255, 0.17);
+    --line: rgba(255, 255, 255, 0.28);
+    --line-strong: rgba(255, 255, 255, 0.44);
+    --edge: rgba(255, 255, 255, 0.12);
+    --edge-strong: rgba(255, 255, 255, 0.18);
+    --text-secondary: #dcdcde;
+    --text-muted: #b6b8bc;
+    --text-faint: #9a9ca1;
+    --caution: #e2d0aa;
+    --danger: #e0b0b0;
+    --material-tint: rgba(19, 19, 21, 0.97);
+    --material-tint-thick: rgba(19, 19, 21, 0.99);
+  }
+}
 
 /* ==========================================================================
-   Depth
+   DEPTH
 
    Flat UIs come from panels sitting flush with the page, separated by a 1px
    rule. Depth needs three things together:
@@ -312,97 +750,330 @@ code,
    The highlight is the detail most implementations skip, and the one that
    makes a surface read as a physical object rather than a coloured rectangle.
    ========================================================================== */
+/* A pane is L2 at its lit top edge falling to L1 at its foot. That vertical
+   fall is doing real work: the top of the panel is nearer the light, so the
+   surface itself has a direction, and two stacked panes separate at the seam
+   even where the gap between them is only 12px. */
 .pane {
   position: relative;
-  background: linear-gradient(180deg, var(--surface-1) 0%, #0e0f14 100%);
+  background: linear-gradient(180deg, var(--surface-1) 0%, var(--bg-base) 100%);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 1px 2px rgba(0, 0, 0, 0.3),
-    0 12px 28px -14px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 var(--edge),
+    0 1px 2px rgba(0, 0, 0, 0.34),
+    0 14px 32px -16px rgba(0, 0, 0, 0.7);
   overflow: hidden;
 }
 
-/* Header strip inside a pane: slightly lifted from the pane body. */
-.pane-header {
-  background: rgba(255, 255, 255, 0.018);
-  border-bottom: 1px solid var(--line-faint);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+/* A pane that currently holds the user's attention sits slightly further off
+   the ground. Applied by state, never permanently — if everything is
+   emphasised, nothing is.
+
+   With no accent colour left, "active" is said the way the rest of the scheme
+   says everything: a brighter lip, a brighter edge, and a longer cast. That is
+   also the more honest signal — a lifted panel is genuinely higher, where a
+   coloured border was only a different colour. */
+.pane-active {
+  border-color: var(--line-strong);
+  box-shadow:
+    inset 0 1px 0 var(--edge-strong),
+    0 0 0 1px rgba(255, 255, 255, 0.045),
+    0 2px 6px rgba(0, 0, 0, 0.36),
+    0 28px 56px -20px rgba(0, 0, 0, 0.82);
+}
+.pane,
+.pane-active {
+  transition:
+    border-color var(--dur-slow) var(--spring),
+    box-shadow var(--dur-slow) var(--spring);
 }
 
-/* The app ground the panes float on. */
+/* Work in flight, drawn on the pane's own lip. A 1px travelling highlight —
+   the smallest possible way to say "this is live" without a fake progress bar
+   claiming a completion percentage nobody measured. */
+.pane-rail::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0) 20%,
+    rgba(255, 255, 255, 0.9) 50%,
+    rgba(255, 255, 255, 0) 80%,
+    transparent 100%
+  );
+  animation: railSweep 2.6s var(--spring) infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Header strip inside a pane: L3, one step in front of the pane body it caps.
+   The step in luminance is what separates it; the hairline underneath is a
+   seam, not the separation itself — which is why it is the faintest line in
+   the system rather than a rule. */
+.pane-header {
+  background: linear-gradient(180deg, var(--surface-2) 0%, rgba(255, 255, 255, 0.022) 100%);
+  border-bottom: 1px solid var(--line-faint);
+  box-shadow: inset 0 1px 0 var(--edge);
+}
+
+/* Where scrolling content meets fixed chrome, fade it out rather than ruling
+   a line under it. Content should look like it passes beneath the header. */
+.scroll-fade-top {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+}
+
+/* The app ground the panes float on. It is the DARKEST thing on the screen —
+   darker than any pane — which is the whole reason the gaps between panes read
+   as space rather than as gutters. The wash at the top is a single soft light
+   source, at 3.5% white: enough that the ground is not a flat void, far too
+   little to be mistaken for a colour. */
 .app-ground {
   background:
-    radial-gradient(120% 80% at 50% -10%, rgba(163, 167, 247, 0.045) 0%, transparent 60%),
+    radial-gradient(130% 90% at 50% -15%, rgba(255, 255, 255, 0.035) 0%, transparent 62%),
     var(--bg-sunken);
 }
 
-/* Raised control: buttons, chips, selects that should feel pressable. */
+/* --------------------------------------------------------------------------
+   MATERIALS
+
+   Translucency is used in exactly three places, all of which genuinely float
+   above content: the top bar, the workspace popover, and the modal scrim.
+   Everything else is opaque, because blurring a static panel adds cost and
+   noise while communicating nothing.
+   -------------------------------------------------------------------------- */
+.material-chrome {
+  background: var(--material-tint);
+  backdrop-filter: var(--material-blur);
+  -webkit-backdrop-filter: var(--material-blur);
+  border-bottom: 1px solid var(--line-faint);
+  box-shadow: inset 0 1px 0 var(--material-edge);
+}
+
+.material-popover {
+  background: var(--material-tint-thick);
+  backdrop-filter: var(--material-blur);
+  -webkit-backdrop-filter: var(--material-blur);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--material-edge), var(--shadow-float);
+}
+
+/* Modal scrim: dims to focus and pushes the page back. */
+.scrim {
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px) saturate(105%);
+  -webkit-backdrop-filter: blur(4px) saturate(105%);
+}
+
+/* Vibrant text over a translucent material: a touch heavier and a touch wider
+   than the same size on an opaque surface, because a moving background eats
+   contrast at the stroke level. */
+.on-material {
+  font-weight: 500;
+  letter-spacing: 0.006em;
+}
+
+/* Raised control: buttons, chips, selects that should feel pressable.
+   L4 → L3 down its own height, so it is lit from the same direction as every
+   other surface, and it steps to L5 → L4 under the pointer. */
 .raised {
   background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
   border: 1px solid var(--line);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 1px 2px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 var(--edge),
+    0 1px 2px rgba(0, 0, 0, 0.3);
   transition:
-    background 0.16s var(--ease),
-    border-color 0.16s var(--ease),
-    box-shadow 0.16s var(--ease),
-    transform 0.12s var(--ease);
+    background var(--dur-fast) var(--spring),
+    border-color var(--dur-fast) var(--spring),
+    box-shadow var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
 }
 .raised:hover:not(:disabled) {
   background: linear-gradient(180deg, var(--surface-4) 0%, var(--surface-3) 100%);
   border-color: var(--line-strong);
+  box-shadow:
+    inset 0 1px 0 var(--edge-strong),
+    0 1px 3px rgba(0, 0, 0, 0.34);
 }
+/* Pressed: the lip goes out and the shadow moves INSIDE. The control is now
+   below the surface it was sitting on, which is what being pressed means. */
 .raised:active:not(:disabled) {
-  transform: translateY(0.5px);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: scale(0.975);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.38);
 }
 
-/* Recessed well: inputs and code blocks should read as cut INTO the surface. */
+/* A quiet chip: suggestion, not command. Deliberately NOT .raised — a screen
+   with one primary action should not have five other pressable-looking
+   objects on it. It only takes on an edge when you reach for it. */
+.chip-quiet {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  transition:
+    background-color var(--dur-fast) var(--spring),
+    border-color var(--dur-fast) var(--spring),
+    color var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
+}
+.chip-quiet:hover {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: var(--line);
+  color: var(--text-primary);
+}
+.chip-quiet:active {
+  transform: scale(0.97);
+}
+
+/* A quiet row: recents, file lists. Reads as a list, not a grid of cards, so
+   it does not compete with the primary surface above it. */
+.row-quiet {
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  transition:
+    background-color var(--dur-fast) var(--spring),
+    border-color var(--dur-fast) var(--spring),
+    box-shadow var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
+}
+.row-quiet:hover {
+  background: rgba(255, 255, 255, 0.042);
+  border-color: var(--line-faint);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+.row-quiet:active {
+  transform: scale(0.994);
+}
+
+/* Recessed well: inputs and code blocks read as cut INTO the surface. It is
+   the ONE thing that goes to L0 while sitting on L2, and the only place the
+   inner shadow is at the top rather than the highlight — a hole is lit on the
+   opposite edge from a bump. That inversion is what makes it read as depth
+   rather than as a darker rectangle. */
 .inset-well {
   background: var(--bg-sunken);
   border: 1px solid var(--line-faint);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.5),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.028);
   border-radius: var(--radius);
 }
 
 /* Composer gets both: recessed field, lifted container. */
 .composer-raised {
-  background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-1) 100%);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 2px 6px rgba(0, 0, 0, 0.3),
-    0 16px 36px -18px rgba(0, 0, 0, 0.7);
+    inset 0 1px 0 var(--edge),
+    0 2px 6px rgba(0, 0, 0, 0.32),
+    0 16px 36px -18px rgba(0, 0, 0, 0.72);
   transition:
-    border-color 0.2s var(--ease),
-    box-shadow 0.2s var(--ease);
+    background var(--dur) var(--spring),
+    border-color var(--dur) var(--spring),
+    box-shadow var(--dur) var(--spring),
+    transform var(--dur) var(--spring);
 }
+/* Focus is a rise, not a recolour: brighter lip, brighter edge, longer cast.
+   Same vocabulary as .pane-active, because they mean the same thing. */
 .composer-raised:focus-within {
   border-color: var(--line-strong);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 2px 8px rgba(0, 0, 0, 0.35),
-    0 22px 48px -20px rgba(0, 0, 0, 0.8);
+    inset 0 1px 0 var(--edge-strong),
+    0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 2px 8px rgba(0, 0, 0, 0.36),
+    0 24px 52px -20px rgba(0, 0, 0, 0.82);
+}
+
+/* On the welcome screen the composer is the whole screen's subject, so focus
+   physically lifts it off the page. Opt-in: the in-workspace composer sits in
+   a tight pane where lifting would collide with its neighbours. */
+.composer-focus-lift:focus-within {
+  transform: translateY(-2px) scale(1.006);
 }
 
 /* Assistant bubble: barely-there lift so it separates from the ground. */
 .bubble-agent {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.028) 0%, rgba(255, 255, 255, 0.012) 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.014) 100%);
   border: 1px solid var(--line-faint);
   border-radius: var(--radius-lg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 1px 0 var(--edge);
 }
 
+/* The user's own words are the nearest surface in the transcript — L5 falling
+   to L4 — because they are the thing they put there themselves. */
 .bubble-user {
   background: linear-gradient(180deg, var(--surface-4) 0%, var(--surface-3) 100%);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   border-bottom-right-radius: var(--radius-sm);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 2px 6px rgba(0, 0, 0, 0.3);
+    inset 0 1px 0 var(--edge-strong),
+    0 1px 2px rgba(0, 0, 0, 0.32),
+    0 8px 20px -12px rgba(0, 0, 0, 0.5);
+}
+
+/* --------------------------------------------------------------------------
+   EMPTY STATES
+
+   An empty state is a designed state, not a missing one. It says what this
+   region is for, and offers the single next action — never a bare sentence
+   floating in the middle of a box.
+   -------------------------------------------------------------------------- */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 100%;
+  padding: 28px 24px;
+  text-align: center;
+}
+.empty-state-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.014) 100%);
+  border: 1px solid var(--line-faint);
+  box-shadow: inset 0 1px 0 var(--edge), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.empty-state-title {
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
+  letter-spacing: var(--tr-md);
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+.empty-state-body {
+  max-width: 30ch;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  letter-spacing: var(--tr-sm);
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+
+/* Warnings. The accent is gone, so this is now the ONLY hue in the product
+   besides the destructive button — which is exactly the point: when the scheme
+   is monochrome, the smallest amount of chroma is unmissable. It does not need
+   to be loud to be seen, so it isn't. */
+.notice-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--caution-line);
+  background: var(--caution-dim);
+  color: var(--caution);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
 }

@@ -65,10 +65,18 @@ class ArtifactEngine:
             f.write("\n".join(script_lines))
         return str(out_path)
 
+    #: Folders the user may see and download. The product rule is that a user
+    #: can take their DATA and RESULTS out but not the pipeline infrastructure:
+    #: `scripts/` holds the generated reproduce_pipeline.py and `state/` holds
+    #: the serialised graph state, and both were listed and downloadable.
+    EXPORTABLE = ("data", "datasets", "experiments", "models", "plots", "reports")
+
     def get_file_tree(self) -> list[dict[str, Any]]:
-        """Returns recursive file tree of the project workspace."""
+        """Returns the exportable file tree of the project workspace."""
         tree = []
         for folder_name, folder_path in self.dirs.items():
+            if folder_name not in self.EXPORTABLE:
+                continue
             files = []
             if folder_path.exists():
                 for f in folder_path.iterdir():

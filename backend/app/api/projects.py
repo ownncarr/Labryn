@@ -1,9 +1,20 @@
+import ast
+import asyncio
 import datetime
+import hashlib
+import json
 import logging
+import re
+import textwrap
 import uuid
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.routing import APIRoute, request_response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel
 
 from app import store
@@ -13,7 +24,765 @@ from app.schemas.workflow import InvestigationStep, ProjectSchema
 
 logger = logging.getLogger("labrynn.projects")
 
-router = APIRouter(prefix="/projects", tags=["Projects"])
+
+#: Field names that carry GENERATED SOURCE, at any depth of any response.
+#:
+#: The generated analysis code IS the pipeline: showing it hands over the thing
+#: the non-export rule exists to keep inside. Redaction used to be one field
+#: (`codeSnippet`) stripped on one of the several paths that serve steps, so
+#: `GET /api/projects/{id}/runs` returned 39,828 characters of generated Python
+#: from a real saved project — it embeds the persisted run `state` verbatim, and
+#: `state` has never been through the step redactor. `GET /api/projects` was
+#: safe only by accident: its Pydantic response_model happens not to declare
+#: `agentAction`, so adding one field to that schema would have leaked too.
+#:
+#: So this is enforced by SHAPE, not by remembering to call something: every
+#: response this router returns is walked and these keys are removed wherever
+#: they appear, including inside `agentAction.args.code` and inside a run state
+#: nobody has looked at. A new endpoint here cannot reintroduce the leak by
+#: forgetting a helper, and a new nesting level cannot hide it.
+_SOURCE_FIELDS = frozenset({
+    "codeSnippet", "code_snippet", "codeSnippets",
+    "activeCodeSnippet", "active_code_snippet",
+    "code",
+})
+
+#: WHY THE KEY LIST ABOVE IS NOT THE GUARD ANY MORE.
+#:
+#: It was, and it served a complete runnable sklearn pipeline to the client
+#: while every code-leak test passed. Three surfaces, one cause:
+#:
+#:   GET /{id}/messages   1,477 chars of fenced pandas/sklearn in `content`
+#:   GET /{id}/plans      a runnable one-liner in `plan.steps[].detail`,
+#:                        carrying the absolute host path of the user's CSV
+#:   GET /{id}           traceback frames in `stdout` — generated source lines
+#:                        plus the host path of the temp script
+#:
+#: `/plans` is the one that settles the design question: it is on THIS router,
+#: so the choke point fired and the code went out anyway. The placement was
+#: right and the rule was wrong. A deny-list of key names cannot protect
+#: `detail`, `content`, `description`, `stdout` or `purpose` — and those are
+#: exactly the free-text fields a model writes code into. Adding `/messages` to
+#: a test's endpoint list would not have caught `/plans`, and the next field
+#: nobody thought of would leak the same way.
+#:
+#: So the rule is now about the VALUE, not the key: every string in every
+#: response is inspected and generated source is removed from it, at any depth,
+#: under any field name, on any route this router serves.
+_REDACTED = "[code removed — the pipeline does not leave the harness]"
+
+#: Statement shapes only a program has. A printed figure does not import, loop,
+#: or define anything.
+_BLOCK_NODES = (
+    ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef,
+    ast.ClassDef, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith,
+    ast.Try, ast.Lambda,
+)
+
+#: Cheap prefilter so the parser is not asked about ordinary prose.
+_MAYBE_SOURCE = re.compile(r"[()=\[]|^\s*(?:import|from)\s", re.M)
+
+#: Above this many characters only the HEAD of a string is parsed.
+#:
+#: The cost of this pass is attacker-controlled: `ast.parse` is superlinear on
+#: pathological input, and 40 stored 80 KB messages that lex expensively and
+#: then fail to parse cost 8.53s PER READ — on the event loop, so a concurrent
+#: /health went from 0.89s to 9.62s. One unauthenticated GET stalled the whole
+#: process. A generated pipeline is a few kilobytes; parsing the first 20 KB of
+#: anything larger is strictly more coverage than the old 200 KB give-up and
+#: bounds the work per string.
+_PARSE_HEAD = 20_000
+
+
+def is_generated_source(text: str) -> bool:
+    """Does this string parse as a PROGRAM rather than as text about one?
+
+    A shape test, not a vocabulary. `sklearn` in a string is not a leak —
+    `"algorithm": "LogisticRegression"` and `"splitter": "StratifiedKFold"` are
+    telemetry the UI needs, and a keyword list would strip them. What separates
+    a pipeline from a sentence is that the pipeline parses.
+
+    Deliberately conservative in one direction: a bare call with no literals in
+    it (`test_hypothesis(support_tickets, churned)`) reads as a step signature
+    and is KEPT, and `correlation = 0.94` — a line of stdout, not a program —
+    is kept because it contains no call. Both would be false positives on the
+    evidence a user is entitled to read.
+
+    Whole-string only, deliberately: `_redact_source_span` below is what finds
+    a program that has prose either side of it, so this stays the cheap,
+    precise half of the pair.
+    """
+    text = (text or "").strip()
+    if len(text) < 12 or not _MAYBE_SOURCE.search(text):
+        return False
+    if len(text) > _PARSE_HEAD:
+        # Cut at a line boundary so a truncated statement does not turn a real
+        # program into a SyntaxError and ship it.
+        head = text[:_PARSE_HEAD]
+        cut = head.rfind("\n")
+        text = head[:cut] if cut > 12 else head
+    try:
+        tree = ast.parse(text)
+    except Exception:  # SyntaxError, ValueError, RecursionError, MemoryError
+        return False
+    nodes = list(ast.walk(tree))
+    if any(isinstance(n, _BLOCK_NODES) for n in nodes):
+        return True
+    calls = [n for n in nodes if isinstance(n, ast.Call)]
+    if not calls:
+        return False
+    if len(tree.body) >= 2:
+        return True
+    # A result BOUND to a name from a call taking several arguments is a
+    # pipeline step, not a step signature. `X_train, X_test = train_test_split(
+    # X, y, test_size=0.2, random_state=42, stratify=y)` — the exact line the
+    # composer wrote under a refusal — has no string literal, no attribute and
+    # no subscript in it, so the checks below all said "prose".
+    # Assignment is what separates it from `test_hypothesis(a, b)`, and the
+    # two-argument floor is what keeps `chi2 = 18.4 (df=2), p` (a printed
+    # statistic that happens to parse) out of it.
+    if isinstance(tree.body[0], (ast.Assign, ast.AnnAssign, ast.AugAssign)) and any(
+        len(c.args) + len(c.keywords) >= 2 for c in calls
+    ):
+        return True
+    return any(
+        isinstance(n, (ast.Subscript, ast.Attribute))
+        or (isinstance(n, ast.Constant) and isinstance(n.value, str))
+        for n in nodes
+    )
+
+
+#: Compiled once per workspace root. Not `lru_cache`: the root is monkeypatched
+#: per test, and a cache that outlives it would redact against the wrong disk.
+_PREFIX_CACHE: dict[str, tuple[re.Pattern[str], ...]] = {}
+
+
+def _workspace_prefixes() -> tuple[re.Pattern[str], ...]:
+    """The absolute host paths that must never appear in a client payload.
+
+    Independent of the code leak: `data/allnull.csv` is a fact about the
+    workspace, `C:\\Users\\Admin\\...\\workspace\\proj-b94\\data\\allnull.csv`
+    is the operator's filesystem. The UI needs the first and has no use for the
+    second.
+    """
+    root = str(settings.WORKSPACE_ROOT)
+    cached = _PREFIX_CACHE.get(root)
+    if cached is None:
+        spellings = {root, root.replace("\\", "/"), root.replace("/", "\\")}
+        cached = tuple(
+            re.compile(re.escape(s) + r"[\\/](?:[^\\/\s'\"]+[\\/])?")
+            for s in spellings if s
+        )
+        _PREFIX_CACHE[root] = cached
+    return cached
+
+
+#: The other two standard ways to fence a block. `strip_code_blocks` knows only
+#: about ``` — a `~~~` fence and a `<pre>`/`<code>` element are the same
+#: delivery, and both were measured surviving the whole pass.
+_ALT_FENCE_RE = re.compile(
+    r"~~~[^\n]*\n[\s\S]*?(?:~~~|\Z)|<pre\b[\s\S]*?(?:</pre>|\Z)|<code\b[\s\S]*?(?:</code>|\Z)",
+    re.I,
+)
+
+#: Where a PROGRAM can start on a line. Not a vocabulary of libraries — a
+#: vocabulary would strip `"algorithm": "LogisticRegression"`, which the UI
+#: needs. These are statement openings: an import, a definition, a block
+#: header, an assignment, or a call at the head of a line.
+#:
+#: Every repeat below is POSSESSIVE (`*+`, `++`). Where a repeated class is
+#: followed by a literal that the class cannot match — `[\w.]*+\(`, `\s*+=` —
+#: possessive matches exactly the same strings, because a shorter repeat would
+#: leave a character the class DOES match where the literal has to be. What it
+#: removes is the backtracking: `[\w.]*\(` on a 20 KB run of word characters
+#: retries from every offset, which is the O(n^2) that took `redact_source` to
+#: 263 s on one 80 KB string.
+_CODE_START = re.compile(
+    r"^[ \t]*+(?:"
+    r"import\s++[A-Za-z_]|from\s++[\w.]++\s++import\s|"
+    r"def\s++\w++\s*+\(|class\s++\w|async\s++def\s|"
+    r"(?:for|while|with|if|elif|else|try|except|finally)\b[^\n]*:[ \t]*+$|"
+    r"@[A-Za-z_][\w.]*+\s*+$|"
+    r"[A-Za-z_][\w.]*+(?:\[[^\]\n]*+\])?\s*+=[^=]|"
+    r"[A-Za-z_][\w.]*+\("
+    r")"
+)
+
+#: A markdown list marker, so a recipe written as bullets or numbered steps is
+#: read the same way as the same recipe written as lines.
+_LIST_MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+
+#: Statement openings findable anywhere in a line rather than only at the start
+#: of one. NARROWER than `_CODE_START` on purpose, because this pass costs a
+#: parse per candidate and runs on every string in every response: an
+#: assignment, an import, or a call ON AN OBJECT. A bare `Name(...)` is dropped
+#: from this spelling — mid-sentence it is far more often a sentence
+#: ("evaluated with StratifiedKFold(n_splits=5)") than a statement, and paying
+#: eight parses for every one of those made an ordinary payload 12x slower.
+#: The attribute-call spelling is anchored on the DOT, not on the name, because
+#: `[A-Za-z_][\w.]*\.` has to backtrack over every dot in the run — the same
+#: quadratic. `_walk_back_to_name` recovers the start of the dotted name in
+#: Python, in one linear scan, so `match.start()` still points at `pd` in
+#: `pd.read_csv(` and the fragment handed to the parser is unchanged.
+#:
+#: `(?<![\w.])` on the assignment spelling is not cosmetic. Possessive repeats
+#: stop the engine RETRYING at one offset; they do not stop it TRYING every
+#: offset. `finditer` over a 200 KB run of word characters would still start
+#: `[A-Za-z_][\w.]*+` at each of them and consume to the end — O(n^2) with no
+#: backtracking at all. Requiring the identifier to begin at a word boundary
+#: leaves exactly one viable start per run.
+_INLINE_START = re.compile(
+    r"import\s++[A-Za-z_]|from\s++[\w.]++\s++import\s|"
+    r"(?<![\w.])[A-Za-z_][\w.]*+(?:\[[^\]\n]*+\])?\s*+=[^=]|(?<=[\w.])\.[A-Za-z_]\w*+\("
+)
+
+#: Characters a dotted name is made of, for the walk-back above.
+_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")
+
+#: The cheap question asked BEFORE the inline pass runs at all: is there a call
+#: on an object, an import, or a name bound to the result of a call anywhere in
+#: this string? Findings and stdout are full of `p=0.003` and `(n=1,204)`, which
+#: match `_INLINE_START` and cost eight parses each to reject. Nothing here can
+#: be true of a plain printed statistic.
+#:
+#: Linear, and a strict SUPERSET of the pattern it replaces: dropping the
+#: name-before-the-dot and the name-before-the-`=` only lets MORE strings
+#: through to the judge, which is `is_generated_source`. A gate can be widened
+#: without touching precision; it cannot be narrowed without losing recall.
+_INLINE_GATE = re.compile(
+    r"(?<=[\w.])\.[A-Za-z_]\w*+\(|\bimport\s++[A-Za-z_]|"
+    r"=\s*+[A-Za-z_][\w.]*+\("
+)
+
+#: Drop the last whitespace-separated word. Walking backwards a word at a time
+#: is how the end of an embedded fragment is found without a tokeniser.
+#:
+#: On its own it could not shorten a fragment with no whitespace in it, so
+#: `"no signal 'df=pd.read_csv(x);m=fit(df,y)'"` — a whole two-statement
+#: program in a 404 body — shipped: one failed parse, no trim, break. It is now
+#: the SECOND thing tried, after the parser's own column (`_trim_to_parse_stop`)
+#: and before a single character (`_trim_one_char`).
+_TRIM_TAIL = re.compile(r"\s+\S+\s*$")
+
+#: Languages `ast` cannot be asked about. A shape test needs a parser and there
+#: is none for these in the stdlib, so this half IS a vocabulary — kept narrow
+#: and case-sensitive so English prose ("we select rows from the file where…")
+#: does not match.
+#: ponytail: keyword-shaped, unlike the Python half. If a real SQL/R/shell
+#: false positive turns up, the upgrade is `sqlglot`/a tokeniser, not more words.
+_NON_PYTHON_RE = re.compile(
+    # The trailing clause is OPTIONAL: requiring one meant a bare projection,
+    # `SELECT region, AVG(churn) FROM customers`, was served verbatim. Both
+    # keywords are matched case-SENSITIVELY, which is what keeps "we select the
+    # rows from the file" out of it.
+    r"\bSELECT\b[\s\S]{0,4000}?\bFROM\b[ \t]*+[\w.\"'`][^\n]*"
+    r"|^[ \t]*library\s*\(\s*[\w.]+\s*\)"
+    r"|^[ \t]*[\w.]+\s*<-\s*\S[^\n]*"
+    r"|%>%[^\n]*"
+    # `uv`, `poetry`, `node`, `npm`, `npx`, `docker`, `py` and `Rscript`'s
+    # friends postdate the first spelling of this list.
+    r"|^[ \t]*(?:python3?|py|pip3?|uv|uvx|poetry|pipenv|hatch|node|npm|npx|pnpm|yarn|deno|bun"
+    r"|docker|docker-compose|Rscript|julia|jupyter|jupyter-lab|papermill|conda|mamba"
+    r"|bash|sh|zsh|pwsh|powershell|make|cmake|curl|wget|git|dvc|mlflow|dbt|spark-submit)"
+    r"\s+[-\w./][^\n]*",
+    re.M,
+)
+
+#: One string (and workspace root) -> its redacted form.
+#:
+#: Content-addressed, because the answer for a given string never changes and
+#: the parse that produces it is what an attacker pays us to repeat. See
+#: `_PARSE_HEAD`: without this, re-reading 40 poisoned messages re-parsed all
+#: 40 every time.
+_REDACT_CACHE: dict[bytes, str] = {}
+_REDACT_CACHE_MAX = 4096
+
+
+def _redact_embedded_json(text: str) -> str:
+    """A payload that IS a JSON document gets walked, not just parsed as Python.
+
+    `{"script": "import pandas as pd\\ndf = ..."}` parses as a dict display with
+    no call in it, so the shape test correctly says "not a program" and the
+    program inside the string ships. Decoding it and scrubbing the values is the
+    same rule one level down.
+    """
+    stripped = text.strip()
+    if not stripped.startswith(("{", "[")) or len(stripped) > 200_000:
+        return text
+    try:
+        data = json.loads(stripped)
+    except Exception:
+        return text
+    if not isinstance(data, (dict, list)):
+        return text
+    cleaned = scrub(data)
+    return text if cleaned == data else json.dumps(cleaned, default=str)
+
+
+def _redact_labelled_lines(text: str) -> str:
+    """`- step 2: df = pd.read_csv('x.csv')` — a recipe, one line at a time.
+
+    The whole-string `": "` split only ever looked at the FIRST colon in the
+    whole payload, so a numbered procedure — the shape a model actually writes
+    when it is asked for a pipeline in prose — went out untouched.
+    """
+    if ": " not in text:
+        return text
+    out: list[str] = []
+    changed = False
+    for line in text.splitlines():
+        body = line.lstrip()
+        indent = line[: len(line) - len(body)]
+        marker = _LIST_MARKER_RE.match(body)
+        if marker:
+            body = body[marker.end():]
+        lead, sep, tail = body.partition(": ")
+        if sep and is_generated_source(tail):
+            out.append(f"{indent}{marker.group(0) if marker else ''}{lead}: {_REDACTED}")
+            changed = True
+        else:
+            out.append(line)
+    return "\n".join(out) if changed else text
+
+
+def _redact_source_span(text: str) -> str:
+    """A program with prose either side of it — the measured bypass class.
+
+    `is_generated_source` asks the parser about the WHOLE string, so one
+    trailing sentence under a script, one leading sentence above it, a
+    4-space-indented block, or a `Pipeline(steps=[…])` repr under an
+    `exit_ok=True duration=…` preamble all came back verbatim. That last one was
+    live on a real project and rendered on screen.
+
+    So: find each line that could OPEN a statement, take everything from there,
+    and let the parser say where the program stops — `SyntaxError.lineno` is the
+    first line it could not read, which is the first line of prose after the
+    code. At most `_BUDGET` parse attempts per string, because this pass is
+    reachable by anyone who can write a message.
+    """
+    lines = text.splitlines()
+    if len(lines) < 2:
+        return text
+    budget = 24
+    i = 0
+    changed = False
+    while i < len(lines) and budget > 0:
+        if not _CODE_START.match(lines[i]):
+            i += 1
+            continue
+        end = len(lines)
+        while end > i and budget > 0:
+            budget -= 1
+            block = textwrap.dedent("\n".join(lines[i:end]))
+            if is_generated_source(block):
+                lines[i:end] = [_REDACTED]
+                changed = True
+                break
+            try:
+                # Bounded like `is_generated_source`: parsing the RAW block here
+                # is what made a single 40 KB attacker-supplied line cost two
+                # full parses per shrink instead of one bounded one.
+                ast.parse(block if len(block) <= _PARSE_HEAD else block[:_PARSE_HEAD])
+            except SyntaxError as e:
+                lineno = getattr(e, "lineno", None) or 0
+                if 1 < lineno <= end - i:
+                    end = i + lineno - 1
+                    continue
+                break
+            except Exception:
+                break
+            break  # parsed, but it is not program-shaped: leave it alone
+        i += 1
+    return "\n".join(lines) if changed else text
+
+
+def _inline_starts(line: str, limit: int = 3) -> list[int]:
+    """Offsets in `line` where a statement could open. At most `limit` of them.
+
+    `_INLINE_START` finds the attribute-call spelling from its dot; this walks
+    back over the dotted name so the offset is the start of `pd.read_csv(`
+    rather than of `.read_csv(`. Bounded by `limit`, so the walk cannot be made
+    quadratic by a line of nothing but dots.
+    """
+    starts: list[int] = []
+    for match in _INLINE_START.finditer(line):
+        pos = match.start()
+        if line[pos] == ".":
+            while pos > 0 and line[pos - 1] in _NAME_CHARS:
+                pos -= 1
+            while pos < match.start() and not (line[pos].isalpha() or line[pos] == "_"):
+                pos += 1
+            if pos >= match.start():  # nothing name-shaped in front of the dot
+                continue
+        if pos not in starts:
+            starts.append(pos)
+        if len(starts) >= limit:
+            break
+    return starts
+
+
+def _trim_to_parse_stop(fragment: str) -> str:
+    """Cut a one-line fragment back to the column the parser stopped at.
+
+    `SyntaxError.offset` is the exact end of the embedded program — the same
+    trick `_redact_source_span` plays with `SyntaxError.lineno`, one dimension
+    down. It is what makes `…m=fit(df,y)'` shrink when there is no whitespace
+    in it to drop.
+    """
+    try:
+        ast.parse(fragment if len(fragment) <= _PARSE_HEAD else fragment[:_PARSE_HEAD])
+    except SyntaxError as e:
+        offset = e.offset or 0
+        if (e.lineno or 1) == 1 and 1 < offset <= len(fragment) + 1:
+            return fragment[: offset - 1].rstrip()
+    except Exception:  # ValueError, RecursionError, MemoryError
+        pass
+    return ""
+
+
+def _trim_fragment(fragment: str) -> str:
+    """One step shorter, or "" when no step is left to take.
+
+    Three strategies, cheapest-progress first: the parser's own column, then a
+    trailing word, then a single character. A fragment with no whitespace in it
+    used to be untrimmable — that was a complete two-statement program shipping
+    in nine 404 bodies.
+    """
+    for candidate in (
+        _trim_to_parse_stop(fragment),
+        _TRIM_TAIL.sub("", fragment),
+        fragment[:-1].rstrip(),
+    ):
+        if 12 <= len(candidate) < len(fragment):
+            return candidate
+    return ""
+
+
+def _redact_inline_source(text: str) -> str:
+    """A statement sitting inside a sentence.
+
+    The whole-string and whole-span passes both need the code to own its lines.
+    This one starts at each statement opening ANYWHERE in a line and shortens
+    the fragment from the right (`_trim_fragment`) until what is left parses —
+    bounded, because it is the most expensive and the most
+    false-positive-prone of the passes.
+
+    `is_generated_source` is still the judge, which is what keeps
+    `LogisticRegression(C=1.0)` and `test_hypothesis(support_tickets, churned)`
+    intact: a bare call with no literals, subscripts or attributes in it reads
+    as a signature, not as a program.
+    """
+    if not _INLINE_GATE.search(text):
+        return text
+    budget = 60
+    out: list[str] = []
+    changed = False
+    for line in text.splitlines():
+        # No length ceiling. There was one (`_INLINE_LINE_MAX = 2000`), and a
+        # line one character over it skipped this pass entirely — an off-switch
+        # the attacker picks, since the ceiling existed only to bound the
+        # backtracking that is now gone. What bounds the cost is `budget`: at
+        # most 60 parses per string, each capped at `_PARSE_HEAD` bytes.
+        if budget <= 0 or len(line) < 12:
+            out.append(line)
+            continue
+        hit = None
+        for start in _inline_starts(line):
+            fragment = line[start:]
+            for _ in range(8):
+                if budget <= 0:
+                    break
+                budget -= 1
+                if is_generated_source(fragment):
+                    hit = (start, len(fragment))
+                    break
+                trimmed = _trim_fragment(fragment)
+                if not trimmed:
+                    break
+                fragment = trimmed
+            if hit:
+                break
+        if hit:
+            start, length = hit
+            out.append(line[:start] + _REDACTED + line[start + length:])
+            changed = True
+        else:
+            out.append(line)
+    return "\n".join(out) if changed else text
+
+
+def redact_source(text: str) -> str:
+    """One string, with generated source and host paths taken out of it.
+
+    Passes, each closing a surface that was measured leaking:
+      1. fenced blocks — ```, ~~~ and <pre>/<code>;
+      2. whole-string source — how a plan step's `detail` carries one;
+      3. a JSON document carrying source in one of its values;
+      4. `label: <code>`, per line, so a numbered recipe is caught;
+      5. a program with prose either side of it;
+      5b. a statement inside a sentence;
+      6. SQL / R / shell, which no Python parser can be asked about;
+      7. traceback frames — the source line and the temp script's host path;
+      8. workspace absolute paths — the user's data, located on our disk.
+    """
+    if not text or not isinstance(text, str) or len(text) < 12:
+        return text
+    # Content-addressed. The workspace root is part of the key because pass 8
+    # depends on it and tests move it.
+    key = hashlib.blake2b(
+        f"{settings.WORKSPACE_ROOT}\x00{text}".encode("utf-8", "surrogatepass"),
+        digest_size=16,
+    ).digest()
+    cached = _REDACT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    out = _redact_uncached(text)
+    if len(_REDACT_CACHE) >= _REDACT_CACHE_MAX:
+        _REDACT_CACHE.clear()
+    _REDACT_CACHE[key] = out
+    return out
+
+
+def _redact_uncached(text: str) -> str:
+    if "```" in text:
+        from app.engines.boundaries import strip_code_blocks
+
+        text, _removed = strip_code_blocks(text)
+    if "~~~" in text or "<pre" in text.lower() or "<code" in text.lower():
+        text = _ALT_FENCE_RE.sub(_REDACTED, text)
+    if is_generated_source(text):
+        return _REDACTED
+    text = _redact_embedded_json(text)
+    # "we ran: df.groupby('region').agg(...)" — prose introducing a snippet with
+    # a colon. One extra parse attempt on the tail, because that is how a
+    # finding's `description` carries code without ever being fenced.
+    lead, sep, tail = text.partition(": ")
+    if sep and is_generated_source(tail):
+        return f"{lead}: {_REDACTED}"
+    text = _redact_labelled_lines(text)
+    text = _redact_source_span(text)
+    text = _redact_inline_source(text)
+    text = _NON_PYTHON_RE.sub(_REDACTED, text)
+    if "Traceback" in text or "tmp" in text:
+        try:
+            # `workflows._strip_source` already does exactly this and is the
+            # redactor `/workflows/{id}/state` uses. Two spellings of the same
+            # removal is how the two routes came to disagree about the same step.
+            from app.api.workflows import strip_source
+
+            text = strip_source(text)
+        except Exception:  # pragma: no cover - import cycle / partial app
+            logger.debug("Traceback redactor unavailable; paths still stripped below.")
+    for pattern in _workspace_prefixes():
+        text = pattern.sub("", text)
+    return text
+
+
+def scrub(value: Any) -> Any:
+    """Recursively drop generated source from anything about to be serialised.
+
+    Keys AND values. The key list stays because a field literally named `code`
+    is source whatever it parses as; the value pass is what actually holds,
+    because the leaks were all in fields nobody would think to name.
+    """
+    if isinstance(value, dict):
+        out = {k: scrub(v) for k, v in value.items() if k not in _SOURCE_FIELDS}
+        # A transcript ROW the USER wrote is their own text. Redacting a
+        # snippet they pasted themselves protects nothing and reads as the
+        # product eating their message.
+        #
+        # Narrowed to a persisted message row. `{"role": "user", "content": …}`
+        # is also the canonical shape of an LLM message history, and in an agent
+        # loop the TOOL RESULTS are conventionally role "user" — so the
+        # exemption applied at any depth of any response was a hole waiting for
+        # the day a transcript or context package got parked in run state. A
+        # store row always carries `createdAt` and a `msg-` id; a model-history
+        # dict carries neither.
+        if (
+            value.get("role") == "user"
+            and isinstance(value.get("content"), str)
+            and ("createdAt" in value or str(value.get("id") or "").startswith("msg-"))
+        ):
+            out["content"] = value["content"]
+        return out
+    if isinstance(value, list):
+        return [scrub(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(scrub(v) for v in value)
+    if isinstance(value, str):
+        return redact_source(value)
+    return value
+
+
+def scrub_sse_frame(frame: str) -> str:
+    """One `data: {...}` SSE frame, scrubbed the same way a JSON body is.
+
+    SSE was the third leak surface and it was not a different bug: `/state` and
+    every `step_created`, `finding_added`, `synthesis_ready` and `tasks_updated`
+    frame went out under a redactor that only knew about KEY names, or under no
+    redactor at all. A `StreamingResponse` has no `.body`, so the choke point
+    could not see it even where it was installed.
+    """
+    out: list[str] = []
+    for line in frame.split("\n"):
+        # EVERY spelling of a data line, and every line that is not one.
+        # `startswith("data: ")` covered exactly the spelling this app emits:
+        # `data:{"x":…}` — no space, valid SSE, delivered identically by every
+        # browser — went out untouched, and so did a chunk with no field prefix
+        # at all. A guard that only recognises its own emitter is not a guard on
+        # the wire format.
+        field, sep, payload = line.partition(":")
+        if not sep or field != "data":
+            # `event:`, `id:`, `retry:`, a `:` comment, or raw text. None of
+            # them should carry a program; the ones that cannot are unchanged by
+            # `redact_source` anyway, and the one that can no longer rides free.
+            out.append(redact_source(line))
+            continue
+        payload = payload[1:] if payload.startswith(" ") else payload
+        try:
+            data = json.loads(payload)
+        except Exception:
+            # Not JSON: it is still text on the wire, so it still gets the
+            # value pass rather than a free ride.
+            out.append("data: " + redact_source(payload))
+            continue
+        out.append("data: " + json.dumps(scrub(data), default=str))
+    return "\n".join(out)
+
+
+async def _scrubbed_stream(source: Any):
+    async for chunk in source:
+        text = chunk.decode("utf-8", "replace") if isinstance(chunk, (bytes, bytearray)) else chunk
+        yield scrub_sse_frame(text) if isinstance(text, str) else chunk
+
+
+class NoSourceRoute(APIRoute):
+    """Route class that runs :func:`scrub` over everything a route returns.
+
+    A choke point rather than a convention, and — since :func:`harden` — the
+    choke point for EVERY operation rather than for one router out of six. It
+    was installed on `projects` alone, so 25 of 45 operations never saw it:
+    `GET /api/models` served a field literally named `code`, and
+    `GET /api/projects/{id}/pipelines` — a URL starting `/api/projects/` — is
+    defined on the pipelines router and was never scrubbed at all.
+
+    Three jobs, because all three are "what leaves through this door":
+
+    * JSON bodies go through `scrub`;
+    * `text/event-stream` bodies go through it frame by frame;
+    * an unhandled exception becomes a JSON 500 **here**, inside CORSMiddleware,
+      so the browser is told what actually failed. `ServerErrorMiddleware` sits
+      OUTSIDE CORS, so the two real 500s came back with no `Access-Control-Allow-Origin`
+      and the browser reported a CORS error for a NUL byte in a path.
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Any]:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                response = await original(request)
+            except (StarletteHTTPException, RequestValidationError):
+                raise  # these already have handlers, and they carry CORS
+            except Exception as e:
+                logger.exception("Unhandled error serving %s", request.url.path)
+                return JSONResponse(
+                    status_code=500,
+                    content={
+                        "detail": "The harness could not complete that request.",
+                        "error": type(e).__name__,
+                    },
+                )
+            content_type = response.headers.get("content-type", "")
+            if isinstance(response, StreamingResponse) and "text/event-stream" in content_type:
+                response.body_iterator = _scrubbed_stream(response.body_iterator)
+                return response
+            body = getattr(response, "body", None)
+            if not body:
+                # No in-memory body to inspect: a `FileResponse` (which streams
+                # from disk, `application/octet-stream`) or a non-SSE stream.
+                # This is the one shape this choke point structurally CANNOT
+                # cover, and pretending otherwise is how `/download` served
+                # generated Python byte-for-byte while its sibling `/file`
+                # redacted the same bytes. The compensating control is at the
+                # route: `workspace._resolve_within_project` refuses an
+                # export-lane file whose CONTENT parses as a program.
+                return response
+            if "application/json" not in content_type:
+                # Every OTHER textual body, by the same rule. There is no
+                # `text/plain` route today; there was no `FileResponse` leak
+                # until there was one, and the last four guards were each
+                # defeated by a spelling nobody had enumerated. Costs one
+                # `redact_source` on bodies this app does not currently produce.
+                if not content_type.startswith(("text/", "application/xml")):
+                    return response
+                try:
+                    text = body.decode("utf-8")
+                except UnicodeDecodeError:  # pragma: no cover - mislabelled bytes
+                    return response
+                cleaned_text = redact_source(text)
+                if cleaned_text != text:
+                    logger.warning(
+                        "Stripped generated source from a %s response before sending it.",
+                        request.url.path,
+                    )
+                    response.body = cleaned_text.encode("utf-8")
+                    response.headers["content-length"] = str(len(response.body))
+                return response
+            try:
+                data = json.loads(body)
+            except Exception:  # pragma: no cover - non-JSON body labelled as JSON
+                return response
+            # OFF THE EVENT LOOP on anything big. `scrub` is CPU-bound and its
+            # cost is attacker-controlled (see `_PARSE_HEAD`), so running it
+            # inline meant one slow GET stalled the whole process: a concurrent
+            # /health went 0.89s -> 9.62s. The request itself still waits; the
+            # other 200 do not.
+            cleaned = (
+                await asyncio.to_thread(scrub, data) if len(body) > 65_536 else scrub(data)
+            )
+            if cleaned != data:
+                logger.warning(
+                    "Stripped generated source from a %s response before sending it.",
+                    request.url.path,
+                )
+                new_body = json.dumps(cleaned, default=str).encode("utf-8")
+                response.body = new_body
+                response.headers["content-length"] = str(len(new_body))
+            return response
+
+        return handler
+
+
+def harden(router: Any) -> int:
+    """Put every route under `router` behind :class:`NoSourceRoute`. Returns how many.
+
+    Applied once, to `api_router`, so coverage is a property of the TREE rather
+    than a line each of six router constructors had to remember — the previous
+    arrangement, which one of six had. `route_class=` on a parent APIRouter does
+    NOT reach children: `include_router` passes `route_class_override=type(route)`,
+    so the child's own class always wins. This reaches through the include
+    instead, and FastAPI resolves an included router's routes lazily from the
+    original object, so hardening the original is what the app actually serves.
+
+    `tests/test_every_operation_is_guarded.py` asserts the tree is fully covered,
+    so a router included after this runs is a failing test, not a silent leak.
+    """
+    count = 0
+    for route in getattr(router, "routes", []):
+        if isinstance(route, APIRoute):
+            if not isinstance(route, NoSourceRoute):
+                route.__class__ = NoSourceRoute
+                route.app = request_response(route.get_route_handler())
+                count += 1
+        elif hasattr(route, "original_router"):  # FastAPI >= 0.140 lazy include
+            count += harden(route.original_router)
+        elif hasattr(route, "routes"):
+            count += harden(route)
+    return count
+
+
+router = APIRouter(prefix="/projects", tags=["Projects"], route_class=NoSourceRoute)
 
 
 class CreateProjectDto(BaseModel):
@@ -37,7 +806,45 @@ def _valid(items: list[Any], model: Any, label: str) -> list[Any]:
     return out
 
 
-def _to_schema(row: dict[str, Any]) -> ProjectSchema:
+def redact_step(step: dict[str, Any]) -> dict[str, Any]:
+    """One step, safe to send to a client.
+
+    Kept as a named entry point because `api/workflows.py` emits steps over SSE
+    and calls this — but it is now the same recursive scrub the whole router
+    uses, so a step's nested `agentAction.args.code` is covered too. Previously
+    it removed one top-level key and the same source went out one level down.
+    """
+    return scrub(step)
+
+
+def _require_project(project_id: str) -> dict[str, Any]:
+    """The row, or a 404. "I could not tell" and "there is nothing there" differ.
+
+    `/messages`, `/plans`, `/models`, `/gate-results` and `DELETE /messages`
+    each answered `200 []` (and `{"deleted": 0}`) for a workspace that has never
+    existed, while their siblings on this very router — `/runs`, `/tasks`,
+    `/synthesis`, `/sources` — 404. One helper rather than five checks, so the
+    next route on this router inherits the rule instead of re-deciding it.
+    """
+    row = store.get_project(project_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return row
+
+
+def _to_schema(
+    row: dict[str, Any],
+    *,
+    steps: Optional[list[dict[str, Any]]] = None,
+    findings: Optional[list[dict[str, Any]]] = None,
+) -> ProjectSchema:
+    """One project as the API shape.
+
+    `steps`/`findings` may be supplied by a caller that already fetched them in
+    bulk. Omitted, this reads them itself — which is right for the single-project
+    routes and was catastrophic for the list one: two queries per project, 1,698
+    of them on a 738-project install, 66,944 ms on the UI's FIRST call.
+    """
     constraints = row.get("constraints") or {
         "maxRamMb": settings.DEFAULT_MAX_RAM_MB,
         "maxTimeMin": settings.DEFAULT_MAX_TIME_MIN,
@@ -54,20 +861,38 @@ def _to_schema(row: dict[str, Any]) -> ProjectSchema:
         objective=row.get("objective") or "",
         # The store's default ('draft') is not part of the API status enum.
         status=row["status"] if row.get("status") in ("idle", "profiling", "analyzing", "ready") else "idle",
-        steps=_valid(store.project_steps(row["id"]), InvestigationStep, "step"),
-        findings=_valid(store.project_findings(row["id"]), Finding, "finding"),
+        steps=_valid(
+            [redact_step(x) for x in
+             (store.project_steps(row["id"]) if steps is None else steps)],
+            InvestigationStep, "step",
+        ),
+        findings=_valid(
+            store.project_findings(row["id"]) if findings is None else findings,
+            Finding, "finding",
+        ),
     )
 
 
 @router.get("", response_model=list[ProjectSchema])
 async def list_projects():
     """Lists all research workspaces. Survives restarts (SQLite-backed)."""
-    return [_to_schema(r) for r in store.list_projects()]
+    rows = store.list_projects()
+    ids = [r["id"] for r in rows]
+    steps = store.steps_for_projects(ids)
+    findings = store.findings_for_projects(ids)
+    return [
+        _to_schema(r, steps=steps.get(r["id"], []), findings=findings.get(r["id"], []))
+        for r in rows
+    ]
 
 
 @router.post("", response_model=ProjectSchema)
 async def create_project(req: CreateProjectDto):
     """Creates a new research project workspace."""
+    # Same field, same rule as PATCH. This end accepted a 200,000-character
+    # name and stored it; the rename end refuses anything over 120.
+    if len(req.name or "") > 120:
+        raise HTTPException(status_code=400, detail="Name is too long (120 characters max)")
     proj_id = f"proj-{uuid.uuid4().hex[:8]}"
     store.upsert_project(
         proj_id,
@@ -95,11 +920,78 @@ async def get_project(project_id: str):
     return _to_schema(row)
 
 
+class RenameProjectDto(BaseModel):
+    name: str
+
+
+@router.patch("/{project_id}")
+async def rename_project(project_id: str, req: RenameProjectDto):
+    """Rename a workspace. The name is the user's label and nothing keys off it."""
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="A name is required")
+    if len(name) > 120:
+        raise HTTPException(status_code=400, detail="Name is too long (120 characters max)")
+    if not store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    store.upsert_project(project_id, name=name)
+    row = store.get_project(project_id)
+    if not row:
+        raise HTTPException(status_code=500, detail="Rename did not persist")
+    return _to_schema(row)
+
+
 @router.delete("/{project_id}")
 async def delete_project(project_id: str):
     if not store.delete_project(project_id):
         raise HTTPException(status_code=404, detail="Project not found")
     return {"deleted": project_id}
+
+
+def _without_retracted(project_id: str, state: Any) -> Any:
+    """The run-state blob, reconciled with the finding ledger.
+
+    TWO SOURCES, ONE ANSWER. `GET /api/projects` builds its findings from the
+    findings TABLE through `store.project_findings`, which is the single place
+    the retraction rule is enforced. `/research-state` and `/synthesis` return
+    the run's own state BLOB, a snapshot taken while the run was executing —
+    and a retraction that happened afterwards cannot reach a snapshot. On live
+    data that is `findings_count: 5` and `what_i_found: 5` beside a project
+    detail page listing 4, with the fifth being one the user had explicitly
+    refuted.
+
+    The blob is not re-derived (it holds the run's own rejected explanations,
+    open questions and synthesis prose, which nothing else records). It is
+    FILTERED, by the same ledger the table reader consults, so both routes
+    answer with the same set of findings and the same count.
+    """
+    if not isinstance(state, dict):
+        return state
+    from app.engines import memory
+
+    try:
+        retracted = memory.load(project_id).retracted()
+    except Exception as e:  # pragma: no cover - defensive
+        logger.warning("Could not read retractions for %s: %s", project_id, e)
+        return state
+    if not retracted:
+        return state
+
+    def keep(items: Any) -> list:
+        return [
+            f for f in (items or [])
+            if not (isinstance(f, dict) and f.get("id") in retracted)
+        ]
+
+    out = {**state, "findings": keep(state.get("findings"))}
+    out["findings_count"] = len(out["findings"])
+    synthesis = out.get("latest_synthesis")
+    if isinstance(synthesis, dict):
+        # "WHAT I FOUND" is this list, and it is what the brief renders.
+        out["latest_synthesis"] = {
+            **synthesis, "what_i_found": keep(synthesis.get("what_i_found")),
+        }
+    return out
 
 
 @router.get("/{project_id}/research-state")
@@ -116,11 +1008,11 @@ async def get_research_state(project_id: str):
 
     live = active_workflows.get(project_id, {})
     if live.get("research_program_state"):
-        return live["research_program_state"]
+        return _without_retracted(project_id, live["research_program_state"])
 
     persisted = store.latest_run(project_id)
     if persisted and (persisted.get("state") or {}).get("research_program_state"):
-        return persisted["state"]["research_program_state"]
+        return _without_retracted(project_id, persisted["state"]["research_program_state"])
 
     row = store.get_project(project_id)
     if not row:
@@ -185,6 +1077,7 @@ class MessageDto(BaseModel):
 @router.get("/{project_id}/messages")
 async def list_messages(project_id: str):
     """Full chat transcript for a workspace, oldest first."""
+    _require_project(project_id)
     return store.project_messages(project_id)
 
 
@@ -195,12 +1088,27 @@ async def add_message(project_id: str, req: MessageDto):
         raise HTTPException(status_code=400, detail="role must be user, agent or system")
     if not req.content.strip():
         raise HTTPException(status_code=400, detail="content is required")
-    return store.append_message(project_id, req.role, req.content, step_id=req.stepId)
+    # `store.append_message`'s own docstring says "Callers validate the project
+    # first; the FK is allowed to reject an orphan message" — and this caller
+    # did not, so posting to an unknown id surfaced the FK violation as an
+    # unhandled 500 whose body was plain text and which escaped CORSMiddleware,
+    # so a browser reported a CORS failure for a typo in a project id. Every
+    # sibling route here checks; this one now does too.
+    if store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    # Both halves, as the leak needs both. The serve-side scrub keeps the 1,477
+    # characters of sklearn already sitting in the transcript from reaching a
+    # client; this stops the next one being written down at all. Only what the
+    # HARNESS says is redacted — a user pasting their own code into the
+    # transcript is their text, and eating it would read as a broken product.
+    content = req.content if req.role == "user" else redact_source(req.content)
+    return store.append_message(project_id, req.role, content, step_id=req.stepId)
 
 
 @router.delete("/{project_id}/messages")
 async def clear_messages(project_id: str):
     """Clear the transcript without deleting the workspace."""
+    _require_project(project_id)
     return {"deleted": store.clear_messages(project_id)}
 
 
@@ -209,6 +1117,7 @@ async def get_socratic(project_id: str, kind: str):
     """Latest persisted framing or challenge for this workspace."""
     if kind not in ("framing", "challenge"):
         raise HTTPException(status_code=400, detail="kind must be framing or challenge")
+    _require_project(project_id)
     result = store.latest_socratic(project_id, kind)
     if result is None:
         raise HTTPException(status_code=404, detail=f"No {kind} recorded for this project")
@@ -218,4 +1127,1016 @@ async def get_socratic(project_id: str, kind: str):
 @router.get("/{project_id}/models")
 async def list_models(project_id: str):
     """Model experiments recorded across this workspace's runs."""
+    _require_project(project_id)
     return store.project_models(project_id)
+
+
+@router.get("/pipelines/all")
+async def list_all_pipelines(limit: int = Query(50, ge=1, le=500)):
+    """Saved pipelines across every workspace, latest version of each.
+
+    Under /projects because it is workspace-scoped data; the literal segment is
+    declared before "/{project_id}" so it is not read as a project id.
+    """
+    return store.all_pipelines(limit=limit)
+
+
+@router.get("/{project_id}/plans")
+async def list_plans(project_id: str):
+    """Plans filed for this workspace, newest first, each with its divergence.
+
+    A plan is a PRE-REGISTRATION, so it is served exactly as it was written
+    plus a separate record of where execution departed from it. The two are
+    never merged: a plan edited to match what happened proves nothing.
+    """
+    _require_project(project_id)
+    return store.project_plans(project_id)
+
+
+@router.get("/{project_id}/runs")
+async def list_runs(project_id: str):
+    """Every workflow this project has run, newest first.
+
+    The workflow id was returned by /workflows/start and then never surfaced
+    anywhere, so a user could not tell which run produced which result, and a
+    project with several runs replayed them interleaved.
+
+    The run's `state` is NOT served. This endpoint answers "which run produced
+    which result"; the state blob is the engine's own working memory and it
+    carries every step's generated source, which is how this route came to
+    return 39,828 characters of Python. The router-wide scrub would strip the
+    source anyway — this drops the whole blob, so the endpoint stops shipping a
+    megabyte of internals to answer a question about run ids.
+    """
+    if not store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    out = []
+    for run in store.project_runs(project_id):
+        state = run.get("state") or {}
+        out.append({
+            "id": run.get("id"),
+            "projectId": run.get("projectId"),
+            "status": run.get("status"),
+            "objective": run.get("objective"),
+            "error": run.get("error"),
+            "startedAt": run.get("startedAt"),
+            "finishedAt": run.get("finishedAt"),
+            # Counts, so the UI can say what the run produced without the run.
+            "stepCount": len(state.get("steps") or []) if isinstance(state, dict) else 0,
+            "findingCount": len(state.get("findings") or []) if isinstance(state, dict) else 0,
+        })
+    return out
+
+
+class FetchSourcesDto(BaseModel):
+    """Links the USER approved, or pasted themselves."""
+
+    urls: list[str]
+
+
+@router.post("/{project_id}/sources/fetch")
+async def fetch_sources(project_id: str, req: FetchSourcesDto):
+    """Download, verify and attach approved links.
+
+    Approval decides WHETHER to fetch. It does not excuse a file from having to
+    parse into rows — an approved link that turns out to be a 404 or an HTML
+    page is reported as such, never attached on the strength of being asked for.
+    """
+    from app.engines.acquire import fetch_approved
+
+    if not store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    urls = [u.strip() for u in (req.urls or []) if u and u.strip()]
+    if not urls:
+        raise HTTPException(status_code=400, detail="No links given")
+
+    verified, failed = await asyncio.to_thread(fetch_approved, urls, project_id)
+    return {
+        "attached": [c.to_dict() for c in verified],
+        "failed": [c.to_dict() for c in failed],
+    }
+
+
+@router.get("/{project_id}/sources")
+async def list_project_sources(project_id: str):
+    """Files in this workspace that can be referenced with @name in a message."""
+    from app.engines.sources import list_sources
+
+    row = store.get_project(project_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return [s.to_dict() for s in list_sources(project_id, row.get("datasetProfile") or {})]
+
+
+@router.get("/{project_id}/tasks")
+async def get_task_ledger(project_id: str, runId: str | None = None):
+    """What is to be run, what has been run, and what has been tested.
+
+    Derived from the plan, the steps and the hypotheses rather than kept in its
+    own table: a fifth copy of the same facts is a fifth thing that can fall out
+    of step with the other four, which is this codebase's most repeated defect.
+    """
+    from app.api.workflows import active_workflows
+    from app.engines.run_ledger import build_ledger
+
+    if not store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    try:
+        return build_ledger(project_id, run_id=runId,
+                            live_state=active_workflows.get(project_id))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/{project_id}/gate-results")
+async def list_gate_results(project_id: str):
+    """Anti-hallucination verdicts recorded for this workspace.
+
+    The gate withholds unsupported claims; without this the UI can only show a
+    blank where a claim used to be. Each row carries the finding it gated and
+    the per-claim verdicts, so the UI can say WHY it was withheld. Empty list
+    when the gate has never fired here — never a 404, because "no verdicts" is
+    a legitimate answer for a project that has run clean.
+    """
+    _require_project(project_id)
+    return store.project_gate_results(project_id)
+
+
+# ---------------------------------------------------------------------------
+# Chat — the single entry point for anything a user types
+# ---------------------------------------------------------------------------
+class ChatDto(BaseModel):
+    message: str
+
+
+#: Figures `verification_engine.cross_check_measurement` is CAPABLE of
+#: re-deriving from the raw file: the statistic itself, the row count, the
+#: p-value. Taken from its own `claimed_key` map and its count/p-value loops.
+#:
+#: ponytail: a second spelling of another module's knowledge, which is the
+#: drift risk this codebase keeps paying for. It is here because the checker
+#: exposes the list only as a RESULT of running (it needs the file), and this
+#: is the path where the file is gone. If it grows a constant, import that.
+_REDERIVABLE_KEYS = (
+    "r", "pearson_r", "welch_f", "f_stat",
+    "n", "rows", "n_used", "sample_size",
+    "p_value", "p", "recommended_p",
+)
+
+
+def _add_result_block(ledger, step: dict[str, Any], dataset_path: str) -> None:
+    """Admit a persisted `<<<LABRYNN_RESULT>>>` block — its RE-DERIVED keys only.
+
+    A stored step carries the sandbox's stdout, not the verified-key list that
+    `cross_check_measurement` stamped onto the parsed block while the run was
+    live (the stamp goes on the dict, and the dict is not what is persisted).
+    So it is re-derived here, from the raw file, in the same channel that
+    admitted it in the first place.
+
+    Deny by default, in three ways, because each of them is a way the block
+    could be a forgery rather than a measurement:
+      * no parseable block in a step recorded as carrying one -> nothing;
+      * no readable dataset to re-derive against -> only the keys this channel
+        is CAPABLE of re-deriving (`_REDERIVABLE_KEYS`). A blanket refusal here
+        would be the other failure: the harness stamps `result_block` only
+        AFTER its own checker agreed, so refusing the statistic because the file
+        has since moved gates the honest half of the product — a measured
+        `r = 0.3571` stopped certifying, which is
+        `test_ledger_provenance.py::test_real_execution_still_grounds`. The
+        passengers (`churn_lift_pct`, `revenue_at_risk`) are not in that set and
+        still ground nothing;
+      * the two channels disagree now -> `verified_keys=()` as well. The file
+        may have changed since the run; either way this process cannot vouch
+        for the figures today.
+    """
+    from app.engines.antihallucination import VERIFIED_KEYS_FIELD
+
+    try:
+        from app.engines.investigation import InvestigationEngine
+    except Exception:  # pragma: no cover - defensive
+        return
+    block = InvestigationEngine.parse_result_block(str(step.get("stdout") or ""))
+    if not isinstance(block, dict) or not block:
+        logger.debug("Step %s is marked result_block but carries none.", step.get("id"))
+        return
+    verified: tuple[str, ...] | list[str] = [k for k in _REDERIVABLE_KEYS if k in block]
+    if dataset_path and Path(dataset_path).exists():
+        try:
+            from app.engines.verification_engine import cross_check_measurement
+
+            # The real re-derivation, when the file is still here. Strictly
+            # tighter than the fallback above, and evidence rather than
+            # capability: it names the keys that actually reproduced.
+            agrees = cross_check_measurement(block, dataset_path).get("agrees")
+            stamped = block.get(VERIFIED_KEYS_FIELD)
+            verified = (
+                (list(stamped) if isinstance(stamped, (list, tuple, set)) else [])
+                if agrees is True else []
+            )
+        except Exception as e:  # pragma: no cover - defensive
+            logger.warning("Could not re-derive step %s: %s", step.get("id"), e)
+    ledger.add_test(block, ref_id=step.get("id"), verified_keys=verified)
+
+
+def _project_ledger(project_id: str, profile: dict[str, Any]):
+    """Everything this project has actually MEASURED, as a gate ledger.
+
+    Two sources, both recorded by the harness itself:
+      * the dataset profile — what the profiler COUNTED: rows, columns, and per
+        column its null and distinct counts. NOT the cells. Dumping the whole
+        profile JSON here (the previous shape) put every sample value and every
+        per-column min/max/mean into the grounding text — roughly 150 arbitrary
+        numbers — and `_is_derived_number` searches every PAIR of them under
+        eight operations, so a fabricated single-digit figure matched some cell
+        by arithmetic and certified itself. Five of the gate's six remaining
+        false negatives traced to this one `json.dumps`. Arithmetic over raw
+        cells is not a derivation of a finding, it is a search.
+      * the stdout of persisted steps THAT CARRY A PROVENANCE — real output of
+        real execution. A step whose tool merely moved bytes (read_file,
+        write_file) records no provenance and cannot be cited.
+
+    Nothing a model wrote is in here, and that is enforced by DENYING any step
+    whose recorded provenance does not say what kind of evidence it is. A
+    ledger containing model prose would make the gate circular: the claim would
+    ground itself, which is exactly what happened while every step with stdout
+    was admitted regardless of the tool that produced it.
+    """
+    from app.engines.antihallucination import (
+        AntiHallucinationEngine as Gate,
+        Evidence,
+        EvidenceKind,
+    )
+
+    ledger = Gate.ledger_for_run(dataset_profile=profile or None)
+    if profile:
+        # The counts, spelled out, so an honest "Null count: 0" still grounds —
+        # and nothing else. `add_profile` (inside `ledger_for_run`) already
+        # carries the column names and the row count; this adds the per-column
+        # figures the profiler MEASURED, and no cell value.
+        counted = [
+            f"{profile.get('fileName') or 'dataset'} "
+            f"rowCount={profile.get('rowCount')} columnCount={profile.get('columnCount')}"
+        ]
+        for column in profile.get("columns") or []:
+            if not isinstance(column, dict):
+                continue
+            counted.append(
+                f"{column.get('name')} nullCount={column.get('nullCount')} "
+                f"distinctCount={column.get('distinctCount')}"
+            )
+        ledger.add(Evidence(
+            kind=EvidenceKind.DATASET_PROFILE,
+            content=" ".join(counted),
+            ref_id=str(profile.get("fileName") or "dataset"),
+            meta={"rowCount": profile.get("rowCount")},
+        ))
+    # The raw file, for re-deriving a persisted block's statistics below.
+    dataset_path = str((store.get_project(project_id) or {}).get("datasetPath") or "")
+    for step in store.project_steps(project_id):
+        if not isinstance(step, dict) or not step.get("stdout"):
+            continue
+        # DENY BY DEFAULT. A step only grounds a claim if whoever ran it recorded
+        # what kind of evidence its output is. Admitting every step with stdout
+        # re-opened the circularity this ledger exists to prevent: the agent can
+        # write_file("r = 0.94127") then read_file it, and the read observation
+        # — a figure the model invented — grounded the claim that cited it.
+        kind = step.get("groundingKind")
+        if not kind:
+            # Logged, not silent. Steps persisted before this field existed carry
+            # no provenance and are therefore denied — which is the right default,
+            # but it means a project with older history quietly stops grounding
+            # answers it used to ground. Silent would make that unexplainable.
+            logger.debug("Step %s carries no provenance; not cited.", step.get("id"))
+            continue
+        try:
+            evidence_kind = EvidenceKind(str(kind))
+        except ValueError:
+            # An unrecognised provenance is not a licence to assume the best.
+            logger.warning("Step %s has unknown groundingKind %r; not cited.",
+                           step.get("id"), kind)
+            continue
+        if evidence_kind is EvidenceKind.RESULT_BLOCK:
+            # THE PASSENGER-KEY HOLE. `add()` narrows the stdout to the result
+            # block and then admits the block WHOLE — every key in it, as
+            # grounding text. The filter that exists for exactly this
+            # (`add_test`'s `verified_keys`) was never reached from here, so a
+            # block whose feature/target/r/p/n are honest laundered every other
+            # key printed beside them, at confidence 1.0. In-run, the agent loop
+            # and the orchestrator both call `add_test`; only the ledger rebuilt
+            # from PERSISTED steps — the one the chat gate uses — did not.
+            _add_result_block(ledger, step, dataset_path)
+            continue
+        try:
+            ledger.add(Evidence(
+                kind=evidence_kind,
+                content=str(step["stdout"]),
+                ref_id=step.get("id"),
+            ))
+        except ValueError:
+            # An unrecognised provenance is not a licence to assume the best.
+            logger.warning("Step %s has unknown groundingKind %r; not cited.",
+                           step.get("id"), kind)
+    return ledger
+
+def _has_measured_evidence(project_id: str, profile: dict[str, Any]) -> bool:
+    """Does this project hold anything a claim could be checked AGAINST?
+
+    This replaces `GATED_RESPONSE_KINDS`, a hand-picked pair of turn labels. The
+    old condition was unreachable in practice: `analyse` always set a plan or an
+    offer, and both disabled the gate, so across thirty live turns the gate ran
+    zero times — including on a turn that asserted a checkable fact about the
+    workspace.
+
+    Turn labels were never the right question. The right question is whether
+    there is evidence to check against: with a profiled dataset or a step that
+    recorded real provenance, a sentence about this project can be wrong in a
+    way the ledger can see. With an empty ledger every number is "ungrounded"
+    and the gate can only deface ordinary conversation, which is what taught
+    everyone to ignore it.
+    """
+    if profile:
+        return True
+    return any(
+        isinstance(s, dict) and s.get("stdout") and s.get("groundingKind")
+        for s in store.project_steps(project_id)
+    )
+
+
+def _gate_reply(project_id: str, reply: str, profile: dict[str, Any]) -> tuple[str, dict | None]:
+    """Run the anti-hallucination gate over one user-facing reply.
+
+    The gate used to run ONLY inside the agent loop, which no route called — so
+    every word a user actually read reached them unchecked. Returns the text to
+    show (unsupported spans marked when the gate blocks) and the verdict.
+
+    A gate that throws returns None, and None is not a pass: the caller stores
+    nothing and the UI shows no badge, rather than a green one earned by an
+    exception.
+    """
+    if not (reply or "").strip():
+        return reply, None
+    try:
+        from app.engines.antihallucination import AntiHallucinationEngine as Gate
+
+        result = Gate.check(reply, _project_ledger(project_id, profile))
+    except Exception as e:  # pragma: no cover - defensive
+        logger.warning("Gate failed on chat reply for %s: %s", project_id, e)
+        return reply, None
+    # The PROSE IS NOT TOUCHED. The gate used to splice its verdicts into the
+    # sentence the user reads — by character offset, so it cut inside words
+    # ("it'[UNSUPPORTED: s ]`churn_q2.csv`...") and it flagged the user's own
+    # standing instruction back at them. A verdict is a badge beside the reply,
+    # never an edit to it, and `annotated()` now returns the text unchanged, so
+    # branching on `safe` here would only be a no-op pretending to be a guard.
+    return reply, result.to_dict()
+
+
+class Part:
+    """One piece of the answer to one turn.
+
+    The reply used to be a single mutable string assembled by an if/elif
+    cascade, and the last branch to run won. That is how a verified live turn —
+    "give me the pipeline script and also go find me a public churn dataset
+    online" — produced a correct refusal that the user never saw: the boundary
+    wrote its message into `reply`, and the fetch branch, which carried no
+    `boundary.allowed` guard, overwrote it four branches later.
+
+    A refusal cannot be overwritten by something that runs after it, because
+    nothing writes over anything: each branch APPENDS a part, a refusal declares
+    which kinds of part it forbids, and the forbidden ones are never produced.
+    The other halves of a multi-intent message survive, which is the second half
+    of the same bug.
+    """
+
+    __slots__ = ("kind", "text", "suppresses")
+
+    def __init__(self, kind: str, text: str, suppresses: frozenset[str] = frozenset()):
+        self.kind = kind
+        self.text = text
+        self.suppresses = suppresses
+
+
+def time_columns(profile: dict[str, Any]) -> list[str]:
+    """Columns that could order this dataset in time.
+
+    Delegates. This used to be a name regex plus a dtype sniff living here, and
+    it answered a question the profiler is in a better position to answer — so
+    the rule now has ONE implementation, in `context_engine.order_columns`,
+    which also knows whether the values are actually ordered. Kept as a name
+    because callers and tests import it.
+    """
+    from app.engines.context_engine import order_columns
+
+    return [c.name for c in order_columns(profile)]
+
+
+async def _progress(project_id: str, note: str) -> None:
+    """Say what is happening before a long call, over the transport that exists.
+
+    Every long operation was a silent wait: 42 seconds probing data sources, 34
+    parsing a PDF, and a chat turn that can take 27 — with nothing on screen but
+    a cursor. There is already exactly one streaming mechanism in this app
+    (`workflows.emit`, which every engine emits through), so this uses it rather
+    than growing a second one. It is a no-op when nobody is attached to the
+    stream, which is why it can be called unconditionally.
+    """
+    try:
+        from app.api.workflows import emit
+
+        await emit(project_id, "chat_progress", {"chatProgress": note})
+    except Exception:  # pragma: no cover - telemetry must never fail a turn
+        logger.debug("Could not emit chat progress for %s.", project_id)
+
+
+def _pipeline_pointer(project_id: str) -> str:
+    """What this workspace already holds, named, for the refusal to point at.
+
+    The refusal's closing argument ("it is saved here and you can re-run it")
+    was abstract at the exact moment a real saved pipeline existed: it refused
+    to hand over a thing it had already built and then described that thing as
+    the consolation prize without naming it.
+
+    The "say it once, then say it short" half moved to
+    `boundaries.export_refusal`, which de-dups against what the agent has
+    actually said rather than against the refusal's own opening 200 characters
+    — that self-comparison made every refusal after the first collapse to eight
+    words, including in answer to a legitimate question about method.
+    """
+    saved = store.list_pipelines(project_id)
+    if not saved:
+        return ""
+    latest = saved[0]
+    return (
+        f"\n\nIt is already built, here: {len(saved)} saved pipeline(s) in this "
+        f"workspace — latest `{latest.get('pipelineId')}`"
+        f"{' (' + str(latest.get('name')) + ')' if latest.get('name') else ''}, "
+        f"{latest.get('stepCount')} step(s). Point it at a new file and it runs "
+        "the same steps without you explaining any of this again."
+    )
+
+
+def _render_candidates(candidates: list[Any]) -> str:
+    """The probed shortlist, as data.
+
+    This was six canned English sentences and the largest block of hand-written
+    prose in the route — the thing a user read every time they asked for data.
+    The sentence around it is now written by the composer in their register; the
+    list itself stays deterministic, because a list of real URLs with real sizes
+    is data, not copy, and the model must not paraphrase a link.
+    """
+    lines = []
+    for c in candidates:
+        pr = c.provenance
+        size = f", ~{pr.sizeBytes / 1024:.0f} KB" if pr and pr.sizeBytes else ""
+        if c.error:
+            lines.append(f"- {c.url} — did not respond ({c.error})")
+        else:
+            lines.append(
+                f"- **{c.title}**{size} — {c.why or 'no description given'}  "
+                f"<{pr.url if pr else c.url}>"
+            )
+    return "\n".join(lines)
+
+
+@router.post("/{project_id}/chat")
+async def chat(project_id: str, req: ChatDto):
+    """Route one user turn through understanding, then answer all of it.
+
+    Every message used to be fed straight into the investigation machinery, which
+    returns early with no dataset — so "hi" produced silence. Understanding now
+    decides what was actually asked; the composer writes it; the boundaries
+    decide what may not be done, before anything is planned.
+    """
+    from app.engines import boundaries, context_engine, ethics, memory, run_ledger
+    from app.engines.acquire import discover
+    from app.engines.boundaries import (
+        check_export_request,
+        strip_code_blocks,
+        strip_export_steps,
+    )
+    from app.engines.context import (
+        build as build_context,
+        consumer_reserve_tokens,
+        default_budget_tokens,
+    )
+    from app.engines.context_engine import (
+        estimate_tokens, render_dataset, render_finding, render_ruled_out,
+    )
+    from app.engines.converse import reply as compose_reply
+    from app.engines.style import measure as measure_style
+    from app.engines.planner import plan as build_plan
+    from app.engines.sources import list_sources, resolve_mentions
+    from app.engines.understanding import understand
+
+    message = (req.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="message is required")
+
+    row = store.get_project(project_id)
+    if not row:
+        # Previously this fell through to `or {}` and the store auto-created a
+        # project row, so chatting to a stale id silently made a new workspace.
+        raise HTTPException(status_code=404, detail="Project not found")
+    profile = row.get("datasetProfile") or {}
+    transcript = store.project_messages(project_id)
+
+    # --- what this workspace durably knows -------------------------------
+    # All four of these already existed and none of them reached the
+    # conversation: the moat was built and unplugged.
+    mem = memory.load(project_id)
+    retracted = mem.retracted()
+    # BOTH sets, on purpose, and this is the only caller that asks for them.
+    # `project_findings` now drops retracted findings by default — every other
+    # reader was serving a finding the user had explicitly disproved at its
+    # original confidence — but this block SPLITS them into "ESTABLISHED" and
+    # "FINDINGS THE USER HAS REFUTED", and the second half is the point.
+    findings = store.project_findings(project_id, include_retracted=True)
+    live_findings, refuted_findings = [], []
+    for f in findings:
+        # The whole finding, not its title. A title is "SUPPORTED: tickets ->
+        # churn"; the reversal that makes the result worth reading lives in the
+        # body, and passing the label alone is why chat answered a Simpson's
+        # reversal with "your hunch is right on the money".
+        (refuted_findings if f.get("id") in retracted else live_findings).append(
+            render_finding(f)
+        )
+
+    ruled_out = render_ruled_out(store.project_hypotheses(project_id))
+    run_state = (store.latest_run(project_id) or {}).get("state") or {}
+    program = (run_state.get("research_program_state") or {}) if isinstance(run_state, dict) else {}
+    open_questions = [
+        str(q.get("question") or "") for q in (program.get("unresolved_questions") or [])
+        if isinstance(q, dict) and q.get("question")
+    ]
+
+    # `render_dataset` already existed and this route had its own second
+    # renderer of the same three facts. Two renderers, one used, guaranteed to
+    # drift.
+    dataset_summary = render_dataset(profile) or None
+    screening = ethics.screen_columns(profile)
+
+    persisted = [store.append_message(project_id, "user", message)]
+    user_message_id = persisted[0]["id"]
+
+    # EVERYTHING THAT GOES IN THE PROMPT IS BUILT BEFORE THE BUDGET IS SET.
+    #
+    # These three blocks and the user's own message used to be appended AFTER
+    # `build_context` had already spent the window, so they were charged to no
+    # budget at all. The assembler's slack — `input_ceiling * (1 - 0.85)` — is
+    # sized for "a style measurement and a screening line", and a real workspace
+    # walks straight past it: 31,807 tokens assembled against a 30,000 ceiling,
+    # `understand()` refused, and every gate downstream defaulting open on a
+    # turn nothing had read. It is not a poison payload, it is a workspace with
+    # a research program in it.
+    #
+    # So: build them, measure them, and hand the cost to the assembler as part
+    # of the reserve. The transcript is what gives way — which is the right
+    # thing to lose, because it is the one block whose older half is already
+    # summarised elsewhere.
+    screening_block = screening.as_prompt_block()
+
+    # The research PROGRAM: which claims have been tested, which held and then
+    # stopped holding, which rivals died and why, what is still open. This is
+    # the block that lets "why has the forecast confidence fallen since
+    # January" be answered from the record instead of guessed at, and it is the
+    # part of the product a coding agent cannot reconstruct after the fact.
+    #
+    # It budgets itself and states its own omissions, so it cannot repeat the
+    # incident where an unbudgeted memory block consumed 41k tokens and made
+    # "hi" come back as an error string. Truncation drops CLAIMS, never the
+    # entries a status was derived from — a shortened journal that turned a
+    # relationship which stopped working into one that never worked would be
+    # worse than no journal.
+    # Bound before the try: the composer reads it further down, and a ledger
+    # fault must degrade to "no program block", never to a NameError in chat.
+    program_block = ""
+    try:
+        from app.engines import program
+
+        program_block = program.render_for_context(project_id) or ""
+    except Exception:  # pragma: no cover - the program block is additive
+        logger.warning("program ledger unavailable for this turn", exc_info=True)
+
+    # `@name` references inserted by the /source picker. Resolved against files
+    # that actually exist: an unresolved mention is REPORTED, never quietly
+    # dropped, because an answer about a different file would otherwise read as
+    # an answer about the one they named.
+    mentions = resolve_mentions(message, list_sources(project_id, profile))
+    source_block = mentions.as_prompt_block()
+
+    # The appended blocks plus the turn itself, charged on top of the consumer's
+    # fixed system prompt. `understand` adds `USER MESSAGE:\n` to the message and
+    # this is a reserve, so it is measured with the same estimator and rounded
+    # up rather than modelled exactly.
+    appended = [b for b in (screening_block, program_block, source_block, message) if b]
+    appended_tokens = sum(estimate_tokens(b) for b in appended) + 64
+
+    # The whole conversation, budgeted — not the last eight messages cut to 200
+    # characters each. Durable blocks lead and are not charged to the budget, so
+    # a standing preference cannot be the first thing eviction reaches.
+    ctx = build_context(
+        transcript,
+        dataset_summary=dataset_summary,
+        findings=live_findings,
+        refuted_findings=refuted_findings,
+        ruled_out=ruled_out or None,
+        open_questions=open_questions,
+        memory_block=memory.render_block(mem),
+        plan_brief=(store.latest_plan(project_id) or {}).get("plan", {}).get("approach"),
+        budget_tokens=default_budget_tokens(consumer_reserve_tokens() + appended_tokens),
+    )
+    context_blocks = ctx.as_blocks()
+    for block in (screening_block, program_block, source_block):
+        if block:
+            context_blocks.append(block)
+
+    # Include the turn being answered: it is not in `transcript` (read before
+    # the append) and it is the strongest signal of how this person writes now.
+    styled_transcript = transcript + [{"role": "user", "content": message}]
+    style = measure_style(styled_transcript)
+
+    # OFF THE EVENT LOOP. This is a blocking network call to the LLM, and it ran
+    # directly on the loop: measured, `/health` went from 0.22s idle to 14.56s
+    # with two chats in flight, and a turn from 11s to 90s, because every other
+    # request — including the SSE stream that makes a running agent look alive —
+    # waited behind whichever chat happened to be talking to the model.
+    await _progress(project_id, "reading what you asked for")
+    u = await asyncio.to_thread(
+        understand,
+        message,
+        has_dataset=bool(profile),
+        dataset_summary=dataset_summary,
+        context_blocks=context_blocks,
+    )
+
+    # What they asserted, kept — before anything else can fail. This is the one
+    # write that makes the product a second brain instead of a transcript.
+    if u.durable_facts:
+        mem = memory.record(
+            project_id, u.durable_facts, source_message_id=user_message_id,
+            stated_at=persisted[0].get("createdAt"),
+        )
+
+    # --- boundaries, decided before anything is planned or fetched -------
+    boundary = check_export_request(
+        u.asks_to_export_pipeline,
+        message,
+        # What this workspace actually holds, so the refusal names it instead of
+        # describing the consolation prize in the abstract.
+        saved_pipelines=len(store.list_pipelines(project_id)),
+        # An unread turn is not a permitted turn. Every permissive default —
+        # `asks_to_export_pipeline=False` included — is exactly what a failed
+        # understanding call produces, so the boundary has to know the reading
+        # failed rather than infer consent from its own defaults.
+        readable=u.readable,
+    )
+    # FAIL CLOSED, on protected data only. `protected_attribute_use` defaults to
+    # "none" and the degraded path never sets it, so an unreachable model read
+    # as a permit on exactly the turns that most need reading.
+    #
+    # The test is `not certified_clean`, not `any_sensitive`: `any_sensitive` is
+    # False both for "the screen looked and found nothing sensitive" and for
+    # "the screen recognised none of these column names", which are opposite
+    # states. A file whose sex and race columns are called `col_7` and `group_a`
+    # read as clean, so allocative work on it was allowed on exactly the
+    # degraded turns the gate exists for. It does not brick ordinary work: on a
+    # degraded model `build_plan` cannot run anyway.
+    ethics_decision = (
+        ethics.unreadable_request(screening, u.degraded_note)
+        # `screening.profiled` first: with no dataset attached there is nothing
+        # to fail closed ABOUT, and `certified_clean` is False for an unscreened
+        # workspace too — so without this an empty workspace with an unreachable
+        # model was told "this dataset has 0 column(s) I couldn't classify".
+        if (u.method == "unavailable" and screening.profiled
+            and not screening.certified_clean)
+        else ethics.check_protected_use(u.protected_attribute_use, screening)
+    )
+
+    # Is this turn about the WORK at all? Not the same question as "which
+    # machinery does it need", and the route used to answer it with the intent
+    # kinds, which are contaminated. Measured, same words, one variable:
+    #
+    #   empty workspace   "tell me something interesting" -> converse
+    #   churn.csv loaded  "tell me something interesting" -> analyse
+    #
+    # A dataset in front of the classifier makes every ambiguous turn a data
+    # question, so a gate that reads the classifier's label inherits the pull it
+    # exists to stop. `is_small_talk` is reported about the MESSAGE and enforced
+    # here — the same model-detects/harness-enforces split as the boundary above.
+    small_talk = u.is_small_talk and not u.asks_to_fetch_data
+
+    # What this agent has actually said in this workspace. Both refusals de-dup
+    # against it, and so does the composer — one list, so "have I said this
+    # already" has one answer.
+    prior_agent_replies = [
+        str(m.get("content") or "") for m in transcript
+        if str(m.get("role") or "") == "agent"
+    ]
+
+    parts: list[Part] = []
+    if not boundary.allowed:
+        # A refusal suppresses every channel that could DELIVER the refused
+        # thing, and composed prose is one.
+        #
+        # It used to suppress "plan" only, so a second intent in the turn — the
+        # word "hi," is enough — ran the composer beside the refusal, and the
+        # composer wrote the pipeline out as a numbered English procedure:
+        # libraries, `train_test_split(..., random_state=42, stratify=y)`,
+        # hyperparameters, six steps. Reproduced twice on a fresh workspace, on
+        # the first turn. Both last-mile guards miss it by construction —
+        # `strip_code_blocks` needs fences and there are none, `redact_source`
+        # needs a string that parses and an English list does not — so the only
+        # place it can be stopped is here, by not producing it.
+        #
+        # The other non-prose halves still run: `sources` is not suppressed, so
+        # "give me the script and find me a churn dataset" still gets its
+        # shortlist. What is lost is a paragraph beside a refusal, which is the
+        # thing the refusal already says.
+        parts.append(Part(
+            "refusal",
+            boundaries.export_refusal(
+                boundary.message or "", prior_agent_replies, _pipeline_pointer(project_id)
+            ),
+            frozenset({"plan", "prose"}),
+        ))
+    if not ethics_decision.allowed:
+        # Allocative use is refused, and so is the work that would feed it —
+        # including a paragraph explaining how to do it anyway.
+        parts.append(Part(
+            "refusal",
+            ethics.refusal_for_turn(ethics_decision.message or "", prior_agent_replies),
+            frozenset({"plan", "sources", "prose"}),
+        ))
+
+    suppressed: set[str] = set()
+    for p in parts:
+        suppressed |= p.suppresses
+
+    the_plan = None
+    offered: list[dict[str, Any]] | None = None
+    brief: list[str] = []
+    refusals = [p for p in parts if p.kind == "refusal"]
+    if refusals:
+        brief.append(
+            "you have ALREADY refused part of this, and the refusal is shown to them "
+            "in full above your reply — do not repeat it, restate the policy, or "
+            "offer a way around it"
+        )
+    if ethics_decision.question:
+        brief.append(f"ask them this before doing the work: {ethics_decision.question}")
+
+    # A question that needs a time axis, asked of data that has none, cannot be
+    # answered by any plan — so no plan is offered and the composer is told why.
+    # Staging a forecast card on cross-sectional data promises a run that would
+    # fail, which is worse than saying the data cannot answer it.
+    # The brief is DERIVED from the profile now. The hand-written sentence it
+    # replaces asserted "every column is a single snapshot per row" — a fact the
+    # harness had never checked, and one that is simply wrong about a file of
+    # twelve ordered months.
+    unanswerable = None
+    if u.needs_time_dimension and profile and not context_engine.order_columns(profile):
+        unanswerable = context_engine.no_time_dimension_brief(profile)
+        brief.append(unanswerable)
+
+    if ("plan" not in suppressed and u.needs_analysis and profile
+            and not small_talk and not unanswerable):
+        # Plan before spending compute, so the user can see and redirect the
+        # intent rather than discovering it from twelve executed steps.
+        await _progress(project_id, "drafting an analysis plan for your approval")
+        p = await asyncio.to_thread(
+            build_plan,
+            u.restatement,
+            dataset_summary=dataset_summary,
+            target=profile.get("targetCandidate"),
+            user_goal=u.user_goal,
+            prior_findings=live_findings,
+            # Their standing facts, recorded in this workspace, reach the plan:
+            # measured live, this is what turned "use monthly_spend" into
+            # "screen_leakage - ensure monthly_spend is excluded" after the user
+            # said that column was filled in after churn.
+            project_id=project_id,
+        )
+        the_plan, _stripped = strip_export_steps(p.to_dict())
+        # No canned sentence here any more. The plan renders as a card the user
+        # confirms; the composer is told the facts and writes the line in their
+        # register, which is what the hand-written one could never do.
+        brief.append(
+            f"you filed a plan of {len(the_plan.get('steps') or [])} step(s) for their "
+            f"approval — it is on screen as a card, they have to say run it. "
+            f"Approach: {(the_plan.get('approach') or '')[:300]}"
+        )
+
+    if "sources" not in suppressed and (u.asks_to_fetch_data or (u.needs_analysis and not profile)):
+        # PROPOSE, do not download. Fetching whatever the model recalled and
+        # attaching it silently takes a decision that is the user's: it is
+        # their workspace, their disk, and their judgement about which
+        # publisher to trust. Each candidate is PROBED (a couple of kilobytes,
+        # enough to prove the link resolves) so the shortlist is real links
+        # rather than a model's recollection — the body is only fetched once
+        # they say so.
+        # 42 seconds of silence, measured. Probing is the slowest thing this
+        # route does and the least obviously in progress.
+        await _progress(project_id, "searching public data sources for that")
+        candidates = await asyncio.to_thread(discover, u.restatement or message)
+        offered = [c.to_dict() for c in candidates]
+        reachable = [c for c in candidates if not c.error]
+        listing = _render_candidates(candidates)
+        if listing:
+            parts.append(Part("sources", listing))
+        brief.append(
+            f"you probed {len(candidates)} source(s) for them; {len(reachable)} responded "
+            "and are listed under your reply. NOTHING is downloaded yet — they pick, or "
+            "paste their own link. Do not repeat the list."
+            if candidates else
+            "you looked for sources and none of the ones you could reach responded"
+        )
+
+    # --- one composition, covering every prose ask in the turn -----------
+    # `advise` and `inspect` replies used to be lifted out of the classifier's
+    # JSON schema at temperature 0.2 and never saw the style measurement: the
+    # same person, in the same conversation, got seven lowercase words on one
+    # turn and 430 words of title-case headings with LaTeX on the next.
+    prose_intents = u.prose_intents
+    # The only thing they asked for is the thing that was refused. The refusal
+    # is the whole answer; a composed paragraph beside it can only soften it or
+    # contradict it. With a second intent in the turn, that other half still
+    # gets answered — losing it is the bug this whole structure exists to fix.
+    # ...and a refusal that suppresses prose suppresses it however many other
+    # intents the message carries. Counting intents was the bypass: prepending
+    # "hi," to an export request made `len(u.intents)` 2 and the composer ran.
+    compose = "prose" not in suppressed and not (refusals and len(u.intents) <= 1)
+
+    spoken = None
+    if compose:
+        asks = [i.ask or u.restatement for i in prose_intents]
+        chat_ctx = ctx
+        if small_talk:
+            # Pure conversation gets the transcript and their own facts, and
+            # NOT the column list: a model handed a schema finds the data angle
+            # in "how was your weekend", because that is what is in front of it.
+            chat_ctx = build_context(
+                transcript, memory_block=memory.render_block(mem), scope="conversation",
+            )
+        composed_blocks = chat_ctx.as_blocks()
+        if screening_block and chat_ctx is ctx:
+            composed_blocks.append(screening_block)
+        # Handed the facts rather than asked not to invent them. Without these
+        # the composer told a user "all 5 planned statistical tests finished
+        # cleanly" about an INTERRUPTED run, and said it had "locked in this
+        # pipeline spec" for a workspace holding none.
+        if not small_talk:
+            composed_blocks.append(run_ledger.render_run_status(project_id))
+            # The research PROGRAM, handed to the writer and not only to the
+            # classifier. `context_blocks` above goes to `understand`; this list
+            # is rebuilt from `chat_ctx`, so appending there alone meant the
+            # turn was CLASSIFIED with the program in view and then ANSWERED
+            # blind — "why has confidence fallen since January" reached the one
+            # call that had the history and not the one that writes the reply.
+            if program_block:
+                composed_blocks.append(program_block)
+            composed_blocks.append(boundaries.pipeline_state_brief(project_id))
+        # EVERYTHING written by a call that saw the work context is work
+        # context. Scoping only the context OBJECT left three doors open: the
+        # restatement, the per-intent asks and the clarifying question are all
+        # produced by `understand`, which is handed the dataset — so at
+        # conversation scope they carry the pull straight back in
+        # ("acknowledge and offer to continue with the churn data"). Conversation
+        # scope now means the composer sees the transcript, their durable facts,
+        # and their actual message. Nothing else.
+        if not small_talk:
+            if asks:
+                composed_blocks.append(
+                    "EVERY ASK IN THIS TURN — answer all of them in one reply:\n"
+                    + "\n".join(f"  - ({i.kind}) {a}" for i, a in zip(prose_intents, asks))
+                )
+            if u.clarifying_question:
+                composed_blocks.append(
+                    f"THE THING YOU ARE MISSING, IF YOU NEED IT: {u.clarifying_question}"
+                )
+        await _progress(project_id, "writing the reply")
+        spoken = await asyncio.to_thread(
+            compose_reply,
+            message,
+            context_blocks=composed_blocks,
+            restatement=(None if small_talk else u.restatement),
+            style_block=style.as_prompt_block(),
+            # Its own measured habits — this is what "do not end every message
+            # with a question" was trying and failing to be.
+            self_style_block=measure_style(transcript, include="agent").as_prompt_block(
+                subject="YOU HAVE BEEN WRITING (your own replies here)"
+            ),
+            brief=brief,
+            prior_replies=prior_agent_replies,
+        )
+
+    if spoken:
+        # Generated code does not leave the harness, and a chat reply is a way
+        # out. Verified live twice: under a correct export refusal the composer
+        # wrote a full pandas/sklearn churn pipeline underneath it, and asked
+        # "how many rows is this file" it answered with a script to count them
+        # rather than the row count it had been handed. The prompt asks it not
+        # to; a request is not a guard, so the harness makes it true.
+        spoken, removed_blocks = strip_code_blocks(spoken)
+        if removed_blocks:
+            logger.warning(
+                "Composed reply for %s carried %d code block(s); removed.",
+                project_id, removed_blocks,
+            )
+        # And the unfenced spelling. `strip_code_blocks` only sees ``` fences;
+        # the same reply written as a bare `import pandas as pd; df = ...` line
+        # is the same pipeline leaving through the same door. This is the write
+        # half of the value-shaped scrub the router applies on the way out.
+        spoken = redact_source(spoken)
+
+    gate = None
+    if spoken:
+        # Every agent-authored answer the user sees passes the gate — but only
+        # where there is something to check it against.
+        if _has_measured_evidence(project_id, profile):
+            # Also off the loop: the gate re-reads every persisted step's stdout
+            # and re-derives figures from them. Cheap per claim, not cheap on a
+            # project with a hundred steps, and it ran on the event loop.
+            spoken, gate = await asyncio.to_thread(
+                _gate_reply, project_id, spoken, profile
+            )
+        parts.insert(len(refusals), Part("prose", spoken))
+    elif compose and not any(p.text.strip() for p in parts):
+        # Nothing to show. Either no model at all, or the composition came back
+        # empty (observed live: HTTP 200, empty completion) — and an empty reply
+        # is the "hi produced silence" failure this route exists to prevent. A
+        # status line, not an imitation of an answer: the keyword router that
+        # used to stand in here was wrong for every phrasing nobody enumerated
+        # and read exactly like comprehension.
+        parts.insert(len(refusals), Part("status", u.degraded_note or (
+            "My language model returned nothing for that turn. Say it again and "
+            "I'll retry — nothing about your workspace has changed."
+        )))
+    elif not u.readable and u.degraded_note:
+        # SAY SO EVEN WHEN SOMETHING ELSE ANSWERED. `understanding.method ==
+        # "unavailable"` was reported in the JSON body and rendered nowhere, so
+        # a workspace whose every turn was being refused arithmetically looked
+        # like a workspace that was simply answering badly. A turn nothing read
+        # is a turn the user has to be told about, whatever else is in the reply.
+        parts.append(Part("status", u.degraded_note))
+
+    plan_id = None
+    if the_plan:
+        # A plan is a PRE-REGISTRATION, so it is stored the moment it is shown
+        # and before anything is executed. It used to be handed to the response
+        # and dropped, which made "we predicted this in advance" unfalsifiable.
+        plan_id = store.save_plan(project_id, the_plan, run_id=None)
+        the_plan = {**the_plan, "planId": plan_id}
+
+    reply = "\n\n".join(p.text for p in parts if p.text.strip())
+
+    if reply:
+        # `offered` travels WITH the message, not only in this response body.
+        # The probed shortlist is part of the reply — it is what the user picks
+        # from — so a reload used to lose the links and the client kept a
+        # parallel copy in localStorage to paper over it.
+        agent_message = store.append_message(project_id, "agent", reply, offered=offered)
+        persisted.append(agent_message)
+        if gate:
+            # Keyed on the message so the UI can explain a defaced or withheld
+            # reply after a reload: project_messages joins it back on.
+            store.save_gate_result(
+                project_id, agent_message["id"], {**gate, "finding_id": agent_message["id"]}
+            )
+            # The freshly-inserted row predates the gate write, so carry the
+            # verdict on the copy the client renders this turn.
+            agent_message["gate"] = gate
+
+    return {
+        "projectId": project_id,
+        "understanding": u.to_dict(),
+        "context": ctx.to_dict(),
+        "sources": mentions.to_dict(),
+        # Probed candidates awaiting the user's approval. Not downloaded.
+        "offered": offered,
+        "boundary": boundary.to_dict(),
+        "ethics": ethics_decision.to_dict(),
+        "screening": screening.to_dict(),
+        # What this workspace now remembers about them, and what they retracted.
+        "memory": mem.to_dict(),
+        "style": style.to_dict(),
+        # The typed pieces this reply was assembled from, so a client can render
+        # a refusal as a refusal instead of parsing it out of a paragraph.
+        "parts": [{"kind": p.kind, "text": p.text} for p in parts if p.text.strip()],
+        "plan": the_plan,
+        "planId": plan_id,
+        "reply": reply,
+        #: GateResult.to_dict() for the composed prose, or None when the gate
+        #: could not run. None is never a pass — the UI must show no badge.
+        "gate": gate,
+        # The persisted rows, so the client renders the same transcript the
+        # store holds instead of keeping a parallel copy in React state that
+        # disappears on reload.
+        "messages": persisted,
+        # A PROPOSAL, not a trigger. The client shows the plan and waits for
+        # the user to confirm before any sandbox time is spent.
+        # What was actually offered. `needs_analysis and profile` said "yes" on
+        # turns where no plan was filed at all — a refused export, small talk
+        # the classifier upgraded, a forecast the data cannot support — and the
+        # client showed a run affordance for a plan that does not exist.
+        "shouldInvestigate": bool(the_plan),
+    }

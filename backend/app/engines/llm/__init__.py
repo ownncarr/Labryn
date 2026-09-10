@@ -23,6 +23,7 @@ from app.engines.llm.budget import (
     TokenLedger,
     TokenUsage,
     estimate_tokens,
+    turn_scope,
     usage_from_message,
 )
 from app.engines.llm.capabilities import (
@@ -60,6 +61,7 @@ __all__ = [
     "record_unsupported",
     "reset_breaker",
     "to_wire_schema",
+    "turn_scope",
     "unavailable",
     "usage_from_message",
     "validate",

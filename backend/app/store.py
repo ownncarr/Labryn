@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS messages (
     role        TEXT NOT NULL,           -- 'user' | 'agent' | 'system'
     content     TEXT NOT NULL,
     step_id     TEXT,                    -- links an agent message to its step
+    offered     TEXT,                    -- JSON: source candidates this reply proposed
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_msg_project ON messages(project_id, created_at);
@@ -97,7 +98,14 @@ CREATE INDEX IF NOT EXISTS idx_msg_project ON messages(project_id, created_at);
 CREATE TABLE IF NOT EXISTS socratic (
     id          TEXT PRIMARY KEY,
     project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    kind        TEXT NOT NULL,           -- 'framing' | 'challenge'
+    -- 'framing' | 'challenge' | 'memory'. THE THIRD ONE IS NOT SOCRATIC: rows
+    -- with kind='memory' hold the entire durable fact ledger (engines/memory.py,
+    -- STORE_KIND). It lives here because the ledger is one append-only JSON blob
+    -- per project and this table already had that shape. The comment used to
+    -- name only the first two, which is how someone writes
+    -- `DELETE WHERE kind NOT IN ('framing','challenge')` and deletes the second
+    -- brain. `latest_socratic` filters by kind, so the kinds never collide.
+    kind        TEXT NOT NULL,
     payload     TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -112,11 +120,177 @@ CREATE TABLE IF NOT EXISTS models (
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_models_project ON models(project_id);
+
+-- Anti-hallucination gate verdicts. A claim withheld from the user is useless
+-- unless the UI can say WHY it was withheld, so the verdict outlives the run.
+CREATE TABLE IF NOT EXISTS gate_results (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    finding_id  TEXT,
+    payload     TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_gate_project ON gate_results(project_id, created_at DESC);
+
+-- Pipelines: repeatable investigations stored as capability invocations, NOT as
+-- scripts. (pipeline_id, version) is the key so a version is never overwritten:
+-- "why did v2 differ from v1?" is unanswerable once v1 is gone.
+CREATE TABLE IF NOT EXISTS pipelines (
+    pipeline_id TEXT NOT NULL,
+    version     INTEGER NOT NULL,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL DEFAULT '',
+    steps       TEXT NOT NULL,
+    dropped     TEXT,        -- steps promotion could not make repeatable, and why
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (pipeline_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_pipelines_project ON pipelines(project_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS pipeline_runs (
+    id          TEXT PRIMARY KEY,
+    pipeline_id TEXT NOT NULL,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    payload     TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_plruns_pipeline ON pipeline_runs(pipeline_id, created_at DESC);
+
+-- Plans, which are PRE-REGISTRATIONS. The planner used to hand its plan to the
+-- chat response and nothing else, so the hypotheses a run claimed to have
+-- stated in advance existed only in a chat bubble the user could scroll past.
+-- `payload` is written once and never updated: a pre-registration that can be
+-- edited after the result is in is not one. Divergence from it is recorded in
+-- the separate `divergence` column, so "what we said we would do" and "what we
+-- actually did" can never be conflated into a plan that silently rewrote itself.
+CREATE TABLE IF NOT EXISTS plans (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    run_id      TEXT,
+    payload     TEXT NOT NULL,
+    divergence  TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_plans_project ON plans(project_id, created_at DESC);
+
+-- A named, externally-addressable piece of knowledge, and the standing pipeline
+-- that keeps it current. `slug` is the STABLE external name: other software
+-- addresses this row by slug forever, so it is unique and never rewritten.
+--
+-- Every column here is a FACT. There is deliberately no `state`/`stale` column:
+-- freshness is derived on read from `computed_at`, `stale_after_sec` and the
+-- refresh columns, for the reason `run_ledger.py:1-14` gives for tasks — a
+-- stored freshness flag is the "stale value presented as current" bug wearing a
+-- schema. `last_attempt_at` and the value's `computed_at` are separate columns
+-- on separate tables precisely so an ATTEMPT can never advance the timestamp of
+-- the value being served.
+CREATE TABLE IF NOT EXISTS signals (
+    id              TEXT PRIMARY KEY,
+    slug            TEXT NOT NULL UNIQUE,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    pipeline_id     TEXT NOT NULL,
+    name            TEXT NOT NULL DEFAULT '',
+    unit            TEXT NOT NULL DEFAULT '',
+    output_spec     TEXT NOT NULL,
+    -- A standing refresh has no caller to hand it a file, so the input is
+    -- stored. NULL means the pipeline needs no dataset.
+    dataset_path    TEXT,
+
+    enabled         INTEGER NOT NULL DEFAULT 1,
+    interval_sec    INTEGER,
+    stale_after_sec INTEGER NOT NULL DEFAULT 86400,
+    next_due_at     TEXT,
+    claimed_at      TEXT,
+
+    last_attempt_at      TEXT,
+    last_outcome         TEXT,
+    last_error           TEXT,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    failing_since        TEXT,
+
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_signals_due ON signals(enabled, next_due_at);
+CREATE INDEX IF NOT EXISTS idx_signals_project ON signals(project_id);
+
+-- Append-only value history, same convention as (pipeline_id, version): a row
+-- is never updated except to retract it, because "why did the value change last
+-- Tuesday?" is unanswerable once Monday's row is gone. Retraction is
+-- supersession, not deletion — the value stays and gains a reason.
+CREATE TABLE IF NOT EXISTS signal_values (
+    id                TEXT PRIMARY KEY,
+    signal_id         TEXT NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+    version           INTEGER NOT NULL,
+    value_num         REAL,
+    value_text        TEXT,
+    confidence        REAL,
+    -- Mandatory, and one of exactly three: 'agreement' | 'interval' |
+    -- 'not_computed'. A confidence with no declared basis is a number whose
+    -- meaning is undefined, which is the defect this whole product is against.
+    confidence_basis  TEXT NOT NULL,
+    evidence_count    INTEGER NOT NULL DEFAULT 0,
+    evidence          TEXT NOT NULL DEFAULT '{}',
+    pipeline_run_id   TEXT,
+    computed_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    retracted_at      TEXT,
+    retraction_reason TEXT,
+    UNIQUE (signal_id, version),
+    CHECK (confidence_basis IN ('agreement', 'interval', 'not_computed')),
+    CHECK (confidence IS NULL OR confidence_basis != 'not_computed')
+);
+CREATE INDEX IF NOT EXISTS idx_sigval_latest ON signal_values(signal_id, version DESC);
+
+-- Composition edges. `upstream_slug` is NOT NULL TEXT beside a NULLABLE FK on
+-- purpose: when an upstream workspace is deleted the FK goes to NULL and the
+-- NAME survives, so the downstream can still say WHAT it lost. Cascading the
+-- edge away instead would make the downstream read `current` the moment its
+-- input ceased to exist — the worst possible outcome, and what a naive FK gives.
+CREATE TABLE IF NOT EXISTS signal_inputs (
+    downstream_id TEXT NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+    upstream_id   TEXT REFERENCES signals(id) ON DELETE SET NULL,
+    upstream_slug TEXT NOT NULL,
+    -- When the upstream's workspace was deleted, so the downstream can say WHEN
+    -- it lost the input and not merely that it did.
+    upstream_lost_at TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (downstream_id, upstream_slug)
+);
+CREATE INDEX IF NOT EXISTS idx_siginputs_up ON signal_inputs(upstream_id);
 """
 
 
 def db_path() -> Path:
-    return settings.WORKSPACE_ROOT / "labrynn.db"
+    """Where the database lives — deliberately OUTSIDE WORKSPACE_ROOT.
+
+    It used to sit in the sandbox's own working directory, so model-authored
+    code could open `labrynn.db` by a relative name and rewrite the findings,
+    plans and gate verdicts the anti-hallucination machinery treats as ground
+    truth. A sibling directory is not an OS security boundary — code that
+    constructs an absolute path can still reach it — but it removes the whole
+    accidental class: no relative open, no `glob('*.db')`, no cwd walk from a
+    sandboxed script lands on it any more.
+    """
+    return settings.WORKSPACE_ROOT.parent / ".labrynn" / "labrynn.db"
+
+
+def _migrate_db_out_of_workspace(target: Path) -> None:
+    """Move a pre-existing labrynn.db out of the sandbox's reach, once.
+
+    Silent recreation would have looked like total data loss to anyone who had
+    already used the product, so the old file is moved rather than abandoned.
+    """
+    legacy = settings.WORKSPACE_ROOT / "labrynn.db"
+    if target.exists() or not legacy.exists():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        src = legacy.with_name(legacy.name + suffix)
+        if src.exists():
+            try:
+                src.replace(target.with_name(target.name + suffix))
+            except OSError as e:  # a locked file on Windows; the new DB still works
+                logger.warning("could not move %s: %s", src, e)
+    logger.info("Migrated %s out of the sandbox workspace to %s", legacy, target)
 
 
 @contextmanager
@@ -144,18 +318,43 @@ def init_db() -> None:
     with _INIT_LOCK:
         if _INITIALISED:
             return
-        db_path().parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(db_path(), timeout=15.0)
+        target = db_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _migrate_db_out_of_workspace(target)
+        conn = sqlite3.connect(target, timeout=15.0)
         try:
             # WAL must be set outside a transaction and persists on the file.
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA synchronous = NORMAL")
             conn.executescript(SCHEMA)
+            _add_missing_columns(conn)
             conn.commit()
         finally:
             conn.close()
         _INITIALISED = True
         logger.info("SQLite store ready at %s", db_path())
+
+
+#: Columns added after a table shipped. `CREATE TABLE IF NOT EXISTS` does
+#: nothing to an existing table, so a new column reaches a live database only
+#: through ALTER — and a user with a 5 MB database is the normal case here, not
+#: the exception.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("messages", "offered", "TEXT"),
+    # Steps that could NOT be made repeatable when this pipeline was promoted.
+    # They were dropped in silence: three agent steps went in, two came out,
+    # the missing one had computed the result, and nothing in the API response,
+    # the record or the run mentioned it.
+    ("pipelines", "dropped", "TEXT"),
+)
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    for table, column, decl in _ADDED_COLUMNS:
+        existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if existing and column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            logger.info("Added %s.%s to an existing database", table, column)
 
 
 def _dumps(value: Any) -> Optional[str]:
@@ -243,19 +442,88 @@ def get_project(project_id: str) -> Optional[dict[str, Any]]:
 
 
 def delete_project(project_id: str) -> bool:
+    """Delete a project's rows AND its workspace directory.
+
+    The UI promises the user that everything "will be permanently removed". The
+    eleven tables cascade, but WORKSPACE_ROOT/<project_id> — the scripts, CSVs
+    and outputs the agent wrote — survived, so a deleted project left its data
+    on disk and a re-created project with the same id would have inherited it.
+
+    The directory is resolved through `safe_project_id`, never by string
+    concatenation: an id like "../.." would otherwise aim rmtree at the whole
+    workspace root. An id that cannot be one path segment has no directory to
+    delete, so the row deletion still stands and nothing on disk is touched.
+    """
+    import shutil
+
+    from app.engines.workspace_tools import WorkspacePathError, safe_project_id
+
     with connect() as conn:
+        # Before the cascade: tell every signal in ANOTHER workspace what it is
+        # about to lose. The edge survives (upstream_id is SET NULL beside a NOT
+        # NULL slug) so the downstream can name the missing input either way;
+        # this is what turns an unexplained `input_retracted` into a reason.
+        try:
+            from app.engines.signals import note_project_deletion
+
+            note_project_deletion(conn, project_id)
+        except Exception as e:  # a delete must not fail on its own bookkeeping
+            logger.warning("could not record signal retractions for %s: %s", project_id, e)
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-    return cur.rowcount > 0
+    deleted = cur.rowcount > 0
+    if not deleted:
+        return False
+
+    try:
+        target = (settings.WORKSPACE_ROOT / safe_project_id(project_id)).resolve()
+    except WorkspacePathError:
+        logger.warning("Project %r has no valid workspace path; nothing removed from disk", project_id)
+        return True
+
+    # resolve() above follows symlinks, so re-check containment before deleting.
+    if target.parent != settings.WORKSPACE_ROOT.resolve() or not target.is_dir():
+        return True
+    try:
+        shutil.rmtree(target)
+    except OSError as e:
+        # The rows are gone either way; say so rather than pretending the disk
+        # is clean. A locked file on Windows is the usual cause.
+        logger.warning("Deleted project %s but could not remove %s: %s", project_id, target, e)
+    return True
 
 
 # ---------------------------------------------------------------------------
 # Runs
 # ---------------------------------------------------------------------------
 def create_run(run_id: str, project_id: str, objective: str) -> None:
+    """Open a run row, refusing to steal an id another project already holds.
+
+    `scoped_model_id` fixed the SYMPTOM of the colliding-run-id bug and left the
+    mechanism intact: `runs.id` is a global PRIMARY KEY, this wrote it with
+    INSERT OR REPLACE, and `models.run_id` cascades. SQLite's REPLACE deletes
+    the old row before inserting, which fired the cascade — so project B opening
+    a run with project A's id still destroyed A's model rows and repointed A's
+    run at B, exactly the outcome the fix was supposed to have removed:
+
+        A models:            ['projA:runX-exp-01']
+        (B calls create_run("runX", "projB"))
+        A models after B:    []
+
+    DO NOTHING instead of REPLACE, and a cross-project id is an error rather
+    than a silent takeover. Re-opening a run in its OWN project is a no-op, so
+    the `_persist_models` retry path still works.
+    """
     with connect() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO runs (id, project_id, objective, status) VALUES (?, ?, ?, 'running')",
+            "INSERT INTO runs (id, project_id, objective, status) "
+            "VALUES (?, ?, ?, 'running') ON CONFLICT(id) DO NOTHING",
             (run_id, project_id, objective),
+        )
+        owner = conn.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if owner and owner["project_id"] != project_id:
+        raise ValueError(
+            f"run id {run_id!r} already belongs to project {owner['project_id']!r}; "
+            f"reusing it for {project_id!r} would destroy that project's models"
         )
 
 
@@ -268,18 +536,24 @@ def finish_run(run_id: str, status: str = "complete", error: Optional[str] = Non
 
 
 def save_run_state(run_id: str, state: dict[str, Any]) -> None:
+    plan_id = state.get("planId") or state.get("plan_id")
     with connect() as conn:
         conn.execute("UPDATE runs SET state = ? WHERE id = ?", (_dumps(state), run_id))
+        # Close the plan -> run link here, where both ids are in hand.
+        # `save_plan` is called at CHAT time, before any run exists, so it always
+        # wrote run_id NULL, and executing the plan only ever wrote `divergence`.
+        # The server therefore could not say which plans had been run, and the
+        # UI carried a client-side "handled" list to compensate. Only fills a
+        # NULL: a plan is executed once, and the first run that executed it is
+        # the answer.
+        if plan_id:
+            conn.execute(
+                "UPDATE plans SET run_id = ? WHERE id = ? AND run_id IS NULL",
+                (run_id, str(plan_id)),
+            )
 
 
-def latest_run(project_id: str) -> Optional[dict[str, Any]]:
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT * FROM runs WHERE project_id = ? ORDER BY started_at DESC LIMIT 1",
-            (project_id,),
-        ).fetchone()
-    if not row:
-        return None
+def _run_row(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
         "projectId": row["project_id"],
@@ -290,6 +564,56 @@ def latest_run(project_id: str) -> Optional[dict[str, Any]]:
         "startedAt": row["started_at"],
         "finishedAt": row["finished_at"],
     }
+
+
+def latest_run(project_id: str) -> Optional[dict[str, Any]]:
+    """The project's most recent INVESTIGATION run.
+
+    A pipeline replay opens a run row too (its trained models need one to hang
+    off), but it carries no agent state, so letting one become "the latest run"
+    would blank the project view every time a saved pipeline was re-run.
+    `project_runs` still lists them.
+    """
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM runs WHERE project_id = ? AND id NOT LIKE 'plrun-%' "
+            "ORDER BY started_at DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+    return _run_row(row) if row else None
+
+
+def get_run(run_id: str) -> Optional[dict[str, Any]]:
+    """One run by its workflow id."""
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return _run_row(row) if row else None
+
+
+def project_runs(project_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Every workflow for this project, newest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM runs WHERE project_id = ? ORDER BY started_at DESC, rowid DESC "
+            "LIMIT ?",
+            (project_id, limit),
+        ).fetchall()
+    return [_run_row(r) for r in rows]
+
+
+def run_steps(run_id: str) -> list[dict[str, Any]]:
+    """Steps for ONE run, in execution order.
+
+    `project_steps` orders by `seq` across every run in the project, and `seq`
+    restarts at 0 for each run — so a project with three runs replays its
+    history interleaved. Anything reasoning about a single workflow must scope
+    to that workflow.
+    """
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM steps WHERE run_id = ? ORDER BY seq, rowid", (run_id,)
+        ).fetchall()
+    return [_loads(r["payload"]) for r in rows if r["payload"]]
 
 
 # ---------------------------------------------------------------------------
@@ -332,12 +656,122 @@ def project_steps(project_id: str) -> list[dict[str, Any]]:
     return [_loads(r["payload"]) for r in rows if r["payload"]]
 
 
-def project_findings(project_id: str) -> list[dict[str, Any]]:
+def project_findings(
+    project_id: str, *, include_retracted: bool = False
+) -> list[dict[str, Any]]:
+    """Findings for a project, WITHOUT the ones the user has refuted.
+
+    `memory.retracted()` was implemented, dated and attributed, and applied on
+    exactly one path — the chat route. Every other reader came through here, so
+    `GET /projects/{id}`, `/research-state`, `/workflows/{id}/state` and the
+    retriever kept serving a finding the user had explicitly disproved, at its
+    original 0.99 confidence. `save_finding` has no update or retract path by
+    design (the refutation is a separate, dated statement rather than an edit
+    that erases what was claimed), which makes the READ the only place the rule
+    can be enforced — and enforcing it in the shared reader is the only way the
+    next caller inherits it instead of re-introducing the hole.
+
+    `include_retracted=True` returns everything, for the one caller that needs
+    the refuted set on purpose: `api/projects.py`'s chat context builder, which
+    splits findings into "ESTABLISHED" and "FINDINGS THE USER HAS REFUTED" and
+    must keep showing the second block. That call site needs the keyword —
+    without it the refuted block renders empty
+    (`test_second_brain.py::test_a_refuted_finding_stops_being_offered_as_measured`).
+    """
     with connect() as conn:
         rows = conn.execute(
             "SELECT payload FROM findings WHERE project_id = ? ORDER BY created_at", (project_id,)
         ).fetchall()
-    return [_loads(r["payload"]) for r in rows if r["payload"]]
+    findings = [_loads(r["payload"]) for r in rows if r["payload"]]
+    if include_retracted:
+        return findings
+    gone = retracted_finding_ids(project_id)          # once, not once per row
+    if not gone:
+        return findings
+    return [f for f in findings
+            if not isinstance(f, dict) or f.get("id") not in gone]
+
+
+#: SQLite's default host-parameter ceiling is 999. Chunking below it keeps this
+#: correct on an old build without needing to ask which one is loaded.
+_IN_CHUNK = 900
+
+
+def _chunked(ids: list[str]):
+    for i in range(0, len(ids), _IN_CHUNK):
+        yield ids[i:i + _IN_CHUNK]
+
+
+def steps_for_projects(project_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Steps for many projects in ONE query each chunk, keyed by project.
+
+    `GET /api/projects` called `project_steps` and `project_findings` once per
+    project — measured at 66,944 ms across 1,698 queries on a 738-project
+    install, which is the UI's FIRST call and was widely mistaken for redaction
+    cost (that is ~1 s of the same request and produces byte-identical output).
+    The payload shape is unchanged: the frontend reads `activeProject.steps`, so
+    dropping them would be a contract change, and batching is not.
+    """
+    out: dict[str, list[dict[str, Any]]] = {pid: [] for pid in project_ids}
+    if not project_ids:
+        return out
+    with connect() as conn:
+        for chunk in _chunked(list(project_ids)):
+            marks = ",".join("?" * len(chunk))
+            rows = conn.execute(
+                f"SELECT project_id, payload FROM steps WHERE project_id IN ({marks})"
+                " ORDER BY project_id, seq",
+                chunk,
+            ).fetchall()
+            for r in rows:
+                if r["payload"]:
+                    out.setdefault(r["project_id"], []).append(_loads(r["payload"]))
+    return out
+
+
+def findings_for_projects(
+    project_ids: list[str], *, include_retracted: bool = False
+) -> dict[str, list[dict[str, Any]]]:
+    """Findings for many projects, retraction applied — the same rule as the
+    single-project reader, because a second copy of that rule is exactly how the
+    refuted finding survived on every path but one."""
+    out: dict[str, list[dict[str, Any]]] = {pid: [] for pid in project_ids}
+    if not project_ids:
+        return out
+    with connect() as conn:
+        for chunk in _chunked(list(project_ids)):
+            marks = ",".join("?" * len(chunk))
+            rows = conn.execute(
+                f"SELECT project_id, payload FROM findings WHERE project_id IN ({marks})"
+                " ORDER BY project_id, created_at",
+                chunk,
+            ).fetchall()
+            for r in rows:
+                if r["payload"]:
+                    out.setdefault(r["project_id"], []).append(_loads(r["payload"]))
+    if include_retracted:
+        return out
+    for pid, findings in out.items():
+        gone = retracted_finding_ids(pid)
+        if gone:
+            out[pid] = [f for f in findings
+                        if not isinstance(f, dict) or f.get("id") not in gone]
+    return out
+
+
+def retracted_finding_ids(project_id: str) -> set[str]:
+    """Finding ids the user has explicitly overturned.
+
+    Imported lazily: `engines.memory` imports this module at its top, so a
+    module-level import here is a cycle.
+    """
+    try:
+        from app.engines import memory
+
+        return {x for x in memory.load(project_id).retracted() if x}
+    except Exception:  # pragma: no cover - a broken ledger must not hide findings
+        logger.warning("could not read retractions for %s", project_id, exc_info=True)
+        return set()
 
 
 def project_hypotheses(project_id: str) -> list[dict[str, Any]]:
@@ -352,34 +786,130 @@ def stats() -> dict[str, int]:
     with connect() as conn:
         return {
             table: conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()["c"]
-            for table in ("projects", "runs", "steps", "findings", "hypotheses", "messages", "socratic", "models")
+            for table in ("projects", "runs", "steps", "findings", "hypotheses", "messages",
+                          "socratic", "models", "gate_results", "pipelines", "pipeline_runs",
+                          "plans")
         }
+
+
+# ---------------------------------------------------------------------------
+# Plans (pre-registrations)
+# ---------------------------------------------------------------------------
+def save_plan(
+    project_id: str,
+    plan: dict[str, Any],
+    plan_id: Optional[str] = None,
+    run_id: Optional[str] = None,
+) -> str:
+    """Persist one plan as a pre-registration and return its id.
+
+    Raises UnknownProject rather than auto-creating the parent: a plan filed
+    against a stale id would otherwise conjure a workspace the user never made.
+    """
+    import uuid as _uuid
+
+    pid = plan_id or f"plan-{_uuid.uuid4().hex[:12]}"
+    with connect() as conn:
+        if not conn.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone():
+            raise UnknownProject(project_id)
+        # INSERT, not INSERT OR REPLACE: a pre-registration is written once. If
+        # it could be overwritten after the result was in, it would prove nothing.
+        conn.execute(
+            "INSERT OR IGNORE INTO plans (id, project_id, run_id, payload) VALUES (?, ?, ?, ?)",
+            (pid, project_id, run_id, _dumps(plan)),
+        )
+    return pid
+
+
+def record_plan_divergence(plan_id: str, divergence: list[dict[str, Any]]) -> None:
+    """Record where execution departed from the plan.
+
+    Written to its own column so the plan itself stays untouched. A run that
+    abandoned three of five pre-registered steps has to say so; rewriting the
+    plan to match what happened is the failure this separation prevents.
+    """
+    with connect() as conn:
+        conn.execute(
+            "UPDATE plans SET divergence = ? WHERE id = ?", (_dumps(divergence), plan_id)
+        )
+
+
+def _plan_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "projectId": row["project_id"],
+        "runId": row["run_id"],
+        "plan": _loads(row["payload"]),
+        "divergence": _loads(row["divergence"]) or [],
+        "createdAt": row["created_at"],
+    }
+
+
+def get_plan(plan_id: str) -> Optional[dict[str, Any]]:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
+    return _plan_row(row) if row else None
+
+
+def latest_plan(project_id: str) -> Optional[dict[str, Any]]:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM plans WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+    return _plan_row(row) if row else None
+
+
+def project_plans(project_id: str) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM plans WHERE project_id = ? ORDER BY created_at DESC, rowid DESC",
+            (project_id,),
+        ).fetchall()
+    return [_plan_row(r) for r in rows]
 
 
 # ---------------------------------------------------------------------------
 # Conversation
 # ---------------------------------------------------------------------------
+class UnknownProject(KeyError):
+    """A write named a project that does not exist. The parent is never invented."""
+
+    def __init__(self, project_id: str) -> None:
+        super().__init__(project_id)
+        self.project_id = project_id
+
+    def __str__(self) -> str:
+        return f"no such project: {self.project_id!r}"
+
+
 def append_message(
     project_id: str,
     role: str,
     content: str,
     message_id: Optional[str] = None,
     step_id: Optional[str] = None,
+    offered: Any = None,
 ) -> dict[str, Any]:
-    """Persist one chat message and return it."""
+    """Persist one chat message and return it.
+
+    `offered` is the source candidates a reply proposed. It used to be returned
+    by /chat and never stored, so the list vanished on reload and the UI kept
+    its own copy; the server's answer is now the one that survives.
+    """
     import uuid as _uuid
 
     mid = message_id or f"msg-{_uuid.uuid4().hex[:12]}"
     with connect() as conn:
-        # The project row must exist for the FK; a chat can start before a run.
+        # NO auto-create of the project row here. It used to INSERT one named
+        # after its own id, so a chat posted to a stale or mistyped project id
+        # conjured a workspace into the switcher that the user never made (and
+        # could not recognise to delete). Callers validate the project first;
+        # the FK is allowed to reject an orphan message.
         conn.execute(
-            "INSERT INTO projects (id, name) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
-            (project_id, project_id),
-        )
-        conn.execute(
-            "INSERT OR REPLACE INTO messages (id, project_id, role, content, step_id) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (mid, project_id, role, content, step_id),
+            "INSERT OR REPLACE INTO messages (id, project_id, role, content, step_id, offered) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (mid, project_id, role, content, step_id, _dumps(offered)),
         )
         row = conn.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
     return _message_row(row)
@@ -392,17 +922,28 @@ def _message_row(row: sqlite3.Row) -> dict[str, Any]:
         "role": row["role"],
         "content": row["content"],
         "stepId": row["step_id"],
+        "offered": _loads(row["offered"]) if "offered" in row.keys() else None,
         "createdAt": row["created_at"],
     }
 
 
 def project_messages(project_id: str, limit: int = 500) -> list[dict[str, Any]]:
+    """The transcript, each agent message carrying the gate verdict it earned.
+
+    The verdict is joined in rather than duplicated onto the message row: the
+    gate result is written once, keyed by message id, and this is the read side.
+    Without it the UI could render a defaced reply after a reload with no way to
+    say why the text had been marked — which reads as the agent being incoherent
+    rather than as a claim having been caught.
+    """
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM messages WHERE project_id = ? ORDER BY created_at, rowid LIMIT ?",
+            "SELECT m.*, g.payload AS gate_payload FROM messages m "
+            "LEFT JOIN gate_results g ON g.finding_id = m.id AND g.project_id = m.project_id "
+            "WHERE m.project_id = ? ORDER BY m.created_at, m.rowid LIMIT ?",
             (project_id, limit),
         ).fetchall()
-    return [_message_row(r) for r in rows]
+    return [{**_message_row(r), "gate": _loads(r["gate_payload"])} for r in rows]
 
 
 def clear_messages(project_id: str) -> int:
@@ -417,10 +958,9 @@ def save_socratic(project_id: str, kind: str, payload: dict[str, Any]) -> None:
     import uuid as _uuid
 
     with connect() as conn:
-        conn.execute(
-            "INSERT INTO projects (id, name) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
-            (project_id, project_id),
-        )
+        # No auto-create: this used to INSERT a project row named after its own
+        # id, so writing against a stale id conjured a workspace the user never
+        # made and could not recognise in the switcher.
         conn.execute(
             "INSERT INTO socratic (id, project_id, kind, payload) VALUES (?, ?, ?, ?)",
             (f"soc-{_uuid.uuid4().hex[:12]}", project_id, kind, _dumps(payload)),
@@ -440,17 +980,268 @@ def latest_socratic(project_id: str, kind: str) -> Optional[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Models
 # ---------------------------------------------------------------------------
+def scoped_model_id(project_id: str, model_id: str) -> str:
+    """A model id that cannot collide across projects.
+
+    `models.id` is a global PRIMARY KEY written with INSERT OR REPLACE, and the
+    id was built from a caller-supplied `run_id` with no project component —
+    `run_id` is an exposed `model_train` argument, so two projects passing the
+    same one made project B's training silently REPOINT project A's model id at
+    B's artifact (predictions from B's data returned under A's id), empty A's
+    model list, and then destroy A's row when B was deleted. Both shipped
+    callers happen to pass a uuid, which is not a guarantee — it is luck.
+
+    The project is therefore part of the id itself rather than a second column:
+    no schema change, no migration, and collision becomes unrepresentable.
+    A colon, not a slash: the id travels in a URL path segment.
+    """
+    prefix = f"{project_id}:"
+    return model_id if model_id.startswith(prefix) else prefix + model_id
+
+
 def save_models(run_id: str, project_id: str, models: list[dict[str, Any]]) -> None:
+    rows = []
+    for m in models:
+        if not m.get("id"):
+            continue
+        # The caller's row is updated in place: the id we STORE must be the id
+        # the loop reports and the frontend later asks for, or the model is
+        # saved under a name nothing can look up.
+        m["id"] = scoped_model_id(project_id, str(m["id"]))
+        rows.append((m["id"], run_id, project_id, _dumps(m)))
     with connect() as conn:
         conn.executemany(
             "INSERT OR REPLACE INTO models (id, run_id, project_id, payload) VALUES (?, ?, ?, ?)",
-            [(m.get("id"), run_id, project_id, _dumps(m)) for m in models if m.get("id")],
+            rows,
         )
+
+
+def get_model(model_id: str) -> Optional[dict[str, Any]]:
+    """One saved model, with the project it belongs to.
+
+    The scoring route needs both: the artifact path to load, and the project to
+    contain the file it is asked to score.
+    """
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT payload, project_id, run_id FROM models WHERE id = ?", (model_id,)
+        ).fetchone()
+    if not row:
+        return None
+    payload = _loads(row["payload"]) or {}
+    return {**payload, "projectId": row["project_id"], "runId": row["run_id"]}
 
 
 def project_models(project_id: str) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(
             "SELECT payload FROM models WHERE project_id = ?", (project_id,)
+        ).fetchall()
+    return [_loads(r["payload"]) for r in rows if r["payload"]]
+
+
+# ---------------------------------------------------------------------------
+# Anti-hallucination gate verdicts
+# ---------------------------------------------------------------------------
+def save_gate_result(
+    project_id: str,
+    finding_id: Optional[str],
+    payload: dict[str, Any],
+) -> None:
+    """Persist one GateResult.to_dict() for a project.
+
+    Keyed on the finding it gated so re-emitting the same verdict on a later
+    graph chunk overwrites instead of piling up duplicate rows.
+    """
+    import uuid as _uuid
+
+    gid = f"gate-{project_id}-{finding_id}" if finding_id else f"gate-{_uuid.uuid4().hex[:12]}"
+    with connect() as conn:
+        # No auto-create. This used to INSERT a project row named after its own
+        # id, so a verdict written against a stale id conjured a workspace the
+        # user never made and could not recognise in the switcher. The API layer
+        # validates the project first; a genuinely orphaned write is a bug and
+        # says so rather than inventing a parent.
+        if not conn.execute(
+            "SELECT 1 FROM projects WHERE id = ?", (project_id,)
+        ).fetchone():
+            raise UnknownProject(project_id)
+        conn.execute(
+            "INSERT OR REPLACE INTO gate_results (id, project_id, finding_id, payload) "
+            "VALUES (?, ?, ?, ?)",
+            (gid, project_id, finding_id, _dumps(payload)),
+        )
+
+
+def project_gate_results(project_id: str) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, finding_id, payload, created_at FROM gate_results "
+            "WHERE project_id = ? ORDER BY created_at, rowid",
+            (project_id,),
+        ).fetchall()
+    return [
+        {
+            "id": r["id"],
+            "findingId": r["finding_id"],
+            "gate": _loads(r["payload"]),
+            "createdAt": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Pipelines
+# ---------------------------------------------------------------------------
+def next_pipeline_version(pipeline_id: str) -> int:
+    """Next version number for a pipeline. Versions start at 1 and never reuse."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT MAX(version) AS v FROM pipelines WHERE pipeline_id = ?", (pipeline_id,)
+        ).fetchone()
+    return int((row["v"] or 0) + 1)
+
+
+def save_pipeline(
+    pipeline_id: str, project_id: str, name: str, version: int, steps: list[dict[str, Any]],
+    dropped: Optional[list[str]] = None,
+) -> None:
+    with connect() as conn:
+        # No auto-create: this used to INSERT a project row named after its own
+        # id, so writing against a stale id conjured a workspace the user never
+        # made and could not recognise in the switcher.
+        conn.execute(
+            "INSERT OR REPLACE INTO pipelines "
+            "(pipeline_id, version, project_id, name, steps, dropped) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (pipeline_id, version, project_id, name, _dumps(steps), _dumps(dropped)),
+        )
+
+
+def get_pipeline(pipeline_id: str, version: Optional[int] = None) -> Optional[dict[str, Any]]:
+    """Fetch one pipeline version, or the latest when version is None."""
+    with connect() as conn:
+        if version is None:
+            row = conn.execute(
+                "SELECT * FROM pipelines WHERE pipeline_id = ? ORDER BY version DESC LIMIT 1",
+                (pipeline_id,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM pipelines WHERE pipeline_id = ? AND version = ?",
+                (pipeline_id, version),
+            ).fetchone()
+    if not row:
+        return None
+    return {
+        "pipeline_id": row["pipeline_id"],
+        "version": row["version"],
+        "project_id": row["project_id"],
+        "name": row["name"],
+        "steps": _loads(row["steps"]) or [],
+        "dropped": _loads(row["dropped"]) or [],
+        "created_at": row["created_at"],
+    }
+
+
+def all_pipelines(limit: int = 50) -> list[dict[str, Any]]:
+    """Latest version of every pipeline, across every project, newest first.
+
+    The welcome screen is not scoped to a project, so it needs the whole set.
+    Joined to `projects` for the workspace name — a pipeline listed with no
+    indication of where it lives is not something a user can act on.
+    """
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT p.*, pr.name AS project_name FROM pipelines p "
+            "JOIN (SELECT pipeline_id, MAX(version) AS v FROM pipelines "
+            "      GROUP BY pipeline_id) latest "
+            "  ON p.pipeline_id = latest.pipeline_id AND p.version = latest.v "
+            "LEFT JOIN projects pr ON pr.id = p.project_id "
+            "ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [
+        {
+            "pipelineId": r["pipeline_id"],
+            "version": r["version"],
+            "projectId": r["project_id"],
+            "projectName": r["project_name"],
+            "name": r["name"],
+            "steps": _loads(r["steps"]) or [],
+            "createdAt": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def all_models(limit: int = 50) -> list[dict[str, Any]]:
+    """Every recorded model experiment, across projects, newest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT m.payload, m.project_id, pr.name AS project_name "
+            "FROM models m LEFT JOIN projects pr ON pr.id = m.project_id "
+            "ORDER BY m.rowid DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    out = []
+    for r in rows:
+        payload = _loads(r["payload"])
+        if isinstance(payload, dict):
+            out.append({**payload, "projectId": r["project_id"],
+                        "projectName": r["project_name"]})
+    return out
+
+
+def list_pipelines(project_id: str) -> list[dict[str, Any]]:
+    """Latest version of each pipeline in a project."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT p.* FROM pipelines p "
+            "JOIN (SELECT pipeline_id, MAX(version) AS v FROM pipelines "
+            "      WHERE project_id = ? GROUP BY pipeline_id) latest "
+            "  ON p.pipeline_id = latest.pipeline_id AND p.version = latest.v "
+            "ORDER BY p.created_at DESC",
+            (project_id,),
+        ).fetchall()
+    return [
+        {
+            "pipelineId": r["pipeline_id"], "version": r["version"], "name": r["name"],
+            "stepCount": len(_loads(r["steps"]) or []), "createdAt": r["created_at"],
+        }
+        for r in rows
+    ]
+
+
+def pipeline_versions(pipeline_id: str) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT version, name, steps, created_at FROM pipelines "
+            "WHERE pipeline_id = ? ORDER BY version DESC",
+            (pipeline_id,),
+        ).fetchall()
+    return [
+        {"version": r["version"], "name": r["name"],
+         "stepCount": len(_loads(r["steps"]) or []), "createdAt": r["created_at"]}
+        for r in rows
+    ]
+
+
+def save_pipeline_run(run_id: str, pipeline_id: str, project_id: str, payload: dict[str, Any]) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO pipeline_runs (id, pipeline_id, project_id, payload) "
+            "VALUES (?, ?, ?, ?)",
+            (run_id, pipeline_id, project_id, _dumps(payload)),
+        )
+
+
+def pipeline_runs(pipeline_id: str, limit: int = 50) -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM pipeline_runs WHERE pipeline_id = ? "
+            "ORDER BY created_at DESC LIMIT ?",
+            (pipeline_id, limit),
         ).fetchall()
     return [_loads(r["payload"]) for r in rows if r["payload"]]

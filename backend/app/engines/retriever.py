@@ -51,7 +51,12 @@ LLM involvement is strictly optional and additive, never on the critical path:
     never into ``title``/``body``. Same SQL, same ranking code, better recall.
   * ``search(rerank=True)`` lets a model permute an already-retrieved candidate
     set. It cannot add, invent, or remove a result, and it is skipped entirely
-    (with a recorded reason) when the resolved model is the mock.
+    (with a recorded reason) whenever the model layer returns no result.
+
+Both go through ``LabrynnLLM.complete()`` — the one choke point that enforces
+the budget, counts tokens, applies the schema and reports degradation. Neither
+raises, and with no key configured both report `res.reason` and keep the lexical
+answer, which is the normal path today.
 """
 from __future__ import annotations
 
@@ -65,6 +70,13 @@ import time
 from typing import Any, Optional
 
 from app import store
+from app.engines.llm import (
+    Budget,
+    CompletionResult,
+    LabrynnLLM,
+    PromptPlan,
+    extract_json,
+)
 
 logger = logging.getLogger("labrynn.retriever")
 
@@ -91,6 +103,33 @@ MAX_INDEXED_CHARS = 20000  # ponytail: hard cap per field; a 20k+ stdout loses i
 _TOKENIZE = "unicode61 remove_diacritics 0 tokenchars '._-/:'"
 _TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./:\-]*")
 _QUOTED_RE = re.compile(r'"([^"]+)"')
+
+# Schemas for the two OPTIONAL model-assisted layers. Both are enforced by the
+# LLM layer's local validator, so a malformed answer arrives as `not res.ok`
+# rather than as a shape the caller has to defend against by hand.
+_RERANK_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["order"],
+    "properties": {"order": {"type": "array", "items": {"type": "integer"}}},
+}
+_KEYWORDS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["keywords"],
+    "properties": {"keywords": {"type": "array", "items": {"type": "string"}}},
+}
+
+
+def _listed(data: Any, key: str) -> list[Any]:
+    """Pull the list out of {"key": [...]}, or accept a bare [...] .
+
+    The schema path always yields the object; the injected-model seam can yield
+    the bare array, and neither is worth a second parser.
+    """
+    if isinstance(data, dict):
+        data = data.get(key)
+    return data if isinstance(data, list) else []
 
 _SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS mem (
@@ -822,7 +861,7 @@ class ResearchMemoryRetriever:
             hits.sort(key=lambda h: h["score"], reverse=True)
             hits = _mmr(hits, k)
             if rerank:
-                hits, note = self._rerank(query, hits)
+                hits, note = self._rerank(query, hits, project_id)
                 envelope["reranked"] = note is None
                 envelope["rerankNote"] = note
             for h in hits:
@@ -861,19 +900,48 @@ class ResearchMemoryRetriever:
     # -- optional, model-assisted layers ------------------------------------
     @staticmethod
     def _real_model():
-        """Return a live non-mock chat model, or None. Never raises."""
-        try:
-            from app.engines.llm_factory import describe_active_model, get_llm
+        """Legacy raw-chat-model seam. Returns None in production.
 
-            llm = get_llm()
-            if describe_active_model().get("is_mock", True):
-                return None
-            return llm
-        except Exception as exc:  # provider misconfigured, offline, etc.
-            logger.info("No real model available for optional retrieval layer: %s", exc)
-            return None
+        Production model access goes through LabrynnLLM.complete() (see
+        ``_complete`` below), which is the single choke point where the budget,
+        token accounting, schema enforcement and degradation reporting live.
+        This hook stays only so a caller/test can inject a raw ``.invoke()``
+        double; it resolves nothing itself, so no production path can slip past
+        the layer through it.
+        """
+        # ponytail: injection seam, not a provider path. Delete with the two
+        # legacy tests in tests/test_retriever.py that patch it.
+        return None
 
-    def _rerank(self, query: str, hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], Optional[str]]:
+    def _complete(self, scope: str, plan: PromptPlan, schema: dict[str, Any], max_calls: int) -> CompletionResult:
+        """One model call for an OPTIONAL retrieval layer. Never raises.
+
+        WHY THE LAYER: the two sites below used to hand-roll
+        ``get_llm().invoke(prompt)`` plus a regex scrape for JSON, which bypassed
+        the budget, counted no tokens, and reported nothing about how the answer
+        was reached. complete() does the deterministic extraction, one-shot
+        repair and honest ``reason`` for free; ``res.ok is False`` (the normal
+        state with no key configured) is a plain instruction to keep the lexical
+        answer.
+        """
+        legacy = self._real_model()
+        if legacy is not None:
+            text = str(getattr(legacy.invoke(plan.full_text()), "content", ""))
+            # Same deterministic extractor the layer uses — not a second regex.
+            return CompletionResult(
+                ok=True, source="model", strategy="injected", text=text, data=extract_json(text)
+            )
+        return LabrynnLLM(scope=scope, temperature=0.0).complete(
+            plan,
+            schema=schema,
+            # Optional layers get a small ceiling on purpose: retrieval is
+            # already answered lexically before either of them runs.
+            budget=Budget(max_total_tokens=40_000, max_calls=max_calls, scope=scope),
+        )
+
+    def _rerank(
+        self, query: str, hits: list[dict[str, Any]], project_id: str = ""
+    ) -> tuple[list[dict[str, Any]], Optional[str]]:
         """Let a model reorder an already-retrieved candidate set.
 
         It permutes, nothing else: any index it returns that is not in the
@@ -881,29 +949,29 @@ class ResearchMemoryRetriever:
         order. The model can therefore change ranking but cannot invent, drop or
         alter a memory.
         """
-        llm = self._real_model()
-        if llm is None:
-            return hits, "skipped: no real model configured (lexical order kept)"
         listing = "\n".join(
             f"{i}: [{h['kind']}] {h['title']} :: {(h['snippet'] or '')[:200]}" for i, h in enumerate(hits)
         )
-        prompt = (
-            "Rank these retrieved research-memory entries by relevance to the query.\n"
-            f"Query: {query}\n\nEntries:\n{listing}\n\n"
-            "Reply with ONLY a JSON array of the entry numbers, most relevant first. "
-            "Do not add, remove or invent entries."
+        plan = PromptPlan(
+            # Stable first so the cached prefix stays byte-identical across the
+            # many searches one run issues; only query+listing change.
+            stable=[
+                "Rank retrieved research-memory entries by relevance to a query.\n"
+                "Return the entry numbers you were given, most relevant first.\n"
+                "Do not add, remove or invent entries."
+            ],
+            volatile=[f"Query: {query}\n\nEntries:\n{listing}"],
         )
-        try:
-            content = str(getattr(llm.invoke(prompt), "content", ""))
-            match = re.search(r"\[[^\]]*\]", content, re.S)
-            order = json.loads(match.group(0)) if match else None
-            if not isinstance(order, list):
-                raise ValueError("no JSON array in response")
-        except Exception as exc:
-            return hits, f"rerank failed, lexical order kept: {exc}"
+        res = self._complete(f"{project_id or 'unscoped'}/retriever", plan, _RERANK_SCHEMA, max_calls=4)
+        if not res.ok:
+            # No real model result -> the lexical order already IS the answer.
+            return hits, f"no real model result; lexical order kept: {res.reason}"
+        order = _listed(res.data, "order")
+        if not order:
+            return hits, "no real model result; lexical order kept: empty order returned"
         seen, ordered = set(), []
         for idx in order:
-            if isinstance(idx, int) and 0 <= idx < len(hits) and idx not in seen:
+            if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(hits) and idx not in seen:
                 seen.add(idx)
                 ordered.append(hits[idx])
         ordered += [h for i, h in enumerate(hits) if i not in seen]
@@ -918,10 +986,7 @@ class ResearchMemoryRetriever:
         Deliberately never writes title/body: a model must not be able to edit
         the record of what was measured.
         """
-        llm = self._real_model()
-        if llm is None:
-            return {"enriched": 0, "reason": "no real model configured; deterministic keywords retained"}
-        enriched = 0
+        enriched, reason = 0, "ok"
         with store.connect() as conn:
             _ensure(conn)
             rows = conn.execute(
@@ -930,19 +995,22 @@ class ResearchMemoryRetriever:
                 (project_id, limit),
             ).fetchall()
             for row in rows:
-                prompt = (
-                    "List 5-10 alternative search terms, synonyms and abbreviations someone might "
-                    "use to find this research note. Reply with ONLY a JSON array of strings.\n\n"
-                    f"Title: {row['title']}\nBody: {(row['body'] or '')[:1500]}"
+                plan = PromptPlan(
+                    stable=[
+                        "List 5-10 alternative search terms, synonyms and abbreviations "
+                        "someone might use to find a research note."
+                    ],
+                    volatile=[f"Title: {row['title']}\nBody: {(row['body'] or '')[:1500]}"],
                 )
-                try:
-                    content = str(getattr(llm.invoke(prompt), "content", ""))
-                    match = re.search(r"\[.*\]", content, re.S)
-                    terms = json.loads(match.group(0)) if match else []
-                    terms = [str(t) for t in terms if isinstance(t, (str, int, float))][:20]
-                except Exception as exc:
-                    logger.warning("Keyword enrichment failed for mem %s: %s", row["id"], exc)
-                    continue
+                # One call per row; the shared scope means the budget bounds the
+                # whole enrichment pass, not each row separately.
+                res = self._complete(
+                    f"{project_id}/retriever", plan, _KEYWORDS_SCHEMA, max_calls=limit + 2
+                )
+                if not res.ok:
+                    reason = f"no real model result; deterministic keywords retained: {res.reason}"
+                    break  # a budget refusal or missing provider will not fix itself mid-loop
+                terms = [str(t) for t in _listed(res.data, "keywords") if isinstance(t, (str, int, float))][:20]
                 if not terms:
                     continue
                 conn.execute(
@@ -950,7 +1018,7 @@ class ResearchMemoryRetriever:
                     (" ".join([row["keywords"] or "", *terms]).strip(), row["id"]),
                 )
                 enriched += 1
-        return {"enriched": enriched, "reason": "ok"}
+        return {"enriched": enriched, "reason": reason}
 
 
 # Global retriever instance (orchestrator imports this name).

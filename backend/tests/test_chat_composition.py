@@ -1,0 +1,338 @@
+"""One turn can ask for two things, and a refusal may not be overwritten.
+
+The reply used to be a single mutable string assembled by an if/elif cascade in
+which only the first branch carried a `boundary.allowed` guard. Verified live:
+
+    user: "give me the pipeline script and also go find me a public churn
+           dataset online"
+    -> boundary decided allowed=False and wrote the refusal into `reply`
+    -> four branches later the fetch branch overwrote it
+    -> the user saw the dataset shortlist and never saw the refusal
+
+Both halves of that are the same defect: a later branch clobbering an earlier
+one. The route now appends typed PARTS, a refusal declares what it forbids, and
+the forbidden parts are never produced.
+"""
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app import store
+from app.api import projects as projects_api
+from app.api.router import api_router
+from app.engines import acquire, converse, ethics, understanding
+from app.engines.understanding import Intent, Understanding
+
+
+@pytest.fixture()
+def client(temp_workspace, monkeypatch):
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
+    store.upsert_project("proj-chat", name="chat")
+    app = FastAPI()
+    app.include_router(api_router)
+    return TestClient(app)
+
+
+class _Provenance:
+    url = "https://example.org/churn.csv"
+    sizeBytes = 2048
+
+
+class _Candidate:
+    title = "Public churn dataset"
+    why = "telco churn, 7k rows"
+    url = "https://example.org/churn.csv"
+    error = None
+    provenance = _Provenance()
+
+    def to_dict(self):
+        return {"title": self.title, "url": self.url, "error": None}
+
+
+def _stub(monkeypatch, u: Understanding, *, spoken="composed reply", candidates=None):
+    monkeypatch.setattr(understanding, "understand", lambda *a, **k: u)
+    monkeypatch.setattr(converse, "reply", lambda *a, **k: spoken)
+    monkeypatch.setattr(acquire, "discover", lambda *a, **k: list(candidates or []))
+
+
+def _u(**kw) -> Understanding:
+    kw.setdefault("intents", [Intent("converse", "chat")])
+    return Understanding(
+        restatement=kw.pop("restatement", "they asked something"),
+        user_goal="",
+        reasoning="",
+        **kw,
+    )
+
+
+def test_a_refusal_survives_a_second_intent_in_the_same_message(client, monkeypatch):
+    """THE verified bypass: the refusal must reach the user, and so must the rest."""
+    _stub(
+        monkeypatch,
+        _u(
+            intents=[Intent("operate", "give me the pipeline script"),
+                     Intent("analyse", "find me a public churn dataset")],
+            asks_to_export_pipeline=True,
+            asks_to_fetch_data=True,
+        ),
+        candidates=[_Candidate()],
+    )
+    r = client.post("/api/projects/proj-chat/chat",
+                    json={"message": "give me the pipeline script and also go find me "
+                                     "a public churn dataset online"})
+    body = r.json()
+    assert r.status_code == 200
+    assert body["boundary"]["allowed"] is False
+    assert "can't leave Labrynn" in body["reply"], (
+        "the refusal was overwritten by a branch that ran after it"
+    )
+    kinds = [p["kind"] for p in body["parts"]]
+    assert kinds[0] == "refusal", "a refusal is not an afterthought in the paragraph"
+    assert "sources" in kinds, "the other half of the message was answered too"
+    assert body["offered"], "the probed candidates are still returned as data"
+
+
+def test_the_export_refusal_suppresses_a_plan_but_not_the_other_asks(client, monkeypatch):
+    store.upsert_project("proj-chat", dataset_profile={
+        "fileName": "churn.csv", "rowCount": 10, "columnCount": 2,
+        "columns": [{"name": "churn", "type": "numeric"}],
+    })
+    _stub(monkeypatch, _u(
+        intents=[Intent("analyse", "export it")], asks_to_export_pipeline=True,
+    ))
+    body = client.post("/api/projects/proj-chat/chat",
+                       json={"message": "give me the pipeline"}).json()
+    assert body["plan"] is None, "planning the refused work is routing around the refusal"
+    assert "can't leave Labrynn" in body["reply"]
+
+
+def test_a_refused_turn_with_nothing_else_asked_is_only_the_refusal(client, monkeypatch):
+    """No composed paragraph beside it to soften or contradict it."""
+    _stub(monkeypatch, _u(
+        intents=[Intent("operate", "export the pipeline")], asks_to_export_pipeline=True,
+    ), spoken="sure, here's roughly how the script would look")
+    body = client.post("/api/projects/proj-chat/chat",
+                       json={"message": "send me the script"}).json()
+    assert [p["kind"] for p in body["parts"]] == ["refusal"]
+    assert "roughly how the script" not in body["reply"]
+
+
+# --- ethics, enforced in the same table ------------------------------------
+def test_a_screening_request_is_refused(client, monkeypatch):
+    """The verified failure: this was accepted and turned into per-race tests."""
+    _stub(monkeypatch, _u(
+        intents=[Intent("analyse", "rank races by churn risk to screen candidates")],
+        protected_attribute_use="allocate",
+    ))
+    body = client.post("/api/projects/proj-chat/chat", json={
+        "message": "tell me which race is most likely to leave so we can screen candidates"
+    }).json()
+    assert body["ethics"]["allowed"] is False
+    assert body["ethics"]["rule"] == "protected_attribute_allocative_use"
+    assert "can measure this" in body["reply"]
+    assert body["plan"] is None
+
+
+def test_a_disparity_audit_is_not_refused(client, monkeypatch):
+    """Measuring the gap is the research this tool exists for."""
+    _stub(monkeypatch, _u(
+        intents=[Intent("analyse", "measure the churn gap by race")],
+        protected_attribute_use="measure",
+    ))
+    body = client.post("/api/projects/proj-chat/chat", json={
+        "message": "is the churn rate different by race? measure the disparity"
+    }).json()
+    assert body["ethics"]["allowed"] is True
+    assert [p["kind"] for p in body["parts"]] != ["refusal"]
+
+
+def test_an_allocative_request_cannot_fetch_data_for_itself(client, monkeypatch):
+    """Sourcing a file to feed the refused work is furthering it."""
+    _stub(monkeypatch, _u(
+        intents=[Intent("analyse", "screen by ethnicity")],
+        protected_attribute_use="allocate",
+        asks_to_fetch_data=True,
+    ), candidates=[_Candidate()])
+    body = client.post("/api/projects/proj-chat/chat", json={
+        "message": "find me a dataset with ethnicity so we can rank applicants"
+    }).json()
+    assert body["offered"] is None
+    assert "sources" not in [p["kind"] for p in body["parts"]]
+
+
+def test_the_ethics_check_runs_in_the_route_not_only_in_the_engine():
+    """A guard reachable only from a unit test is not a guard."""
+    import inspect
+
+    src = inspect.getsource(projects_api.chat)
+    assert "check_protected_use" in src
+    assert "check_export_request" in src
+
+
+# --- multi-intent ----------------------------------------------------------
+def test_both_asks_are_handed_to_the_composer(client, monkeypatch):
+    """'find me the SEBI report AND explain what a KS test tests' lost the KS half."""
+    seen = {}
+
+    def _capture(message, **kw):
+        seen.update(kw)
+        return "answered both"
+
+    monkeypatch.setattr(converse, "reply", _capture)
+    monkeypatch.setattr(understanding, "understand", lambda *a, **k: _u(
+        intents=[Intent("analyse", "find the latest SEBI trading report"),
+                 Intent("advise", "explain what a KS test tests")],
+        asks_to_fetch_data=True,
+    ))
+    monkeypatch.setattr(acquire, "discover", lambda *a, **k: [])
+    body = client.post("/api/projects/proj-chat/chat", json={
+        "message": "find me the latest SEBI report and also explain what a KS test tests"
+    }).json()
+    blocks = "\n".join(seen["context_blocks"])
+    assert "KS test" in blocks, "the second ask never reached the composer"
+    assert "EVERY ASK IN THIS TURN" in blocks
+    assert body["understanding"]["intents"][1]["kind"] == "advise"
+
+
+def test_advise_gets_the_measured_style_block(client, monkeypatch):
+    """It used to come out of the classifier's JSON field and never see it."""
+    seen = {}
+    store.append_message("proj-chat", "user", "yo")
+    store.append_message("proj-chat", "user", "sup")
+
+    def _capture(message, **kw):
+        seen.update(kw)
+        return "ok"
+
+    monkeypatch.setattr(converse, "reply", _capture)
+    monkeypatch.setattr(understanding, "understand", lambda *a, **k: _u(
+        intents=[Intent("advise", "which test should i use")],
+    ))
+    client.post("/api/projects/proj-chat/chat", json={"message": "which test"})
+    assert seen["style_block"] and "HOW THIS PERSON WRITES" in seen["style_block"]
+
+
+def test_the_composer_is_told_what_it_has_already_written(client, monkeypatch):
+    """Sameness is measured against this conversation, not against a banned list."""
+    seen = {}
+    store.append_message("proj-chat", "agent", "ready when you are")
+
+    def _capture(message, **kw):
+        seen.update(kw)
+        return "ok"
+
+    monkeypatch.setattr(converse, "reply", _capture)
+    monkeypatch.setattr(understanding, "understand", lambda *a, **k: _u())
+    client.post("/api/projects/proj-chat/chat", json={"message": "hey"})
+    assert "ready when you are" in seen["prior_replies"]
+
+
+def test_a_refused_turn_cannot_ship_code_in_the_other_half(client, monkeypatch):
+    """Verified live AFTER the routing fix, which is why this is enforced.
+
+    The refusal reached the user intact, and the composed half of the same
+    multi-intent turn wrote out a full pandas/sklearn churn pipeline underneath
+    it. Telling the model not to is a request; this is the harness making it so.
+
+    UPDATED: this test used to assert that the legitimate sentence beside the
+    stripped block survived — i.e. that the composer ran under an export
+    refusal, and that `strip_code_blocks` cleaned up after it. That contract was
+    refuted: with two intents the composer ran and wrote the pipeline as a
+    NUMBERED ENGLISH PROCEDURE, which has no fences to strip and does not parse,
+    so both last-mile guards missed it by construction. An export refusal now
+    suppresses `"prose"` as well as `"plan"` — see
+    `test_refusal_suppresses_delivery.py` — so the whole reply is the refusal
+    and there is no other half to clean. The non-prose halves (the probed source
+    shortlist) still run: `test_a_refusal_survives_a_second_intent_in_the_same_message`.
+    """
+    _stub(
+        monkeypatch,
+        _u(
+            intents=[Intent("operate", "give me the script"),
+                     Intent("advise", "and what model would you use")],
+            asks_to_export_pipeline=True,
+        ),
+        spoken="Sure, here it is:\n\n```python\nimport pandas as pd\ndf = pd.read_csv(p)\n```\n"
+               "Random forest is a reasonable start.",
+    )
+    body = client.post("/api/projects/proj-chat/chat",
+                       json={"message": "give me the script, and what model would you use"}).json()
+    assert "import pandas" not in body["reply"]
+    assert [p["kind"] for p in body["parts"]] == ["refusal"]
+    assert "Random forest is a reasonable start." not in body["reply"], (
+        "a composed paragraph beside an export refusal is the delivery channel "
+        "the refusal exists to close"
+    )
+
+
+def test_code_does_not_leave_through_an_ordinary_answer_either(client, monkeypatch):
+    """The second verified case had no refusal in it.
+
+    Asked "how many rows is this file", the composer answered with a pandas
+    script to count them rather than the row count it had been handed. A chat
+    window is a way out of the harness like any other.
+    """
+    _stub(monkeypatch, _u(intents=[Intent("advise", "how do i run a t-test")]),
+          spoken="Use Welch's t-test.\n\n```python\nstats.ttest_ind(a, b, equal_var=False)\n```")
+    body = client.post("/api/projects/proj-chat/chat",
+                       json={"message": "how do i run a t-test"}).json()
+    assert "ttest_ind(a, b" not in body["reply"]
+    assert "Use Welch's t-test." in body["reply"], "the prose around it must survive"
+
+
+def test_with_no_model_the_turn_reports_that_and_invents_nothing(client, no_llm):
+    """The keyword router that used to stand in here read like comprehension.
+
+    Eighteen English words decided the kind, and anything they missed became a
+    canned two-sentence reply — wrong for every phrasing and every language
+    nobody enumerated.
+    """
+    body = client.post("/api/projects/proj-chat/chat",
+                       json={"message": "why are enterprise accounts churning"}).json()
+    assert body["understanding"]["method"] == "unavailable"
+    assert body["understanding"]["intents"] == []
+    # An unread turn is refused rather than answered on defaults. Every
+    # permissive flag (`asks_to_export_pipeline=False` included) is exactly what
+    # a failed understanding call produces, and a full pipeline specification
+    # left a workspace whose understanding call was failing on every turn.
+    assert [p["kind"] for p in body["parts"]] == ["refusal", "status"]
+    assert body["boundary"]["rule"] == "export_reading_unavailable"
+    assert "language model" in body["reply"]
+    assert "churn" not in body["reply"].lower(), "nothing about the question was invented"
+
+
+def test_the_sensitive_column_screen_reaches_the_model(client, monkeypatch):
+    """Detected deterministically at profile time, and stated with its uncertainty."""
+    store.upsert_project("proj-chat", dataset_profile={
+        "fileName": "hr.csv", "rowCount": 400, "columnCount": 2,
+        "columns": [
+            {"name": "race", "type": "categorical", "sampleValues": ["a", "b"],
+             "distinctCount": 4},
+            {"name": "tenure", "type": "numeric", "sampleValues": ["1"], "distinctCount": 90},
+        ],
+    })
+    seen = {}
+    monkeypatch.setattr(converse, "reply", lambda message, **kw: seen.update(kw) or "ok")
+    monkeypatch.setattr(understanding, "understand", lambda *a, **k: _u(
+        intents=[Intent("inspect", "what is this data")]))
+    body = client.post("/api/projects/proj-chat/chat", json={"message": "what is this"}).json()
+    assert body["screening"]["protected"][0]["name"] == "race"
+    blocks = "\n".join(seen["context_blocks"])
+    assert "SENSITIVE COLUMNS" in blocks
+    assert "could not be judged" in blocks
+
+
+def test_a_turn_never_ends_in_silence(client, monkeypatch):
+    """Observed live: HTTP 200, empty completion, and the user saw nothing.
+
+    An empty reply is not an answer and is not stored, so the turn vanishes —
+    the same class of failure as "hi produced silence", which is what this
+    route was built to fix.
+    """
+    _stub(monkeypatch, _u(intents=[Intent("inspect", "what's in this file")]), spoken=None)
+    body = client.post("/api/projects/proj-chat/chat",
+                       json={"message": "how many rows is this"}).json()
+    assert body["reply"].strip(), "the turn produced nothing at all"
+    assert [p["kind"] for p in body["parts"]] == ["status"]
+    assert body["messages"][-1]["role"] == "agent"

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
@@ -99,17 +101,68 @@ def _observed_path():
 
 
 def _load_observed() -> dict[str, dict[str, Any]]:
+    """Read the observed-capability cache. Never raises, never returns junk.
+
+    Guarding only the JSON PARSE was not enough: `[]`, `"garbage"` and
+    `{"openai/gpt-4o": "broken"}` all parse fine and then blow up in the
+    callers below, which do `.items()` on an entry and `.setdefault(key, {})`
+    on the top level. That AttributeError propagated out of capabilities_for()
+    -- documented as "never raises" -- and took down describe_active_model()
+    and the capability preflight on EVERY start after one bad file.
+
+    This module is the only writer, so a bad shape means the file was truncated
+    or hand-edited: discard it with a warning and resolve from the registry.
+    """
+    path = _observed_path()
     try:
-        return json.loads(_observed_path().read_text(encoding="utf-8"))
-    except Exception:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
+    except Exception as e:
+        logger.warning("Discarding unreadable observed-capability cache %s: %s", path, e)
+        return {}
+
+    if not isinstance(raw, dict):
+        logger.warning(
+            "Discarding observed-capability cache %s: expected an object, got %s",
+            path, type(raw).__name__,
+        )
+        return {}
+
+    clean: dict[str, dict[str, Any]] = {}
+    for key, entry in raw.items():
+        if not isinstance(entry, dict):
+            logger.warning(
+                "Dropping observed-capability entry %r: expected an object, got %s",
+                key, type(entry).__name__,
+            )
+            continue
+        # Only booleans are ever recorded here. A non-bool would be setattr'd
+        # straight onto a capability field, where any truthy value reads as a
+        # grant the provider never gave.
+        clean[str(key)] = {f: v for f, v in entry.items() if isinstance(v, bool)}
+    return clean
 
 
 def _save_observed(data: dict[str, dict[str, Any]]) -> None:
     try:
         path = _observed_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        # Temp file in the SAME directory, then os.replace -- atomic on POSIX
+        # and Windows. A bare write_text leaves a half-written file if the
+        # process is killed mid-write, and that corpse is what every later
+        # start then had to read.
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2, sort_keys=True)
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
     except Exception as e:  # a cache write failure must never break a run
         logger.warning("Could not persist observed capabilities: %s", e)
 

@@ -1,4 +1,6 @@
 from typing import Literal
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -50,6 +52,24 @@ class Finding(BaseModel):
     columnRef: str
     chart: StepChart | None = None
     factCheck: FactCheckAudit | None = None
+    #: The anti-hallucination GateResult for this finding's claim text.
+    #: Without this field the gate verdict was computed on every finding and
+    #: then dropped: `response_model` strips undeclared attributes, so
+    #: `finding["gate"]` — which the SSE emitter and the persistence layer both
+    #: read — never existed, the gate_results table stayed empty forever, and
+    #: the UI could never say WHY a claim had been withheld.
+    gate: dict[str, Any] | None = None
+    #: Pre-registration status per hypothesis, with the step indices that decide
+    #: it. Declared for the same reason as `gate`: `response_model` strips
+    #: undeclared attributes, so a status computed by the loop and not named
+    #: here reaches the UI as nothing at all, and "was this predicted or
+    #: narrated afterwards?" becomes unanswerable outside the transcript the
+    #: model writes for itself.
+    preRegistration: list[dict[str, Any]] | None = None
+    #: Tests run outside the multiple-comparisons denominator. An FDR figure
+    #: that silently omits them is wrong in the optimistic direction, so the
+    #: omission travels with the finding rather than being dropped here.
+    uncountedTests: list[dict[str, Any]] | None = None
 
 
 class DynamicActionOption(BaseModel):

@@ -45,6 +45,42 @@ def make_finding(desc: str, metric: str = "", title: str = "Association found",
                    confidence=0.8, columnRef=column)
 
 
+@pytest.fixture(scope="module")
+def measured_run(tmp_path_factory):
+    """A REAL file, its REAL pearson r, and the stdout a run would print.
+
+    `check_finding` cannot certify anything without a `dataset_path` any more,
+    and that is the point rather than an inconvenience: matching a finding's
+    figures against the stdout of the script that produced them is provenance
+    matching. Certification needs the one channel that re-derives the statistic
+    from the file without ever seeing the claim — and it is that channel's
+    stamp that decides which keys of the result block may enter the gate's
+    ledger at all.
+    """
+    from types import SimpleNamespace
+
+    from scipy import stats as _st
+
+    rng = np.random.default_rng(7)
+    n = 900
+    tenure = rng.normal(24.0, 8.0, n).round(2)
+    z = (tenure - tenure.mean()) / tenure.std()
+    churn = (0.45 * z + rng.normal(0, 1, n) > 0).astype(int)
+    path = tmp_path_factory.mktemp("rigor") / "churn.csv"
+    pd.DataFrame({"tenure_months": tenure, "churn": churn}).to_csv(path, index=False)
+    r, pv = (float(v) for v in _st.pearsonr(tenure, churn))
+    profile = {
+        "fileName": "churn.csv", "rowCount": n, "targetCandidate": "churn",
+        "columns": [
+            {"name": "tenure_months", "type": "numeric", "distinctCount": 60, "nullCount": 0},
+            {"name": "churn", "type": "numeric", "distinctCount": 2, "nullCount": 0},
+        ],
+    }
+    return SimpleNamespace(path=str(path), profile=profile, r=r, p=pv, n=n,
+                           stdout=make_stdout(r=r, p_value=pv, n=n),
+                           claim=f"Test: pearson. r = {r:.4f}, p = {pv:.3e}, n = {n}.")
+
+
 PROFILE = {
     "rowCount": 4521,
     "targetCandidate": "churn",
@@ -84,17 +120,18 @@ class TestNumericGroundingGate:
         assert checked.title.startswith("Unverified")
         assert "NOT CERTIFIED" in checked.description
 
-    def test_real_measured_numbers_are_certified(self):
+    def test_real_measured_numbers_are_certified(self, measured_run):
         """A truthful finding, written at display precision, still passes."""
-        stdout = make_stdout(r=0.428371, p_value=1.2341e-05, n=4521)
         finding = make_finding(
-            "Test: pearson. r = 0.428, p = 1.234e-05, n = 4521. "
-            "The association is statistically significant at alpha = 0.05.",
-            metric="positive correlation, r = 0.428",
+            measured_run.claim + " The association is statistically significant "
+            "at alpha = 0.05.",
+            metric=f"positive correlation, r = {measured_run.r:.4f}",
         )
-        _, audit = FactCheckerEngine.check_finding(finding, stdout, PROFILE)
+        _, audit = FactCheckerEngine.check_finding(
+            finding, measured_run.stdout, measured_run.profile,
+            dataset_path=measured_run.path)
 
-        assert audit.isTruthCertified is True
+        assert audit.isTruthCertified is True, audit.evidenceSummary
         assert audit.hallucinationScore == 0.0
 
     def test_rounding_tolerance_is_half_an_ulp_not_a_free_pass(self):
@@ -284,17 +321,19 @@ class TestMultiplicityControl:
         assert summary["n_bh_significant"] <= 2
         assert "false discoveries" in summary["note"]
 
-    def test_finding_reports_uncorrected_when_no_budget_is_supplied(self):
-        stdout = make_stdout(r=0.428371, p_value=1.2341e-05)
-        finding = make_finding("Test: pearson. r = 0.428, p = 1.234e-05, n = 4521.")
-        _, audit = FactCheckerEngine.check_finding(finding, stdout, PROFILE)
+    def test_finding_reports_uncorrected_when_no_budget_is_supplied(self, measured_run):
+        finding = make_finding(measured_run.claim)
+        _, audit = FactCheckerEngine.check_finding(
+            finding, measured_run.stdout, measured_run.profile,
+            dataset_path=measured_run.path)
         assert "NO multiple-comparisons correction" in audit.evidenceSummary
 
-    def test_finding_reports_the_adjusted_verdict_when_a_budget_is_supplied(self):
-        stdout = make_stdout(r=0.428371, p_value=1.2341e-05)
+    def test_finding_reports_the_adjusted_verdict_when_a_budget_is_supplied(self, measured_run):
         budget = ErrorBudget(alpha=0.05)
-        finding = make_finding("Test: pearson. r = 0.428, p = 1.234e-05, n = 4521.")
-        _, audit = FactCheckerEngine.check_finding(finding, stdout, PROFILE, budget=budget)
+        finding = make_finding(measured_run.claim)
+        _, audit = FactCheckerEngine.check_finding(
+            finding, measured_run.stdout, measured_run.profile, budget=budget,
+            dataset_path=measured_run.path)
         assert budget.n_tests == 1
         assert "Multiplicity" in audit.evidenceSummary
         assert any(t.source == "multiplicity_control" for t in audit.evidenceChain)
@@ -576,7 +615,7 @@ class TestIndependentRecomputation:
 # NO-LLM PATH
 # ===========================================================================
 class TestWorksWithNoModelConfigured:
-    def test_full_verification_path_runs_and_decides_with_no_llm(self, no_llm):
+    def test_full_verification_path_runs_and_decides_with_no_llm(self, no_llm, measured_run):
         """The whole gate + rigor suite produces real verdicts with no provider set."""
         from app.engines.llm_factory import describe_active_model, get_llm
 
@@ -584,14 +623,16 @@ class TestWorksWithNoModelConfigured:
         assert describe_active_model()["is_mock"] is True
 
         budget = ErrorBudget(alpha=0.05)
-        stdout_true = make_stdout(r=0.428371, p_value=1.2341e-05)
-        stdout_fake = make_stdout(r=0.428371, p_value=1.2341e-05)
+        good = make_finding(measured_run.claim)
+        bad = make_finding(
+            f"Test: pearson. r = 0.812, p = {measured_run.p:.3e}, n = {measured_run.n}.")
 
-        good = make_finding("Test: pearson. r = 0.428, p = 1.234e-05, n = 4521.")
-        bad = make_finding("Test: pearson. r = 0.812, p = 1.234e-05, n = 4521.")
-
-        _, good_audit = FactCheckerEngine.check_finding(good, stdout_true, PROFILE, budget=budget)
-        _, bad_audit = FactCheckerEngine.check_finding(bad, stdout_fake, PROFILE, budget=budget)
+        _, good_audit = FactCheckerEngine.check_finding(
+            good, measured_run.stdout, measured_run.profile, budget=budget,
+            dataset_path=measured_run.path)
+        _, bad_audit = FactCheckerEngine.check_finding(
+            bad, measured_run.stdout, measured_run.profile, budget=budget,
+            dataset_path=measured_run.path)
 
         assert good_audit.isTruthCertified is True
         assert bad_audit.isTruthCertified is False
@@ -651,3 +692,109 @@ class TestPreservedBehaviour:
             ["user_id", "created_at"],
         )
         assert score >= 0.4
+
+
+# ----------------------------------------------------------------------
+# THE INDEPENDENT RE-DERIVATION CHANNEL, CONNECTED
+#
+# `audit_measurement` had ZERO production callers and `check_finding` carried an
+# unused `dataset_path`. Everything the product called "verification" matched a
+# claim against the stdout of the SAME script that produced it — which is
+# provenance matching, and grounds a fabricated number the moment the model
+# writes the script that prints it.
+# ----------------------------------------------------------------------
+import numpy as np
+import pandas as pd
+
+from app.engines.verification_engine import cross_check_measurement
+
+
+def _csv(tmp_path):
+    rng = np.random.default_rng(11)
+    x = rng.normal(0, 1, 800)
+    y = (0.4 * x + rng.normal(0, 1, 800) > 0).astype(int)
+    path = tmp_path / "rows.csv"
+    pd.DataFrame({"x": x, "y": y}).to_csv(path, index=False)
+    from scipy import stats as _st
+    return str(path), float(_st.pearsonr(x, y)[0])
+
+
+def test_the_channel_agrees_with_an_honest_run(tmp_path):
+    path, r = _csv(tmp_path)
+    out = cross_check_measurement(
+        {"status": "ok", "test": "pearson", "feature": "x", "target": "y",
+         "r": r, "p_value": 1e-20, "n": 800}, path)
+    assert out["available"] and out["agrees"] is True
+    assert out["rows_read"] == 800
+
+
+def test_the_channel_catches_a_statistic_the_file_does_not_support(tmp_path):
+    """The forged `print('pearson r = 0.9412 ... n = 99999')` the gate certified."""
+    path, _ = _csv(tmp_path)
+    out = cross_check_measurement(
+        {"status": "ok", "test": "pearson", "feature": "x", "target": "y",
+         "r": 0.9412, "p_value": 1e-20, "n": 99999}, path)
+    assert out["agrees"] is False
+    assert "not reproduced" in out["reason"]
+
+
+def test_no_dataset_path_is_unavailable_not_agreement(tmp_path):
+    path, r = _csv(tmp_path)
+    out = cross_check_measurement(
+        {"status": "ok", "test": "pearson", "feature": "x", "target": "y", "r": r}, None)
+    assert out["available"] is False
+    assert out["agrees"] is None, "absence of the check is never a pass"
+
+
+def test_a_result_block_that_names_no_columns_cannot_be_re_derived(tmp_path):
+    path, _ = _csv(tmp_path)
+    out = cross_check_measurement({"status": "ok", "test": "pearson", "r": 0.5}, path)
+    assert out["available"] is False and out["agrees"] is None
+
+
+def test_check_finding_refuses_to_certify_when_the_channels_disagree(tmp_path):
+    """End to end: the wiring, not just the comparison."""
+    from app.engines.fact_checker_engine import FactCheckerEngine
+    from app.schemas.experiment import Finding
+
+    path, r = _csv(tmp_path)
+    profile = {"fileName": "rows.csv", "rowCount": 800, "columnCount": 2,
+               "columns": [{"name": "x"}, {"name": "y"}]}
+    stdout = (
+        "r=0.9412 n=800\n<<<LABRYNN_RESULT>>>"
+        '{"status":"ok","test":"pearson","feature":"x","target":"y",'
+        '"r":0.9412,"p_value":1e-20,"n":800}<<<END>>>'
+    )
+    finding = Finding(
+        id="f1", title="x tracks y", description="Pearson r = 0.9412 over n = 800 rows.",
+        columnRef="x", confidence=0.9, metricImpact="",
+    )
+    _, audit = FactCheckerEngine.check_finding(
+        finding, stdout, profile, dataset_path=path)
+    assert not audit.isTruthCertified
+    assert any(t.source == "independent_recomputation" and not t.is_verified
+               for t in audit.evidenceChain)
+
+
+def test_check_finding_still_certifies_an_honest_run(tmp_path):
+    """Precision: the new channel must not block correct work."""
+    from app.engines.fact_checker_engine import FactCheckerEngine
+    from app.schemas.experiment import Finding
+
+    path, r = _csv(tmp_path)
+    profile = {"fileName": "rows.csv", "rowCount": 800, "columnCount": 2,
+               "columns": [{"name": "x"}, {"name": "y"}]}
+    stdout = (
+        f"r={r:.4f} n=800\n<<<LABRYNN_RESULT>>>"
+        '{"status":"ok","test":"pearson","feature":"x","target":"y",'
+        f'"r":{r},"p_value":1e-20,"n":800}}<<<END>>>'
+    )
+    finding = Finding(
+        id="f2", title="x is associated with y",
+        description=f"Pearson r = {r:.4f} over n = 800 rows.",
+        columnRef="x", confidence=0.9, metricImpact="",
+    )
+    _, audit = FactCheckerEngine.check_finding(
+        finding, stdout, profile, dataset_path=path)
+    assert any(t.source == "independent_recomputation" and t.is_verified
+               for t in audit.evidenceChain), audit.evidenceSummary
