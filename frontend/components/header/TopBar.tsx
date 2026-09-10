@@ -67,6 +67,8 @@ const Stat: React.FC<{
 );
 
 export const TopBar: React.FC = () => {
+  const [modeSaving, setModeSaving] = useState(false);
+  const [modeError, setModeError] = useState<string | null>(null);
   const router = useRouter();
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   // Inline rename: the row becomes an input rather than opening a dialog,
@@ -154,6 +156,7 @@ export const TopBar: React.FC = () => {
     selectProject,
     deleteProject,
     renameProject,
+    setMode,
     projectsError,
     projectsLoading,
   } = useLabryn();
@@ -404,6 +407,57 @@ export const TopBar: React.FC = () => {
               <div className="h-3 w-px bg-[var(--line-faint)]" />
             </>
           )}
+          {/* ── Mode ───────────────────────────────────────────────────────
+              Build: talk to the agent, and it edits the datasets, models and
+              pipelines this workspace holds. Execute: run, test and schedule
+              what it has already made, with the agent absent.
+
+              A `<select>`, not a toggle. A toggle has to be labelled with one
+              of its two states and the reader has to work out which one is
+              current; both words are visible here, and the one in the box is
+              the one in force.
+
+              The switch is a server write. It is not optimistic before the
+              server agrees, because the mode is a PERMISSION — a UI showing
+              "execute" while the server still admits the agent is exactly the
+              disagreement this feature exists to remove. */}
+          {activeProject && (
+            <>
+              <label className="flex items-center gap-2">
+                <span className="t-sm text-[var(--text-muted)]">Mode</span>
+                <select
+                  aria-label="Workspace mode"
+                  value={activeProject.mode ?? 'build'}
+                  disabled={modeSaving}
+                  onChange={(e) => {
+                    const next = e.target.value as 'build' | 'execute';
+                    setModeError(null);
+                    setModeSaving(true);
+                    void setMode(activeProject.id, next)
+                      .catch((err: unknown) =>
+                        setModeError(
+                          err instanceof Error ? err.message : 'The mode could not be changed'
+                        )
+                      )
+                      .finally(() => setModeSaving(false));
+                  }}
+                  className="inset-well t-sm px-2 py-1 text-[var(--text-secondary)]"
+                >
+                  <option value="build">build</option>
+                  <option value="execute">execute</option>
+                </select>
+              </label>
+              {/* A failed switch is stated. Silently reverting the box would
+                  leave the user believing the agent is off. */}
+              {modeError && (
+                <span className="tag tag-withheld" title={modeError}>
+                  mode unchanged
+                </span>
+              )}
+              <div className="h-3 w-px bg-[var(--line-faint)]" />
+            </>
+          )}
+
           <Stat
             icon={<HardDrive className="h-3.5 w-3.5" />}
             label="Memory"

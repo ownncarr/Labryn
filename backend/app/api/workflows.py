@@ -303,6 +303,14 @@ async def start_workflow(req: StartWorkflowRequest, background_tasks: Background
     # There is no auth here (see the module docstring), so "not yours" is not a
     # question this process can answer. What it CAN answer is "this workspace is
     # busy", and that is the half that destroys state.
+    # Execute mode has the agent switched off. Checked on BOTH start routes,
+    # for the reason the comment beside the in-flight guard already records:
+    # fixing one spelling of the same request leaves the other open, which is
+    # how the last four guards here were defeated.
+    refusal = _execute_mode_refusal(project_id)
+    if refusal:
+        raise HTTPException(status_code=409, detail=refusal)
+
     if _run_in_flight(project_id):
         raise HTTPException(
             status_code=409,
@@ -391,6 +399,19 @@ def _gate_results(node_output: dict[str, Any]) -> list[dict[str, Any]]:
             # finding instead of duplicating on every later graph chunk.
             gates.append({**gate, "finding_id": gate.get("finding_id") or finding.get("id")})
     return gates
+
+
+def _execute_mode_refusal(project_id: str) -> Optional[str]:
+    """The refusal sentence when this workspace has the agent switched off.
+
+    Beside `_run_in_flight` because they are the same kind of check — a
+    condition of the workspace that forbids starting work — and keeping them
+    together is what stops one route growing a guard the other never gets.
+    """
+    from app.engines import modes
+
+    row = store.get_project(project_id) or {}
+    return modes.refuse_if_execute(row.get("mode"), "Starting an investigation")
 
 
 def _run_in_flight(project_id: str) -> bool:
@@ -970,6 +991,14 @@ async def start_agent_run(
     # state produce a run whose steps land nowhere. Fixing it on one route only
     # would leave the other spelling of the same request open, which is how the
     # last four guards were defeated.
+    # Execute mode has the agent switched off. Checked on BOTH start routes,
+    # for the reason the comment beside the in-flight guard already records:
+    # fixing one spelling of the same request leaves the other open, which is
+    # how the last four guards here were defeated.
+    refusal = _execute_mode_refusal(project_id)
+    if refusal:
+        raise HTTPException(status_code=409, detail=refusal)
+
     if _run_in_flight(project_id):
         raise HTTPException(
             status_code=409,

@@ -64,6 +64,8 @@ interface LabrynnContextType {
   createProjectAsync: (name: string, objective?: string) => Promise<string>;
   deleteProject: (id: string) => Promise<void>;
   renameProject: (id: string, name: string) => Promise<void>;
+  /** Switch this workspace between build and execute. */
+  setMode: (id: string, mode: 'build' | 'execute') => Promise<void>;
   selectProject: (id: string) => void;
   updateDataset: (dataset: DatasetProfile, projectId?: string) => void;
   updateObjective: (objective: string, projectId?: string) => void;
@@ -582,6 +584,15 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     // a name the workspace does not have.
     await renameProjectAPI(id, trimmed);
     setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, name: trimmed } : p)));
+  };
+
+  const setMode = async (id: string, mode: 'build' | 'execute'): Promise<void> => {
+    const { setProjectModeAPI } = await import('@/lib/api');
+    await setProjectModeAPI(id, mode);
+    // Optimism only AFTER the server agreed. The mode is a permission, and a
+    // UI that shows "execute" while the server still allows the agent is
+    // exactly the disagreement this feature exists to remove.
+    setProjects((cur) => cur.map((p) => (p.id === id ? { ...p, mode } : p)));
   };
 
   const deleteProject = async (id: string): Promise<void> => {
@@ -1535,6 +1546,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         createProjectAsync,
         deleteProject,
         renameProject,
+        setMode,
         selectProject,
         updateDataset,
         updateObjective,

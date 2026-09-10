@@ -17,6 +17,8 @@ from fastapi.routing import APIRoute, request_response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field
 
+from app.engines import modes
+
 from app import store
 from app.config import settings
 from app.schemas.experiment import Finding
@@ -856,6 +858,10 @@ def _to_schema(
         description="",
         createdAt=row.get("createdAt") or datetime.datetime.now().isoformat(),
         autonomyMode=row.get("autonomyMode") or "supervised",
+        # Build or execute. Normalised rather than passed through: a row
+        # written by a later build must not make a workspace unopenable, and
+        # the safe resolution is the one that keeps working.
+        mode=modes.normalise(row.get("mode")),
         constraints=constraints,
         dataset=row.get("datasetProfile"),
         objective=row.get("objective") or "",
@@ -938,6 +944,40 @@ async def rename_project(project_id: str, req: RenameProjectDto):
     row = store.get_project(project_id)
     if not row:
         raise HTTPException(status_code=500, detail="Rename did not persist")
+    return _to_schema(row)
+
+
+class SetModeDto(BaseModel):
+    mode: str
+
+
+@router.patch("/{project_id}/mode")
+async def set_project_mode(project_id: str, req: SetModeDto):
+    """Switch a workspace between build and execute.
+
+    Server-side state, deliberately. Execute mode's promise is that the agent
+    does not take part, and a mode held only in the browser is a promise the
+    next client breaks by accident — which is exactly the shape of the one
+    other guarantee like this in the product, the composer disabled during a
+    run by three lines of client state.
+
+    An unknown mode is a 400 HERE, even though `modes.normalise` would resolve
+    it. Reading a strange stored value must not break a workspace; being ASKED
+    for a mode that does not exist is a caller bug, and answering 200 to it
+    would tell the caller its switch worked.
+    """
+    wanted = (req.mode or "").strip().lower()
+    if wanted not in modes.MODES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown mode {req.mode!r}. It is one of: {', '.join(modes.MODES)}.",
+        )
+    if not store.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Project not found")
+    store.upsert_project(project_id, mode=wanted)
+    row = store.get_project(project_id)
+    if not row or modes.normalise(row.get("mode")) != wanted:
+        raise HTTPException(status_code=500, detail="The mode change did not persist")
     return _to_schema(row)
 
 
@@ -1625,11 +1665,26 @@ def _artifacts_for(project_id: str) -> list[dict]:
 async def chat(project_id: str, req: ChatDto):
     """Route one user turn through understanding, then answer all of it.
 
+    Refused outright in execute mode. That refusal is HERE, at the route, and
+    not in the composer: the one other guarantee of this shape in this product
+    — the composer disabled during a run — is enforced by three lines of
+    client state and nothing else, and the server accepts a mid-run chat POST
+    quite happily. A promise kept only by a disabled button is a promise the
+    next client breaks by accident.
+
     Every message used to be fed straight into the investigation machinery, which
     returns early with no dataset — so "hi" produced silence. Understanding now
     decides what was actually asked; the composer writes it; the boundaries
     decide what may not be done, before anything is planned.
     """
+    row = store.get_project(project_id) or {}
+    refusal = modes.refuse_if_execute(row.get("mode"), "Answering a message")
+    if refusal:
+        # 409, not 403: the workspace is in a state that forbids this and the
+        # user can change it. 403 would say "never", which is wrong and sends
+        # the interface somewhere else entirely.
+        raise HTTPException(status_code=409, detail=refusal)
+
     from app.engines import boundaries, context_engine, ethics, memory, run_ledger
     from app.engines.acquire import discover
     from app.engines.boundaries import (

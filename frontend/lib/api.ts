@@ -1019,6 +1019,25 @@ export interface ResourceRef {
   ref: string;
 }
 
+/** Switch a workspace between build and execute.
+ *
+ *  Server-side state, not a UI flag. Execute mode's promise is that the agent
+ *  does not take part, and the refusal lives at the route — the one other
+ *  guarantee of this shape in the product, the composer disabled during a
+ *  run, is enforced by client state alone and the server accepts a mid-run
+ *  POST quite happily. */
+export async function setProjectModeAPI(
+  projectId: string,
+  mode: 'build' | 'execute'
+): Promise<void> {
+  const res = await fetch(`${BACKEND}/api/projects/${projectId}/mode`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode }),
+  });
+  if (!res.ok) throw await failure(res, 'The mode could not be changed');
+}
+
 export async function sendChatAPI(
   projectId: string,
   message: string,

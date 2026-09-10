@@ -62,6 +62,15 @@ class ProjectSchema(BaseModel):
     description: str
     createdAt: str
     autonomyMode: AutonomyMode
+    #: "build" or "execute". Absent on a row written before the column existed,
+    #: and normalised to "build" on the way out — every workspace has been in
+    #: build mode, and a migration must not take a permission away from one
+    #: that already had it.
+    #:
+    #: A plain `str` rather than a Literal: `engines/modes` is the definition,
+    #: and a second enumeration here is the drift this codebase keeps paying
+    #: for. The route validates against `modes.MODES`.
+    mode: str = "build"
     constraints: OperationalConstraints
     dataset: DatasetProfile | None = None
     objective: str

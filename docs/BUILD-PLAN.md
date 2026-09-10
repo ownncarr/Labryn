@@ -203,15 +203,15 @@ one guarantee of exactly that shape and it is not a guarantee: the composer
 lock during a run is `ChatPanel.tsx:150,198,541` and nothing else. The server
 accepts a chat POST mid-run quite happily. So:
 
-- [ ] **1A.1 Mode is server-side state, not a UI flag.** Stored per workspace,
+- [x] **1A.1 Mode is server-side state, not a UI flag.** Stored per workspace,
       returned by the project read, and enforced at the route.
-- [ ] **1A.2 Execute mode admits no LLM.** Refused in the chat and workflow
+- [x] **1A.2 Execute mode admits no LLM.** Refused in the chat and workflow
       routes, with a stated reason rather than a disabled button. Every
       capability the bench can invoke already declares `requires.llm = False`
       (`capabilities.py:1045`), so the check has something real to assert
       against — and a capability that needs an LLM is refused BY that
       declaration, not by a second list.
-- [ ] **1A.3 A tripwire on the promise.** A test that walks the router tree and
+- [x] **1A.3 A tripwire on the promise.** A test that walks the router tree and
       fails if any route reachable in execute mode can reach `llm_factory`.
       `test_every_operation_is_guarded.py` already walks the router tree, so
       the machinery exists.

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS projects (
     dataset_profile TEXT,
     constraints     TEXT,
     autonomy_mode   TEXT NOT NULL DEFAULT 'supervised',
+    mode            TEXT NOT NULL DEFAULT 'build',
     created_at      TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -357,6 +358,10 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # permitted to change. Absent means stateless, so adding this could not
     # give an already-saved pipeline permission it never had.
     ("pipelines", "config", "TEXT"),
+    # Build mode or execute mode. Absent means BUILD, which is what every
+    # existing workspace has been doing — a migration must not take a
+    # permission away from a workspace that already had it.
+    ("projects", "mode", "TEXT"),
 )
 
 
@@ -396,6 +401,7 @@ def upsert_project(
     dataset_profile: Optional[dict] = None,
     constraints: Optional[dict] = None,
     autonomy_mode: Optional[str] = None,
+    mode: Optional[str] = None,
 ) -> None:
     """Insert or partially update a project. Only non-None fields are written."""
     with connect() as conn:
@@ -409,6 +415,7 @@ def upsert_project(
             ("name", name),
             ("objective", objective),
             ("status", status),
+            ("mode", mode),
             ("dataset_path", dataset_path),
             ("dataset_profile", _dumps(dataset_profile)),
             ("constraints", _dumps(constraints)),
@@ -433,6 +440,13 @@ def _project_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "datasetProfile": _loads(row["dataset_profile"]),
         "constraints": _loads(row["constraints"]),
         "autonomyMode": row["autonomy_mode"],
+        # Guarded on the KEYS, not on a try/except. This mapper is an explicit
+        # allow-list, so a column added by migration is invisible until it is
+        # named here — the write landed and the read dropped it, and the mode
+        # simply did not persist as far as any caller could tell. And on a
+        # database the migration has not reached yet, `row["mode"]` raises
+        # rather than returning None.
+        "mode": (row["mode"] if "mode" in row.keys() else ""),
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }

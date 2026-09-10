@@ -361,6 +361,11 @@ export interface Project {
   findings: Finding[];
   nextActionOptions: DynamicActionOption[];
   models: ModelExperiment[];
+  /** `build` (talk to the agent) or `execute` (run and schedule what it made,
+   *  with the agent absent). Optional because a response from a build before
+   *  the column existed does not carry it, and absent means build — every
+   *  workspace has been in build mode. */
+  mode?: 'build' | 'execute';
   researchSession?: ResearchSession;
   researchProgramState?: ResearchProgramState;
   synthesis?: ResearchSynthesis;
