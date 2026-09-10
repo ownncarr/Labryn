@@ -95,6 +95,35 @@ DATASET_TOKEN = "${DATASET}"
 REFERENCE_ARGS: dict[str, str] = {"artifact_path": "model_id"}
 
 
+#: A node that reads its OWN file, rather than the one file the run was given.
+#: `${INPUT:<node_id>}`, substituted from the run request exactly as
+#: `${DATASET}` is.
+#:
+#: The token is the whole design. A node could instead store the path it wants
+#: — and then `_refuse_stale` refuses the step, correctly: a literal path in a
+#: stored row is last month's data on this month's run, which is the silent
+#: staleness that guard exists for. So the stored row holds a NAME for an input
+#: and the caller supplies the path at run time, which means:
+#:
+#:   - nothing stored is a path, so there is nothing to go stale;
+#:   - a pipeline can be re-run against a different set of files without being
+#:     edited, which is the point of a pipeline;
+#:   - a token with no supplied input is a refusal that NAMES THE NODE, not a
+#:     step that silently reads the run's main dataset instead.
+INPUT_TOKEN_PREFIX = "${INPUT:"
+
+
+def input_token(node_id: str) -> str:
+    return f"{INPUT_TOKEN_PREFIX}{node_id}}}"
+
+
+def input_binding(node_id: str) -> str:
+    """The binding name for a per-node input. `bindings` already carries
+    "DATASET"; this is the same list, so one mechanism reports both."""
+    return f"INPUT:{node_id}"
+
+
+
 def resolve_reference(name: str, value: str) -> str:
     """A reference to the thing it names, or raise.
 
@@ -1063,7 +1092,11 @@ class PipelineStep:
                 "script."
             )
 
-    def resolved_args(self, dataset_path: Optional[str]) -> dict[str, Any]:
+    def resolved_args(
+        self,
+        dataset_path: Optional[str],
+        inputs: Optional[dict[str, str]] = None,
+    ) -> dict[str, Any]:
         """This step's arguments with the dataset bound in.
 
         Substitution is by TOKEN, everywhere it appears — including inside a
@@ -1079,7 +1112,22 @@ class PipelineStep:
         # a literal artefact path is still refused.
         if not self.bindings:
             return self._dereferenced(dict(self.args))
-        if not dataset_path:
+
+        # A per-node input is named, so its absence names the node. "no dataset
+        # was given" would be true and useless on a pipeline whose nodes read
+        # four different files.
+        supplied = dict(inputs or {})
+        own = [b for b in self.bindings if b.startswith("INPUT:")]
+        for binding in own:
+            node = binding.split(":", 1)[1]
+            if not supplied.get(node):
+                raise PipelineError(
+                    f"step '{self.label or self.capability}' reads its own input and none "
+                    f"was given for node {node!r}. Choose a file for it, or let it read "
+                    f"the run's dataset instead."
+                )
+
+        if "DATASET" in self.bindings and not dataset_path:
             raise PipelineError(
                 f"step '{self.label or self.capability}' binds {self.bindings} but no dataset "
                 "was given for this run."
@@ -1089,14 +1137,24 @@ class PipelineStep:
         # Python literal is a broken escape — `\U` alone is a SyntaxError — and
         # the step then failed at import time while the run reported `complete`.
         # Windows, pandas and pathlib all accept `C:/Users/...`.
-        posix_path = dataset_path.replace("\\", "/")
+        posix_path = (dataset_path or "").replace("\\", "/")
+        # Per-node inputs get the same treatment: forward slashes, because a
+        # Windows path substituted into a non-raw Python literal is a broken
+        # escape and the step then failed at import time while the run reported
+        # `complete`.
+        posix_inputs = {
+            node: str(path).replace("\\", "/") for node, path in supplied.items()
+        }
 
         def sub(value: Any) -> Any:
             if isinstance(value, str):
                 # The dataset IS known here, so a stranded prefix is checked
                 # against its real directory rather than dropped on faith.
-                return _repair_legacy_prefix(value, dataset_path).replace(
+                out_value = _repair_legacy_prefix(value, dataset_path or "").replace(
                     DATASET_TOKEN, posix_path)
+                for node, path in posix_inputs.items():
+                    out_value = out_value.replace(input_token(node), path)
+                return out_value
             if isinstance(value, list):
                 return [sub(v) for v in value]
             if isinstance(value, dict):
@@ -1104,11 +1162,17 @@ class PipelineStep:
             return value
 
         out = {k: sub(v) for k, v in self.args.items()}
-        if any(DATASET_TOKEN in json.dumps(v, default=str) for v in out.values()):
-            raise PipelineError(
-                f"step '{self.label or self.capability}' still contains {DATASET_TOKEN} "
-                "after substitution."
-            )
+        # Both tokens. The check existed for `${DATASET}` only, so an
+        # unsubstituted `${INPUT:...}` would have reached the sandbox as a
+        # literal string in a path argument — a file-not-found at best, and a
+        # created file named `${INPUT:x}` at worst.
+        blob = json.dumps(list(out.values()), default=str)
+        for token in (DATASET_TOKEN, INPUT_TOKEN_PREFIX):
+            if token in blob:
+                raise PipelineError(
+                    f"step '{self.label or self.capability}' still contains {token} "
+                    "after substitution."
+                )
         return self._dereferenced(out)
 
     def _dereferenced(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1320,6 +1384,15 @@ class PipelineEngine:
         version: Optional[int] = None,
         registry: Optional[CapabilityRegistry] = None,
         output_spec: Optional[dict[str, Any]] = None,
+        #: Per-node inputs, `{node_id: resolved_path}`. A node that reads its
+        #: OWN file takes it from here rather than from `dataset_path`, so one
+        #: pipeline can read four different files without being edited.
+        #:
+        #: RESOLVED paths, like `dataset_path`: the route contains each one
+        #: inside the project before this is called. Containment is not this
+        #: function's job and must not become it — one containment check, at
+        #: the boundary, is the only arrangement that stays true.
+        inputs: Optional[dict[str, str]] = None,
     ) -> dict[str, Any]:
         """Execute a stored pipeline inside Labrynn.
 
@@ -1383,7 +1456,7 @@ class PipelineEngine:
                 # The whole point of a pipeline is new data through a fixed
                 # shape. Substitution is by token, everywhere the token appears
                 # — including inside a generated script's source text.
-                args = step.resolved_args(dataset_path)
+                args = step.resolved_args(dataset_path, inputs)
                 if step.capability in _NEEDS_PROJECT:
                     args.setdefault("project_id", record["project_id"])
                 output = reg.invoke(step.capability, **args)
@@ -1451,6 +1524,13 @@ class PipelineEngine:
             # frontend already scrubs it on arrival; not writing it down in the
             # first place fixes it for every other consumer too.
             "datasetPath": _workspace_relative(record["project_id"], dataset_path),
+            # WHICH file each own-input node read. A run that read four files
+            # and reports one is a run nobody can reproduce, and this is the
+            # only record of the other three.
+            "inputs": {
+                node: _workspace_relative(record["project_id"], path)
+                for node, path in (inputs or {}).items()
+            },
             # Provenance, so "the same data" and "a file that changed underneath
             # us" are distinguishable after the fact. Two runs used to be
             # indistinguishable from two runs on different content.

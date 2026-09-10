@@ -71,6 +71,19 @@ class RunPipelineRequest(BaseModel):
     #: Path to the new data, relative to the project workspace.
     datasetPath: str = Field(..., min_length=1)
     version: Optional[int] = None
+    #: Per-node inputs: `{nodeId: workspace-relative path}`. A node that reads
+    #: its OWN file takes it from here rather than from `datasetPath`, so one
+    #: pipeline can read several different files without being edited.
+    #:
+    #: `datasetPath` stays REQUIRED. Every pipeline saved before this existed
+    #: binds `${DATASET}`, so making it optional would let one of those run
+    #: with nothing — and the refusal would then come from inside the engine
+    #: rather than from request validation, which is the wrong place to learn
+    #: it.
+    #:
+    #: Bounded: each entry costs a containment check and a stat, on a route
+    #: with no auth in front of it.
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=32)
 
 
 class ScoreRequest(BaseModel):
@@ -227,9 +240,19 @@ def run_pipeline(pipeline_id: str, body: RunPipelineRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"no pipeline {pipeline_id!r}")
 
     dataset = _resolve_dataset(record["project_id"], body.datasetPath)
+    # Every per-node input goes through the SAME containment as the main
+    # dataset. One resolver, at the boundary — a second path into the engine
+    # that skipped it would undo the whole point of `_resolve_dataset`, and
+    # `{"inputs": {"n": "../../etc/passwd"}}` is exactly the request that would
+    # find it.
+    node_inputs = {
+        node: str(_resolve_dataset(record["project_id"], path))
+        for node, path in (body.inputs or {}).items()
+    }
     try:
         return PipelineEngine.run(
             pipeline_id, dataset_path=dataset, version=body.version,
+            inputs=node_inputs,
         )
     except PipelineError as e:
         # A step that cannot be re-pointed at the new data REFUSES. It used to

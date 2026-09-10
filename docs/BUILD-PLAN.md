@@ -271,10 +271,10 @@ accepts a chat POST mid-run quite happily. So:
 
 ## Block 3 — per-node inputs
 
-- [ ] **3.1 A node declares its own input.** Lift the `_required_args` strip so
+- [x] **3.1 A node declares its own input.** Lift the `_required_args` strip so
       a node may name its own source, while keeping the absolute-path and
       staleness refusals that make replay honest.
-- [ ] **3.2 The run request carries per-node inputs.** `datasetPath` becomes one
+- [x] **3.2 The run request carries per-node inputs.** `datasetPath` becomes one
       case of a general per-node binding rather than the only shape. Keep the
       single-dataset call working — every existing saved pipeline uses it.
 - [x] **3.3 Fix the graph → steps drop.** `to_steps()` must carry real bindings,

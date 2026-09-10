@@ -253,7 +253,13 @@ def _dataset_arg(capability: str) -> Optional[str]:
     return None
 
 
-def bound_args(capability: str, args: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def bound_args(
+    capability: str,
+    args: dict[str, Any],
+    *,
+    node_id: str = "",
+    own_input: bool = False,
+) -> tuple[dict[str, Any], list[str]]:
     """A node's arguments with THIS RUN's dataset bound in, and the bindings.
 
     A node that names its OWN input keeps it: the argument is only filled where
@@ -264,14 +270,23 @@ def bound_args(capability: str, args: dict[str, Any]) -> tuple[dict[str, Any], l
     Returns `([], )` bindings for a capability that takes no dataset. Binding
     one into it would invent an argument.
     """
-    from app.engines.pipeline_engine import DATASET_TOKEN
+    from app.engines.pipeline_engine import (
+        DATASET_TOKEN,
+        input_binding,
+        input_token,
+    )
 
     out = dict(args)
     slot = _dataset_arg(capability)
-    if slot and not out.get(slot):
-        out[slot] = DATASET_TOKEN
-        return out, ["DATASET"]
-    return out, []
+    if not slot or out.get(slot):
+        return out, []
+    if own_input and node_id:
+        # Its own file, named per run. Requires a node id, because the token IS
+        # the id — an own-input node with no id could not be given a file.
+        out[slot] = input_token(node_id)
+        return out, [input_binding(node_id)]
+    out[slot] = DATASET_TOKEN
+    return out, ["DATASET"]
 
 
 def _new_id(prefix: str) -> str:
@@ -331,6 +346,12 @@ class Node:
     #: Names of credentials the runtime must inject. NAMES ONLY -- a stored node
     #: never holds a secret. See `credentials.py`.
     credentials: list[str] = field(default_factory=list)
+    #: This node reads ITS OWN file, chosen per run, rather than the one file
+    #: the run was given. The path is never stored — the step holds
+    #: `${INPUT:<id>}` and the run supplies the file, for the same reason
+    #: `${DATASET}` exists: a literal path in a stored row is last month's data
+    #: on this month's run.
+    own_input: bool = False
     note: str = ""
 
     def validate(self) -> None:
@@ -370,6 +391,7 @@ class Node:
             "id": self.id, "kind": self.kind, "title": self.title,
             "capability": self.capability, "args": dict(self.args),
             "needs": list(self.needs), "credentials": list(self.credentials),
+            "ownInput": self.own_input,
             "note": self.note,
         }
 
@@ -383,6 +405,7 @@ class Node:
             args=dict(raw.get("args") or {}),
             needs=[str(n) for n in (raw.get("needs") or [])],
             credentials=[str(c) for c in (raw.get("credentials") or [])],
+            own_input=bool(raw.get("ownInput")),
             note=str(raw.get("note") or ""),
         )
 
@@ -414,6 +437,7 @@ class PipelineGraph:
         credentials: Optional[list[str]] = None,
         node_id: Optional[str] = None,
         first: bool = False,
+        own_input: bool = False,
         note: str = "",
     ) -> Node:
         """Add one node. `first` makes it the entry point.
@@ -426,7 +450,7 @@ class PipelineGraph:
             id=node_id or _new_id(kind[:3]),
             kind=kind, title=title, capability=capability,
             args=dict(args or {}), needs=list(needs or []),
-            credentials=list(credentials or []), note=note,
+            credentials=list(credentials or []), own_input=own_input, note=note,
         )
         if node.id in self.nodes:
             raise GraphError(f"a node called {node.id!r} is already in this pipeline")
@@ -726,7 +750,10 @@ class PipelineGraph:
         # refusals still apply to whatever it names.
         steps: list[dict[str, Any]] = []
         for node in self.order():
-            args, bindings = bound_args(node.capability, node.args)
+            args, bindings = bound_args(
+                node.capability, node.args,
+                node_id=node.id, own_input=node.own_input,
+            )
             steps.append({
                 "capability": node.capability,
                 "args": args,
