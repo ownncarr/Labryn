@@ -196,9 +196,14 @@ export default function PipelinesPage() {
   };
 
   return (
-    <div className="app-ground h-full w-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl p-5">
-        <header className="mb-4">
+    <div className="app-ground flex h-full w-full flex-col overflow-y-auto lg:overflow-hidden">
+      {/* `max-w-6xl` (1152px) left ~200px dead on a 1365px window while the
+          list column was too narrow for its own titles. Wider cap, and the
+          columns now share the viewport height and scroll INTERNALLY, so the
+          shelf is as tall as the page instead of stopping at 70vh with empty
+          ground beneath it. */}
+      <div className="mx-auto flex w-full max-w-[100rem] flex-col px-6 py-5 lg:min-h-0 lg:flex-1">
+        <header className="mb-4 shrink-0">
           <h1 className="t-xl text-[var(--text-primary)]">Saved pipelines</h1>
           <p className="t-sm mt-1.5 max-w-[68ch] leading-relaxed text-[var(--text-secondary)]">
             The steps of an investigation you already approved, on data you choose now. No
@@ -207,9 +212,9 @@ export default function PipelinesPage() {
           </p>
         </header>
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,18rem)_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
           {/* -------------------------------------------------- the shelf */}
-          <section className="pane flex max-h-[70vh] min-h-[16rem] flex-col">
+          <section className="pane flex min-h-[16rem] flex-col lg:h-full lg:min-h-0">
             <header className="pane-header flex shrink-0 items-baseline justify-between px-3.5 py-2.5">
               <span className="t-eyebrow">Pipelines</span>
               {listing && !listing.error && (
@@ -254,12 +259,28 @@ export default function PipelinesPage() {
                         p.pipelineId === selectedId ? 'bg-[rgba(255,255,255,0.055)]' : ''
                       }`}
                     >
-                      <div className="t-sm truncate text-[var(--text-secondary)]">
-                        {p.name || p.pipelineId}
+                      {/* The workspace comes FIRST and is never truncated. 27
+                          pipelines promoted from one investigation share a
+                          name, so a single truncated title rendered 27 rows
+                          reading "Fit a logistic regression predicting
+                          churned…" — identical, and the only distinguishing
+                          field was the workspace at the END of the meta line,
+                          exactly where `truncate` cut it. A list you cannot
+                          tell apart is a list you cannot use. */}
+                      <div className="t-2xs flex items-baseline gap-1.5 font-mono text-[var(--text-faint)]">
+                        <span className="truncate text-[var(--text-secondary)]">
+                          {p.projectName || p.projectId}
+                        </span>
+                        <span className="shrink-0">
+                          v{p.version} · {p.steps.length} step
+                          {p.steps.length === 1 ? '' : 's'}
+                        </span>
                       </div>
-                      <div className="t-2xs mt-0.5 truncate font-mono text-[var(--text-faint)]">
-                        v{p.version} · {p.steps.length} step{p.steps.length === 1 ? '' : 's'} ·{' '}
-                        {p.projectName || p.projectId}
+                      {/* Two lines, wrapped rather than cut: the tail of a
+                          pipeline's name is usually the part that identifies
+                          it. */}
+                      <div className="t-sm mt-0.5 line-clamp-2 leading-snug text-[var(--text-secondary)]">
+                        {p.name || p.pipelineId}
                       </div>
                     </button>
                   ))}
@@ -269,7 +290,7 @@ export default function PipelinesPage() {
           </section>
 
           {/* -------------------------------------------------- run it */}
-          <section className="min-w-0 space-y-5">
+          <section className="min-w-0 space-y-5 lg:h-full lg:overflow-y-auto lg:pr-1">
             {!selected ? (
               <div className="pane empty-state">
                 <span className="empty-state-title">

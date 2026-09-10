@@ -50,9 +50,9 @@ def test_a_model_cannot_be_the_first_node():
 
 def test_lets_design_the_next_node():
     g = PipelineGraph()
-    g.add_node(KIND_SOURCE, "Spot price", capability="workspace_dataset",
+    g.add_node(KIND_SOURCE, "Spot price", capability="dataset_profile",
                node_id="spot", first=True)
-    g.add_node(KIND_SHAPE, "Monthly resample", capability="data_transform",
+    g.add_node(KIND_SHAPE, "Monthly resample", capability="data_transform", args={"ops": [{"op": "dedupe"}]},
                node_id="monthly", needs=["spot"])
     assert [n.id for n in g.order()] == ["spot", "monthly"]
 
@@ -69,9 +69,9 @@ def test_a_node_cannot_consume_something_that_does_not_exist_yet():
 def test_connecting_two_existing_nodes_later():
     """Build both, wire them afterwards — how a real conversation goes."""
     g = PipelineGraph()
-    g.add_node(KIND_SOURCE, "Spot", capability="workspace_dataset", node_id="spot")
+    g.add_node(KIND_SOURCE, "Spot", capability="dataset_profile", node_id="spot")
     g.add_node(KIND_SOURCE, "Sentiment", capability="acquire_open_page", node_id="sent")
-    g.add_node(KIND_SHAPE, "Join", capability="data_transform", node_id="join")
+    g.add_node(KIND_SHAPE, "Join", capability="data_transform", args={"ops": [{"op": "dedupe"}]}, node_id="join")
     g.connect("spot", "join")
     g.connect("sent", "join")
     assert g.nodes["join"].needs == ["spot", "sent"]
@@ -87,8 +87,8 @@ def test_the_kind_is_a_contract_not_a_label():
 
 def test_a_cycle_is_refused_and_the_edge_is_rolled_back():
     g = PipelineGraph()
-    g.add_node(KIND_SOURCE, "A", capability="workspace_dataset", node_id="a")
-    g.add_node(KIND_SHAPE, "B", capability="data_transform", node_id="b", needs=["a"])
+    g.add_node(KIND_SOURCE, "A", capability="dataset_profile", node_id="a")
+    g.add_node(KIND_SHAPE, "B", capability="data_transform", args={"ops": [{"op": "dedupe"}]}, node_id="b", needs=["a"])
     with pytest.raises(GraphError) as e:
         g.connect("b", "a")
     assert "circle" in str(e.value)
@@ -99,8 +99,8 @@ def test_a_cycle_is_refused_and_the_edge_is_rolled_back():
 
 def test_removing_a_node_that_still_feeds_others_is_refused():
     g = PipelineGraph()
-    g.add_node(KIND_SOURCE, "A", capability="workspace_dataset", node_id="a")
-    g.add_node(KIND_SHAPE, "B", capability="data_transform", node_id="b", needs=["a"])
+    g.add_node(KIND_SOURCE, "A", capability="dataset_profile", node_id="a")
+    g.add_node(KIND_SHAPE, "B", capability="data_transform", args={"ops": [{"op": "dedupe"}]}, node_id="b", needs=["a"])
     with pytest.raises(GraphError) as e:
         g.remove_node("a")
     assert "feeds" in str(e.value)
@@ -111,9 +111,9 @@ def test_the_order_is_deterministic():
     def build():
         g = PipelineGraph()
         for i in range(6):
-            g.add_node(KIND_SOURCE, f"S{i}", capability="workspace_dataset",
+            g.add_node(KIND_SOURCE, f"S{i}", capability="dataset_profile",
                        node_id=f"s{i}")
-        g.add_node(KIND_SHAPE, "Join", capability="data_transform",
+        g.add_node(KIND_SHAPE, "Join", capability="data_transform", args={"ops": [{"op": "dedupe"}]},
                    node_id="join", needs=[f"s{i}" for i in range(6)])
         return [n.id for n in g.order()]
 
@@ -132,9 +132,46 @@ def _silicon() -> PipelineGraph:
                node_id="wafer", credentials=["FRED_API_KEY"])
     g.add_node(KIND_SOURCE, "News sentiment", capability="acquire_open_page",
                node_id="sentiment")
-    g.add_node(KIND_SHAPE, "Align monthly", capability="data_transform",
+    g.add_node(KIND_SHAPE, "Align monthly", capability="data_transform", args={"ops": [{"op": "dedupe"}]},
                node_id="align", needs=["spot", "wafer", "sentiment"])
     return g
+
+
+def _silicon_from_workspace() -> PipelineGraph:
+    """The same shape, built only from capabilities that RUN today.
+
+    `_silicon()` is deliberately realistic and therefore NOT runnable: it fetches
+    from external APIs, which is not a replayable capability yet. Keeping both
+    means the graph mechanics are tested end to end AND the gap stays visible
+    instead of being papered over by a convenient fixture.
+    """
+    g = PipelineGraph(name="Silicon tracker",
+                      objective="Predict the silicon price one month ahead")
+    g.add_node(KIND_SOURCE, "Silicon spot price", capability="dataset_profile",
+               node_id="spot", first=True)
+    g.add_node(KIND_SOURCE, "Wafer demand", capability="dataset_profile",
+               node_id="wafer")
+    g.add_node(KIND_SOURCE, "News sentiment", capability="dataset_profile",
+               node_id="sentiment")
+    g.add_node(KIND_SHAPE, "Align monthly", capability="data_transform",
+               args={"ops": [{"op": "resample", "rule": "M"}]},
+               node_id="align", needs=["spot", "wafer", "sentiment"])
+    return g
+
+
+def test_the_realistic_silicon_pipeline_cannot_run_yet_and_says_why():
+    """Pinned so closing the gap is VISIBLE rather than quietly assumed.
+
+    The founder's example needs a live price series and a sentiment feed. Both
+    are external fetches, and neither is a replayable capability, so this
+    pipeline is designable and not runnable. When `external_api_fetch` and
+    `acquire_open_page` are registered, this test fails and whoever wired them
+    updates it -- which is the point.
+    """
+    problems = _silicon().validate()
+    assert problems, "if this is empty, external fetch got wired — update this test"
+    assert any("external_api_fetch" in p for p in problems)
+    assert any("not implemented" in p or "not wired" in p for p in problems)
 
 
 def test_a_stated_relationship_starts_untested():
@@ -226,26 +263,43 @@ def test_a_pipeline_with_no_source_is_not_runnable():
 
 def test_a_downstream_node_with_no_input_is_named():
     g = PipelineGraph()
-    g.add_node(KIND_SOURCE, "Spot", capability="workspace_dataset", node_id="spot")
+    g.add_node(KIND_SOURCE, "Spot", capability="dataset_profile", node_id="spot")
     g.add_node(KIND_SIGNAL, "Publish", capability="signal_publish", node_id="pub")
     assert any("no input" in p and "pub" in p for p in g.validate())
 
 
 def test_a_complete_pipeline_is_ready():
-    g = _silicon()
-    g.add_node(KIND_RELATE, "Does demand lead price?", capability="test_precedence",
-               node_id="lead", needs=["align"])
+    """Complete AND runnable: every capability here executes today.
+
+    Deliberately does not include a `relate` or `signal` node. Those are the two
+    kinds with nothing runnable behind them yet (test_precedence and
+    signal_publish are agent tools, not replayable capabilities), and a fixture
+    that quietly asserted READY over them would be claiming the harness can run
+    a pipeline it cannot. That gap has its own pinned test.
+    """
+    g = _silicon_from_workspace()
+    g.add_node(KIND_MEASURE, "Rank candidate drivers",
+               capability="investigation_rank_signals", node_id="rank",
+               needs=["align"], args={"target": "spot_price"})
     g.add_node(KIND_MODEL, "Forecast", capability="model_train",
-               node_id="fc", needs=["align"])
-    g.add_node(KIND_SIGNAL, "Publish forecast", capability="signal_publish",
-               node_id="pub", needs=["fc"])
+               node_id="fc", needs=["align"], args={"target": "spot_price"})
     assert g.validate() == []
     assert g.ready()
+    assert [n.id for n in g.order()][:1] == ["spot"]
 
 
-# ---------------------------------------------------------------------------
-# Execution: the graph flattens into the list the existing runtime executes
-# ---------------------------------------------------------------------------
+def test_a_relate_or_signal_node_still_blocks_a_run():
+    """Pinned: these are the two remaining unrunnable kinds."""
+    g = _silicon_from_workspace()
+    g.add_node(KIND_RELATE, "Does demand lead price?", capability="test_precedence",
+               node_id="lead", needs=["align"])
+    problems = g.validate()
+    assert any("test_precedence" in p for p in problems), (
+        "if this passes, lead-lag got registered as a replayable capability — "
+        "update this test and test_every_kind_has_at_least_one_runnable_capability"
+    )
+
+
 def test_to_steps_is_refused_while_incomplete():
     g = PipelineGraph()
     g.add_node(KIND_SOURCE, "Spot", node_id="spot")
@@ -255,7 +309,7 @@ def test_to_steps_is_refused_while_incomplete():
 
 
 def test_to_steps_produces_the_shape_the_runtime_already_consumes():
-    g = _silicon()
+    g = _silicon_from_workspace()
     g.add_node(KIND_MODEL, "Forecast", capability="model_train",
                node_id="fc", needs=["align"])
     steps = g.to_steps()
@@ -273,14 +327,18 @@ def test_to_steps_produces_the_shape_the_runtime_already_consumes():
 
 
 def test_credentials_travel_as_names_never_values():
-    g = _silicon()
+    g = _silicon_from_workspace()
     g.add_node(KIND_MODEL, "Forecast", capability="model_train",
                node_id="fc", needs=["align"])
+    g.nodes["spot"].credentials = ["FRED_API_KEY"]
     blob = g.to_json()
     assert "FRED_API_KEY" in blob, "the reference is stored"
     steps = g.to_steps()
     spot = next(s for s in steps if s["nodeId"] == "spot")
-    assert spot["credentials"] == ["FRED_API_KEY"]
+    assert spot["credentials"] == ["FRED_API_KEY"], (
+        "a node carries the credential NAME into the run; the value is resolved "
+        "by the runtime and never stored here"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -298,12 +356,11 @@ def test_round_trip_preserves_order_and_verdicts():
 
 def test_describe_reads_back_what_the_pipeline_now_is():
     """After "add a sentiment node", the agent must be able to say what it IS."""
-    g = _silicon()
+    g = _silicon_from_workspace()
     text = g.describe()
     assert "Silicon tracker" in text
     assert "News sentiment" in text
-    assert "needs FRED_API_KEY" in text
-    # `_silicon()` ingests three sources and aligns them. That is a complete
+    # `_silicon_from_workspace()` ingests three sources and aligns them. That is a complete
     # refresh pipeline — it needs no model to be runnable — so the readback
     # must say READY. The incomplete case is covered separately below.
     assert "READY to run." in text
@@ -327,3 +384,125 @@ def test_describe_states_untested_relationships_as_untested():
 
 def test_an_empty_pipeline_describes_what_to_do_first():
     assert "first node" in PipelineGraph().describe()
+
+
+# ---------------------------------------------------------------------------
+# The palette must match the runtime
+# ---------------------------------------------------------------------------
+def test_node_kinds_match_the_runtime():
+    """Every capability a kind offers is either runnable or explicitly PLANNED.
+
+    The first version of this module hand-maintained the palette against no
+    check, and three whole kinds — source, relate and signal — offered nothing
+    the runtime could execute. Since a pipeline requires a source, NO
+    graph-built pipeline could run at all, and `relate` (the entire point of
+    tracking one series against another) was among them. Two enumerations of
+    one fact, silently disagreeing.
+    """
+    from app.engines.pipeline_engine import REPLAYABLE
+    from app.engines.pipeline_graph import (
+        KIND_CAPABILITIES, PLANNED_REASONS, _planned_capabilities,
+    )
+
+    offered = {c for caps in KIND_CAPABILITIES.values() for c in caps}
+    unexplained = sorted((offered - set(REPLAYABLE)) - set(PLANNED_REASONS))
+    assert not unexplained, (
+        f"these capabilities are offered by a node kind, cannot be run, and have no "
+        f"stated reason: {unexplained}. Either register them as replayable or give "
+        f"each a PLANNED_REASONS entry so the refusal can say something useful."
+    )
+    # Stale entries matter too: a reason for a capability that IS now runnable
+    # would refuse a node that would have worked.
+    stale = sorted(set(PLANNED_REASONS) & set(REPLAYABLE))
+    assert not stale, (
+        f"{stale} are runnable now but still listed as planned, so a node using them "
+        f"is refused for no reason. Remove them from PLANNED_REASONS."
+    )
+    assert _planned_capabilities() == frozenset(offered - set(REPLAYABLE))
+
+
+def test_every_kind_has_at_least_one_runnable_capability():
+    """A kind offering nothing executable is a promise the product breaks."""
+    from app.engines.pipeline_engine import REPLAYABLE
+    from app.engines.pipeline_graph import KIND_CAPABILITIES
+
+    dead = sorted(k for k, caps in KIND_CAPABILITIES.items() if not (caps & set(REPLAYABLE)))
+    assert dead == ["relate", "signal"], (
+        f"kinds with nothing runnable: {dead}. 'relate' and 'signal' are KNOWN gaps "
+        f"(test_precedence and signal_publish are not registered as replayable "
+        f"capabilities yet) and are pinned here so closing them is visible and "
+        f"opening a NEW one fails. A pipeline needs a source, so 'source' being in "
+        f"this list means no pipeline can run at all."
+    )
+
+
+def test_an_unrunnable_capability_is_refused_at_design_time():
+    g = PipelineGraph()
+    g.add_node(KIND_SOURCE, "Live API", capability="external_api_fetch",
+               node_id="api", first=True)
+    problems = g.validate()
+    assert any("cannot execute inside a pipeline" in p for p in problems), problems
+    assert any("not implemented" in p or "not wired" in p for p in problems), (
+        "the refusal must say WHY, not just that it is unsupported"
+    )
+    assert not g.ready()
+
+
+def test_a_source_node_has_a_runnable_option():
+    """Otherwise no graph-built pipeline could ever run."""
+    g = PipelineGraph()
+    g.add_node(KIND_SOURCE, "The run's dataset", capability="dataset_profile",
+               node_id="rows", first=True)
+    assert g.validate() == []
+    assert g.ready()
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
+def test_a_pipeline_can_train_a_model():
+    g = PipelineGraph()
+    g.add_node(KIND_SOURCE, "Rows", capability="dataset_profile",
+               node_id="rows", first=True)
+    g.add_node(KIND_MODEL, "Train", capability="model_train", node_id="tr",
+               needs=["rows"], args={"target": "churned"})
+    assert g.validate() == []
+    assert [s["capability"] for s in g.to_steps()][-1] == "model_train"
+
+
+def test_a_pipeline_can_score_with_a_model_built_earlier():
+    """The "add a built model" case: reuse a persisted champion, don't retrain."""
+    g = PipelineGraph()
+    g.add_node(KIND_SOURCE, "New rows", capability="dataset_profile",
+               node_id="rows", first=True)
+    g.add_node(KIND_MODEL, "Score", capability="model_score", node_id="sc",
+               needs=["rows"],
+               args={"artifact_path": "models/run-f0ab5af1-champion.joblib"})
+    assert g.validate() == []
+    steps = g.to_steps()
+    assert steps[-1]["capability"] == "model_score"
+    assert steps[-1]["args"]["artifact_path"].endswith("champion.joblib")
+
+
+def test_a_score_node_with_no_model_is_caught_before_it_runs():
+    """It used to validate clean and fail unattended."""
+    g = PipelineGraph()
+    g.add_node(KIND_SOURCE, "Rows", capability="dataset_profile",
+               node_id="rows", first=True)
+    g.add_node(KIND_MODEL, "Score", capability="model_score", node_id="sc",
+               needs=["rows"], args={})
+    problems = g.validate()
+    assert any("artifact_path" in p for p in problems), problems
+    assert any("fail when it runs" in p for p in problems)
+
+
+def test_train_then_score_in_one_pipeline_is_ordered_correctly():
+    g = PipelineGraph()
+    g.add_node(KIND_SOURCE, "Rows", capability="dataset_profile",
+               node_id="rows", first=True)
+    g.add_node(KIND_MODEL, "Train", capability="model_train", node_id="tr",
+               needs=["rows"], args={"target": "churned"})
+    g.add_node(KIND_MODEL, "Score", capability="model_score", node_id="sc",
+               needs=["tr"], args={"artifact_path": "models/champion.joblib"})
+    assert g.validate() == []
+    assert [n.id for n in g.order()] == ["rows", "tr", "sc"]

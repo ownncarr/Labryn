@@ -48,7 +48,7 @@ def test_make_the_price_series_the_first_node(project):
 
 def test_the_draft_survives_between_turns(project):
     _apply(project, "add_node", kind="source", title="Spot",
-           capability="workspace_dataset", node_id="spot", first=True)
+           capability="dataset_profile", node_id="spot", first=True)
     # A separate call, as a later turn would be.
     out = _apply(project, "show")
     assert "spot" in out
@@ -66,9 +66,9 @@ def test_you_cannot_start_with_a_model_and_are_told_what_to_do_instead(project):
 
 def test_lets_design_the_next_node(project):
     _apply(project, "add_node", kind="source", title="Spot",
-           capability="workspace_dataset", node_id="spot", first=True)
+           capability="dataset_profile", node_id="spot", first=True)
     _apply(project, "add_node", kind="source", title="Wafer demand",
-           capability="workspace_dataset", node_id="wafer")
+           capability="dataset_profile", node_id="wafer")
     out = _apply(project, "add_node", kind="shape", title="Align monthly",
                  capability="data_transform", node_id="align",
                  needs=["spot", "wafer"])
@@ -80,9 +80,10 @@ def test_connecting_nodes_added_in_either_order(project):
     _apply(project, "add_node", kind="source", title="Sentiment",
            capability="acquire_open_page", node_id="sent", first=True)
     _apply(project, "add_node", kind="shape", title="Align",
-           capability="data_transform", node_id="align", needs=["sent"])
+           capability="data_transform", args={"ops": [{"op": "dedupe"}]},
+           node_id="align", needs=["sent"])
     _apply(project, "add_node", kind="source", title="Spot",
-           capability="workspace_dataset", node_id="spot")
+           capability="dataset_profile", node_id="spot")
     out = _apply(project, "connect", source="spot", target="align")
     assert "align now consumes spot" in out
 
@@ -99,9 +100,9 @@ def test_a_node_with_no_capability_is_told_what_it_could_run(project):
 # ---------------------------------------------------------------------------
 def _two_sources(project):
     _apply(project, "add_node", kind="source", title="Spot",
-           capability="workspace_dataset", node_id="spot", first=True)
+           capability="dataset_profile", node_id="spot", first=True)
     _apply(project, "add_node", kind="source", title="Wafer demand",
-           capability="workspace_dataset", node_id="wafer")
+           capability="dataset_profile", node_id="wafer")
 
 
 def test_stating_a_relationship_says_it_is_untested_and_why_that_matters(project):
@@ -154,7 +155,7 @@ def test_with_no_credentials_it_explains_the_model(project):
 def test_a_present_credential_is_confirmed(project):
     credentials.put(project, "FRED_API_KEY", "abcd1234secret")
     out = _apply(project, "add_node", kind="source", title="Spot",
-                 capability="external_api_fetch", node_id="spot", first=True,
+                 capability="dataset_profile", node_id="spot", first=True,
                  credentials=["FRED_API_KEY"])
     assert "All referenced credentials are present" in out
 
@@ -172,7 +173,7 @@ def test_an_incomplete_draft_cannot_be_promoted(project):
 
 def test_a_draft_referencing_a_missing_key_cannot_be_promoted(project):
     _apply(project, "add_node", kind="source", title="Spot",
-           capability="external_api_fetch", node_id="spot", first=True,
+           capability="dataset_profile", node_id="spot", first=True,
            credentials=["FRED_API_KEY"])
     with pytest.raises(GraphError) as e:
         _apply(project, "promote", name="Silicon tracker")
@@ -188,22 +189,27 @@ def test_promoting_a_complete_draft_produces_a_runnable_version(project):
 
     credentials.put(project, "FRED_API_KEY", "abcd1234secret")
     _apply(project, "add_node", kind="source", title="Silicon spot price",
-           capability="external_api_fetch", node_id="spot", first=True,
+           capability="dataset_profile", node_id="spot", first=True,
            credentials=["FRED_API_KEY"])
     _apply(project, "add_node", kind="source", title="Wafer demand",
-           capability="external_api_fetch", node_id="wafer",
+           capability="dataset_profile", node_id="wafer",
            credentials=["FRED_API_KEY"])
     _apply(project, "add_node", kind="shape", title="Align monthly",
-           capability="data_transform", node_id="align", needs=["spot", "wafer"])
-    _apply(project, "add_node", kind="relate", title="Does demand lead price?",
-           capability="test_precedence", node_id="lead", needs=["align"])
+           capability="data_transform", args={"ops": [{"op": "dedupe"}]},
+           node_id="align", needs=["spot", "wafer"])
+    # Deliberately NOT a relate node: test_precedence is not a replayable
+    # capability yet, so a promotion including one is correctly refused. The
+    # relate gap has its own pinned test in test_pipeline_graph.
+    _apply(project, "add_node", kind="model", title="Forecast",
+           capability="model_train", node_id="fc", needs=["align"],
+           args={"target": "spot"})
     out = _apply(project, "promote", name="Silicon tracker")
 
     assert "version 1" in out
     assert "runnable" in out
     saved = store.get_pipeline(f"draft-{project}")
     assert saved["version"] == 1
-    assert [s["capability"] for s in saved["steps"]][-1] == "test_precedence"
+    assert [s["capability"] for s in saved["steps"]][-1] == "model_train"
     # The graph is stored alongside the flattening, so the user can keep editing.
     assert saved["graph"]["nodes"]
     # And a node's credential travels as a NAME.

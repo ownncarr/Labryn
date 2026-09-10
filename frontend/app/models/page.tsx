@@ -52,9 +52,14 @@ export default function ModelsPage() {
   const metric = rows.find((m) => m.metricName)?.metricName;
 
   return (
-    <div className="app-ground h-full w-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-5xl p-5">
-        <header className="mb-4">
+    <div className="app-ground flex h-full w-full flex-col overflow-y-auto lg:overflow-hidden">
+      {/* `max-w-5xl` (1024px) left ~340px dead on a 1365px window — on the one
+          page that is a wide table, so the columns were squeezed while the
+          ground beside them was empty. The table now scrolls under a STICKY
+          header inside the page height, rather than the whole page scrolling
+          and taking the column labels with it. */}
+      <div className="mx-auto flex w-full max-w-[100rem] flex-col px-6 py-5 lg:min-h-0 lg:flex-1">
+        <header className="mb-4 shrink-0">
           <h1 className="t-xl text-[var(--text-primary)]">Model experiments</h1>
           <p className="t-sm mt-1.5 max-w-[68ch] leading-relaxed text-[var(--text-secondary)]">
             Every candidate Labrynn has cross-validated, across all workspaces. RAM and
@@ -63,9 +68,23 @@ export default function ModelsPage() {
             dash rather than a number.
           </p>
           {metric && <p className="t-mono mt-2 text-[var(--text-faint)]">Score: {metric}</p>}
+          {/* Said once, here, rather than left for the reader to infer from 50
+              dashes in a column. The column STAYS -- collapsing it would hide
+              the fact that nothing was measured, which is the opposite of the
+              point -- but a table where one column is entirely absent readings
+              should say so in words. */}
+          {rows.length > 0 && rows.every((m) => !m.actualRamMb) && (
+            <p className="t-sm mt-1.5 text-[var(--caution)]">
+              No RAM reading was recorded for any of these runs, so that column is empty
+              throughout. It is not a measurement of zero.
+            </p>
+          )}
         </header>
 
-        <section className="pane overflow-hidden">
+        {/* flex column with min-h-0 so the table region's `flex-1` has a
+            height to fill; without it the sticky header has nothing to stick
+            inside and the pane collapses to its content. */}
+        <section className="pane flex min-h-0 flex-col overflow-hidden lg:flex-1">
           {listing === null ? (
             <div className="flex h-40 items-center justify-center">
               <Loader2 className="h-4 w-4 animate-spin text-[var(--text-faint)]" />
@@ -93,9 +112,9 @@ export default function ModelsPage() {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-auto lg:min-h-0 lg:flex-1">
               <table className="tabular w-full text-left">
-                <thead>
+                <thead className="sticky top-0 z-10">
                   <tr className="bg-[var(--surface-1)]">
                     {['Model', 'Algorithm', 'Score', 'Features', 'RAM', 'Time', 'Workspace'].map(
                       (h, i) => (
@@ -121,14 +140,25 @@ export default function ModelsPage() {
                       }}
                       className="cursor-pointer border-t border-[var(--line-faint)] transition-colors hover:bg-[rgba(255,255,255,0.022)]"
                     >
-                      <td className="t-xs max-w-[22ch] truncate px-3 py-2 text-[var(--text-primary)]">
+                      {/* This is the identifying column — "Random Forest (200
+                          trees, capped depth)" versus another with different
+                          settings — and it was the one truncated at 22ch to
+                          "Random Forest (200 trees, cap…", while `Algorithm`
+                          beside it rendered `RandomForestClassifier` in full,
+                          which the name already tells you. The distinguishing
+                          text now gets the room and wraps; the class is
+                          narrowed and de-emphasised. */}
+                      <td className="t-xs px-3 py-2 leading-snug text-[var(--text-primary)]">
                         {m.name}
                       </td>
-                      <td className="t-mono px-3 py-2 text-[var(--text-muted)]">{m.algorithm}</td>
-                      <td className="t-mono px-3 py-2 text-right text-[var(--text-secondary)]">
+                      <td className="t-mono max-w-[16ch] truncate px-3 py-2 text-[var(--text-faint)]"
+                          title={m.algorithm}>
+                        {m.algorithm}
+                      </td>
+                      <td className="t-mono w-[7rem] px-3 py-2 text-right text-[var(--text-secondary)]">
                         {fmtScore(m)}
                       </td>
-                      <td className="t-mono px-3 py-2 text-right text-[var(--text-muted)]">
+                      <td className="t-mono w-[6rem] px-3 py-2 text-right text-[var(--text-muted)]">
                         {m.featuresUsed ?? '—'}
                       </td>
                       {/* 0 MB is the harness's NOT-MEASURED sentinel, not a
@@ -149,7 +179,7 @@ export default function ModelsPage() {
                       <td className="t-mono px-3 py-2 text-right text-[var(--text-muted)]">
                         {typeof m.actualTimeSec === 'number' ? `${m.actualTimeSec}s` : '—'}
                       </td>
-                      <td className="t-xs max-w-[18ch] truncate px-3 py-2 text-[var(--text-faint)]">
+                      <td className="t-xs whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">
                         {m.projectName || m.projectId}
                       </td>
                     </tr>

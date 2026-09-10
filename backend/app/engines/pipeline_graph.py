@@ -90,8 +90,8 @@ NODE_KINDS = (
 #: reason about.
 KIND_CAPABILITIES: dict[str, frozenset[str]] = {
     KIND_SOURCE: frozenset({
+        "dataset_profile",
         "acquire_fetch_source", "acquire_open_page", "external_api_fetch",
-        "workspace_dataset",
     }),
     KIND_SHAPE: frozenset({"data_transform"}),
     KIND_MEASURE: frozenset({
@@ -102,6 +102,55 @@ KIND_CAPABILITIES: dict[str, frozenset[str]] = {
     KIND_MODEL: frozenset({"model_train", "model_score"}),
     KIND_COMPUTE: frozenset({"sandbox_execute_python"}),
     KIND_SIGNAL: frozenset({"signal_publish"}),
+}
+
+#: Capabilities a node kind OFFERS that the pipeline runtime cannot execute yet.
+#: Derived from `pipeline_engine.REPLAYABLE` rather than listed, because the
+#: first version of this module hand-maintained the palette and three whole
+#: kinds -- source, relate and signal -- turned out to offer nothing runnable
+#: at all. Since a pipeline requires a source, NO graph-built pipeline could
+#: run, and `relate` (the entire point of tracking one series against another)
+#: was among them. Two enumerations of one fact, which is the defect class this
+#: codebase keeps paying for; `test_node_kinds_match_the_runtime` is the
+#: tripwire.
+#:
+#: These are refused at DESIGN time with a sentence, because a pipeline that
+#: validates now and fails when the schedule fires at 3am is the worse failure.
+
+
+def _planned_capabilities() -> frozenset[str]:
+    """Offered by a kind, not yet executable. Computed, never copied."""
+    try:
+        from app.engines.pipeline_engine import REPLAYABLE
+    except Exception:  # pragma: no cover - import cycle safety
+        return frozenset()
+    offered = {c for caps in KIND_CAPABILITIES.values() for c in caps}
+    return frozenset(offered - set(REPLAYABLE))
+
+
+#: Why each one is not runnable, so the refusal can say something useful rather
+#: than "not supported".
+PLANNED_REASONS: dict[str, str] = {
+    "external_api_fetch": (
+        "calling an arbitrary external platform is not implemented as a pipeline "
+        "capability yet. Use acquire_fetch_source for a URL you can name, or bring "
+        "the data in as a workspace dataset"
+    ),
+    "acquire_fetch_source": "downloading inside a replay is not wired as a capability yet",
+    "acquire_open_page": "reading a page inside a replay is not wired as a capability yet",
+    "signal_publish": "publishing a signal from a pipeline step is not wired yet",
+    "test_precedence": (
+        "lead-lag testing exists as an agent tool but is not registered as a "
+        "replayable capability, so it cannot yet run unattended inside a pipeline"
+    ),
+    "test_hypothesis": (
+        "hypothesis testing exists as an agent tool but is not registered as a "
+        "replayable capability yet"
+    ),
+    "screen_leakage": (
+        "leakage screening exists as an agent tool but is not registered as a "
+        "replayable capability yet"
+    ),
 }
 
 #: A node kind that must not be the entry point. A pipeline whose first node is
@@ -140,6 +189,32 @@ class GraphError(ValueError):
 
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def _required_args(capability: str) -> list[str]:
+    """The args a capability DECLARES as required, from the registry.
+
+    Read from `input_schema`, never listed here: a second copy of a capability's
+    contract is a copy that drifts, and the drift shows up as a node that
+    validated at design time and failed when it ran. `model_score` with no
+    `artifact_path` passed validation and would have failed unattended.
+
+    A capability the registry does not know is not an error here -- it is
+    already reported as not-runnable by `_planned_capabilities`.
+    """
+    try:
+        from app.engines.capabilities import get_registry
+
+        cap = get_registry().get(capability)
+    except Exception:
+        return []
+    if cap is None:
+        return []
+    schema = getattr(cap, "input_schema", None) or {}
+    required = schema.get("required") or []
+    # `project_id` is supplied by the RUNTIME, never by a stored node -- a
+    # replay for project A must not inherit the project it was recorded in.
+    return [r for r in required if r not in ("project_id", "dataset_path", "file_path")]
 
 
 def _new_id(prefix: str) -> str:
@@ -471,6 +546,7 @@ class PipelineGraph:
         problems: list[str] = []
         if not self.nodes:
             return ["this pipeline has no nodes yet"]
+        planned = _planned_capabilities()
         try:
             self.order()
         except GraphError as e:
@@ -484,9 +560,30 @@ class PipelineGraph:
                 problems.append(
                     f"node {node.id!r} ({node.title}) does not say what it runs yet"
                 )
+            elif node.capability in planned:
+                # Said here, while the user is still designing, rather than when
+                # the schedule fires unattended.
+                reason = PLANNED_REASONS.get(
+                    node.capability, "it is not a replayable capability yet"
+                )
+                problems.append(
+                    f"node {node.id!r} ({node.title}) runs {node.capability!r}, which this "
+                    f"harness cannot execute inside a pipeline: {reason}."
+                )
             missing = [d for d in node.needs if d not in self.nodes]
             if missing:
                 problems.append(f"node {node.id!r} consumes missing node(s) {missing}")
+            if node.capability and node.capability not in planned:
+                # The dataset itself is bound by the runtime, so it is excluded
+                # from the required set; everything else the capability declares
+                # must actually be on the node before this can be called ready.
+                absent = [a for a in _required_args(node.capability) if a not in node.args]
+                if absent:
+                    problems.append(
+                        f"node {node.id!r} ({node.title}) runs {node.capability!r}, which "
+                        f"needs {', '.join(absent)} — not set on this node. Without it the "
+                        "pipeline would validate now and fail when it runs."
+                    )
             if node.kind in NEEDS_UPSTREAM and not node.needs:
                 problems.append(
                     f"node {node.id!r} ({node.title}) is a {node.kind} node with no input; "
