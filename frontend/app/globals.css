@@ -514,24 +514,22 @@ summary {
 }
 
 /* --------------------------------------------------------------------------
-   Composer: the input the whole product hangs off, so it gets real care.
+   Composer focus.
+
+   The white ring came from the `:focus-visible` rule above, and it was meant
+   to be suppressed here — by `.composer textarea:focus-visible`. But `.composer`
+   is used by nothing: every bar in this product is `.composer-raised`. So the
+   escape hatch, and the `.composer` block it lived in, described a class that
+   does not exist, and all three text bars drew a 4px 62%-white ring the moment
+   they were CLICKED (a text field matches `:focus-visible` on pointer focus,
+   not only on Tab).
+
+   The rule now keys off the class that is actually in the markup. Only fields
+   are exempt, not buttons: a field inside a composer is already announced by
+   the container's `:focus-within`, whereas the send button is a separate target
+   and has to keep its own indicator.
    -------------------------------------------------------------------------- */
-.composer {
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  box-shadow: inset 0 1px 0 var(--edge), var(--shadow-md);
-  transition:
-    border-color var(--dur) var(--spring),
-    box-shadow var(--dur) var(--spring),
-    background-color var(--dur) var(--spring);
-}
-.composer:focus-within {
-  border-color: var(--line-strong);
-  background: var(--surface-3);
-  box-shadow: inset 0 1px 0 var(--edge-strong), var(--shadow-lg);
-}
-.composer textarea:focus-visible {
+.composer-raised :is(input, textarea):focus-visible {
   box-shadow: none;
 }
 

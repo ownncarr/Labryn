@@ -243,3 +243,51 @@ def test_the_composer_has_no_white_focus_ring():
         "the focus border was removed too — with the lift disabled under "
         "reduced motion, focusing the composer would now show nothing"
     )
+
+
+# ---------------------------------------------------------------------------
+# The focus ring
+# ---------------------------------------------------------------------------
+def test_composer_fields_are_exempt_from_the_global_focus_ring():
+    """The global `:focus-visible` rule paints a 4px 62%-white ring, and it was
+    suppressed for `.composer textarea` — a class used by NOTHING. Every bar in
+    this product is `.composer-raised`, so the exemption matched nothing and
+    all three drew the ring on click (a text field matches `:focus-visible` on
+    pointer focus, not only on Tab).
+
+    A CSS rule aimed at a class that is not in the markup is the same fault as
+    a guard citing a test that does not exist: it reads as coverage and is
+    absent. So this asserts both halves — the ring is suppressed, and it is
+    suppressed via a selector the markup actually carries.
+    """
+    css = (PAGE.parent / "globals.css").read_text(encoding="utf-8")
+
+    assert ".composer-raised :is(input, textarea):focus-visible" in css, (
+        "composer fields are no longer exempt from the global focus ring"
+    )
+    # `.composer` (bare) is dead. If it comes back it must come back in the
+    # markup too, not only in the stylesheet.
+    assert "\n.composer {" not in css, (
+        "the dead `.composer` block is back in the stylesheet; nothing in the "
+        "app uses that class"
+    )
+
+    tsx = "".join(
+        p.read_text(encoding="utf-8")
+        for p in (PAGE.parent.parent).rglob("*.tsx")
+        if "node_modules" not in str(p)
+    )
+    assert "composer-raised" in tsx, (
+        "the exemption's selector is not in the markup any more, which is "
+        "exactly how the last one stopped working"
+    )
+
+
+@pytest.mark.parametrize("bar", ["app/page.tsx", "components/workspace/ChatPanel.tsx",
+                                 "app/projects/page.tsx"])
+def test_every_text_bar_is_inside_a_composer_raised(bar):
+    """Which is what makes the exemption above cover all of them. A bar built
+    without it gets the white ring back, alone, and nobody notices until a
+    screenshot."""
+    src = (PAGE.parent.parent / bar).read_text(encoding="utf-8")
+    assert "composer-raised" in src, f"{bar} has a text bar outside the composer class"
