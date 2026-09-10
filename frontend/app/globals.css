@@ -262,6 +262,13 @@ html {
   --space-8: 2.3704rem;   /* 32px */
   --space-12: 3.5556rem;  /* 48px */
 
+  /* The bound on the welcome screen's three foot shelves. Written once because
+     it was written three times: the body already scrolls, it simply had no
+     height to scroll inside, so 183 investigations rendered in full. It is
+     also what the hero row above sizes against — the hero takes whatever the
+     shelves leave, so this number moves both halves of the page at once. */
+  --shelf-h: 21rem;
+
   /* ======================================================================
      MOTION
 
@@ -1268,6 +1275,11 @@ input,
 }
 
 /* The field beside it. `padding-right` is DERIVED, never typed. */
+/* One bound, three shelves. */
+.shelf-bounded {
+  height: var(--shelf-h);
+}
+
 .composer-field {
   padding-right: calc(var(--send-size) + var(--send-inset) + var(--send-gap));
 }

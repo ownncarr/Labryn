@@ -131,3 +131,33 @@ def test_the_clearance_is_derived_not_typed():
         "padding-right: calc(var(--send-size) + var(--send-inset) + var(--send-gap))"
         in css
     ), "the field's padding is no longer computed from the button's own geometry"
+
+
+# ---------------------------------------------------------------------------
+# The two rows' heights
+# ---------------------------------------------------------------------------
+def test_the_shelf_bound_is_one_token(src):
+    """It was `h-[21rem]` three times. The hero row above now sizes against
+    the same number, so a fourth copy would let the top half of the page
+    disagree with the bottom half about how tall a shelf is."""
+    assert "h-[21rem]" not in src, "a hand-typed shelf height is back"
+    assert src.count('className="shelf-bounded"') == 3, (
+        "the welcome screen no longer bounds exactly three shelves — the "
+        "bodies scroll, but only if they are given a height to scroll inside"
+    )
+    css = (PAGE.parent / "globals.css").read_text(encoding="utf-8")
+    assert "--shelf-h: 21rem" in css
+    assert "height: var(--shelf-h)" in css
+
+
+def test_the_hero_row_is_derived_from_the_screen_not_a_number(src):
+    """`flex-1` inside a `min-h-full` shell means the hero row is exactly the
+    screen minus the shelves, at any window size. A `min-h-[Nrem]` here would
+    be right on one monitor — which is the fault the whole design pass was
+    called in to fix."""
+    assert "min-h-full" in src, "the shell no longer fills the scroll area"
+    assert "grid flex-1" in src, "the hero row no longer absorbs the leftover height"
+    assert "grid shrink-0" in src, (
+        "the shelf row can now be squeezed by the hero row above it, so on a "
+        "short window the shelves lose the height their scroll depends on"
+    )

@@ -365,7 +365,7 @@ export default function WelcomePage() {
           foot. The shelves are the reason the rail can stay narrow — the things
           you might pick up are no longer competing with the composer for the
           same column. */}
-      <div className="page-shell flex flex-col gap-4 pb-4">
+      <div className="page-shell flex min-h-full flex-col gap-4 pb-4">
         {/* `items-start`, NOT stretch. Stretching the two columns to a shared
             height inflated the rail's second pane — "Since you were last here"
             became a mostly-empty box as tall as the permissions pane beside
@@ -384,7 +384,7 @@ export default function WelcomePage() {
             a ratio's. If the shelf count below ever changes, change it here in
             the same edit — that is the whole reason the track string is
             written identically in both places. */}
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <div className="grid flex-1 grid-cols-1 items-start gap-4 lg:grid-cols-3">
           {/* ── The ask ─────────────────────────────────────────────────── */}
           {/* `lg:self-stretch` on THIS item only, not `items-stretch` on the
               grid. Stretching the grid stretched the rail too, and the rail's
@@ -534,8 +534,14 @@ export default function WelcomePage() {
           </div>
 
           {/* ── The rail: what is permitted here ─────────────────────────── */}
-          <div className="flex flex-col gap-4">
-            <section className="pane flex flex-col">
+          {/* `lg:self-stretch` + `flex-1` on the one pane inside: the card
+              takes the height its removed neighbour used to hold, rather than
+              leaving a stub above 200px of nothing. Nothing here is a pixel
+              number — the hero row is `flex-1` inside a `min-h-full` shell, so
+              it is exactly "the screen, minus the shelves", and it re-solves
+              itself on every window size instead of looking right on one. */}
+          <div className="flex flex-col gap-4 lg:self-stretch">
+            <section className="pane flex flex-1 flex-col">
               <header className="pane-header shrink-0">
                 <span className="section-head">
                   <span className="label">What Labrynn may do here</span>
@@ -592,7 +598,7 @@ export default function WelcomePage() {
         </div>
 
         {/* ── The shelves: what already exists ──────────────────────────── */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-3">
           <Shelf
             // BOUNDED, and identical across the three. The body already
             // scrolls; it simply had no height to scroll inside, so 183
@@ -603,7 +609,7 @@ export default function WelcomePage() {
             // On the SHELF, not in it — `Shelf` also serves the rail, and a
             // height baked into the component forced that pane to 21rem of
             // mostly nothing.
-            className="h-[21rem]"
+            className="shelf-bounded"
             label="Pick up where you left off"
             qualifier={`${projects.length} investigation${projects.length === 1 ? '' : 's'}`}
             href="/projects"
@@ -664,7 +670,7 @@ export default function WelcomePage() {
             // On the SHELF, not in it — `Shelf` also serves the rail, and a
             // height baked into the component forced that pane to 21rem of
             // mostly nothing.
-            className="h-[21rem]"
+            className="shelf-bounded"
             label="Run a saved pipeline"
             qualifier={`${pipelines?.rows.length ?? 0} saved`}
             href="/pipelines"
@@ -722,7 +728,7 @@ export default function WelcomePage() {
             // On the SHELF, not in it — `Shelf` also serves the rail, and a
             // height baked into the component forced that pane to 21rem of
             // mostly nothing.
-            className="h-[21rem]"
+            className="shelf-bounded"
             label="On the bench"
             qualifier={`${benchFiles.length} file${benchFiles.length === 1 ? '' : 's'}`}
             error={projectsError}
