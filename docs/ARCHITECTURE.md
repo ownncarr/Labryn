@@ -563,6 +563,7 @@ that must exist before it is anything other than a local tool.
 | `test_hypothesis` / `test_precedence` / `screen_leakage` as replayables | **PLANNED** | A standing pipeline can score but cannot do research |
 | `EvidenceKind.EXTERNAL_SOURCE` | **PLANNED** | Fetched material grounds only after profiling |
 | Signals UI | **PLANNED** | Signals are API-only |
+| Test isolation | **defect** | 2,564 of 2,566 cases pass. The 2 failures (`test_research_routes_are_gated.py::test_a_degraded_model_does_not_brick_ordinary_work`, both parametrisations) pass in isolation and fail in the full run, so something earlier leaks state into them. By this codebase's own standard a test whose verdict depends on what ran before it is not evidence either way |
 
 ---
 

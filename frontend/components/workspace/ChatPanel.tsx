@@ -15,6 +15,7 @@ import {
   Download,
 } from 'lucide-react';
 
+import { ClarifyChoice } from '@/components/workspace/ClarifyChoice';
 import { Markdown } from '@/components/workspace/Markdown';
 import { useLabryn } from '@/lib/store';
 import { gateWording, isNotSupported } from '@/lib/verdict';
@@ -44,6 +45,8 @@ export const ChatPanel: React.FC = () => {
     approveSources,
     dismissOffered,
     fetchingSources = false,
+    pendingClarify = null,
+    answerClarify,
   } = useLabryn();
   const [input, setInput] = useState('');
   // `/source` picker: reference an uploaded file by name so the instruction says
@@ -341,6 +344,26 @@ export const ChatPanel: React.FC = () => {
       </div>
 
       <div className="shrink-0 border-t border-[var(--line-faint)] p-2">
+        {/* A question the agent could not proceed without, as something to
+            CLICK. Placed above the composer rather than inside the scrolling
+            transcript: it is the next thing to do, and in the transcript it
+            would scroll out of reach while the composer waited for an answer
+            that was no longer on screen.
+
+            Rendered only when the server sent one. There is no local
+            fabrication path here and there must never be — the modal this
+            replaces invented four questions with invented thresholds when its
+            generation failed, and rendered them identically to real ones. No
+            question, no component. */}
+        {pendingClarify && answerClarify && (
+          <div className="mb-2">
+            <ClarifyChoice
+              question={pendingClarify}
+              onAnswer={answerClarify}
+              busy={locked}
+            />
+          </div>
+        )}
         {/* The harness saying, in its own words, that it answered this turn
             WITHOUT its language model. The backend has published `degradedNote`
             on every turn all along and no surface in the product read it, so a

@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -132,7 +133,50 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
         },
         "clarifying_question": {
             "type": "string",
-            "description": "When an intent is 'clarify': the single most useful thing to ask.",
+            "description": (
+                "When an intent is 'clarify': the single most useful thing to ask, as "
+                "prose. Prefer `clarify` below — a question the user can ANSWER BY "
+                "CHOOSING beats one they have to compose a reply to."
+            ),
+        },
+        "clarify": {
+            "type": "object",
+            "description": (
+                "When an intent is 'clarify': the ONE thing blocking you, put as a "
+                "choice. Give 2-4 options that lead to genuinely different work. Do "
+                "NOT write an 'Other' option — one is always offered. State what you "
+                "could not determine in `because`; if you cannot, you are not blocked "
+                "and should not ask."
+            ),
+            "properties": {
+                "question": {"type": "string",
+                             "description": "The question, phrased as a question."},
+                "header": {"type": "string",
+                           "description": "A 1-2 word tag, e.g. 'Target' or 'Controls'."},
+                "because": {
+                    "type": "string",
+                    "description": "What you could not determine on your own.",
+                },
+                "multiSelect": {
+                    "type": "boolean",
+                    "description": "True when several answers can apply at once.",
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {"type": "string",
+                                      "description": "What the user clicks."},
+                            "description": {
+                                "type": "string",
+                                "description": "What choosing this means for the run.",
+                            },
+                        },
+                    },
+                    "description": "2-4 choices. Never name a column the data lacks.",
+                },
+            },
         },
         "asks_to_fetch_data": {
             "type": "boolean",
@@ -288,6 +332,14 @@ SYSTEM = [
     "- Do not force conversation into analysis. Someone asking 'what would you look for in "
     "data like this?' wants your thinking, not a sandbox run.",
     "- Do not stall real work with clarify. If the ask is clear enough to start, start.",
+    "- WHEN YOU DO CLARIFY, fill `clarify` — not just `clarifying_question`. A "
+    "question the user answers by CHOOSING beats one they have to compose a reply "
+    "to, and the choice is what reaches them as buttons. Give 2-4 options that lead "
+    "to genuinely different work, name only columns this data actually has, say in "
+    "`because` what you could not determine, and set `multiSelect` when several "
+    "answers can apply at once. Do NOT write an 'Other' option — one is always "
+    "offered. If you cannot say what blocked you, you are not blocked: pick an "
+    "intent and start.",
     "- You CAN fetch data from the open web. Labrynn downloads public datasets "
     "over https, verifies they parse, and attaches them with their provenance. "
     "Never tell the user you cannot pull files from the internet — set "
@@ -344,6 +396,16 @@ class Understanding:
     needs_dataset: bool = False
     topics: list[str] = field(default_factory=list)
     clarifying_question: Optional[str] = None
+    #: The same question as something the user can ANSWER BY CHOOSING, validated
+    #: through `clarify.build`. `clarifying_question` above is kept as the prose
+    #: form and is DERIVED from this when it is present, so the composer hint at
+    #: `api/projects.py` keeps working unchanged and there is one question rather
+    #: than two that can disagree.
+    clarify_question: Optional[dict[str, Any]] = None
+    #: Why a structured question was refused, when one was offered and rejected.
+    #: Recorded rather than swallowed: a model that keeps failing this contract
+    #: is a fact about the prompt, and silence would hide it.
+    clarify_refused: Optional[str] = None
     #: Detected, never enforced here. `boundaries` and `ethics` decide what to do
     #: about these — a model asked to police itself is the self-critique failure
     #: this whole codebase is built to avoid.
@@ -419,6 +481,8 @@ class Understanding:
             "needsDataset": self.needs_dataset,
             "topics": self.topics,
             "clarifyingQuestion": self.clarifying_question,
+            "clarifyQuestion": self.clarify_question,
+            "clarifyRefused": self.clarify_refused,
             "asksToFetchData": self.asks_to_fetch_data,
             "asksToExportPipeline": self.asks_to_export_pipeline,
             "exportTarget": self.export_target,
@@ -476,6 +540,81 @@ def _unavailable(message: str, reason: str = "") -> Understanding:
         method="unavailable",
         degraded_note=note,
     )
+
+
+def _prose_form(d: dict[str, Any], structured: Optional[dict[str, Any]]) -> Optional[str]:
+    """One question, in prose, for the composer hint.
+
+    Derived from the structured question when there is one, so the two cannot
+    disagree about what is being asked — a prose question saying one thing
+    while the buttons say another is the two-enumerations defect in its most
+    user-visible form.
+    """
+    if structured:
+        labels = " / ".join(o["label"] for o in structured.get("options") or [])
+        return f"{structured['question']} ({labels})" if labels else structured["question"]
+    raw = d.get("clarifying_question")
+    return str(raw).strip() or None if raw else None
+
+
+def _structured_clarification(
+    raw: Any, *, known_columns: Optional[list[str]] = None
+) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Validate a model-proposed choice, or say why it was refused.
+
+    Returns `(payload, refusal)` — exactly one is set. Everything the question
+    must satisfy lives in `clarify`, so this does not re-implement any of it:
+    one enumeration of what a good question is, which is the property this
+    codebase has spent the whole day relearning.
+
+    A refusal is NOT an error. The prose `clarifying_question` still carries the
+    turn, so a model that fails this contract degrades to the previous
+    behaviour rather than losing the question — and the reason is recorded so
+    "the model keeps refusing to give options" is observable instead of
+    invisible.
+    """
+    if not isinstance(raw, dict) or not raw:
+        return None, None
+    # A model given an object in its schema fills the object, so a turn that
+    # was never blocked still arrives with `clarify` present and every field
+    # blank. Measured: the first live turn came back with an empty question and
+    # no options and was reported as REFUSED, which would have put a refusal
+    # notice on almost every turn and made the field noise.
+    #
+    # An ATTEMPT is a non-empty question or at least one option with a label.
+    # Anything less is "not offered", which is a different fact and the common
+    # one.
+    attempted = bool(str(raw.get("question") or "").strip()) or any(
+        str((o or {}).get("label") or "").strip()
+        for o in (raw.get("options") or [])
+        if isinstance(o, dict)
+    )
+    if not attempted:
+        return None, None
+    from app.engines import clarify
+
+    try:
+        questions = clarify.build([raw], known_columns=known_columns)
+    except clarify.ClarifyError as e:
+        logger.info("structured clarification refused: %s", e)
+        return None, str(e)
+    return questions[0].as_dict(), None
+
+
+def _columns_from(dataset_summary: Optional[str]) -> Optional[list[str]]:
+    """Column names out of the profile summary, for the fabrication guard.
+
+    Returns None rather than an empty list when nothing could be parsed:
+    `clarify.build` treats None as "no column list to check against" and an
+    empty list as "this data has no columns", and the second would refuse every
+    option that names anything.
+    """
+    if not dataset_summary:
+        return None
+    found = re.findall(r"^\s*[-*]\s*([A-Za-z_][A-Za-z0-9_ ]{0,62})\s*[:(]",
+                       dataset_summary, re.M)
+    names = [f.strip() for f in found if f.strip()]
+    return names or None
 
 
 def understand(
@@ -548,6 +687,15 @@ def understand(
     confidence = d.get("confidence")
     facts = [f for f in (d.get("durable_facts") or []) if isinstance(f, dict)]
 
+    # A question the user can answer BY CHOOSING, validated against `clarify`'s
+    # rules and against the real column names — so an option cannot offer
+    # "split by 'region'" for data with no region column, which is the
+    # fabrication the deleted framing modal shipped. A refusal keeps the prose
+    # question, so this cannot lose a turn's question; it only upgrades one.
+    structured, refusal = _structured_clarification(
+        d.get("clarify"), known_columns=_columns_from(dataset_summary)
+    )
+
     return Understanding(
         restatement=str(d.get("restatement") or text[:400]),
         user_goal=str(d.get("user_goal") or ""),
@@ -555,10 +703,9 @@ def understand(
         intents=intents,
         needs_dataset=bool(d.get("needs_dataset")),
         topics=[str(t) for t in (d.get("topics") or [])],
-        clarifying_question=(
-            str(d.get("clarifying_question")).strip() or None
-            if d.get("clarifying_question") else None
-        ),
+        clarifying_question=_prose_form(d, structured),
+        clarify_question=structured,
+        clarify_refused=refusal,
         asks_to_fetch_data=bool(d.get("asks_to_fetch_data")),
         asks_to_export_pipeline=(target == "pipeline"),
         export_target=target,

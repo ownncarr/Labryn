@@ -2139,4 +2139,20 @@ async def chat(project_id: str, req: ChatDto):
         # the classifier upgraded, a forecast the data cannot support — and the
         # client showed a run affordance for a plan that does not exist.
         "shouldInvestigate": bool(the_plan),
+        #: A question the user can answer BY CHOOSING, when the turn was too
+        #: underdetermined to act on. Validated by `engines.clarify` before it
+        #: gets here: 2-4 options that lead to different work, a stated reason
+        #: the harness could not decide alone, and `allowsOther` so a fixed
+        #: list is never a claim that the options are exhaustive.
+        #:
+        #: None on most turns, and None is not "no question" — it means nothing
+        #: blocked the turn. The prose form is already inside `reply`, so a
+        #: client that ignores this field loses the buttons and not the
+        #: question.
+        "clarify": u.clarify_question if not small_talk else None,
+        #: Set when the model offered a choice and it was REFUSED — a column
+        #: that does not exist, no stated blocker, an "Other" it wrote itself.
+        #: Surfaced rather than swallowed so "the model keeps failing this
+        #: contract" is observable instead of invisible.
+        "clarifyRefused": u.clarify_refused if not small_talk else None,
     }

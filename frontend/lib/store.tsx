@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import type { ClarifyQuestion } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
 import {
@@ -53,6 +54,12 @@ interface LabrynnContextType {
   runPlan: () => void;
   dismissPlan: () => void;
   thinking: Understanding | null;
+  /** A question the agent could not proceed without, as something the user
+   *  ANSWERS BY CHOOSING. Null on every turn that was not blocked, and null
+   *  means exactly that — the prose form is already in the reply, so this
+   *  carries the buttons and not the question. */
+  pendingClarify: ClarifyQuestion | null;
+  answerClarify: (chosen: string[]) => void;
   sendTurn: (projectId: string, text: string) => Promise<void>;
   resetActiveProjectDataset: () => void;
   synthesizeDataset: (objective: string) => Promise<DatasetProfile>;
@@ -240,6 +247,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   // user's message while the reply is still coming, so the wait says
   // something instead of spinning.
   const [thinking, setThinking] = useState<Understanding | null>(null);
+  const [pendingClarify, setPendingClarify] = useState<ClarifyQuestion | null>(null);
   // Bumped by every send. A transcript load that started before a send must
   // not land after it and wipe the turn — the welcome screen creates a
   // workspace and sends immediately, so the two always race.
@@ -1438,6 +1446,22 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     return profileWithLineage;
   };
 
+  /** Answer a clarify question by sending the choice as a normal turn.
+   *
+   *  Deliberately NOT a separate endpoint. The answer is a message in the
+   *  conversation — the agent's next turn reads a transcript, and a choice
+   *  delivered out-of-band is a fact that transcript does not contain. It also
+   *  means a typed "Other" and a clicked option travel the same road, so the
+   *  free-text escape hatch is not a second code path that can rot.
+   */
+  const answerClarify = (chosen: string[]) => {
+    if (!pendingClarify || !chosen.length) return;
+    setPendingClarify(null);
+    const id = activeIdRef.current;
+    if (!id) return;
+    void sendTurn(id, chosen.join(', '));
+  };
+
   return (
     <LabrynnContext.Provider
       value={{
@@ -1464,6 +1488,8 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         runPlan,
         dismissPlan,
         thinking,
+        pendingClarify,
+        answerClarify,
         sendTurn,
         resetActiveProjectDataset,
         synthesizeDataset,

@@ -811,6 +811,27 @@ export interface AgentPlan {
   method: 'model' | 'deterministic';
 }
 
+/** A question the user answers by CHOOSING, when a turn was too
+ *  underdetermined to act on. Validated server-side by `engines/clarify`
+ *  before it is sent: 2-4 options that lead to genuinely different work, and a
+ *  stated reason the harness could not decide alone.
+ *
+ *  `allowsOther` is always true and is sent explicitly rather than assumed, so
+ *  a client cannot omit the free-text box by not knowing about it. A fixed
+ *  option list is a claim that the options are exhaustive, and it never is. */
+export interface ClarifyQuestion {
+  id: string;
+  question: string;
+  /** A 1-2 word tag for the chip beside the question. */
+  header: string;
+  /** What the harness could not determine on its own. Rendered: without it the
+   *  user cannot tell whether answering will change anything. */
+  because: string;
+  multiSelect: boolean;
+  options: { label: string; description: string }[];
+  allowsOther: boolean;
+}
+
 export interface ChatResult {
   projectId: string;
   understanding: Understanding;
@@ -821,6 +842,14 @@ export interface ChatResult {
   reply: string | null;
   messages: ChatMessage[];
   shouldInvestigate: boolean;
+  /** Null on most turns, and null means NOTHING BLOCKED the turn -- not "no
+   *  question". The prose form is already inside `reply`, so a client that
+   *  ignores this loses the buttons and not the question. */
+  clarify?: ClarifyQuestion | null;
+  /** Set when the model offered a choice and the server REFUSED it: an option
+   *  naming a column the data lacks, no stated blocker, an "Other" it wrote
+   *  itself. Surfaced so a model repeatedly failing the contract is visible. */
+  clarifyRefused?: string | null;
   /** Sources Labrynn PROBED but has not downloaded. The user decides. Null on
    *  every turn that was not an acquisition turn. */
   offered: SourceCandidate[] | null;

@@ -20,7 +20,7 @@ confident answer with nothing behind it.
 |---|---|
 | **Does it run?** | Yes, locally. FastAPI backend on `127.0.0.1:8000`, Next.js frontend on `:3000`. No auth — loopback *is* the security boundary. |
 | **Is it finished?** | No. The investigation loop, the statistics, the sandbox, the evidence gate, pipeline replay and standing signals are built. The pipeline graph, credentials and run configuration have engines with no HTTP route and no UI. |
-| **How big is it?** | ~46,000 lines of Python across 48 engine modules; 1,616 test functions in 102 files. |
+| **How big is it?** | ~46,000 lines of Python across 48 engine modules; 1,616 test functions in 102 files, expanding to 2,566 cases. 2,564 pass in ~16 min; the 2 that fail are order-dependent and pass in isolation. |
 | **What is the unusual part?** | Not the analysis. The refusals — see [The quality bar](#3-the-quality-bar). |
 | **Where do I look next?** | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how it works and what is not wired. [`docs/VISION.md`](docs/VISION.md) for where it is going. |
 
@@ -34,7 +34,7 @@ Labryn/
 │   ├── pipeline_engine.py   replay a finished investigation, no model in the loop
 │   └── signals.py           standing values a clock keeps current
 ├── backend/app/api/         HTTP routes (+ /v1 public signal API)
-├── backend/tests/           1,616 tests; mutation-checked, see below
+├── backend/tests/           2,566 cases; mutation-checked, see below
 ├── frontend/                Next.js — 6 pages, chat-first
 └── docs/                    VISION.md, ARCHITECTURE.md, research/
 ```
