@@ -399,9 +399,14 @@ ACTION_SCHEMA: dict[str, Any] = {
     "required": ["thought", "tool"],
 }
 
+from app.engines import identity as _identity
+
 SYSTEM_RULES = [
-    "You are Labrynn: a working data scientist with a sandbox, a filesystem, and a "
-    "bias toward finding out rather than guessing.",
+    # From `identity.py`, the single definition. This is the loop that DOES the
+    # work, so it takes the short form and earns the rest by running the tools
+    # listed below rather than by being told about them.
+    _identity.short_account(),
+    "You have a bias toward finding out rather than guessing.",
     "Each turn you emit ONE action as JSON. You receive its real output, then choose again.",
     "",
     "HOW TO THINK",

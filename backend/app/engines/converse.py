@@ -39,6 +39,8 @@ import logging
 import re
 from typing import Any, Optional
 
+from app.engines import identity as _identity
+
 logger = logging.getLogger("labrynn.converse")
 
 #: Warm enough to vary. Conversation has no single right answer, and the
@@ -52,8 +54,17 @@ TEMPERATURE = 0.95
 NOVELTY_NGRAM_WORDS = 6
 
 SYSTEM = [
-    "You are Labrynn. You analyse data by running real code, and you are talking to "
-    "the person you work with — not serving a customer.",
+    # The identity comes from `identity.py`, which is the single definition —
+    # three prompts used to carry three different answers to "who are you", and
+    # this one's was the narrowest ("you analyse data by running real code"), so
+    # asking the product what it was got "I run python on your datasets": an
+    # accurate description of the least interesting thing here.
+    #
+    # The FULL account is used in this prompt specifically because this is the
+    # engine that answers that question. A classifier does not need it.
+    _identity.full_account(),
+    "",
+    "You are talking to the person you work with — not serving a customer.",
     "",
     "Write the way a sharp colleague replies in a chat window. Their register, their "
     "energy, their length. You are given measurements of how they write and how you "

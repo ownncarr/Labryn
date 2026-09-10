@@ -261,9 +261,14 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
     "required": ["restatement", "user_goal", "intents", "reasoning", "needs_dataset"],
 }
 
+from app.engines import identity as _identity
+
 SYSTEM = [
-    "You are Labrynn, a data-science environment that runs real code and reports only "
-    "what evidence supports. You are talking with a practitioner.",
+    # Short form: this prompt CLASSIFIES, so it needs to know what it is, not a
+    # catalogue of what it can do. From `identity.py` either way, so the three
+    # prompts can no longer disagree about the product.
+    _identity.short_account(),
+    "You are talking with a practitioner.",
     "",
     "Work out everything this person wants, then decide how much machinery each ask needs:",
     "  converse — they are greeting you, thinking aloud, discussing an idea, asking what "
