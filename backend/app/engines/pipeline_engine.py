@@ -1238,6 +1238,13 @@ class PipelineEngine:
         if not record:
             raise PipelineError(f"No pipeline {pipeline_id!r}" + (f" v{version}" if version else ""))
 
+        from app.engines.pipeline_config import effective as _effective_config
+
+        # Defaults to stateless when the row predates configuration, so adding
+        # this could not change what any existing pipeline is allowed to do.
+        cfg = _effective_config(record.get("config"))
+        unregistered: list[str] = []
+
         reg = registry or register_builtins(CapabilityRegistry())
         run_id = f"plrun-{uuid.uuid4().hex[:10]}"
         started = time.perf_counter()
@@ -1293,8 +1300,21 @@ class PipelineEngine:
                 # nowhere, so `/saved-models` could not see it and it could not
                 # be scored — a model produced by the product, unreachable
                 # through the product.
+                # Gated on the pipeline's own configuration. Registering a
+                # champion is a write into the KNOWLEDGE layer, not a run
+                # output: a stateless replay that files one puts a fresh model
+                # under the same name every time it runs, and "score with the
+                # model" quietly comes to mean "score with whatever last
+                # Tuesday's data produced". A pipeline with no stored config
+                # defaults to stateless, so this feature cannot retroactively
+                # give an already-saved pipeline permission to start writing.
                 if step.capability == "model_train":
-                    _register_models(run_id, project_id, pipeline_id, output)
+                    if cfg.register_models:
+                        _register_models(run_id, project_id, pipeline_id, output)
+                    else:
+                        # Said, not silent: the artefact IS on disk, and a user
+                        # who later cannot score it deserves to know why.
+                        unregistered.append(step.label or step.capability)
                 if output_spec is not None and i == output_spec.get("step"):
                     extracted = _extract_output(output, output_spec)
                 results.append({
@@ -1358,6 +1378,15 @@ class PipelineEngine:
                     else f"step {output_spec.get('step')} produced no value"
                 ),
             }
+        summary["mode"] = cfg.mode
+        if unregistered:
+            summary["modelsNotRegistered"] = unregistered
+            summary["modelsNotRegisteredReason"] = (
+                f"this pipeline runs in {cfg.mode} mode, so the trained model was written "
+                "to the workspace but not registered as scoreable. Switch the mode to "
+                "standing, or turn on register_models, if later runs should be able to "
+                "score with it."
+            )
         try:
             store.save_pipeline_run(run_id, pipeline_id, project_id, summary)
         except sqlite3.IntegrityError as e:

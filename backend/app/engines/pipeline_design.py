@@ -25,6 +25,7 @@ from typing import Any, Optional
 
 from app import store
 from app.engines import credentials
+from app.engines.pipeline_config import ConfigError, PipelineConfig, effective
 from app.engines.pipeline_graph import (
     KIND_CAPABILITIES,
     NODE_KINDS,
@@ -42,6 +43,7 @@ DRAFT_VERSION = 0
 ACTIONS = (
     "show", "add_node", "connect", "relate", "record_verdict",
     "remove_node", "set_objective", "promote", "credentials",
+    "configure", "show_config",
 )
 
 
@@ -56,10 +58,21 @@ def load_draft(project_id: str) -> PipelineGraph:
     return PipelineGraph.from_dict(record["graph"])
 
 
-def save_draft(project_id: str, graph: PipelineGraph) -> None:
+def load_config(project_id: str) -> PipelineConfig:
+    record = store.get_pipeline(_draft_id(project_id), version=DRAFT_VERSION)
+    return effective((record or {}).get("config"))
+
+
+def save_draft(project_id: str, graph: PipelineGraph,
+               config: Optional[PipelineConfig] = None) -> None:
+    # The config is carried on every draft write, not only on `configure`:
+    # `save_pipeline` is INSERT OR REPLACE, so writing the graph without it
+    # would silently reset the run behaviour to stateless the next time the
+    # user added a node.
+    cfg = config or load_config(project_id)
     store.save_pipeline(
         _draft_id(project_id), project_id, graph.name or "Untitled pipeline",
-        DRAFT_VERSION, [], graph=graph.as_dict(),
+        DRAFT_VERSION, [], graph=graph.as_dict(), config=cfg.as_dict(),
     )
 
 
@@ -97,6 +110,32 @@ def apply(project_id: str, action: str, **kw: Any) -> str:
 
     if action == "show":
         return _readback(project_id, graph)
+
+    if action == "show_config":
+        return load_config(project_id).describe()
+
+    if action == "configure":
+        cfg = load_config(project_id)
+        changed = []
+        for name in PipelineConfig().as_dict():
+            if name in kw and kw[name] is not None:
+                setattr(cfg, name, kw[name])
+                changed.append(name)
+        if not changed:
+            return (
+                "Nothing to change. Settings: "
+                + ", ".join(sorted(PipelineConfig().as_dict()))
+                + "\n\n"
+                + cfg.describe()
+            )
+        try:
+            cfg.validate()
+        except ConfigError as e:
+            # Relayed verbatim: a contradiction between mode and permissions is
+            # a sentence the user needs, not a validation code.
+            raise GraphError(str(e)) from e
+        save_draft(project_id, graph, config=cfg)
+        return f"Updated {', '.join(changed)}.\n\n" + cfg.describe()
 
     if action == "credentials":
         held = credentials.describe(project_id)
@@ -219,13 +258,20 @@ def _promote(project_id: str, graph: PipelineGraph, *, name: str) -> str:
         if p.get("pipeline_id") == _draft_id(project_id)
     ]
     version = max([v for v in versions if v > 0] or [0]) + 1
+    cfg = load_config(project_id)
     store.save_pipeline(
         _draft_id(project_id), project_id, graph.name, version, steps,
-        graph=graph.as_dict(),
+        graph=graph.as_dict(), config=cfg.as_dict(),
     )
     return (
         f"Saved {graph.name!r} as version {version} — {len(steps)} node(s), runnable.\n"
         + graph.describe()
+        # The run BEHAVIOUR is part of what was saved, and it is the half a user
+        # is most likely to have wrong: a pipeline saved in stateless mode will
+        # not register the model it trains, and finding that out from an empty
+        # /models page later is the worst way to learn it.
+        + "\n\n"
+        + cfg.describe()
     )
 
 

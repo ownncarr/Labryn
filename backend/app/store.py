@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS pipelines (
     steps       TEXT NOT NULL,
     dropped     TEXT,        -- steps promotion could not make repeatable, and why
     graph       TEXT,        -- the node graph the user designed; steps is its flattening
+    config      TEXT,        -- run behaviour; absent = stateless (see pipeline_config)
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (pipeline_id, version)
 );
@@ -352,6 +353,10 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # the graph existed keep running through exactly the same executor and a
     # graph-less row is a valid row, not a broken one.
     ("pipelines", "graph", "TEXT"),
+    # Per-pipeline run configuration: stateless vs standing, and what a run is
+    # permitted to change. Absent means stateless, so adding this could not
+    # give an already-saved pipeline permission it never had.
+    ("pipelines", "config", "TEXT"),
 )
 
 
@@ -1137,6 +1142,7 @@ def next_pipeline_version(pipeline_id: str) -> int:
 def save_pipeline(
     pipeline_id: str, project_id: str, name: str, version: int, steps: list[dict[str, Any]],
     dropped: Optional[list[str]] = None, graph: Optional[dict[str, Any]] = None,
+    config: Optional[dict[str, Any]] = None,
 ) -> None:
     """Persist one pipeline version.
 
@@ -1153,10 +1159,10 @@ def save_pipeline(
         # made and could not recognise in the switcher.
         conn.execute(
             "INSERT OR REPLACE INTO pipelines "
-            "(pipeline_id, version, project_id, name, steps, dropped, graph) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(pipeline_id, version, project_id, name, steps, dropped, graph, config) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (pipeline_id, version, project_id, name, _dumps(steps), _dumps(dropped),
-             _dumps(graph)),
+             _dumps(graph), _dumps(config)),
         )
 
 
@@ -1186,6 +1192,7 @@ def get_pipeline(pipeline_id: str, version: Optional[int] = None) -> Optional[di
         # has an empty graph" are different facts, and a caller that cannot
         # tell them apart will offer to edit a graph that was never designed.
         "graph": _loads(row["graph"]) if "graph" in row.keys() else None,
+        "config": _loads(row["config"]) if "config" in row.keys() else None,
         "created_at": row["created_at"],
     }
 
