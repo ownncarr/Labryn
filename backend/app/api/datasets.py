@@ -1,10 +1,11 @@
 import logging
 import os
+import errno
 import shutil
 import unicodedata
 import uuid
 from pathlib import Path
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app import store
 from app.config import settings
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/datasets", tags=["Datasets"])
 
 @router.post("/upload")
 async def upload_dataset(
+    request: Request,
     file: UploadFile = File(...),
     projectId: str = Form(None),
 ):
@@ -91,6 +93,37 @@ async def upload_dataset(
     # or a client that hung up — destroyed a good file of the same name that was
     # already there. The partial file we delete below is one WE wrote, which is
     # the only file this endpoint is ever allowed to delete.
+    # Checked BEFORE a single byte is read. MAX_UPLOAD_BYTES bounds how big an
+    # upload may be; it says nothing about whether there is room for it, and
+    # those are different questions. A 508 MB CSV onto a disk with 666 MB free
+    # streamed for 221 SECONDS and then died with
+    # `OSError: [Errno 28] No space left on device`, which reached the user as
+    # "The harness could not complete that request." — four minutes spent to
+    # deliver a message that names neither the cause nor the fix.
+    #
+    # Staging doubles the requirement: the `.part` file and the finished file
+    # both exist until `os.replace`, so a file needs its own size free twice
+    # over, plus headroom for the SQLite ledger which also stops working on a
+    # full disk.
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit():
+        needed = int(declared) * 2
+        try:
+            free = shutil.disk_usage(dest_file.parent).free
+        except OSError:
+            free = None
+        if free is not None and free < needed:
+            raise HTTPException(
+                status_code=507,
+                detail=(
+                    f"Not enough disk space. This upload needs about "
+                    f"{needed // (1 << 20)} MB free (the file is staged before it "
+                    f"replaces anything, so it counts twice) and there is "
+                    f"{free // (1 << 20)} MB. Free some space and try again — the "
+                    "file is fine."
+                ),
+            )
+
     staged = dest_file.with_name(dest_file.name + ".part")
     written = 0
     try:
@@ -107,6 +140,24 @@ async def upload_dataset(
                 buffer.write(chunk)
     except HTTPException:
         raise
+    except OSError as e:
+        staged.unlink(missing_ok=True)
+        if e.errno == errno.ENOSPC:
+            # The precheck above catches this when content-length is present.
+            # This is the case where it is not, or where something else filled
+            # the disk while we were writing.
+            raise HTTPException(
+                status_code=507,
+                detail=(
+                    f"Ran out of disk space after writing {written // (1 << 20)} MB. "
+                    "The partial file has been removed and your original is "
+                    "untouched. Free some space and try again."
+                ),
+            )
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not write the upload: {e.strerror or e}",
+        )
     except BaseException:
         staged.unlink(missing_ok=True)
         raise

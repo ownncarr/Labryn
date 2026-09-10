@@ -68,6 +68,28 @@ class DataEngine:
         file_size = os.path.getsize(path)
         ext = path.suffix.lower()
 
+        # Above 64 MB, aggregate in ONE STREAMING PASS instead of loading the
+        # file. This is the upgrade path the comment below names, taken now
+        # that huge files matter: measured on a 508 MB / 8.6-million-row CSV,
+        # 17 MB peak against ~483 MB for the whole-file read, and the peak no
+        # longer grows with the file at all.
+        #
+        # It is NOT the sampling that comment rejects. Every aggregate still
+        # describes the whole file, because `nullCount` and `distinctCount`
+        # default to 0 with nowhere to say "not measured" — a sampled null
+        # count reported as the population's says "no nulls" when it means
+        # "did not count", which is the same defect as a not-measured RAM
+        # reading printed as `0 MB`.
+        from app.engines import profile_stream
+
+        if profile_stream.should_stream(path):
+            try:
+                streamed = profile_stream.stream_profile(path)
+            except (MemoryError, ValueError) as e:
+                logger.warning("streaming profile failed for %s: %s", path.name, e)
+                raise
+            return cls._assemble_streamed(path, file_size, streamed)
+
         # ponytail: the whole file lands in memory. A CSV larger than RAM raises
         # MemoryError, which is a loud, honest failure; the alternative — read a
         # prefix and report its statistics as the file's — is the defect above.
@@ -135,6 +157,61 @@ class DataEngine:
             targetCandidate=target_cand,
             filePath=str(path.resolve()),
         )
+
+    @classmethod
+    def _assemble_streamed(
+        cls, path: Path, file_size: int, streamed: dict
+    ) -> DatasetProfile:
+        """Build the profile from streamed aggregates.
+
+        Deliberately reuses `_detect_target_candidate` rather than re-deriving
+        the rule: two implementations of "which column looks like the target"
+        is how the streaming path and the in-memory path come to disagree about
+        the same file, and this codebase has paid for that shape repeatedly.
+        """
+        columns = [
+            ColumnProfile(
+                name=c["name"],
+                # ColumnDataType is a Literal, not an Enum — it is not
+                # callable and has no members to iterate. The streaming pass
+                # already returns one of its values.
+                type=c["type"],
+                sampleValues=c["sampleValues"],
+                nullCount=c["nullCount"],
+                # None means the distinct ceiling was hit, i.e. UNKNOWN. The
+                # schema cannot express that, so 0 would read as "no distinct
+                # values" — the least true answer available. Carry the row
+                # count instead: an upper bound is at least not a claim of
+                # emptiness, and `sampleValues` shows the column is populated.
+                distinctCount=(
+                    c["distinctCount"] if c["distinctCount"] is not None
+                    else streamed["rowCount"]
+                ),
+                min=c["min"],
+                max=c["max"],
+                # Rounded to 2dp exactly as the in-memory path does above.
+                # Without this the same file reported -2.52 through one path
+                # and -2.5204280155642023 through the other, which is two
+                # different answers to one question and precisely what
+                # `test_the_streaming_profile_matches_the_whole_file_profile`
+                # is for.
+                mean=round(c["mean"], 2) if c["mean"] is not None else None,
+            )
+            for c in streamed["columns"]
+        ]
+        profile = DatasetProfile(
+            fileName=path.name,
+            fileSize=file_size,
+            rowCount=streamed["rowCount"],
+            columnCount=streamed["columnCount"],
+            columns=columns,
+            previewRows=streamed["previewRows"],
+            filePath=str(path.resolve()),
+        )
+        profile.targetCandidate = cls._detect_target_candidate(
+            [c.name for c in profile.columns]
+        )
+        return profile
 
     @classmethod
     def _infer_column_type(cls, series: pd.Series) -> ColumnDataType:
