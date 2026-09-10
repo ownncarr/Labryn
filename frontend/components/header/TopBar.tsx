@@ -447,6 +447,16 @@ export const TopBar: React.FC = () => {
                   <option value="execute">execute</option>
                 </select>
               </label>
+              {/* Beside the switch, because the bench is what execute mode is
+                  FOR. Not on the home screen: that screen is not scoped to a
+                  workspace and the bench is. */}
+              <Link
+                href="/bench"
+                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
+                title="Run and test what this workspace has produced"
+              >
+                Bench
+              </Link>
               {/* A failed switch is stated. Silently reverting the box would
                   leave the user believing the agent is off. */}
               {modeError && (

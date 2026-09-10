@@ -1008,6 +1008,47 @@ export async function fetchMessagesAPI(projectId: string): Promise<ChatMessage[]
   return cleanDeep(await res.json());
 }
 
+/** What `POST /api/saved-models/{id}/score` returns.
+ *
+ *  Declared from the route's own result, not guessed. `coverage` is the half
+ *  that matters and the half a prediction UI usually drops: the model scored
+ *  the rows it could, and a trained feature that arrived all-null or all
+ *  unseen-levels is reported rather than quietly imputed. A prediction over
+ *  data the model has never seen the shape of is not a prediction. */
+export interface ScoreResult {
+  rowsScored: number;
+  coverage?: Record<string, unknown> | null;
+  target?: string;
+  task?: string;
+  featureOrder?: string[];
+  extraColumnsIgnored?: string[];
+  predictions?: (number | string)[];
+  predictionsTruncated?: boolean;
+  labels?: (number | string)[] | null;
+  warnings?: string[];
+}
+
+/** Apply a saved model to a new file — what saving one is FOR.
+ *
+ *  This endpoint has existed and had ZERO frontend callers: `artifactPath` is
+ *  stripped from `GET /api/models` on purpose, so the browser had a model it
+ *  could see and no way to use. `outputPath` is deliberately not offered here.
+ *  Writing the prediction column is the destructive half, and the route
+ *  requires the workspace to be named for it because model ids are enumerable
+ *  — a bench that reads predictions needs none of that. */
+export async function scoreModelAPI(
+  modelId: string,
+  datasetPath: string
+): Promise<ScoreResult> {
+  const res = await fetch(`${BACKEND}/api/saved-models/${encodeURIComponent(modelId)}/score`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ datasetPath }),
+  });
+  if (!res.ok) throw await failure(res, 'That model could not score this file');
+  return cleanDeep(await res.json());
+}
+
 /** One thing the composer's `/` picker attached to a turn.
  *
  *  Structured rather than parsed out of the prose. `@name` works for a

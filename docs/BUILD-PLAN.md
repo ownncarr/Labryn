@@ -215,9 +215,15 @@ accepts a chat POST mid-run quite happily. So:
       fails if any route reachable in execute mode can reach `llm_factory`.
       `test_every_operation_is_guarded.py` already walks the router tree, so
       the machinery exists.
-- [ ] **1A.4 The bench.** Every created resource, listed by kind, with run,
+- [x] **1A.4 The bench.** Every created resource, listed by kind, with run,
       test, and last-result inline. Built on the Block 1 resource index.
-- [ ] **1A.5 Autorun and schedules.** `PipelineConfig.schedule` is stored,
+- [ ] **1A.5 Autorun and schedules.** DECIDED: a schedule TRACKS A NUMBER, so
+      scheduling a pipeline means naming which measured figure the schedule
+      watches — which makes it a signal and reuses the whole existing
+      scheduler: due clock, the 300s interval floor, the process-wide refresh
+      slot that stops one run DoS-ing the machine, recorded outcomes,
+      retraction. A pipeline with no measurable output is refused with a stated
+      reason rather than silently scheduled into nothing. `PipelineConfig.schedule` is stored,
       validated, and fires nothing — `NOT_YET_REASONS` says so verbatim: "the
       scheduler drives signals, not pipelines". The signals scheduler exists
       (`signals.py`, 13 routes, one internal tick); pipelines need to reach it.

@@ -21,24 +21,10 @@ import pytest
 
 PAGE = Path(__file__).resolve().parents[2] / "frontend" / "app" / "page.tsx"
 
-COMMENT_STARTS = ("//", "/*", "*", "{/*", "*/")
-
-
-def code_lines(src: str) -> list[str]:
-    """Source with comment lines dropped.
-
-    Every line-scanning guard in this file needs this, because three of them
-    have now false-positived on the very comment explaining the defect they
-    catch. A guard that fires on its own documentation teaches the next reader
-    to delete the documentation.
-    """
-    out = []
-    for line in src.splitlines():
-        s = line.strip()
-        if s.startswith(COMMENT_STARTS):
-            continue
-        out.append(line)
-    return out
+# The comment-stripper lives in `conftest` now: a second guard needed it (the
+# bench's "never report an accuracy" check failed on its own comment saying so),
+# and a shared helper written twice is the defect this file exists to catch.
+from tests.conftest import code_lines  # noqa: E402
 
 
 

@@ -68,3 +68,39 @@ def _restore_active_model_state():
         if hasattr(llm_factory, "_LAST_TURN"):
             llm_factory._LAST_TURN.clear()
             llm_factory._LAST_TURN.update(last_turn)
+
+
+#: Line prefixes that start a comment in Python, TypeScript or JSX.
+COMMENT_STARTS = ("//", "/*", "*", "*/", "{/*", "#")
+
+
+def code_lines(src: str) -> list[str]:
+    """Source with comment lines removed.
+
+    Every guard in this suite that scans a file for a forbidden string needs
+    this, and it lives here because it was about to be written a third time.
+
+    Five separate guards in this codebase have false-positived on the very
+    comment explaining the defect they catch: a database-isolation check
+    tripping on the string it documents, a "does this read as code" check
+    matching the word `reply` in a docstring, a focus-ring check matching
+    `:path}` in the note saying why there isn't one, a padding check matching
+    `pr-11` in the note about removing it, and a "never report an accuracy"
+    check matching the comment "No accuracy is reported".
+
+    A guard that fires on its own documentation teaches the next reader to
+    delete the explanation, which is the worst possible outcome for a rule
+    whose whole value is that someone understood it.
+    """
+    out: list[str] = []
+    for line in src.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(COMMENT_STARTS):
+            continue
+        out.append(line)
+    return out
+
+
+def code_text(src: str) -> str:
+    """`code_lines`, rejoined — for a plain substring check."""
+    return "\n".join(code_lines(src))
