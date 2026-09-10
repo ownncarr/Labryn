@@ -832,6 +832,40 @@ export interface ClarifyQuestion {
   allowsOther: boolean;
 }
 
+/** A table the HARNESS derived from measured output — never written by the
+ *  model. `engines/artifacts` reads the `<<<LABRYNN_RESULT>>>` blocks a sandbox
+ *  script printed, which is the channel the harness already re-derives from the
+ *  raw file independently, so a number here has been measured twice by
+ *  construction.
+ *
+ *  Drive the render entirely off `columns`. There are two varieties today — a
+ *  coefficient table and an association table — and they differ only in their
+ *  columns, so special-casing the title would make a third variety a code
+ *  change instead of a data change.
+ *
+ *  Any row value may be null. Null is "not measured" and renders as an em dash,
+ *  never as 0. */
+export interface ResultArtifact {
+  kind: 'table';
+  title: string;
+  /** True when a run produced these figures. On the artefact rather than
+   *  implied by its existence, because a projected figure is a real case and
+   *  the two are coloured differently. */
+  measured: boolean;
+  columns: {
+    key: string;
+    label: string;
+    align: 'left' | 'right';
+    kind: 'text' | 'number' | 'effect';
+  }[];
+  rows: Record<string, string | number | null>[];
+  /** What full bar width MEANS: the largest absolute value in this table.
+   *  Published rather than left to the renderer, because a bar scaled to
+   *  something the reader cannot see is a magnitude they cannot check. */
+  effectScale: number;
+  footer: { label: string; value: string }[];
+}
+
 export interface ChatResult {
   projectId: string;
   understanding: Understanding;
@@ -842,6 +876,10 @@ export interface ChatResult {
   reply: string | null;
   messages: ChatMessage[];
   shouldInvestigate: boolean;
+  /** Tables this project's MEASURED output supports. Empty on most turns and
+   *  empty is the common case — 2 of 182 live projects support one — so
+   *  rendering nothing must be the natural path rather than an edge case. */
+  artifacts?: ResultArtifact[];
   /** Null on most turns, and null means NOTHING BLOCKED the turn -- not "no
    *  question". The prose form is already inside `reply`, so a client that
    *  ignores this loses the buttons and not the question. */
@@ -996,11 +1034,33 @@ export interface SavedModel {
   estimatedTimeSec?: number;
   projectId: string;
   projectName: string | null;
-  // NOT SENT, so no longer declared: `scoreable`, `targetColumn`, `seed`,
-  // `splitter`, `sklearnVersion`. Diffed against a live `GET /api/models` (50
-  // rows): the keys are exactly the fifteen above. A declared field the server
-  // never sends is a blank render waiting to be written — the reproducibility
-  // facts read as obtainable when they are not.
+  // THE FIVE REPRODUCIBILITY FACTS. The comment here previously said they were
+  // "NOT SENT, so no longer declared … the keys are exactly the fifteen above",
+  // citing a diff against a live response. That was wrong, and being wrong in a
+  // comment that cites its own measurement is the worst version of it: the next
+  // reader has no reason to re-check.
+  //
+  // Measured against a live `GET /api/models` (50 rows): all five are present
+  // on 30 of them — `seed: 42`, `splitter: "StratifiedKFold"`,
+  // `sklearnVersion: "1.9.0"`, `targetColumn` ("churned"/"churn"/"returned"),
+  // `scoreable` (bool). `cleanDeep` passes them through; only this interface
+  // dropped them, so five facts the server was sending were unreachable by
+  // every component.
+  //
+  // Optional because 30 of 50, not 50 of 50 — the older rows predate them.
+  // Absent means "this run did not record it", which is a different fact from
+  // "the harness does not know it", and the models page renders the two
+  // differently.
+  /** The RNG seed the fit used. Absent on runs that did not record one. */
+  seed?: number | null;
+  /** The cross-validation splitter by name, e.g. "StratifiedKFold". */
+  splitter?: string | null;
+  /** The scikit-learn version that produced the score. */
+  sklearnVersion?: string | null;
+  /** The column that was predicted. Names the column only, not its balance. */
+  targetColumn?: string | null;
+  /** Whether the persisted artefact can score new data. */
+  scoreable?: boolean | null;
   //
   // DELIBERATELY NOT DECLARED, though `GET /api/models` has been seen sending
   // them: `code`, `trainingScript`, `note`, `trace`, `artifactPath`. They are

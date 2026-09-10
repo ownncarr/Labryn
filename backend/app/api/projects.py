@@ -1598,6 +1598,21 @@ def _render_candidates(candidates: list[Any]) -> str:
     return "\n".join(lines)
 
 
+def _artifacts_for(project_id: str) -> list[dict]:
+    """Tables this project's measured output genuinely supports.
+
+    Never raises into a turn: a reply is worth more than its illustrations, so
+    a derivation failure costs the table and not the answer.
+    """
+    from app.engines import artifacts
+
+    try:
+        return artifacts.from_steps(store.project_steps(project_id))
+    except Exception:
+        logger.warning("could not derive artifacts for %s", project_id, exc_info=True)
+        return []
+
+
 @router.post("/{project_id}/chat")
 async def chat(project_id: str, req: ChatDto):
     """Route one user turn through understanding, then answer all of it.
@@ -2149,6 +2164,18 @@ async def chat(project_id: str, req: ChatDto):
         #: blocked the turn. The prose form is already inside `reply`, so a
         #: client that ignores this field loses the buttons and not the
         #: question.
+        #: Renderable tables derived from MEASURED step output — never written
+        #: by the model. `engines/artifacts` reads the
+        #: `<<<LABRYNN_RESULT>>>` blocks a sandbox script printed, which is the
+        #: channel `agent_loop._ground_sandbox_result` already re-derives from
+        #: the raw file independently, so a number reaching a table here has
+        #: been measured twice by construction.
+        #:
+        #: [] when the run measured nothing, and that is the common case. The
+        #: client must render nothing rather than an empty table: a research
+        #: tool that shows a table shape whenever asked has taught its reader
+        #: that the shape means nothing.
+        "artifacts": _artifacts_for(project_id),
         "clarify": u.clarify_question if not small_talk else None,
         #: Set when the model offered a choice and it was REFUSED — a column
         #: that does not exist, no stated blocker, an "Other" it wrote itself.

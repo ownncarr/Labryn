@@ -16,7 +16,26 @@ import {
 
 /** No 'code' member. Generated code is never shown, so there is no tab for
  *  it — a dead one in the type is how it comes back. */
-export type CanvasTab = 'data' | 'evidence' | 'models' | 'hypotheses' | 'brief';
+/** Which pane the right-hand canvas is showing.
+ *
+ *  The reference design's canvas is three tabs — Activity, Brief, Code — and
+ *  `'activity'` and `'code'` are added here for it. The older four
+ *  (`'data' | 'evidence' | 'models' | 'hypotheses'`) are kept rather than
+ *  replaced: `'data'` is the store's initial value and its reset target, and
+ *  narrowing the union would have broken those two call sites for a tidier
+ *  type. They are legacy and nothing renders them today.
+ *
+ *  This union is the reason `/analysis` could not compile against the new
+ *  layout: a tab the type does not admit is a tab the page cannot switch to,
+ *  and the error surfaced two files away from the cause. */
+export type CanvasTab =
+  | 'activity'
+  | 'brief'
+  | 'code'
+  | 'data'
+  | 'evidence'
+  | 'models'
+  | 'hypotheses';
 
 /** What the live stream is doing. `reconnecting` and `lost` exist because a
  *  spinner cannot say either of them, and the user acts on both. */
