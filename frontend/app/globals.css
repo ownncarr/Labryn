@@ -1,6 +1,55 @@
 @import "tailwindcss";
 
 /* ==========================================================================
+   THE ONE TUNABLE
+
+   `html { font-size }` is the whole design's scale factor. Every type step and
+   every spacing step below is expressed in rem, and Tailwind's numeric spacing
+   unit is re-based onto the same rem below, so this single declaration governs
+   how big the product APPEARS. Change 13.5px and everything moves together;
+   there is no second place to keep in sync.
+
+   Why fluid rather than fixed: the old system was px throughout, so a 1365px
+   laptop and a 2560px monitor got identical pixel sizes — which means the
+   product was laid out for one screen and merely tolerated on the others. On
+   the 1365px laptop it read as oversized, and the only correction available to
+   the user was browser zoom, which is the user compensating for the design.
+
+     width   root      display   body (t-md)  smallest  one spacing unit
+     375px   13.50px   25.11px   12.29px      9.99px    4.00px
+     1280px  13.50px   25.11px   12.29px      9.99px    4.00px
+     1365px  13.60px   25.30px   12.38px      10.06px   4.03px
+     1440px  13.79px   25.65px   12.55px      10.20px   4.09px
+     1920px  15.00px   27.90px   13.65px      11.10px   4.44px
+     2560px  15.40px   28.64px   14.01px      11.40px   4.56px
+
+   The coefficient is deliberately gentle: 0.252vw means doubling the viewport
+   width buys about 14% more size, not 100% more. The proportions between every
+   pair of values are IDENTICAL at every width — they are all multiples of one
+   number — so density and rhythm hold at 1280 and at 2560, and nothing is
+   correct at exactly one width and wrong either side of it.
+
+   Both ends are guarded, and the FLOOR is the reference: 13.5px is where the
+   scale was designed, so no screen ever renders smaller than the values in the
+   table's first row. That is what keeps the smallest label at 10px and body
+   text near 12.3px on a small laptop or a phone instead of scaling into
+   illegibility, and it is why no token needs a min() of its own. The 15.4px
+   ceiling engages at 2079px and stops a 4K monitor inflating the app into a
+   poster; past that point a wider screen should show MORE, not BIGGER.
+   ========================================================================== */
+html {
+  font-size: clamp(13.5px, 10.16px + 0.252vw, 15.4px);
+}
+
+/* Tailwind's spacing unit defaults to 0.25rem, which is 4px only when the root
+   is exactly 16px. Re-based so one unit is 4px at the reference root: `p-3`,
+   `gap-3` and `var(--space-3)` are all the same 12px and ride the same curve,
+   and `h-4`/`w-4` icons stay the 16px they have always been. */
+@theme {
+  --spacing: 0.2963rem;
+}
+
+/* ==========================================================================
    Labrynn design system
 
    Four rules carry the whole thing:
@@ -88,16 +137,84 @@
      tracking goes POSITIVE at caption sizes (letters read too tight when
      small) and NEGATIVE at display sizes (they read too loose when large).
      A single global letter-spacing is wrong at one end or the other.
+
+     THE RATIO. Adjacent steps grow by 1.055–1.081 through the dense UI band
+     (10.0 → 10.8 → 11.5 → 12.3 → 13.0px at the reference root) and by
+     1.125–1.167 at the headline band (13.0 → 14.6 → 17.0). Display closes the
+     scale at 1.48. Geometric mean across the eight steps: 1.14.
+
+     It is NOT the golden ratio, and that is deliberate — φ = 1.618 is a
+     poster/layout proportion, not a text ratio. Applied here it would give
+     10 → 16 → 26 → 42 → 68px: five steps to cross a range this UI crosses in
+     eight, with nothing usable between "caption" and "heading". Apple's own
+     type specs step by roughly 1.06–1.25 for the same reason. Ratios above
+     ~1.35 read as two unrelated typefaces rather than one scale.
+
+     WHY THE WHOLE SCALE CAME DOWN, AND UNEVENLY. The old scale was
+     10/11/12/13/14/17/21 plus a 40px display, in fixed px. Two screens were
+     judged at 1365px: the workspace wanted about 10% less, the welcome screen
+     about 25% less. That difference is the diagnosis — the workspace has no
+     display step, so almost the entire gap between the two numbers was the one
+     token. The reductions here are therefore graded: 0.98–0.95 across the
+     dense band (where the 10px floor is, and where there was nothing to give),
+     0.86 and 0.81 at the headline steps, and 0.63 on display. A single
+     multiplier across all eight would have had to be one or the other, and
+     would have made the workspace unreadable to fix the welcome screen.
+
+     EVERY STEP IS IN rem. Nothing here is px: a px token cannot follow the
+     root, so a screen change would move the type and leave the spacing behind
+     — which is exactly the density mismatch being fixed.
      ====================================================================== */
-  --text-2xs: 10px;    --lh-2xs: 1.4;      --tr-2xs: 0.022em;
-  --text-xs: 11px;     --lh-xs: 1.45;      --tr-xs: 0.014em;
-  --text-sm: 12px;     --lh-sm: 1.5;       --tr-sm: 0.005em;
-  --text-md: 13px;     --lh-md: 1.55;      --tr-md: -0.003em;
-  --text-base: 14px;   --lh-base: 1.55;    --tr-base: -0.008em;
-  --text-lg: 17px;     --lh-lg: 1.38;      --tr-lg: -0.015em;
-  --text-xl: 21px;     --lh-xl: 1.24;      --tr-xl: -0.021em;
-  --text-display: clamp(29px, 4.4vw, 40px);
-  --lh-display: 1.05;  --tr-display: -0.03em;
+  --text-2xs: 0.74rem;    --lh-2xs: 1.4;      --tr-2xs: 0.022em;   /* 10.0px */
+  --text-xs: 0.8rem;      --lh-xs: 1.45;      --tr-xs: 0.014em;    /* 10.8px */
+  --text-sm: 0.85rem;     --lh-sm: 1.5;       --tr-sm: 0.005em;    /* 11.5px */
+  --text-md: 0.91rem;     --lh-md: 1.55;      --tr-md: -0.003em;   /* 12.3px */
+  --text-base: 0.96rem;   --lh-base: 1.55;    --tr-base: -0.008em; /* 13.0px */
+  --text-lg: 1.08rem;     --lh-lg: 1.38;      --tr-lg: -0.015em;   /* 14.6px */
+  --text-xl: 1.26rem;     --lh-xl: 1.24;      --tr-xl: -0.021em;   /* 17.0px */
+  /* Display was clamp(29px, 4.4vw, 40px). 4.4vw resolves to 60px on a 1365px
+     window, so the clamp sat pinned at its 40px CEILING on every normal laptop
+     — the vw term never did anything except on a phone. 40px against a 21px h1
+     is a 1.90 jump: the screen had one object nearly twice the size of anything
+     else on it, which is what "I have to zoom out" means.
+
+     25px at the reference root, and NO vw term of its own — the root clamp is
+     already the vw term, and a second one would make the hero grow on a
+     different curve from everything under it. 25 against 17 is 1.48: still the
+     largest step in the scale, because a hero should be the biggest thing on
+     the screen, but no longer a different order of size. It is also the single
+     token carrying most of the welcome screen's 25% reduction, which is why it
+     falls further than any other step: 0.63. */
+  --text-display: 1.86rem;                                         /* 25.1px */
+  --lh-display: 1.1;   --tr-display: -0.028em;
+
+  /* ======================================================================
+     SPACING — a 4px base, an 8px rhythm, in rem so it rides the root.
+
+     Every padding, gap and margin in the product is a multiple of 4 at the
+     reference root, and the common ones are multiples of 8. Tailwind's own
+     numeric utilities are re-based onto exactly this unit in the @theme block
+     below (`--spacing`), so `p-3` and `var(--space-3)` are the same 12px and
+     the two systems cannot drift.
+
+     The HALF steps are what broke uniformity: p-1.5 / px-2.5 / px-3.5 / mt-0.5
+     resolve to 6 / 10 / 14 / 2px — off the grid, invisible one at a time, and
+     collectively the reason no two panes had the same inset. Nothing in this
+     codebase uses them any more.
+
+     Chosen ratio: ×2 per named rung (4, 8, 16, 32) with the odd multiples of 4
+     available between them. Not a typographic ratio — spacing is additive, it
+     accumulates down a column, so it wants a grid you can count in rather than
+     a geometric series you cannot land on twice.
+     ====================================================================== */
+  --space-1: 0.2963rem;   /*  4px */
+  --space-2: 0.5926rem;   /*  8px */
+  --space-3: 0.8889rem;   /* 12px */
+  --space-4: 1.1852rem;   /* 16px */
+  --space-5: 1.4815rem;   /* 20px */
+  --space-6: 1.7778rem;   /* 24px */
+  --space-8: 2.3704rem;   /* 32px */
+  --space-12: 3.5556rem;  /* 48px */
 
   /* ======================================================================
      MOTION
@@ -256,6 +373,37 @@ summary {
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+}
+
+/* --------------------------------------------------------------------------
+   PAGE SHELL
+
+   One geometry for every top-level route. /models and /pipelines had already
+   converged on `mx-auto w-full max-w-[100rem] px-6 py-5`; /settings was
+   centring a max-w-3xl column inside p-6, and /projects was max-w-5xl px-6
+   py-12 — so the page edges, and therefore the left edge of every heading in
+   the product, landed in three different places depending on where you had
+   navigated. That is what "the pages aren't uniform" looks like from the
+   outside.
+
+   In rem, so the cap and the gutters ride the root with everything else. 118rem
+   is the SAME 1593px cap /models and /pipelines already had — the rem figure
+   differs from their `max-w-[100rem]` only because the root moved from 16px to
+   13.5px, and the point of that fix (a wide table should not leave 340px of
+   dead ground beside it) is preserved exactly. On a 1920px screen the cap
+   becomes 1770px with 27px gutters: the same proportion, not a fixed frame a
+   bigger monitor grows away from.
+
+   Routes still choose their own INNER measure: a wide data table wants the
+   full cap, a settings form does not want a 1500px-wide text field. What they
+   are not allowed to choose any more is where the page itself begins.
+   -------------------------------------------------------------------------- */
+.page-shell {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 118rem;
+  padding-inline: var(--space-6);
+  padding-block: var(--space-5);
 }
 
 /* --------------------------------------------------------------------------
@@ -818,6 +966,20 @@ input,
   background: linear-gradient(180deg, var(--surface-2) 0%, rgba(255, 255, 255, 0.022) 100%);
   border-bottom: 1px solid var(--line-faint);
   box-shadow: inset 0 1px 0 var(--edge);
+  /* Geometry, not just the surface. Nine headers used five different insets
+     between them (h-11 px-4, h-11 px-2, px-4 py-3, px-3.5 py-2.5, p-4), so the
+     eyebrow label sat at a different height and a different distance from the
+     edge on every pane — the single most visible way the pages disagreed,
+     because two panes with different headers are usually side by side.
+
+     8px block / 12px inline, and a 40px MIN-HEIGHT that is the actual fix: the
+     label inside a header is a t-eyebrow on one pane, a t-sm on the next and a
+     t-md on the third, so padding alone produced three different strip heights
+     for what is meant to be one object. The min-height makes every header 40px
+     until its content genuinely needs more, which is 0.91 of the 44px the
+     workspace panes used and lifts the 34px shelf headers to match them. */
+  padding: var(--space-2) var(--space-3);
+  min-height: 2.963rem; /* 40px */
 }
 
 /* Where scrolling content meets fixed chrome, fade it out rather than ruling
@@ -933,6 +1095,18 @@ input,
 /* A quiet row: recents, file lists. Reads as a list, not a grid of cards, so
    it does not compete with the primary surface above it. */
 .row-quiet {
+  /* The inset lives HERE, not on each instance. Twelve call sites carried their
+     own padding across four different combinations (px-2.5 py-2, px-3 py-2,
+     px-3.5 py-2.5, px-2.5 py-1.5), so the same row shape was a different height
+     on every panel that used it — and the row is the most repeated object in the
+     product, which makes it the loudest place for the rhythm to disagree.
+
+     4px block / 8px inline puts a single-line row on a 31px pitch (4 + 4 + a
+     19px line box + the 4px gap between rows), against 40px before — the row
+     density of the 75%-zoom view. And because the row's text then lands 12px
+     from the pane edge, it lines up with the pane-header label and with the
+     prose panes, which all inset to the same 12px. */
+  padding: var(--space-1) var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius);
   transition:
@@ -1030,17 +1204,26 @@ input,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-2);
+  /* Fills its pane so a lone sentence is centred rather than stuck to the top
+     edge — but `min-height: 100%` on a child of an `overflow-y-auto` region
+     produced a scrollbar for a pane with NOTHING to scroll to: the gesture
+     moved a sentence a few pixels and sprang back. Where a caller centres the
+     notice itself, it opts out with `.empty-state--fit`. */
   min-height: 100%;
-  padding: 28px 24px;
+  padding: var(--space-6) var(--space-5);
   text-align: center;
+}
+/* Natural height: for a notice whose container already centres it. */
+.empty-state--fit {
+  min-height: 0;
 }
 .empty-state-glyph {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: var(--space-8);
+  height: var(--space-8);
   border-radius: var(--radius-lg);
   color: var(--text-muted);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.014) 100%);
@@ -1070,7 +1253,7 @@ input,
 .notice-warn {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   border-radius: var(--radius);
   border: 1px solid var(--caution-line);
   background: var(--caution-dim);

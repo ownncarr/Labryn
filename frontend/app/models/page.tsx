@@ -58,10 +58,10 @@ export default function ModelsPage() {
           ground beside them was empty. The table now scrolls under a STICKY
           header inside the page height, rather than the whole page scrolling
           and taking the column labels with it. */}
-      <div className="mx-auto flex w-full max-w-[100rem] flex-col px-6 py-5 lg:min-h-0 lg:flex-1">
-        <header className="mb-4 shrink-0">
+      <div className="page-shell flex flex-col lg:min-h-0 lg:flex-1">
+        <header className="mb-3 shrink-0">
           <h1 className="t-xl text-[var(--text-primary)]">Model experiments</h1>
-          <p className="t-sm mt-1.5 max-w-[68ch] leading-relaxed text-[var(--text-secondary)]">
+          <p className="t-sm mt-1 max-w-[68ch] text-[var(--text-secondary)]">
             Every candidate Labrynn has cross-validated, across all workspaces. RAM and
             runtime are readings from the machine that ran them, never estimates — but
             the harness does not always take one, and a run with no reading shows a
@@ -74,7 +74,7 @@ export default function ModelsPage() {
               point -- but a table where one column is entirely absent readings
               should say so in words. */}
           {rows.length > 0 && rows.every((m) => !m.actualRamMb) && (
-            <p className="t-sm mt-1.5 text-[var(--caution)]">
+            <p className="t-sm mt-1 text-[var(--caution)]">
               No RAM reading was recorded for any of these runs, so that column is empty
               throughout. It is not a measurement of zero.
             </p>
@@ -120,7 +120,7 @@ export default function ModelsPage() {
                       (h, i) => (
                         <th
                           key={h}
-                          className={`t-2xs whitespace-nowrap px-3 py-2 font-semibold uppercase tracking-[0.07em] text-[var(--text-muted)] ${
+                          className={`t-eyebrow whitespace-nowrap px-2 py-2 font-semibold uppercase text-[var(--text-muted)] ${
                             i >= 2 && i <= 5 ? 'text-right' : ''
                           }`}
                         >
@@ -148,17 +148,17 @@ export default function ModelsPage() {
                           which the name already tells you. The distinguishing
                           text now gets the room and wraps; the class is
                           narrowed and de-emphasised. */}
-                      <td className="t-xs px-3 py-2 leading-snug text-[var(--text-primary)]">
+                      <td className="t-xs px-2 py-2 text-[var(--text-primary)]">
                         {m.name}
                       </td>
-                      <td className="t-mono max-w-[16ch] truncate px-3 py-2 text-[var(--text-faint)]"
+                      <td className="t-mono max-w-[16ch] truncate px-2 py-2 text-[var(--text-faint)]"
                           title={m.algorithm}>
                         {m.algorithm}
                       </td>
-                      <td className="t-mono w-[7rem] px-3 py-2 text-right text-[var(--text-secondary)]">
+                      <td className="t-mono w-[7rem] px-2 py-2 text-right text-[var(--text-secondary)]">
                         {fmtScore(m)}
                       </td>
-                      <td className="t-mono w-[6rem] px-3 py-2 text-right text-[var(--text-muted)]">
+                      <td className="t-mono w-[6rem] px-2 py-2 text-right text-[var(--text-muted)]">
                         {m.featuresUsed ?? '—'}
                       </td>
                       {/* 0 MB is the harness's NOT-MEASURED sentinel, not a
@@ -171,15 +171,15 @@ export default function ModelsPage() {
                           alone: 0s there is a real sub-second run (every
                           DummyClassifier baseline scores and reports 0s). */}
                       <td
-                        className="t-mono px-3 py-2 text-right text-[var(--text-muted)]"
+                        className="t-mono px-2 py-2 text-right text-[var(--text-muted)]"
                         title={m.actualRamMb === 0 ? 'no RAM reading was recorded for this run' : undefined}
                       >
                         {m.actualRamMb ? `${m.actualRamMb} MB` : '—'}
                       </td>
-                      <td className="t-mono px-3 py-2 text-right text-[var(--text-muted)]">
+                      <td className="t-mono px-2 py-2 text-right text-[var(--text-muted)]">
                         {typeof m.actualTimeSec === 'number' ? `${m.actualTimeSec}s` : '—'}
                       </td>
-                      <td className="t-xs whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">
+                      <td className="t-xs whitespace-nowrap px-2 py-2 text-[var(--text-muted)]">
                         {m.projectName || m.projectId}
                       </td>
                     </tr>
@@ -191,7 +191,7 @@ export default function ModelsPage() {
         </section>
 
         {rows.some((m) => m.rejectionReason) && (
-          <div className="mt-3 space-y-1">
+          <div className="mt-2 space-y-1">
             <div className="t-eyebrow px-1">Rejected before training</div>
             {rows
               .filter((m) => m.rejectionReason)

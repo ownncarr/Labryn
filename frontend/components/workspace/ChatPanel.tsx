@@ -158,10 +158,10 @@ export const ChatPanel: React.FC = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="pane-header flex h-11 shrink-0 items-center gap-2 px-4">
-        <span className="text-[12px] font-medium text-[var(--text-secondary)]">Conversation</span>
+      <div className="pane-header flex shrink-0 items-center gap-2">
+        <span className="t-sm font-medium text-[var(--text-secondary)]">Conversation</span>
         {locked && streamStatus.state !== 'reconnecting' && (
-          <span className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+          <span className="flex items-center gap-1 t-xs text-[var(--text-muted)]">
             <Loader2 className="h-3 w-3 animate-spin" />
             working
           </span>
@@ -170,7 +170,7 @@ export const ChatPanel: React.FC = () => {
             show the same breathing dot as a healthy run, forever. */}
         {streamStatus.state === 'reconnecting' && (
           <span
-            className="flex items-center gap-1.5 text-[11px]"
+            className="flex items-center gap-1 t-xs"
             style={{ color: 'var(--caution)' }}
           >
             <PlugZap className="h-3 w-3" />
@@ -179,7 +179,7 @@ export const ChatPanel: React.FC = () => {
         )}
         {streamLost && (
           <span
-            className="flex items-center gap-1.5 text-[11px]"
+            className="flex items-center gap-1 t-xs"
             style={{ color: 'var(--caution)' }}
           >
             <PlugZap className="h-3 w-3" />
@@ -188,7 +188,7 @@ export const ChatPanel: React.FC = () => {
         )}
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
+      <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
         {/* An empty transcript was one centred sentence over ~750px of unpainted
             ground. The space is used to say what actually happens next and to
             offer three openers that fill the composer — and it is mutually
@@ -196,14 +196,14 @@ export const ChatPanel: React.FC = () => {
             spinning "Thinking" agent beside "Ask a question to begin", implying
             the agent was working on nothing. */}
         {transcript.length === 0 && !messagesLoading && (
-          <div className="flex h-full flex-col justify-center gap-4 px-1 py-6">
+          <div className="flex h-full flex-col justify-center gap-3 px-1 py-5">
             <div>
-              <p className="text-[15px] font-medium text-[var(--text-primary)]">
+              <p className="t-base font-medium text-[var(--text-primary)]">
                 {activeProject?.objective
                   ? 'Pick this up where it left off.'
                   : 'Ask the first question.'}
               </p>
-              <p className="mt-1.5 max-w-[46ch] text-[13px] leading-relaxed text-[var(--text-muted)]">
+              <p className="mt-1 max-w-[46ch] t-md text-[var(--text-muted)]">
                 {hasDataset
                   ? `${datasetName} is profiled and its columns are listed under Source. ` +
                     'Labrynn proposes a plan first — nothing runs in the sandbox until you press Run.'
@@ -220,7 +220,7 @@ export const ChatPanel: React.FC = () => {
                     setInput(o);
                     requestAnimationFrame(() => textareaRef.current?.focus());
                   }}
-                  className="row-quiet block w-full px-3 py-2 text-left text-[12.5px] text-[var(--text-muted)]"
+                  className="row-quiet block w-full text-left t-sm text-[var(--text-muted)]"
                 >
                   {o}
                 </button>
@@ -231,20 +231,20 @@ export const ChatPanel: React.FC = () => {
                 blank — and the answer to "will this start spending compute
                 without asking me", which is the first thing anyone wants to
                 know about an agent. */}
-            <ol className="mt-auto space-y-2 border-t border-[var(--line-faint)] pt-3.5">
+            <ol className="mt-auto space-y-2 border-t border-[var(--line-faint)] pt-3">
               {[
                 'Labrynn reads the question and proposes a plan.',
                 'Nothing runs until you press Run on that plan.',
                 'Each hypothesis is tested in the sandbox, and what survives is written into the Brief.',
               ].map((line, i) => (
-                <li key={i} className="flex gap-2.5">
-                  <span className="t-2xs mt-0.5 shrink-0 font-mono text-[var(--text-faint)]">
+                <li key={i} className="flex gap-2">
+                  <span className="t-2xs mt-1 shrink-0 font-mono text-[var(--text-faint)]">
                     {i + 1}
                   </span>
-                  <span className="text-[12px] leading-relaxed text-[var(--text-muted)]">{line}</span>
+                  <span className="t-sm text-[var(--text-muted)]">{line}</span>
                 </li>
               ))}
-              <li className="pt-1 text-[11.5px] leading-relaxed text-[var(--text-faint)]">
+              <li className="pt-1 t-xs text-[var(--text-faint)]">
                 Every figure it writes is checked against the run that produced it. What it cannot
                 support, it withholds and says so.
               </li>
@@ -255,7 +255,7 @@ export const ChatPanel: React.FC = () => {
         {transcript.map((entry) =>
           entry.kind === 'user' ? (
             <div key={entry.id} className="flex justify-end">
-              <div className="bubble-user max-w-[85%] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[var(--text-primary)]">
+              <div className="bubble-user max-w-[85%] px-3 py-2 t-md text-[var(--text-primary)]">
                 {entry.text}
               </div>
             </div>
@@ -284,15 +284,15 @@ export const ChatPanel: React.FC = () => {
             steps before you had said what you wanted to know. It proposes; you
             decide. */}
         {activePlan && !running && (
-          <div className="pane p-3.5">
-            <div className="t-eyebrow mb-1.5">Proposed plan</div>
+          <div className="pane p-3">
+            <div className="t-eyebrow mb-1">Proposed plan</div>
             <p className="t-md text-[var(--text-primary)]">{activePlan.objective}</p>
             {activePlan.approach && (
-              <p className="t-sm mt-1 leading-relaxed text-[var(--text-muted)]">
+              <p className="t-sm mt-1 text-[var(--text-muted)]">
                 {activePlan.approach}
               </p>
             )}
-            <ol className="mt-2.5 space-y-1">
+            <ol className="mt-2 space-y-1">
               {activePlan.steps.map((st, i) => (
                 <li key={i} className="t-sm flex gap-2 text-[var(--text-secondary)]">
                   <span className="text-[var(--text-faint)]">{i + 1}.</span>
@@ -303,13 +303,13 @@ export const ChatPanel: React.FC = () => {
                 </li>
               ))}
             </ol>
-            <div className="mt-3 flex items-center gap-2">
-              <button onClick={() => runPlan?.()} className="btn-primary t-sm rounded-lg px-3 py-1.5">
+            <div className="mt-2 flex items-center gap-2">
+              <button onClick={() => runPlan?.()} className="btn-primary t-sm rounded-[var(--radius)] px-2 py-1">
                 Run this
               </button>
               <button
                 onClick={() => dismissPlan?.()}
-                className="btn-ghost t-sm rounded-lg px-3 py-1.5 text-[var(--text-muted)]"
+                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1 text-[var(--text-muted)]"
               >
                 Not this — let me rephrase
               </button>
@@ -319,8 +319,8 @@ export const ChatPanel: React.FC = () => {
 
         {/* Next directions the agent derived from the evidence. */}
         {(activeProject?.nextActionOptions?.length ?? 0) > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <div className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+          <div className="space-y-1 pt-1">
+            <div className="t-eyebrow font-medium uppercase text-[var(--text-muted)]">
               Suggested next
             </div>
             {activeProject!.nextActionOptions.map((a) => (
@@ -328,10 +328,10 @@ export const ChatPanel: React.FC = () => {
                 key={a.id}
                 onClick={() => executeNextAction(a.id)}
                 disabled={locked}
-                className="raised w-full rounded-xl px-3.5 py-2.5 text-left disabled:opacity-40"
+                className="raised w-full rounded-[var(--radius-lg)] px-3 py-2 text-left disabled:opacity-40"
               >
-                <div className="text-[13px] text-[var(--text-primary)]">{a.title}</div>
-                <div className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-[var(--text-muted)]">
+                <div className="t-md text-[var(--text-primary)]">{a.title}</div>
+                <div className="mt-1 line-clamp-2 t-sm text-[var(--text-muted)]">
                   {a.rationale}
                 </div>
               </button>
@@ -340,15 +340,15 @@ export const ChatPanel: React.FC = () => {
         )}
       </div>
 
-      <div className="shrink-0 border-t border-[var(--line-faint)] p-3">
+      <div className="shrink-0 border-t border-[var(--line-faint)] p-2">
         {/* The harness saying, in its own words, that it answered this turn
             WITHOUT its language model. The backend has published `degradedNote`
             on every turn all along and no surface in the product read it, so a
             degraded answer was pixel-identical to a real one. That is the one
             failure this product cannot afford to hide. */}
         {(thinking?.degradedNote || thinking?.method === 'unavailable') && (
-          <div className="notice-warn t-sm mb-2.5 px-3 py-2">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-80" />
+          <div className="notice-warn t-sm mb-2 px-2 py-2">
+            <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
             <span>
               {thinking?.degradedNote ||
                 'My language model was unreachable for that turn, so I could not read it properly.'}{' '}
@@ -384,7 +384,7 @@ export const ChatPanel: React.FC = () => {
                   ? 'Investigation running…'
                   : 'Ask a follow-up…'
             }
-            className="block max-h-40 w-full resize-none bg-transparent py-2.5 pl-3.5 pr-12 text-[13.5px] leading-relaxed text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            className="block max-h-40 w-full resize-none bg-transparent py-2 pl-3 pr-10 t-md text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
           <button
             onClick={send}
@@ -412,16 +412,16 @@ export const ChatPanel: React.FC = () => {
  * misread is visible immediately rather than after a wrong answer arrives.
  */
 const ThinkingRow: React.FC<{ understanding: Understanding | null }> = ({ understanding }) => (
-  <div className="flex gap-2.5">
+  <div className="flex gap-2">
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src="/logo.png" alt="" className="mt-0.5 h-5 w-5 shrink-0 opacity-40" />
-    <div className="min-w-0 flex-1 pt-0.5">
-      <div className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
+    <img src="/logo.png" alt="" className="mt-1 h-5 w-5 shrink-0 opacity-40" />
+    <div className="min-w-0 flex-1 pt-1">
+      <div className="flex items-center gap-1 t-sm text-[var(--text-muted)]">
         <Loader2 className="h-3 w-3 animate-spin" />
         <span>{understanding ? 'Reading that as' : 'Thinking'}</span>
       </div>
       {understanding && (
-        <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+        <p className="mt-1 t-sm text-[var(--text-secondary)]">
           {understanding.restatement}
         </p>
       )}
@@ -448,13 +448,13 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
   const firstBlocking = gate?.verdicts?.find((v) => v.blocks);
 
   return (
-    <div className="flex gap-2.5">
+    <div className="flex gap-2">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo.png" alt="" className="mt-0.5 h-5 w-5 shrink-0 opacity-80" />
+      <img src="/logo.png" alt="" className="mt-1 h-5 w-5 shrink-0 opacity-80" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           {titled && (
-            <span className="text-[13px] font-medium text-[var(--text-primary)]">{step.title}</span>
+            <span className="t-md font-medium text-[var(--text-primary)]">{step.title}</span>
           )}
           {isFinding && !withheld && (
             <span
@@ -468,7 +468,7 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
               // steps `GET /api/projects` returns today — and the else-branch
               // stamped every one of them "supported", a verdict the backend
               // never issued. Not-yet-judged now says so.
-              className={`flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] ${
+              className={`flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1 t-2xs ${
                 notSupported || !gate
                   ? 'bg-[var(--surface-2)] text-[var(--text-muted)]'
                   : 'bg-[rgba(255,255,255,0.11)] text-[var(--text-primary)]'
@@ -486,7 +486,7 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
           )}
           {withheld && (
             <span
-              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px]"
+              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1 t-2xs"
               style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
             >
               <ShieldAlert className="h-2.5 w-2.5" />
@@ -503,14 +503,14 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
               two states are now separate objects, and the confidence the gate
               measured is printed beside the count rather than implied. */}
           {!withheld && gate && gate.certifiable && (
-            <span className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+            <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
               <ShieldCheck className="h-2.5 w-2.5" />
               {gateWording(gate)}
             </span>
           )}
           {!withheld && gate && !gate.certifiable && gate.claims_checked > 0 && (
             <span
-              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px]"
+              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1 t-2xs"
               style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
               title={gate.summary}
             >
@@ -527,31 +527,31 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
 
         {withheld ? (
           <div
-            className="raised mt-1.5 rounded-xl px-3 py-2.5"
+            className="raised mt-1 rounded-[var(--radius-lg)] px-2 py-2"
             style={{ borderLeft: '2px solid var(--caution)' }}
           >
-            <div className="text-[12px] leading-snug" style={{ color: 'var(--caution)' }}>
+            <div className="t-sm" style={{ color: 'var(--caution)' }}>
               {gate!.blocking_count} unsupported claim{gate!.blocking_count === 1 ? '' : 's'} — answer withheld
             </div>
             {firstBlocking && (
-              <p className="mt-1 text-[12px] leading-relaxed text-[var(--text-muted)]">
+              <p className="mt-1 t-sm text-[var(--text-muted)]">
                 {firstBlocking.reason}
               </p>
             )}
-            <details className="mt-1.5">
-              <summary className="cursor-pointer list-none text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]">
+            <details className="mt-1">
+              <summary className="cursor-pointer list-none t-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]">
                 Show unverified text
               </summary>
               <Markdown
                 text={step.description}
-                className="mt-1 text-[12.5px] text-[var(--text-faint)]"
+                className="mt-1 t-sm text-[var(--text-faint)]"
               />
             </details>
           </div>
         ) : (
           <Markdown
             text={step.description}
-            className="mt-1 text-[13px] text-[var(--text-secondary)]"
+            className="mt-1 t-md text-[var(--text-secondary)]"
           />
         )}
       </div>
@@ -604,15 +604,15 @@ const SourceOffer: React.FC<{
   };
 
   return (
-    <div className="pane p-3.5">
-      <div className="t-eyebrow mb-1.5">Sources found — nothing downloaded yet</div>
-      <p className="t-sm leading-relaxed text-[var(--text-muted)]">
+    <div className="pane p-3">
+      <div className="t-eyebrow mb-1">Sources found — nothing downloaded yet</div>
+      <p className="t-sm text-[var(--text-muted)]">
         {reachable.length > 0
           ? `${reachable.length} of these answered a probe — nothing has been read from them yet. Pick the ones you want and Labrynn will fetch, parse and attach them.`
           : 'None of these answered. Paste a link you would rather it used.'}
       </p>
 
-      <div className="mt-2.5 space-y-0.5">
+      <div className="mt-2 space-y-1">
         {candidates.map((c) => {
           const on = picked.includes(c.url);
           const dead = !!c.error;
@@ -630,7 +630,7 @@ const SourceOffer: React.FC<{
           return (
             <label
               key={c.url}
-              className={`row-quiet flex cursor-pointer items-start gap-2.5 px-2.5 py-2 ${
+              className={`row-quiet flex cursor-pointer items-start gap-2 ${
                 dead ? 'cursor-default opacity-55' : ''
               }`}
             >
@@ -639,18 +639,18 @@ const SourceOffer: React.FC<{
                 checked={on}
                 disabled={dead || busy}
                 onChange={() => toggle(c.url)}
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--text-primary)]"
+                className="mt-1 h-3.5 w-3.5 shrink-0 accent-[var(--text-primary)]"
               />
               <span className="min-w-0 flex-1">
                 <span className="t-sm block truncate text-[var(--text-secondary)]">
                   {c.title || c.url}
                 </span>
-                <span className="t-2xs mt-0.5 block truncate font-mono text-[var(--text-faint)]">
+                <span className="t-2xs mt-1 block truncate font-mono text-[var(--text-faint)]">
                   {meta.join(' · ')}
                 </span>
                 {(c.why || c.error) && (
                   <span
-                    className="t-2xs mt-0.5 block leading-snug"
+                    className="t-2xs mt-1 block"
                     style={{ color: dead ? 'var(--caution)' : 'var(--text-muted)' }}
                   >
                     {c.error || c.why}
@@ -662,11 +662,11 @@ const SourceOffer: React.FC<{
         })}
       </div>
 
-      <div className="mt-3 flex items-center gap-2">
+      <div className="mt-2 flex items-center gap-2">
         <button
           onClick={() => onApprove(picked)}
           disabled={picked.length === 0 || busy}
-          className="btn-primary t-sm flex items-center gap-1.5 rounded-lg px-3 py-1.5 disabled:opacity-40"
+          className="btn-primary t-sm flex items-center gap-1 rounded-[var(--radius)] px-2 py-1 disabled:opacity-40"
         >
           {busy ? (
             <Loader2 className="h-3 w-3 animate-spin" />
@@ -680,7 +680,7 @@ const SourceOffer: React.FC<{
         <button
           onClick={onDismiss}
           disabled={busy}
-          className="btn-ghost t-sm rounded-lg px-3 py-1.5 text-[var(--text-muted)]"
+          className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1 text-[var(--text-muted)]"
         >
           None of these
         </button>
@@ -688,9 +688,9 @@ const SourceOffer: React.FC<{
 
       {/* Paste a specific link. Same endpoint, same verification — an approved
           link still has to parse into rows before it becomes a source. */}
-      <div className="mt-3 border-t border-[var(--line-faint)] pt-3">
+      <div className="mt-2 border-t border-[var(--line-faint)] pt-2">
         <div className="composer-raised relative flex items-center">
-          <Link2 className="ml-3 h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />
+          <Link2 className="ml-2 h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />
           <input
             value={pasted}
             onChange={(e) => setPasted(e.target.value)}
@@ -701,7 +701,7 @@ const SourceOffer: React.FC<{
               }
             }}
             placeholder="…or paste a link you want fetched"
-            className="t-sm w-full bg-transparent py-2 pl-2.5 pr-20 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            className="t-sm w-full bg-transparent py-2 pl-2 pr-16 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
           <button
             onClick={() => {
@@ -709,7 +709,7 @@ const SourceOffer: React.FC<{
               setPasted('');
             }}
             disabled={!pasted.trim() || busy}
-            className="btn-ghost t-sm absolute right-1.5 rounded-lg px-2.5 py-1 text-[var(--text-secondary)] disabled:opacity-40"
+            className="btn-ghost t-sm absolute right-1.5 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)] disabled:opacity-40"
           >
             Fetch
           </button>

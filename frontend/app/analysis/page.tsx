@@ -9,7 +9,6 @@ import { ChatPanel } from '@/components/workspace/ChatPanel';
 import { AgentActivity } from '@/components/workspace/AgentActivity';
 import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
-import { SocraticFramingModal } from '@/components/socratic/SocraticFramingModal';
 
 /**
  * The shared workspace.
@@ -47,9 +46,6 @@ const RIGHT_TABS = [
 export default function WorkspacePage() {
   const {
     activeProject,
-    setIsSocraticModalOpen,
-    socraticFraming,
-    runSocraticFraming,
     projects,
     projectsError,
     projectsLoading,
@@ -77,7 +73,7 @@ export default function WorkspacePage() {
           aria-selected={showBrief === (t.id === 'brief')}
           data-active={showBrief === (t.id === 'brief')}
           onClick={() => setActiveCanvasTab(t.id === 'brief' ? 'brief' : 'data')}
-          className="tab t-sm px-3 py-1"
+          className="tab t-sm px-2 py-1"
         >
           {t.label}
         </button>
@@ -93,7 +89,7 @@ export default function WorkspacePage() {
   // must always be able to tell which of the three they are looking at.
   if (!activeProject) {
     return (
-      <div className="app-ground flex h-full w-full items-center justify-center p-6">
+      <div className="app-ground flex h-full w-full items-center justify-center p-5">
         <div className="empty-state max-w-[46ch]">
           {projectsLoading ? (
             <>
@@ -121,7 +117,7 @@ export default function WorkspacePage() {
               <p className="empty-state-body">
                 Ask a question on the home screen and Labrynn creates one for you.
               </p>
-              <Link href="/" className="chip-quiet mt-3 inline-flex px-3.5 py-1.5">
+              <Link href="/" className="chip-quiet mt-2 inline-flex px-3 py-1">
                 <span className="t-sm">Start a question</span>
               </Link>
             </>
@@ -146,7 +142,7 @@ export default function WorkspacePage() {
     <div className="app-ground flex h-full w-full flex-col overflow-hidden">
       {/* Context strip. Answers "where am I" in one line and then gets out of
           the way — the workspace name is the only thing set at full contrast. */}
-      <div className="flex h-12 shrink-0 items-center gap-3 px-4">
+      <div className="flex h-10 shrink-0 items-center gap-2 px-3">
         <span className="t-md truncate font-medium text-[var(--text-primary)]">
           {activeProject?.name || 'Workspace'}
         </span>
@@ -159,26 +155,19 @@ export default function WorkspacePage() {
           </>
         )}
 
-        {/* The framing modal had no way to be opened — nothing in the app ever
-            set `isSocraticModalOpen`, so a whole feature was unreachable. */}
-        <button
-          onClick={() => {
-            setIsSocraticModalOpen(true);
-            if (!socraticFraming) void runSocraticFraming();
-          }}
-          className="btn-ghost t-xs ml-auto flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[var(--text-muted)]"
-        >
-          <Compass className="h-3 w-3" />
-          Frame the question
-        </button>
-
         {/* Status. Running is a lit, breathing dot on a raised chip; idle is a
             bare word at the lowest contrast on the screen. The difference in
             weight between the two states is the point. */}
         <span
-          className={`flex shrink-0 items-center gap-2 rounded-full ${
+          /* `ml-auto` moved here from the button that used to sit before it.
+             The objective's `flex-1` held the status against the right edge on
+             a wide window, but it is `md:block` — so below that breakpoint the
+             deletion left the status chip hugging the workspace name with the
+             rest of the strip empty. The right edge is where this belongs at
+             every width. */
+          className={`ml-auto flex shrink-0 items-center gap-2 rounded-full ${
             running
-              ? 'raised px-2.5 py-1 text-[var(--text-secondary)]'
+              ? 'raised px-2 py-1 text-[var(--text-secondary)]'
               : 'px-1 text-[var(--text-faint)]'
           } t-xs`}
         >
@@ -192,12 +181,12 @@ export default function WorkspacePage() {
       </div>
 
       {/* Floating panes */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3 lg:flex-row">
         <div className="pane min-h-0 flex-1 lg:w-1/2 lg:flex-none">
           <ChatPanel />
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 lg:w-1/2 lg:flex-none">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-1/2 lg:flex-none">
           {/* The Brief is the output surface, so when it is open it takes the
               larger share of the column; Sources keeps enough height to stay
               usable. Activity is a log and does not need the extra room. */}
@@ -212,7 +201,6 @@ export default function WorkspacePage() {
         </div>
       </div>
 
-      <SocraticFramingModal />
     </div>
   );
 }

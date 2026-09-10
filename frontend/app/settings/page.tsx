@@ -18,7 +18,7 @@ import type { SystemStatus } from '@/lib/api';
 
 function Row({ label, value, mono = true }: { label: string; value: React.ReactNode; mono?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-2 border-b border-[color:var(--line-faint)] last:border-0">
+    <div className="flex items-baseline justify-between gap-3 py-2 border-b border-[color:var(--line-faint)] last:border-0">
       <span className="t-xs shrink-0" style={{ color: 'var(--text-muted)' }}>
         {label}
       </span>
@@ -44,16 +44,16 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <section className="pane p-5">
-      <header className="flex items-start gap-2.5 pb-3">
-        <span className="mt-0.5" style={{ color: 'var(--text-muted)' }}>
+    <section className="pane p-4">
+      <header className="flex items-start gap-2 pb-2">
+        <span className="mt-1" style={{ color: 'var(--text-muted)' }}>
           {icon}
         </span>
         <div>
           <h2 className="t-md font-semibold" style={{ color: 'var(--text-primary)' }}>
             {title}
           </h2>
-          <p className="t-xs pt-0.5" style={{ color: 'var(--text-muted)' }}>
+          <p className="t-xs pt-1" style={{ color: 'var(--text-muted)' }}>
             {hint}
           </p>
         </div>
@@ -88,14 +88,15 @@ export default function SettingsPage() {
   const model = status?.model;
 
   return (
-    <div className="h-full w-full overflow-y-auto p-6 flex flex-col items-center select-text">
-      <div className="w-full max-w-3xl space-y-5">
+    <div className="app-ground h-full w-full overflow-y-auto select-text">
+      <div className="page-shell">
+      <div className="mx-auto w-full max-w-[64ch] space-y-4">
         <div className="flex items-center justify-between pb-1">
           <div>
             <h1 className="t-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
               System
             </h1>
-            <p className="t-xs pt-0.5" style={{ color: 'var(--text-muted)' }}>
+            <p className="t-xs pt-1" style={{ color: 'var(--text-muted)' }}>
               What this harness is actually running. Configured in{' '}
               <code className="font-mono">backend/.env</code>, not here.
             </p>
@@ -103,7 +104,7 @@ export default function SettingsPage() {
           <button
             onClick={() => void load()}
             disabled={loading}
-            className="raised px-3 py-1.5 rounded-lg t-xs flex items-center gap-1.5 disabled:opacity-50"
+            className="raised px-2 py-1 rounded-[var(--radius)] t-xs flex items-center gap-1 disabled:opacity-50"
             style={{ color: 'var(--text-secondary)' }}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -113,10 +114,10 @@ export default function SettingsPage() {
 
         {error && (
           <div
-            className="pane p-4 flex items-start gap-2.5"
+            className="pane p-3 flex items-start gap-2"
             style={{ borderColor: 'rgba(248,113,113,0.28)' }}
           >
-            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--danger)' }} />
+            <AlertCircle className="w-4 h-4 mt-1 shrink-0" style={{ color: 'var(--danger)' }} />
             <div>
               {/* NOT "Backend unreachable". This page asserted that while its
                   own top bar showed live RAM and CPU from the same endpoint —
@@ -125,7 +126,7 @@ export default function SettingsPage() {
               <p className="t-sm" style={{ color: 'var(--text-primary)' }}>
                 Could not read the system status
               </p>
-              <p className="t-xs pt-0.5" style={{ color: 'var(--text-muted)' }}>
+              <p className="t-xs pt-1" style={{ color: 'var(--text-muted)' }}>
                 {error} Nothing here is out of date — it is unread.
               </p>
             </div>
@@ -144,7 +145,7 @@ export default function SettingsPage() {
                 mono={false}
                 value={
                   model.configured ? (
-                    <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--ok)' }}>
+                    <span className="inline-flex items-center gap-1" style={{ color: 'var(--ok)' }}>
                       <span
                         className="w-1.5 h-1.5 rounded-full"
                         style={{ background: 'var(--ok)' }}
@@ -273,6 +274,7 @@ export default function SettingsPage() {
           />
           <Row label="Version" value={status?.version ?? '—'} />
         </Card>
+        </div>
       </div>
     </div>
   );

@@ -163,10 +163,20 @@ export const SourcesPanel: React.FC = () => {
 
   const enterClass = direction === 'right' ? 'animate-from-right' : 'animate-from-left';
 
+  /** Is this tab showing a NOTICE rather than content?
+   *
+   *  `.empty-state` is `min-height: 100%` plus padding and vertically centred,
+   *  so inside an `overflow-y-auto` region it produces a scrollbar for a pane
+   *  that has nothing to scroll to — a scroll gesture that moves a sentence a
+   *  few pixels and springs back. The scroll is right for a source LIST and
+   *  wrong for "no source attached", so it is switched rather than removed. */
+  const showingNotice =
+    tab === 'source' && ((!!listing?.error && !dataset) || (!dataset && sources.length === 0));
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Tabs */}
-      <div className="pane-header flex h-11 shrink-0 items-center px-2">
+      <div className="pane-header flex shrink-0 items-center">
         {/* w-fit + three 1fr tracks: every segment takes the width of the
             widest label, so the control has one repeating geometry and the
             pill's travel is index x 100%. */}
@@ -188,7 +198,7 @@ export const SourcesPanel: React.FC = () => {
               aria-selected={tab === id}
               onClick={() => goToTab(id)}
               data-active={tab === id}
-              className="tab t-sm flex items-center justify-center gap-1.5 px-2.5 py-1.5"
+              className="tab t-sm flex items-center justify-center gap-1 px-2 py-1"
             >
               <Icon className="h-3.5 w-3.5" />
               {label}
@@ -199,28 +209,38 @@ export const SourcesPanel: React.FC = () => {
           <button
             onClick={() => void loadTree()}
             title="Refresh"
-            className="btn-ghost animate-fade-in ml-auto p-1.5"
+            className="btn-ghost animate-fade-in ml-auto p-1"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingTree ? 'animate-spin' : ''}`} />
           </button>
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      {/* `overflow-y-auto` stays in BOTH cases: `overflow-hidden` would clip the
+          notice's own button in a short panel, which is worse than a scrollbar.
+          Instead the notice is centred by this container and released from
+          `.empty-state`'s `min-height: 100%`, so it takes its natural height
+          and there is nothing to scroll — the bar disappears because the
+          overflow is gone, not because scrolling was switched off. */}
+      <div
+        className={`min-h-0 flex-1 overflow-y-auto p-1 ${
+          showingNotice ? 'flex items-center justify-center' : ''
+        }`}
+      >
         {error && (
-          <div className="notice-warn animate-fade-in t-sm mb-3 px-3 py-2">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-80" />
+          <div className="notice-warn animate-fade-in t-sm mb-2 px-2 py-2">
+            <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
             <span>{error}</span>
           </div>
         )}
 
         {/* One keyed wrapper per tab: the panel enters from the side its tab
             sits on, so switching reads as movement along the strip. */}
-        <div key={tab} className={`${enterClass} h-full`}>
+        <div key={tab} className={`${enterClass} ${showingNotice ? 'w-full' : 'h-full'}`}>
           {/* -------------------------------------------------------------- */}
           {tab === 'source' &&
             (listing?.error && !dataset ? (
-              <div className="empty-state">
+              <div className="empty-state empty-state--fit">
                 <span className="empty-state-glyph">
                   <AlertTriangle className="h-4.5 w-4.5" strokeWidth={1.5} />
                 </span>
@@ -228,7 +248,7 @@ export const SourcesPanel: React.FC = () => {
                 <p className="empty-state-body">{listing.error}</p>
               </div>
             ) : !dataset && sources.length === 0 ? (
-              <div className="empty-state">
+              <div className="empty-state empty-state--fit">
                 <span className="empty-state-glyph">
                   <Database className="h-4.5 w-4.5" strokeWidth={1.5} />
                 </span>
@@ -239,18 +259,18 @@ export const SourcesPanel: React.FC = () => {
                 </p>
                 <button
                   onClick={() => goToTab('upload')}
-                  className="raised t-sm mt-1 rounded-lg px-3 py-1.5 text-[var(--text-secondary)]"
+                  className="raised t-sm mt-1 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
                 >
                   Upload a dataset
                 </button>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {(sources.length > 1 || !dataset) && (
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <div className="t-eyebrow px-1 pb-1">Sources in this workspace</div>
                     {sources.map((src) => (
-                      <div key={src.path} className="row-quiet px-2.5 py-1.5">
+                      <div key={src.path} className="row-quiet ">
                         <div className="flex items-baseline gap-2">
                           <span className="t-sm truncate text-[var(--text-secondary)]">
                             {src.name}
@@ -269,7 +289,7 @@ export const SourcesPanel: React.FC = () => {
                             having no URL is a different fact from an unknown
                             one — so this line is absent rather than empty. */}
                         {src.url && (
-                          <div className="t-2xs mt-0.5 truncate font-mono text-[var(--text-faint)]">
+                          <div className="t-2xs mt-1 truncate font-mono text-[var(--text-faint)]">
                             {src.url}
                             {src.fetchedAt ? ` · fetched ${src.fetchedAt.slice(0, 16)}` : ''}
                             {src.licence ? ` · ${src.licence}` : ''}
@@ -281,7 +301,7 @@ export const SourcesPanel: React.FC = () => {
                 )}
 
                 {dataset && (
-                <div className="raised flex items-center gap-2.5 rounded-[var(--radius)] px-3 py-2.5">
+                <div className="raised flex items-center gap-2 rounded-[var(--radius)] px-2 py-2">
                   <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
                   <div className="min-w-0 flex-1">
                     <div className="t-sm truncate text-[var(--text-primary)]">
@@ -304,7 +324,7 @@ export const SourcesPanel: React.FC = () => {
                     </div>
                   </div>
                   {dataset.targetCandidate && (
-                    <span className="t-mono shrink-0 rounded bg-[var(--surface-3)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                    <span className="t-mono shrink-0 rounded-[var(--radius-sm)] bg-[var(--surface-3)] px-1 py-1 text-[var(--text-secondary)]">
                       target: {dataset.targetCandidate}
                     </span>
                   )}
@@ -331,14 +351,14 @@ export const SourcesPanel: React.FC = () => {
                     </p>
                     <button
                       onClick={() => goToTab('upload')}
-                      className="raised t-sm mt-1 rounded-lg px-3 py-1.5 text-[var(--text-secondary)]"
+                      className="raised t-sm mt-1 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
                     >
                       Upload a dataset
                     </button>
                   </div>
                 ) : (
                 <div>
-                  <div className="t-eyebrow mb-1.5">Columns the agent can reference</div>
+                  <div className="t-eyebrow mb-1">Columns the agent can reference</div>
                   {/* Numeric columns are tabular so the null counts form a
                       straight edge — a column that jitters as values change
                       reads as unreliable data. */}
@@ -346,13 +366,13 @@ export const SourcesPanel: React.FC = () => {
                     <table className="tabular w-full text-left">
                       <thead>
                         <tr className="bg-[var(--surface-1)]">
-                          <th className="t-2xs px-2.5 py-1.5 font-semibold uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                          <th className="t-eyebrow px-2 py-1 font-semibold uppercase text-[var(--text-muted)]">
                             Column
                           </th>
-                          <th className="t-2xs px-2.5 py-1.5 font-semibold uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                          <th className="t-eyebrow px-2 py-1 font-semibold uppercase text-[var(--text-muted)]">
                             Type
                           </th>
-                          <th className="t-2xs px-2.5 py-1.5 text-right font-semibold uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                          <th className="t-eyebrow px-2 py-1 text-right font-semibold uppercase text-[var(--text-muted)]">
                             Nulls
                           </th>
                         </tr>
@@ -363,13 +383,13 @@ export const SourcesPanel: React.FC = () => {
                             key={c.name}
                             className="border-t border-[var(--line-faint)] transition-colors hover:bg-[rgba(255,255,255,0.022)]"
                           >
-                            <td className="t-xs max-w-0 truncate px-2.5 py-1.5 text-[var(--text-secondary)]">
+                            <td className="t-xs max-w-0 truncate px-2 py-1 text-[var(--text-secondary)]">
                               {c.name}
                             </td>
-                            <td className="t-mono px-2.5 py-1.5 text-[var(--text-muted)]">
+                            <td className="t-mono px-2 py-1 text-[var(--text-muted)]">
                               {c.type}
                             </td>
-                            <td className="t-mono px-2.5 py-1.5 text-right text-[var(--text-muted)]">
+                            <td className="t-mono px-2 py-1 text-right text-[var(--text-muted)]">
                               {c.nullCount}
                             </td>
                           </tr>
@@ -395,7 +415,7 @@ export const SourcesPanel: React.FC = () => {
                 setDragActive(false);
                 void upload(e.dataTransfer.files?.[0]);
               }}
-              className={`flex h-full min-h-[160px] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed p-6 text-center transition-[background-color,border-color,transform] duration-200 ${
+              className={`flex h-full min-h-[160px] flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border border-dashed p-5 text-center transition-[background-color,border-color,transform] duration-200 ${
                 dragActive
                   ? 'scale-[1.01] border-[var(--accent)] bg-[var(--accent-dim)]'
                   : 'border-[var(--line-strong)]'
@@ -427,7 +447,7 @@ export const SourcesPanel: React.FC = () => {
                   </span>
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="raised t-sm rounded-lg px-3 py-1.5 text-[var(--text-secondary)]"
+                    className="raised t-sm rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
                   >
                     Browse files
                   </button>
@@ -467,9 +487,9 @@ export const SourcesPanel: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 {tree.some((folder) => folder.files.some((f) => isRunnable(f.name))) && (
-                  <p className="t-2xs leading-relaxed text-[var(--text-faint)]">
+                  <p className="t-2xs text-[var(--text-faint)]">
                     Scripts are listed but not downloadable: the pipeline does not leave Labrynn
                     — it is saved here and re-run here. Your data, results, figures and reports
                     download normally.
@@ -479,14 +499,14 @@ export const SourcesPanel: React.FC = () => {
                   .filter((folder) => folder.files.length > 0)
                   .map((folder) => (
                     <div key={folder.folder}>
-                      <div className="t-eyebrow mb-1.5">{folder.folder}</div>
-                      <div className="space-y-0.5">
+                      <div className="t-eyebrow mb-1">{folder.folder}</div>
+                      <div className="space-y-1">
                         {folder.files.map((f) =>
                           isRunnable(f.name) ? (
                             <div
                               key={f.path}
                               title="The pipeline stays in the harness"
-                              className="flex items-center gap-2.5 px-2.5 py-2 opacity-55"
+                              className="flex items-center gap-2 px-2 py-2 opacity-55"
                             >
                               <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />
                               <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-muted)]">
@@ -501,7 +521,7 @@ export const SourcesPanel: React.FC = () => {
                               key={f.path}
                               href={`${API}/api/workspace/${projectId}/download?path=${encodeURIComponent(f.path)}`}
                               download={f.name}
-                              className="row-quiet group flex items-center gap-2.5 px-2.5 py-2"
+                              className="row-quiet group flex items-center gap-2 "
                             >
                               <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-faint)] transition-colors group-hover:text-[var(--text-secondary)]" />
                               <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-secondary)]">

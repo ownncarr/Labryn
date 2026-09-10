@@ -78,19 +78,19 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Brand + current activity */}
-      <div className="pane-header flex shrink-0 items-center gap-3 px-4 py-3">
+      <div className="pane-header flex shrink-0 items-center gap-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/logo.png" alt="Labrynn" className="h-8 w-auto shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="text-[13px] font-semibold tracking-tight text-[var(--text-primary)]">Labrynn</span>
+            <span className="t-md font-semibold text-[var(--text-primary)]">Labrynn</span>
             {running && !troubled && (
               <Loader2 className="h-3 w-3 animate-spin text-[var(--text-secondary)]" />
             )}
             {troubled && <PlugZap className="h-3 w-3" style={{ color: 'var(--caution)' }} />}
           </div>
           {troubled ? (
-            <div className="truncate text-[12px]" style={{ color: 'var(--caution)' }}>
+            <div className="truncate t-sm" style={{ color: 'var(--caution)' }}>
               {streamStatus.state === 'reconnecting'
                 ? `Lost the connection — retrying (${streamStatus.attempt}/${streamStatus.max})`
                 : streamStatus.state === 'lost' && streamStatus.headline
@@ -99,7 +99,7 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
             </div>
           ) : (
             headline(current, running, steps.length) && (
-              <div className="truncate text-[12px] text-[var(--text-secondary)]">
+              <div className="truncate t-sm text-[var(--text-secondary)]">
                 {headline(current, running, steps.length)}
               </div>
             )
@@ -109,12 +109,12 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
       </div>
 
       {/* Build log */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {steps.length === 0 ? (
           // A blank panel used to mean three different things: nothing has run,
           // a run started and has not reported yet, and a run whose connection
           // died before its first step. Only the last one needs acting on.
-          <p className="pt-6 text-center text-[12px] leading-relaxed text-[var(--text-muted)]">
+          <p className="pt-5 text-center t-sm text-[var(--text-muted)]">
             {streamStatus.state === 'lost'
               ? streamStatus.headline
                 ? 'The harness was restarted, so this run did not finish and nothing more will arrive. Ask again to start over.'
@@ -124,15 +124,15 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                 : 'Nothing has run in this workspace yet.'}
           </p>
         ) : (
-          <ol className="space-y-2.5">
+          <ol className="space-y-2">
             {steps.map((s, i) => (
-              <li key={s.id} className="flex gap-3">
+              <li key={s.id} className="flex gap-2">
                 <div className="flex flex-col items-center">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-faint)]" />
+                  <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-faint)]" />
                   {i < steps.length - 1 && <span className="mt-1 w-px flex-1 bg-[var(--line)]" />}
                 </div>
                 <div className="min-w-0 flex-1 pb-1">
-                  <div className="text-[12.5px] leading-snug text-[var(--text-primary)]">
+                  <div className="t-sm text-[var(--text-primary)]">
                     {narrate(s)}
                   </div>
 
@@ -142,7 +142,7 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                       "Subprocess completed in 4.95s using 136.5 MB peak RAM" —
                       and was rendered nowhere in the product. */}
                   {s.description && (
-                    <div className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--text-muted)]">
+                    <div className="mt-1 line-clamp-2 t-xs text-[var(--text-muted)]">
                       {s.description}
                     </div>
                   )}
@@ -154,7 +154,7 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                       answers the gate had marked certifiable: false. */}
                   {s.gate && (
                     <div
-                      className="mt-1 flex items-center gap-1 text-[10.5px]"
+                      className="mt-1 flex items-center gap-1 t-2xs"
                       style={{ color: s.gate.certifiable ? 'var(--text-muted)' : 'var(--caution)' }}
                     >
                       {s.gate.certifiable ? (
@@ -175,11 +175,11 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                   )}
 
                   {s.stdout && (
-                    <details className="mt-1.5">
-                      <summary className="cursor-pointer list-none text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]">
+                    <details className="mt-1">
+                      <summary className="cursor-pointer list-none t-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]">
                         View output
                       </summary>
-                      <pre className="inset-well mt-1.5 max-h-52 overflow-auto p-2.5 font-mono text-[10.5px] leading-relaxed text-[var(--text-secondary)]">
+                      <pre className="inset-well mt-1 max-h-52 overflow-auto p-2 font-mono t-2xs text-[var(--text-secondary)]">
                         {s.stdout}
                       </pre>
                     </details>

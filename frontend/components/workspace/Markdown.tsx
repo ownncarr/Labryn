@@ -50,7 +50,7 @@ function inline(text: string, keyPrefix: string): React.ReactNode[] {
       return (
         <code
           key={key}
-          className="rounded bg-[var(--surface-3)] px-1 py-0.5 font-mono text-[0.92em] text-[var(--text-primary)]"
+          className="rounded-[var(--radius-sm)] bg-[var(--surface-3)] px-1 py-1 font-mono text-[0.92em] text-[var(--text-primary)]"
         >
           {body}
         </code>
@@ -171,7 +171,7 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({
         return (
           <p
             key={i}
-            className="pt-1 text-[13px] font-semibold text-[var(--text-primary)]"
+            className="pt-1 t-md font-semibold text-[var(--text-primary)]"
           >
             {inline(b.text, `h${i}`)}
           </p>
@@ -182,12 +182,12 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({
         return (
           <List
             key={i}
-            className={`space-y-1.5 pl-5 ${
+            className={`space-y-1 pl-4 ${
               b.kind === 'ol' ? 'list-decimal' : 'list-disc'
             } marker:text-[var(--text-faint)]`}
           >
             {b.items.map((item, j) => (
-              <li key={j} className="pl-0.5 leading-relaxed">
+              <li key={j} className="pl-1 leading-relaxed">
                 {inline(item, `${i}-${j}`)}
               </li>
             ))}

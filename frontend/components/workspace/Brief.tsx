@@ -51,7 +51,7 @@ const Chip: React.FC<{ tone?: 'plain' | 'caution'; icon?: React.ReactNode; child
   children,
 }) => (
   <span
-    className="t-2xs flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5"
+    className="t-2xs flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1"
     style={
       tone === 'caution'
         ? { color: 'var(--caution)', background: 'var(--caution-dim)' }
@@ -70,14 +70,14 @@ const Section: React.FC<{ title: string; count?: number; empty?: string; childre
   children,
 }) => (
   <section>
-    <div className="mb-1.5 flex items-baseline gap-2">
+    <div className="mb-1 flex items-baseline gap-2">
       <span className="t-eyebrow">{title}</span>
       {typeof count === 'number' && (
         <span className="t-2xs font-mono text-[var(--text-faint)]">{count}</span>
       )}
     </div>
     {count === 0 && empty ? (
-      <p className="t-sm leading-relaxed text-[var(--text-muted)]">{empty}</p>
+      <p className="t-sm text-[var(--text-muted)]">{empty}</p>
     ) : (
       children
     )}
@@ -118,7 +118,7 @@ const FindingCard: React.FC<{ finding: Finding }> = ({ finding }) => {
   // still render as a plain confirmation.
   const unverified = isUnverified(finding.title);
   return (
-    <div className="raised rounded-[var(--radius)] px-3 py-2.5">
+    <div className="raised rounded-[var(--radius)] px-2 py-2">
       <div className="flex items-start gap-2">
         <span className="t-md min-w-0 flex-1 text-[var(--text-primary)]">{finding.title}</span>
         {unverified && (
@@ -144,7 +144,7 @@ const FindingCard: React.FC<{ finding: Finding }> = ({ finding }) => {
       </div>
 
       {withheld ? (
-        <p className="t-sm mt-1 leading-relaxed" style={{ color: 'var(--caution)' }}>
+        <p className="t-sm mt-1" style={{ color: 'var(--caution)' }}>
           {gate!.summary} — the text of this finding is withheld until it is supported.
         </p>
       ) : (
@@ -152,11 +152,11 @@ const FindingCard: React.FC<{ finding: Finding }> = ({ finding }) => {
       )}
 
       {finding.metricImpact && (
-        <p className="t-2xs mt-1.5 font-mono text-[var(--text-faint)]">{finding.metricImpact}</p>
+        <p className="t-2xs mt-1 font-mono text-[var(--text-faint)]">{finding.metricImpact}</p>
       )}
       {finding.chart && finding.chart.data?.length > 0 && <Bars chart={finding.chart} />}
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--line-faint)] pt-1.5">
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[var(--line-faint)] pt-1">
         {finding.columnRef && (
           <span className="t-2xs font-mono text-[var(--text-faint)]">{finding.columnRef}</span>
         )}
@@ -284,8 +284,8 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="pane-header flex h-11 shrink-0 items-center gap-2 px-4">
-        <span className="text-[12px] font-medium text-[var(--text-secondary)]">Brief</span>
+      <div className="pane-header flex shrink-0 items-center gap-2">
+        <span className="t-sm font-medium text-[var(--text-secondary)]">Brief</span>
         {loading && <Loader2 className="h-3 w-3 animate-spin text-[var(--text-faint)]" />}
         {synth?.generated_at && !loading && (
           <span className="t-2xs font-mono text-[var(--text-faint)]">
@@ -295,14 +295,14 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
         <button
           onClick={() => void load()}
           title="Re-read the brief"
-          className="btn-ghost ml-auto p-1.5 text-[var(--text-faint)]"
+          className="btn-ghost ml-auto p-1 text-[var(--text-faint)]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
         </button>
         {tabs}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {error ? (
           <div className="empty-state">
             <span className="empty-state-glyph">
@@ -328,13 +328,13 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
           <>
             {/* What the run was for, and its shape in six numbers. */}
             {(synth?.objective || activeProject?.objective) && (
-              <p className="t-md leading-relaxed text-[var(--text-primary)]">
+              <p className="t-md text-[var(--text-primary)]">
                 {synth?.objective || activeProject?.objective}
               </p>
             )}
             <div className="grid grid-cols-3 gap-px overflow-hidden rounded-[var(--radius)] border border-[var(--line-faint)] bg-[var(--line-faint)]">
               {counts.map(([label, n]) => (
-                <div key={label} className="bg-[var(--surface-1)] px-2.5 py-2">
+                <div key={label} className="bg-[var(--surface-1)] px-2 py-2">
                   <div className="t-md font-mono text-[var(--text-primary)]">
                     {typeof n === 'number' ? n : '—'}
                   </div>
@@ -362,11 +362,11 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
             >
               <div className="space-y-1">
                 {ruledOut.map((r) => (
-                  <div key={r.id} className="row-quiet px-2.5 py-2">
+                  <div key={r.id} className="row-quiet ">
                     <div className="t-sm text-[var(--text-secondary)]">{r.hypothesis_statement}</div>
-                    <div className="t-2xs mt-0.5 text-[var(--text-muted)]">{r.rejection_reason}</div>
+                    <div className="t-2xs mt-1 text-[var(--text-muted)]">{r.rejection_reason}</div>
                     {r.counter_evidence && (
-                      <div className="t-2xs mt-0.5 font-mono text-[var(--text-faint)]">
+                      <div className="t-2xs mt-1 font-mono text-[var(--text-faint)]">
                         {r.counter_evidence}
                       </div>
                     )}
@@ -382,7 +382,7 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
             >
               <div className="space-y-1">
                 {uncertain.map((q) => (
-                  <div key={q.id} className="row-quiet px-2.5 py-2">
+                  <div key={q.id} className="row-quiet ">
                     <div className="flex items-baseline gap-2">
                       <HelpCircle className="h-3 w-3 shrink-0 translate-y-0.5 text-[var(--text-faint)]" />
                       <span className="t-sm min-w-0 flex-1 text-[var(--text-secondary)]">
@@ -394,11 +394,11 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
                         </Chip>
                       )}
                     </div>
-                    <div className="t-2xs mt-0.5 pl-5 text-[var(--text-muted)]">
+                    <div className="t-2xs mt-1 pl-4 text-[var(--text-muted)]">
                       {q.why_uncertain}
                     </div>
                     {q.potential_confounders?.length > 0 && (
-                      <div className="t-2xs mt-0.5 pl-5 font-mono text-[var(--text-faint)]">
+                      <div className="t-2xs mt-1 pl-4 font-mono text-[var(--text-faint)]">
                         {q.potential_confounders.join(' · ')}
                       </div>
                     )}
@@ -409,9 +409,9 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
 
             {models.length > 0 && (
               <Section title="Models trained" count={models.length}>
-                <div className="space-y-0.5">
+                <div className="space-y-1">
                   {models.map((m) => (
-                    <div key={m.id} className="row-quiet flex items-baseline gap-2 px-2.5 py-1.5">
+                    <div key={m.id} className="row-quiet flex items-baseline gap-2 ">
                       <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-secondary)]">
                         {m.name || m.algorithm}
                       </span>
@@ -428,7 +428,7 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
                     </div>
                   ))}
                   {models[0]?.metricName && (
-                    <p className="t-2xs px-2.5 pt-1 text-[var(--text-faint)]">
+                    <p className="t-2xs px-2 pt-1 text-[var(--text-faint)]">
                       {models[0].metricName}
                     </p>
                   )}
@@ -439,9 +439,9 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
             <Section title="What I would test next" count={next.length} empty="No next step was proposed.">
               <div className="space-y-1">
                 {next.map((a) => (
-                  <div key={a.id} className="row-quiet px-2.5 py-2">
+                  <div key={a.id} className="row-quiet ">
                     <div className="t-sm text-[var(--text-secondary)]">{a.title}</div>
-                    <div className="t-2xs mt-0.5 leading-snug text-[var(--text-muted)]">
+                    <div className="t-2xs mt-1 text-[var(--text-muted)]">
                       {a.rationale}
                     </div>
                   </div>
@@ -458,9 +458,9 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
                     {evidence.filter((e) => e.is_verified).length} of {evidence.length} traces
                     matched the sandbox output — show them
                   </summary>
-                  <div className="mt-1.5 space-y-1">
+                  <div className="mt-1 space-y-1">
                     {evidence.slice(0, 20).map((e, i) => (
-                      <div key={i} className="inset-well px-2.5 py-1.5">
+                      <div key={i} className="inset-well px-2 py-1">
                         <div className="flex items-baseline gap-2">
                           <span className="t-2xs min-w-0 flex-1 text-[var(--text-secondary)]">
                             {e.fact_statement}

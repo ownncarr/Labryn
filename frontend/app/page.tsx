@@ -14,17 +14,6 @@ import {
 import { BACKEND } from '@/lib/api';
 import type { Listing, SavedModel, SavedPipeline } from '@/lib/api';
 import { useLabryn } from '@/lib/store';
-import { SocraticFramingModal } from '@/components/socratic/SocraticFramingModal';
-
-/** Starting points. Deliberately domain-neutral: Labrynn works on the data you
- *  attach, so these describe shapes of question rather than pretending to know
- *  the user's business. */
-const STARTERS = [
-  'What drives the outcome column in this dataset?',
-  'Which features are most associated with the target?',
-  'Find data quality problems before I model this',
-  'Compare these two files and explain what changed',
-];
 
 /** A short, human workspace name from the first question asked. */
 function titleFor(objective: string): string {
@@ -56,7 +45,7 @@ const ShelfPane: React.FC<{
   rows: { key: string; name: string; meta: string; sub: string; onClick: () => void }[];
 }> = ({ title, href, emptyTitle, empty, error, loading, rows }) => (
   <section className="pane flex min-h-0 flex-col">
-    <header className="pane-header flex shrink-0 items-baseline justify-between px-3.5 py-2.5">
+    <header className="pane-header flex shrink-0 items-center justify-between">
       <span className="t-eyebrow">{title}</span>
       {rows.length > 0 &&
         (href ? (
@@ -70,14 +59,19 @@ const ShelfPane: React.FC<{
           <span className="t-sm text-[var(--text-faint)]">{rows.length}</span>
         ))}
     </header>
-    <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+    <div className="min-h-0 flex-1 overflow-y-auto p-1">
+      {/* The shelves used to hand-roll their own empty and error states out of
+          centred flex + px-5 + max-w-[34ch], while /pipelines and /models used
+          the shared .empty-state trio for the same two facts — so the same
+          message was set at a different size, measure and glyph depending on
+          which screen you were on. One definition, in globals.css. */}
       {error ? (
-        <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-          <AlertTriangle className="h-4 w-4 text-[var(--caution)] opacity-80" />
-          <p className="t-md mt-2 font-semibold text-[var(--text-secondary)]">
-            Could not read this list
-          </p>
-          <p className="t-sm mt-1.5 max-w-[34ch] leading-relaxed text-[var(--text-muted)]">
+        <div className="empty-state">
+          <span className="empty-state-glyph">
+            <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
+          </span>
+          <span className="empty-state-title">Could not read this list</span>
+          <p className="empty-state-body">
             {error} This shelf is not empty — it is unread.
           </p>
         </div>
@@ -86,33 +80,33 @@ const ShelfPane: React.FC<{
           <Loader2 className="h-4 w-4 animate-spin text-[var(--text-faint)]" />
         </div>
       ) : rows.length === 0 ? (
-        <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-          <p className="t-lg font-semibold text-[var(--text-secondary)]">{emptyTitle}</p>
-          <p className="t-sm mt-2 max-w-[34ch] leading-relaxed text-[var(--text-muted)]">
-            {empty}
-          </p>
+        <div className="empty-state">
+          <span className="empty-state-title">{emptyTitle}</span>
+          <p className="empty-state-body">{empty}</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           {rows.map((r) => (
             <button
               key={r.key}
               onClick={r.onClick}
-              className="row-quiet flex items-baseline gap-2 px-2.5 py-2 text-left"
+              className="row-quiet block w-full text-left"
             >
-              {/* `shrink-0 truncate` was a contradiction: the item refused to
-                  shrink, so `text-overflow: ellipsis` had no constrained width
-                  to act on — 8 of 61 rows rendered a 673px name inside a 520px
-                  button, hard-clipped at the pane edge with `v1 · N steps`
-                  pushed outside the panel and never seen. It shrinks now, and
-                  keeps at most 60% so the sub-label always has somewhere to go. */}
-              <span className="t-md min-w-0 max-w-[60%] truncate text-[var(--text-secondary)]">
-                {r.name}
-              </span>
-              <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-faint)]">{r.sub}</span>
-              {r.meta && (
-                <span className="t-sm shrink-0 font-mono text-[var(--text-faint)]">{r.meta}</span>
-              )}
+              {/* Same defect and the same fix as the shelf on /pipelines. The
+                  name was the FIRST field and `truncate`d at 60%, so the 27
+                  pipelines promoted out of one investigation rendered 27 rows
+                  all reading "Fit a logistic regression predicting churned
+                  from tickets, tenure_mo…" — identical to the pixel, with the
+                  only distinguishing field (the workspace) sitting behind them
+                  in the space that ran out. The workspace comes first and gets
+                  its own line; the name wraps to at most two lines rather than
+                  being cut, because the tail of these names is the part that
+                  identifies them. */}
+              <div className="t-2xs flex items-baseline gap-1 font-mono text-[var(--text-faint)]">
+                <span className="truncate text-[var(--text-secondary)]">{r.sub}</span>
+                {r.meta && <span className="shrink-0">{r.meta}</span>}
+              </div>
+              <div className="t-sm line-clamp-2 text-[var(--text-secondary)]">{r.name}</div>
             </button>
           ))}
         </div>
@@ -257,19 +251,15 @@ export default function WelcomePage() {
           readable measure; the right column is what you already have — saved
           pipelines above, saved models below, split evenly. Below lg it stacks,
           because two 40%-of-a-phone columns are two unusable columns. */}
-      <div className="grid h-full min-h-[38rem] w-full grid-cols-1 grid-rows-[auto_1fr] gap-5 p-5 lg:grid-cols-[3fr_2fr] lg:grid-rows-1">
+      <div className="page-shell grid h-full min-h-[38rem] grid-cols-1 grid-rows-[auto_1fr] gap-4 lg:grid-cols-[3fr_2fr] lg:grid-rows-1">
         {/* Left: vertically centred inside its own cell, on one measure so the
             hero, composer and starters share both edges. */}
         <div className="flex min-h-0 flex-col justify-center">
           <div className="mx-auto w-full max-w-[44rem]">
         {/* Heading. Display tracking is tight (-0.03em) because letters read
-            too far apart as they grow; the subtitle sits back at body tracking. */}
+            too far apart as they grow. */}
             <div className="mb-6 text-center">
           <h1 className="t-display text-[var(--text-primary)]">What are we investigating?</h1>
-          <p className="t-md mx-auto mt-3 max-w-[50ch] text-pretty text-[var(--text-secondary)]">
-            Attach a dataset and describe the question. Labrynn profiles it, forms
-            hypotheses, and tests them in a sandbox.
-          </p>
         </div>
 
         {/* Composer — the single most prominent object on this screen. Focus
@@ -283,7 +273,7 @@ export default function WelcomePage() {
           style={{ opacity: busy ? 0.72 : 1, transition: 'opacity var(--dur) var(--spring)' }}
         >
           {file && (
-            <div className="animate-fade-in flex items-center gap-2.5 border-b border-[var(--line-faint)] px-4 py-2.5">
+            <div className="animate-fade-in flex items-center gap-2 border-b border-[var(--line-faint)] px-3 py-2">
               <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
               <span className="t-md truncate text-[var(--text-primary)]">{file.name}</span>
               <span className="t-mono shrink-0 text-[var(--text-muted)]">
@@ -311,7 +301,7 @@ export default function WelcomePage() {
             placeholder={
               dragActive ? 'Drop the file to attach it…' : 'Ask a question about your data…'
             }
-            className="t-base block max-h-[260px] w-full resize-none bg-transparent py-3 pl-4 pr-14 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            className="t-base block max-h-[260px] w-full resize-none bg-transparent py-2 pl-3 pr-11 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
 
           {/* The file input stays (drag-and-drop and the empty-state button in
@@ -348,8 +338,8 @@ export default function WelcomePage() {
             unreachable, so the user found out by typing a question and pressing
             Enter. The list request has already failed by then; say so. */}
         {projectsError && !error && (
-          <div className="notice-warn t-sm mt-3 px-3.5 py-2">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-80" />
+          <div className="notice-warn t-sm mt-2 px-3 py-2">
+            <AlertTriangle className="mt-1 h-3.5 w-3.5 shrink-0 opacity-80" />
             <span>
               The harness is not answering, so a question sent now will not reach it.
               {' '}Your existing workspaces are unread, not gone.
@@ -358,33 +348,11 @@ export default function WelcomePage() {
         )}
 
         {error && (
-          <div className="notice-warn animate-fade-in t-md mt-3 px-3.5 py-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 opacity-80" />
+          <div className="notice-warn animate-fade-in t-md mt-2 px-3 py-2">
+            <AlertTriangle className="mt-1 h-4 w-4 shrink-0 opacity-80" />
             <span>{error}</span>
           </div>
         )}
-        </div>
-
-        {/* Starters. Suggestions, not commands — so they are quiet chips, not
-            raised buttons competing with the composer for "press me". They
-            arrive in sequence, left to right, which is the order you read them. */}
-            <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          {STARTERS.map((s, i) => (
-            <button
-              key={s}
-              onClick={() => {
-                setPrompt(s);
-                requestAnimationFrame(() => {
-                  textareaRef.current?.focus();
-                  autoGrow();
-                });
-              }}
-              style={{ animationDelay: `${60 + i * 45}ms` }}
-              className="row-quiet animate-fade-in t-sm flex min-h-[2.6rem] items-center px-3 py-2 text-left text-[var(--text-muted)]"
-            >
-              {s}
-            </button>
-          ))}
         </div>
 
         {/* Recent workspaces. One column on the same edges as everything above,
@@ -393,15 +361,15 @@ export default function WelcomePage() {
         {/* The workspace list failed to load. Saying nothing here is what let
             a machine with fifty workspaces render as a fresh install. */}
         {recent.length === 0 && projectsError && (
-          <div className="notice-warn t-sm mt-6 px-3.5 py-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 opacity-80" />
+          <div className="notice-warn t-sm mt-5 px-3 py-2">
+            <AlertTriangle className="mt-1 h-4 w-4 shrink-0 opacity-80" />
             <span>{projectsError} Your existing workspaces are unread, not gone.</span>
           </div>
         )}
 
         {recent.length > 0 && (
-            <div className="mt-6">
-            <div className="mb-1.5 flex items-baseline justify-between px-1">
+            <div className="mt-5">
+            <div className="mb-1 flex items-baseline justify-between px-1">
               <span className="t-eyebrow">Recent</span>
               <Link
                 href="/projects"
@@ -410,7 +378,7 @@ export default function WelcomePage() {
                 View all
               </Link>
             </div>
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-1">
               {recent.map((p) => (
                 <button
                   key={p.id}
@@ -418,7 +386,7 @@ export default function WelcomePage() {
                     selectProject(p.id);
                     router.push('/analysis');
                   }}
-                  className="row-quiet group flex items-baseline gap-2.5 px-3 py-2 text-left"
+                  className="row-quiet group flex items-baseline gap-2 text-left"
                 >
                   <span className="t-md min-w-0 max-w-[55%] truncate text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
                     {p.name}
@@ -428,7 +396,7 @@ export default function WelcomePage() {
                   <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-faint)]">
                     {p.objective || 'No objective set'}
                   </span>
-                  <span className="flex shrink-0 items-center gap-1.5">
+                  <span className="flex shrink-0 items-center gap-1">
                     <span
                       className="h-1.5 w-1.5 rounded-full"
                       style={{
@@ -455,7 +423,7 @@ export default function WelcomePage() {
         </div>
 
         {/* Right: two halves of exactly the same height as the left column. */}
-        <div className="grid min-h-0 grid-rows-2 gap-5">
+        <div className="grid min-h-0 grid-rows-2 gap-4">
           <ShelfPane
             title="Saved pipelines"
             href="/pipelines"
@@ -508,7 +476,6 @@ export default function WelcomePage() {
         </div>
       </div>
 
-      <SocraticFramingModal />
     </div>
   );
 }

@@ -32,7 +32,7 @@ const Stat: React.FC<{ icon: React.ReactNode; label: string; value: string | nul
   label,
   value,
 }) => (
-  <div className="flex items-center gap-1.5">
+  <div className="flex items-center gap-1">
     {icon}
     <span>
       {label}{' '}
@@ -159,17 +159,17 @@ export const TopBar: React.FC = () => {
 
   return (
     <header className="pane-header z-30 shrink-0 select-none">
-      <div className="flex h-12 items-center justify-between px-4">
+      <div className="flex items-center justify-between">
         {/* Left: identity, then the workspace you are in. */}
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-3">
           <Link
             href="/"
             title="Labrynn"
-            className="flex items-center gap-2.5 transition-opacity hover:opacity-80"
+            className="flex items-center gap-2 transition-opacity hover:opacity-80"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="Labrynn" className="h-7 w-auto shrink-0 drop-shadow-sm" />
-            <span className="t-md font-semibold tracking-[-0.014em] text-[var(--text-primary)]">
+            <img src="/logo.png" alt="Labrynn" className="h-6 w-auto shrink-0 drop-shadow-sm" />
+            <span className="t-md font-semibold text-[var(--text-primary)]">
               Labrynn
             </span>
           </Link>
@@ -177,11 +177,11 @@ export const TopBar: React.FC = () => {
           <div className="h-4 w-px bg-[var(--line)]" />
 
           {/* Workspace switcher */}
-          <div ref={switcherRef} className="relative flex items-center gap-1.5">
+          <div ref={switcherRef} className="relative flex items-center gap-1">
             <button
               onClick={() => setProjectMenuOpen(!projectMenuOpen)}
               aria-expanded={projectMenuOpen}
-              className="raised t-sm flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--text-secondary)]"
+              className="raised t-sm flex items-center gap-2 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)]"
             >
               <FolderGit2 className="h-3.5 w-3.5" />
               <span className="max-w-[170px] truncate font-medium">
@@ -196,7 +196,7 @@ export const TopBar: React.FC = () => {
             <Link
               href="/settings"
               title="Settings"
-              className="raised flex items-center justify-center rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              className="raised flex items-center justify-center rounded-[var(--radius)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               <Settings className="h-3.5 w-3.5" />
             </Link>
@@ -210,13 +210,13 @@ export const TopBar: React.FC = () => {
                 className="material-popover animate-material-in absolute left-0 top-9 z-50 w-64 py-1"
                 style={{ ['--origin' as string]: 'top left' }}
               >
-                <div className="t-eyebrow on-material px-3 py-1.5">Research workspaces</div>
+                <div className="t-eyebrow on-material px-2 py-1">Research workspaces</div>
                 {/* An empty switcher used to mean two things at once: you have
                     none, and we could not ask. The second is the one that has
                     stranded a user with fifty saved workspaces. */}
                 {projects.length === 0 && (
                   <p
-                    className="t-sm on-material px-3 pb-2 leading-relaxed"
+                    className="t-sm on-material px-2 pb-2"
                     style={{ color: projectsError ? 'var(--caution)' : 'var(--text-muted)' }}
                   >
                     {projectsLoading
@@ -256,7 +256,7 @@ export const TopBar: React.FC = () => {
                               setRenamingId(null)
                             );
                           }}
-                          className="t-sm min-w-0 flex-1 rounded bg-[rgba(255,255,255,0.06)] px-2.5 py-1.5 text-[var(--text-primary)] outline-none ring-1 ring-[var(--line-strong)]"
+                          className="t-sm min-w-0 flex-1 rounded-[var(--radius-sm)] bg-[rgba(255,255,255,0.06)] px-2 py-1 text-[var(--text-primary)] outline-none ring-1 ring-[var(--line-strong)]"
                         />
                       ) : (
                         <button
@@ -265,7 +265,7 @@ export const TopBar: React.FC = () => {
                             setProjectMenuOpen(false);
                             router.push('/analysis');
                           }}
-                          className="t-sm on-material flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left"
+                          className="t-sm on-material flex min-w-0 flex-1 items-center justify-between px-2 py-2 text-left"
                         >
                           <span className="truncate">{p.name}</span>
                           {!onHome && p.id === activeProjectId && (
@@ -280,7 +280,7 @@ export const TopBar: React.FC = () => {
                         }}
                         title={`Rename "${p.name}"`}
                         aria-label={`Rename workspace ${p.name}`}
-                        className="shrink-0 rounded p-1.5 text-[var(--text-muted)] opacity-0 transition-all duration-200 hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100"
+                        className="shrink-0 rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] opacity-0 transition-all duration-200 hover:bg-[rgba(255,255,255,0.07)] hover:text-[var(--text-primary)] focus:opacity-100 group-hover:opacity-100"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -288,7 +288,7 @@ export const TopBar: React.FC = () => {
                         onClick={() => setConfirmDeleteId(p.id)}
                         title={`Delete "${p.name}"`}
                         aria-label={`Delete workspace ${p.name}`}
-                        className="mr-1.5 shrink-0 rounded p-1.5 text-[var(--text-muted)] opacity-0 transition-all duration-200 hover:bg-[var(--danger-dim)] hover:text-[var(--danger)] focus:opacity-100 group-hover:opacity-100"
+                        className="mr-1 shrink-0 rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] opacity-0 transition-all duration-200 hover:bg-[var(--danger-dim)] hover:text-[var(--danger)] focus:opacity-100 group-hover:opacity-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -299,7 +299,7 @@ export const TopBar: React.FC = () => {
                   <Link
                     href="/"
                     onClick={() => setProjectMenuOpen(false)}
-                    className="t-sm on-material flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[var(--text-primary)] transition-colors hover:bg-[rgba(255,255,255,0.05)]"
+                    className="t-sm on-material flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-left text-[var(--text-primary)] transition-colors hover:bg-[rgba(255,255,255,0.05)]"
                   >
                     <Plus className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                     <span>New workspace</span>
@@ -307,7 +307,7 @@ export const TopBar: React.FC = () => {
                   <Link
                     href="/projects"
                     onClick={() => setProjectMenuOpen(false)}
-                    className="t-sm on-material flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[var(--text-secondary)] transition-colors hover:bg-[rgba(255,255,255,0.05)] hover:text-[var(--text-primary)]"
+                    className="t-sm on-material flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-left text-[var(--text-secondary)] transition-colors hover:bg-[rgba(255,255,255,0.05)] hover:text-[var(--text-primary)]"
                   >
                     <FolderGit2 className="h-3.5 w-3.5" />
                     <span>View all workspaces</span>
@@ -321,7 +321,7 @@ export const TopBar: React.FC = () => {
         {/* Right: sandbox HUD. Reference information, not a control — so it is
             set at the lowest contrast on the bar and is not a pressable-looking
             raised object. Labels recede, values read. */}
-        <div className="t-mono flex items-center gap-4 px-1 text-[var(--text-faint)]">
+        <div className="t-mono flex items-center gap-3 px-1 text-[var(--text-faint)]">
           {/* Honesty about the model, permanently on screen — keyed to the
               LAST TURN, which is the only one of these three facts that
               describes the answers actually on screen.
@@ -347,7 +347,7 @@ export const TopBar: React.FC = () => {
           {statusError && (
             <>
               <span
-                className="t-2xs flex items-center gap-1.5 rounded-full px-2 py-0.5"
+                className="t-2xs flex items-center gap-1 rounded-full px-2 py-1"
                 style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
                 title={statusError}
               >
@@ -360,7 +360,7 @@ export const TopBar: React.FC = () => {
           {status?.model && (!status.model.configured || status.model.lastTurn?.answered === false) && (
             <>
               <span
-                className="t-2xs flex items-center gap-1.5 rounded-full px-2 py-0.5"
+                className="t-2xs flex items-center gap-1 rounded-full px-2 py-1"
                 style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
                 title={
                   !status.model.configured
@@ -414,14 +414,14 @@ export const TopBar: React.FC = () => {
           it — the page is pushed back rather than merely darkened. */}
       {pendingDelete && (
         <div
-          className="scrim animate-scrim-in fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="scrim animate-scrim-in fixed inset-0 z-50 flex items-center justify-center p-3"
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-workspace-title"
           onClick={() => !deleting && setConfirmDeleteId(null)}
         >
           <div
-            className="material-popover animate-sheet-in w-full max-w-sm p-5"
+            className="material-popover animate-sheet-in w-full max-w-sm p-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="delete-workspace-title" className="t-lg on-material text-[var(--text-primary)]">
@@ -438,44 +438,44 @@ export const TopBar: React.FC = () => {
                 distinct answers, never collapsed into one: still asking,
                 nothing depends on it, and we could not find out. */}
             {dependents === undefined ? (
-              <p className="t-xs on-material mt-3 flex items-center gap-1.5 text-[var(--text-muted)]">
+              <p className="t-xs on-material mt-2 flex items-center gap-1 text-[var(--text-muted)]">
                 <Loader2 className="h-3 w-3 animate-spin" />
                 Checking what else reads this workspace…
               </p>
             ) : dependents.warning === null ? (
-              <p className="notice-warn animate-fade-in t-sm mt-3 px-3 py-2">
+              <p className="notice-warn animate-fade-in t-sm mt-2 px-2 py-2">
                 I could not check whether other workspaces read this one&apos;s signals. That is
                 unknown, not none.
               </p>
             ) : dependents.dependents.length > 0 ? (
-              <p className="notice-warn animate-fade-in t-sm mt-3 px-3 py-2">
+              <p className="notice-warn animate-fade-in t-sm mt-2 px-2 py-2">
                 {dependents.warning}{' '}
                 <span className="font-mono">
                   {dependents.dependents.map((d) => d.slug).join(' · ')}
                 </span>
               </p>
             ) : (
-              <p className="t-xs on-material mt-3 text-[var(--text-muted)]">
+              <p className="t-xs on-material mt-2 text-[var(--text-muted)]">
                 No signal in another workspace reads this one.
               </p>
             )}
 
             {deleteError && (
-              <p className="notice-warn animate-fade-in t-sm mt-3 px-3 py-2">{deleteError}</p>
+              <p className="notice-warn animate-fade-in t-sm mt-2 px-2 py-2">{deleteError}</p>
             )}
 
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => setConfirmDeleteId(null)}
                 disabled={deleting}
-                className="raised t-sm rounded-lg px-3 py-1.5 text-[var(--text-secondary)] disabled:opacity-50"
+                className="raised t-sm rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 onClick={() => void confirmDelete()}
                 disabled={deleting}
-                className="btn-danger t-sm flex items-center gap-1.5 px-3 py-1.5 disabled:opacity-50"
+                className="btn-danger t-sm flex items-center gap-1 px-2 py-1 disabled:opacity-50"
               >
                 {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Delete

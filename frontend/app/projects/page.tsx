@@ -41,8 +41,8 @@ export default function ProjectsPage() {
 
   return (
     <div className="app-ground h-full w-full overflow-y-auto">
-      <div className="animate-fade-in mx-auto w-full max-w-5xl px-6 py-12">
-        <div className="mb-8 flex items-end justify-between gap-4">
+      <div className="animate-fade-in page-shell">
+        <div className="mb-6 flex items-end justify-between gap-3">
           <div>
             <h1 className="t-xl text-[var(--text-primary)]">Workspaces</h1>
             <p className="t-sm mt-1 text-[var(--text-muted)]">
@@ -52,7 +52,7 @@ export default function ProjectsPage() {
           </div>
           <button
             onClick={() => router.push('/')}
-            className="btn-primary flex shrink-0 items-center gap-1.5 px-3 py-2"
+            className="btn-primary flex shrink-0 items-center gap-1 px-2 py-2"
           >
             <Plus className="h-3.5 w-3.5" />
             <span className="t-sm">New workspace</span>
@@ -89,7 +89,7 @@ export default function ProjectsPage() {
             </p>
             <button
               onClick={() => router.push('/')}
-              className="chip-quiet mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5"
+              className="chip-quiet mt-3 inline-flex items-center gap-1 px-3 py-1"
             >
               <MessageSquare className="h-3.5 w-3.5" />
               <span className="t-sm">Start a conversation</span>
@@ -100,15 +100,15 @@ export default function ProjectsPage() {
             {/* Search, because a list this long is unusable without one. */}
             {projects.length > 8 && (
               <div className="composer-raised mb-2 flex items-center">
-                <Search className="ml-3 h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />
+                <Search className="ml-2 h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="Filter by name or question…"
-                  className="t-sm w-full bg-transparent py-2 pl-2.5 pr-3 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                  className="t-sm w-full bg-transparent py-2 pl-2 pr-2 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
                 />
                 {q && (
-                  <span className="t-2xs shrink-0 pr-3 font-mono text-[var(--text-faint)]">
+                  <span className="t-2xs shrink-0 pr-2 font-mono text-[var(--text-faint)]">
                     {shown.length}
                   </span>
                 )}
@@ -116,7 +116,7 @@ export default function ProjectsPage() {
             )}
 
             {shown.length === 0 ? (
-              <p className="t-sm px-1 py-6 text-[var(--text-muted)]">
+              <p className="t-sm px-1 py-5 text-[var(--text-muted)]">
                 No workspace matches “{q}”. {projects.length} exist — this is a filter, not an
                 empty list.
               </p>
@@ -126,7 +126,7 @@ export default function ProjectsPage() {
                   <button
                     key={p.id}
                     onClick={() => open(p.id)}
-                    className="row-quiet group flex items-center gap-3 px-3.5 py-2.5 text-left"
+                    className="row-quiet group flex items-center gap-2 text-left"
                   >
                     <FolderGit2 className="h-4 w-4 shrink-0 text-[var(--text-faint)] transition-colors group-hover:text-[var(--text-muted)]" />
                     <div className="min-w-0 flex-1">
@@ -139,7 +139,7 @@ export default function ProjectsPage() {
                           {p.name}
                         </span>
                         <span
-                          className="t-2xs flex shrink-0 items-center gap-1.5 text-[var(--text-faint)]"
+                          className="t-2xs flex shrink-0 items-center gap-1 text-[var(--text-faint)]"
                         >
                           <span
                             className="h-1.5 w-1.5 rounded-full"
