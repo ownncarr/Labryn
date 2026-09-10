@@ -1217,6 +1217,61 @@ input,
   transform: translateY(-2px) scale(1.006);
 }
 
+/* The send button's FOOTPRINT, defined once — because it was defined twice.
+   The button floats over the field (it has to: on a two-line question it must
+   stay pinned to the bottom-right, which no in-flow element does). That means
+   the field has to reserve exactly as much right padding as the button
+   occupies, and that number was being written out by hand a second time, in a
+   different file, from a different guess: the workspace composer said `pr-10`,
+   which is the button's width plus its inset and NOT one pixel more, so text
+   touched it; the welcome composer said nothing at all, so a long question
+   slid straight underneath the arrow.
+
+   So the three numbers that place the button are the same three numbers that
+   clear the text, and the clearance is computed from them rather than copied.
+   Change the size here and both composers follow. */
+.composer-raised {
+  --send-size: 2rem; /* h-8 w-8 */
+  --send-inset: 0.5rem; /* distance from the field's own edge */
+  --send-gap: 0.5rem; /* breathing room between the last glyph and the button */
+}
+
+.composer-send {
+  position: absolute;
+  right: var(--send-inset);
+  bottom: var(--send-inset);
+  display: flex;
+  height: var(--send-size);
+  width: var(--send-size);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  transition:
+    filter var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring),
+    opacity var(--dur-fast) var(--spring),
+    background var(--dur-fast) var(--spring);
+}
+/* Only while it can actually send. A button that lifts under the cursor and
+   then refuses the click has told the user the wrong thing twice. */
+.composer-send:not(:disabled):hover {
+  filter: brightness(1.08);
+  transform: scale(1.06);
+}
+.composer-send:not(:disabled):active {
+  transform: scale(0.96);
+}
+.composer-send:disabled {
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* The field beside it. `padding-right` is DERIVED, never typed. */
+.composer-field {
+  padding-right: calc(var(--send-size) + var(--send-inset) + var(--send-gap));
+}
+
 /* Assistant bubble: barely-there lift so it separates from the ground. */
 .bubble-agent {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.014) 100%);
@@ -1470,4 +1525,56 @@ input,
   left: var(--cap, 100%);
   width: 1px;
   background: rgba(255, 255, 255, 0.42);
+}
+
+/* The primary action, in `--projected`.
+   `--projected` is "the thing not yet done", which is exactly what a primary
+   button is — so the reference's amber CTA is the same token as a running step
+   and a pilot-projected cost, not a fourth colour. Added because three screens
+   were reaching it through `.btn-primary` plus an inline style override, which
+   works and then silently stops working the day `.btn-primary`'s hover changes. */
+.btn-projected {
+  background: var(--projected);
+  color: var(--bg-base);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-weight: 560;
+  transition:
+    filter var(--dur-fast) var(--spring),
+    transform var(--dur-press) var(--spring);
+}
+.btn-projected:hover { filter: brightness(1.07); }
+.btn-projected:active { transform: translateY(0.5px) scale(0.994); }
+.btn-projected:disabled {
+  filter: saturate(0.35) brightness(0.8);
+  transform: none;
+}
+
+/* A step that FAILED. Not animated: only the running state earns motion, and a
+   pulse on a finished failure is movement that means nothing. */
+.state-dot-over { background: var(--over); }
+
+/* A magnitude that can go either way, drawn from the middle.
+   `.bar > .fill` anchors left, which is right for a fraction of a ceiling and
+   wrong for a coefficient: a negative effect has to grow leftwards from zero or
+   the chart contradicts the sign beside it. Set `--fill` to the magnitude as a
+   percentage of HALF the track, and `--side` to `left` or `right`. */
+.bar-centred > .fill {
+  left: 50%;
+  width: calc(var(--fill, 0%) / 2);
+  border-radius: 0 999px 999px 0;
+}
+.bar-centred[data-side='negative'] > .fill {
+  left: auto;
+  right: 50%;
+  border-radius: 999px 0 0 999px;
+}
+.bar-centred::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: 50%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.22);
 }

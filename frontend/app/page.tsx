@@ -89,18 +89,7 @@ const Shelf: React.FC<{
   className?: string;
   children?: React.ReactNode;
 }> = ({ label, qualifier, href, emptyTitle, empty, error, loading, count, className, children }) => (
-  // A FIXED height, identical for all three shelves, so the row scrolls
-  // internally instead of the page growing without limit. The body below
-  // already had `overflow-y-auto`; it never scrolled because nothing bounded
-  // the section, so 183 investigations and 28 pipelines rendered in full and
-  // the page ran metres long.
-  //
-  // In `rem`, so it moves with the root font-size like every other measure
-  // here — a shelf fixed in px would stop matching its own type at another
-  // viewport. Equal heights are also what makes the row symmetric: three
-  // panes that each grew to their content could never line up, and the
-  // shortest list decided where the row ended.
-  <section className={`pane flex h-[21rem] min-h-0 flex-col ${className ?? ''}`}>
+<section className={`pane flex min-h-0 flex-col ${className ?? ''}`}>
     <header className="pane-header flex shrink-0 items-baseline justify-between gap-2">
       <span className="section-head">
         <span className="label">{label}</span>
@@ -306,8 +295,6 @@ export default function WelcomePage() {
     [projects]
   );
 
-  const inFlight = useMemo(() => projects.filter((p) => p.status === 'analyzing'), [projects]);
-
   /** Files on the bench: every dataset the harness has actually profiled,
    *  deduplicated by name and newest first. Nothing is listed that was not
    *  profiled — an "attached but unread" file has no record to read. */
@@ -379,27 +366,56 @@ export default function WelcomePage() {
           you might pick up are no longer competing with the composer for the
           same column. */}
       <div className="page-shell flex flex-col gap-4 pb-4">
-        {/* `items-start` left the two columns ending at different heights, so
-            the row never squared up and the shelf row below inherited a ragged
-            top edge. Stretched, both columns share the taller one's height and
-            the rail's panes distribute into it — which is what "symmetric"
-            means for a two-column row whose halves hold different amounts. */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
+        {/* `items-start`, NOT stretch. Stretching the two columns to a shared
+            height inflated the rail's second pane — "Since you were last here"
+            became a mostly-empty box as tall as the permissions pane beside
+            it, which is worse than the ragged bottom edge it was meant to fix.
+            Symmetry between two columns holding different amounts is not equal
+            heights: it is each ending where its content ends, sharing a top
+            line and a grid.
+
+            THE SAME THREE TRACKS AS THE SHELVES BELOW. This was `[3fr_2fr]`,
+            which put the rail's left edge at 60% of the width while the third
+            shelf's left edge sat at 66.7% — two separate ratios describing one
+            column geometry, so they disagreed by ~85px and the page had two
+            vertical spines. Spanning 2 of 3 is not an approximation of the
+            same thing: the rail is now exactly one shelf wide, and stays that
+            way at any width because gap arithmetic is the grid's problem, not
+            a ratio's. If the shelf count below ever changes, change it here in
+            the same edit — that is the whole reason the track string is
+            written identically in both places. */}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
           {/* ── The ask ─────────────────────────────────────────────────── */}
-          <div className="min-w-0">
+          {/* `lg:self-stretch` on THIS item only, not `items-stretch` on the
+              grid. Stretching the grid stretched the rail too, and the rail's
+              second pane became a mostly-empty box as tall as the pane above
+              it. Here only the ask takes the row's full height, so the
+              heading and composer sit at the vertical centre of the space the
+              rail defines instead of clinging to the top with 300px of nothing
+              under them — and the rail's panes still each end where their own
+              content ends. */}
+          <div className="flex min-w-0 flex-col justify-center lg:col-span-2 lg:self-stretch">
+            {/* Centred, then lifted a fifth of the column's height. Dead
+                centre is not where the eye rests: it reads as low, because
+                the heading above the field is short and everything below the
+                status line is empty. `top` is a percentage of this column's
+                height, so the lift tracks the rail beside it at any window
+                size instead of being a pixel number that only looks right on
+                one screen. `relative` keeps it a visual offset — the column
+                still centres the same box, so nothing below it moves. */}
+            <div className="relative top-[-20%]">
             {/* Heading. Display tracking is tight (-0.03em) because letters read
-                too far apart as they grow. Left-aligned on the shell's own edge:
-                the composer, the status line and the suggestions all start
-                here, so the column has one spine. */}
-            <h1 className="t-display text-[var(--text-primary)]">What are we investigating?</h1>
-            <p className="t-base mb-5 mt-2 max-w-[52ch] text-[var(--text-muted)]">
-              Ask in plain language. Labrynn profiles the file first, writes the code, runs it
-              here, and shows you what it measured —{' '}
-              <strong className="font-semibold text-[var(--text-secondary)]">
-                including the candidates it refused to run
-              </strong>{' '}
-              and why.
-            </p>
+                too far apart as they grow. CENTRED over the composer, not on
+                the shell's left edge: the explanatory paragraph that used to
+                sit under it is gone, and a lone short heading hard against the
+                left margin of a two-thirds-wide column reads as the top of a
+                list rather than the label of the field below it. The composer
+                is now the spine, and the heading and the status line both
+                centre on it. The field's own text stays left — a caret that
+                starts in the middle is a typing surface nobody recognises. */}
+            <h1 className="t-display mb-5 text-center text-[var(--text-primary)]">
+              What are we investigating?
+            </h1>
 
             {/* Composer — the single most prominent object on this screen. Focus
                 physically lifts it off the page rather than only recolouring a
@@ -440,7 +456,7 @@ export default function WelcomePage() {
                   placeholder={
                     dragActive ? 'Drop the file to attach it…' : 'Ask a question about your data…'
                   }
-                  className="t-base block max-h-[260px] min-w-0 flex-1 resize-none bg-transparent text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+                  className="composer-field t-base block max-h-[260px] min-w-0 flex-1 resize-none bg-transparent text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
                 />
               </div>
 
@@ -460,10 +476,10 @@ export default function WelcomePage() {
                 onClick={() => void submit()}
                 disabled={!canSubmit}
                 aria-label="Start investigation"
-                className={`absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
+                className={`composer-send ${
                   canSubmit
                     ? 'btn-primary opacity-100'
-                    : 'cursor-not-allowed bg-transparent text-[var(--text-faint)] opacity-40'
+                    : 'bg-transparent text-[var(--text-faint)] opacity-40'
                 }`}
               >
                 {busy ? (
@@ -479,7 +495,7 @@ export default function WelcomePage() {
                 happens on send — and saying so is the difference between a
                 promise and a claim. */}
             {file && (
-              <div className="mt-2 flex items-baseline gap-2 px-1">
+              <div className="mt-2 flex items-baseline justify-center gap-2 px-1">
                 <span className="state-dot mt-[0.35rem]" />
                 <span className="t-2xs font-mono text-[var(--text-muted)]">
                   {file.name} — {formatBytes(file.size)} — not profiled yet; Labrynn profiles it
@@ -488,7 +504,7 @@ export default function WelcomePage() {
               </div>
             )}
             {profileLine && (!file || profileApplies) && (
-              <div className="mt-2 flex items-baseline gap-2 px-1">
+              <div className="mt-2 flex items-baseline justify-center gap-2 px-1">
                 <span className="state-dot state-dot-measured mt-[0.35rem]" />
                 <span className="t-2xs font-mono text-[var(--text-muted)]">{profileLine}</span>
               </div>
@@ -515,8 +531,9 @@ export default function WelcomePage() {
             )}
 
           </div>
+          </div>
 
-          {/* ── The rail: what is permitted, and what is in flight ───────── */}
+          {/* ── The rail: what is permitted here ─────────────────────────── */}
           <div className="flex flex-col gap-4">
             <section className="pane flex flex-col">
               <header className="pane-header shrink-0">
@@ -571,44 +588,22 @@ export default function WelcomePage() {
                 </div>
               </div>
             </section>
-
-            <Shelf
-              label="Since you were last here"
-              // The bound IS the honesty here: no visit is recorded anywhere, so
-              // this cannot be a digest of what changed. It is what is in flight
-              // right now, and it says so.
-              qualifier="no visit recorded — in flight now"
-              error={projectsError}
-              loading={projectsLoading && projects.length === 0}
-              count={inFlight.length}
-              emptyTitle="Nothing is in flight"
-              empty="No investigation is running. What changed while you were away is not recorded — Labrynn keeps no visit history."
-            >
-              {inFlight.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => {
-                    selectProject(p.id);
-                    router.push('/analysis');
-                  }}
-                  className="row-quiet flex w-full items-baseline gap-2 text-left"
-                >
-                  <span className="state-dot state-dot-projected mt-[0.35rem]" />
-                  <span className="t-sm min-w-0 flex-1 truncate text-[var(--text-secondary)]">
-                    {p.name}
-                  </span>
-                  <span className="tag tag-projected shrink-0">
-                    step {(p.steps ?? []).length} running
-                  </span>
-                </button>
-              ))}
-            </Shelf>
           </div>
         </div>
 
         {/* ── The shelves: what already exists ──────────────────────────── */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <Shelf
+            // BOUNDED, and identical across the three. The body already
+            // scrolls; it simply had no height to scroll inside, so 183
+            // investigations and 29 pipelines rendered in full and the page
+            // ran metres long. Equal heights are also what lines the row up:
+            // three panes each grown to their own content cannot.
+            //
+            // On the SHELF, not in it — `Shelf` also serves the rail, and a
+            // height baked into the component forced that pane to 21rem of
+            // mostly nothing.
+            className="h-[21rem]"
             label="Pick up where you left off"
             qualifier={`${projects.length} investigation${projects.length === 1 ? '' : 's'}`}
             href="/projects"
@@ -660,6 +655,16 @@ export default function WelcomePage() {
           </Shelf>
 
           <Shelf
+            // BOUNDED, and identical across the three. The body already
+            // scrolls; it simply had no height to scroll inside, so 183
+            // investigations and 29 pipelines rendered in full and the page
+            // ran metres long. Equal heights are also what lines the row up:
+            // three panes each grown to their own content cannot.
+            //
+            // On the SHELF, not in it — `Shelf` also serves the rail, and a
+            // height baked into the component forced that pane to 21rem of
+            // mostly nothing.
+            className="h-[21rem]"
             label="Run a saved pipeline"
             qualifier={`${pipelines?.rows.length ?? 0} saved`}
             href="/pipelines"
@@ -708,6 +713,16 @@ export default function WelcomePage() {
           </Shelf>
 
           <Shelf
+            // BOUNDED, and identical across the three. The body already
+            // scrolls; it simply had no height to scroll inside, so 183
+            // investigations and 29 pipelines rendered in full and the page
+            // ran metres long. Equal heights are also what lines the row up:
+            // three panes each grown to their own content cannot.
+            //
+            // On the SHELF, not in it — `Shelf` also serves the rail, and a
+            // height baked into the component forced that pane to 21rem of
+            // mostly nothing.
+            className="h-[21rem]"
             label="On the bench"
             qualifier={`${benchFiles.length} file${benchFiles.length === 1 ? '' : 's'}`}
             error={projectsError}

@@ -1,0 +1,133 @@
+"""The welcome screen's two grids describe ONE column geometry.
+
+The rail on the right and the three shelves along the bottom are separate
+grids, and for the page to have a single vertical spine the rail's left edge
+must land exactly on the third shelf's left edge. That held for about a day
+while the rail was `[3fr_2fr]` and the shelves were `grid-cols-3`: 60% against
+66.7%, off by ~85px at 1366 wide, and off by a DIFFERENT amount at every other
+width because the two ratios divide the gap differently.
+
+The fix was to write the same track definition in both places and span the ask
+across two of them. This test is here because a comment saying "change both"
+is not a guard — the same defect this codebase has now hit nine times is one
+fact enumerated twice, and the only thing that has ever caught it is a test
+that fails mechanically when the two copies stop matching.
+"""
+
+from pathlib import Path
+
+import pytest
+
+PAGE = Path(__file__).resolve().parents[2] / "frontend" / "app" / "page.tsx"
+
+TRACKS = "grid-cols-1 items-start gap-4 lg:grid-cols-3"
+SHELF_TRACKS = "grid-cols-1 gap-4 lg:grid-cols-3"
+
+
+@pytest.fixture(scope="module")
+def src() -> str:
+    return PAGE.read_text(encoding="utf-8")
+
+
+def test_both_grids_declare_three_columns(src):
+    """The count is the thing that has to agree; `items-start` differs on
+    purpose (the rail's panes end where their content ends)."""
+    assert src.count("lg:grid-cols-3") == 2, (
+        "the welcome screen no longer has exactly two three-track grids — if a "
+        "grid was added or its track count changed, the rail and the shelves "
+        "are describing different geometry again"
+    )
+    assert TRACKS in src
+    assert SHELF_TRACKS in src
+
+
+def test_no_grid_declares_a_ratio_instead_of_tracks(src):
+    """`lg:grid-cols-[3fr_2fr]` is how the misalignment got in: a ratio cannot
+    be checked against a track count, so the two halves drifted silently."""
+    offenders = [
+        line.strip()
+        for line in src.splitlines()
+        if "lg:grid-cols-[" in line
+    ]
+    assert not offenders, (
+        f"a ratio-based track list is back: {offenders}. The rail must be one "
+        f"shelf wide, which an fr ratio can only approximate because it splits "
+        f"the gap differently than three equal tracks do."
+    )
+
+
+def test_the_ask_spans_two_of_the_three_tracks(src):
+    """Which is what leaves the rail exactly one shelf wide."""
+    assert "lg:col-span-2" in src, (
+        "the ask column no longer spans 2 of 3 — without the span it collapses "
+        "to a third of the width and the rail grows to two thirds"
+    )
+    # And exactly one thing spans, so a second span cannot quietly appear and
+    # push the rail onto its own row.
+    assert src.count("lg:col-span-2") == 1
+
+
+# ---------------------------------------------------------------------------
+# The send button's footprint
+# ---------------------------------------------------------------------------
+# Same defect, second place. The button floats over the field, so the field has
+# to reserve its width as right padding — and that width was written out twice,
+# in two files, differently: the workspace composer reserved exactly the button
+# plus its inset and no gap, so text touched the arrow, and the welcome
+# composer reserved nothing, so a long question slid underneath it. The
+# geometry now lives in `.composer-raised`'s three custom properties and the
+# padding is a `calc()` over them. These tests exist so nobody types the number
+# again.
+
+CHAT = PAGE.parent.parent / "components" / "workspace" / "ChatPanel.tsx"
+COMPOSERS = (PAGE, CHAT)
+
+
+@pytest.mark.parametrize("path", COMPOSERS, ids=lambda p: p.name)
+def test_the_field_takes_its_clearance_from_the_shared_class(path):
+    src = path.read_text(encoding="utf-8")
+    assert "composer-field" in src, (
+        f"{path.name}'s textarea no longer uses `.composer-field`, so its "
+        f"clearance from the send button is whatever it happens to be"
+    )
+
+
+@pytest.mark.parametrize("path", COMPOSERS, ids=lambda p: p.name)
+def test_no_composer_hand_pads_around_the_button(path):
+    """`pr-10` is how the touching-text version was written."""
+    src = path.read_text(encoding="utf-8")
+    offenders = [
+        line.strip()
+        for line in src.splitlines()
+        if "composer-field" in line
+        and any(tok in line for tok in (" pr-", '"pr-', "padding-right"))
+    ]
+    assert not offenders, (
+        f"{path.name} sets its own right padding beside `.composer-field`: "
+        f"{offenders}. Two answers to one question is how they drifted."
+    )
+
+
+@pytest.mark.parametrize("path", COMPOSERS, ids=lambda p: p.name)
+def test_the_button_is_not_hand_placed(path):
+    """Position, size and inset come from `.composer-send`; a re-declared
+    `absolute bottom-N right-N h-8 w-8` silently decouples the button from the
+    padding that was computed to clear it."""
+    src = path.read_text(encoding="utf-8")
+    assert "composer-send" in src
+    for line in src.splitlines():
+        if "composer-send" not in line:
+            continue
+        for tok in ("absolute", "h-8", "w-8", "rounded-full"):
+            assert tok not in line, (
+                f"{path.name} re-declares `{tok}` on the send button; its "
+                f"footprint is `.composer-send`'s to define"
+            )
+
+
+def test_the_clearance_is_derived_not_typed():
+    css = (PAGE.parent / "globals.css").read_text(encoding="utf-8")
+    assert (
+        "padding-right: calc(var(--send-size) + var(--send-inset) + var(--send-gap))"
+        in css
+    ), "the field's padding is no longer computed from the button's own geometry"

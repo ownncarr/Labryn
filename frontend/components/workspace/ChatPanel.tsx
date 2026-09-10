@@ -531,16 +531,16 @@ export const ChatPanel: React.FC = () => {
                   ? 'Investigation running…'
                   : 'Ask a follow-up…'
             }
-            className="block max-h-40 w-full resize-none bg-transparent py-2 pl-3 pr-10 t-md text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            className="composer-field block max-h-40 w-full resize-none bg-transparent py-2 pl-3 t-md text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
           <button
             onClick={send}
             disabled={!input.trim() || locked}
             aria-label="Send"
-            className={`absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
+            className={`composer-send ${
               input.trim() && !locked
                 ? 'btn-primary opacity-100'
-                : 'cursor-not-allowed bg-transparent text-[var(--text-faint)] opacity-40'
+                : 'bg-transparent text-[var(--text-faint)] opacity-40'
             }`}
           >
             <ArrowUp className="h-3.5 w-3.5" />
