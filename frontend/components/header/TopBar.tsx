@@ -322,12 +322,28 @@ export const TopBar: React.FC = () => {
             set at the lowest contrast on the bar and is not a pressable-looking
             raised object. Labels recede, values read. */}
         <div className="t-mono flex items-center gap-4 px-1 text-[var(--text-faint)]">
-          {/* Honesty about the model, permanently on screen.
-              `/health` reports `mockFallback: true`, which means the harness is
-              PERMITTED to answer with the deterministic mock when the provider
-              fails — and no surface in the product said so, on any screen. A
-              demo could therefore run end-to-end on placeholder output and look
-              pixel-identical to a real one. It is one chip; it is not optional. */}
+          {/* Honesty about the model, permanently on screen — keyed to the
+              LAST TURN, which is the only one of these three facts that
+              describes the answers actually on screen.
+
+              Two earlier spellings were both wrong. `mockFallback` is a POLICY
+              ("we WOULD fall back"), so the chip warned continuously while
+              Gemini answered every turn. `isMock` is a CONSTRUCTION event, and
+              `ChatGoogleGenerativeAI(...)` constructs perfectly well with a
+              revoked key — the 401 only arrives at invoke — so a product
+              serving heuristic answers on a dead key showed a green dot and no
+              chip at all. It was sticky too: one mock resolution pinned the
+              warning forever, and one later success cleared it while
+              mock-authored replies were still on screen.
+
+              `lastTurn.answered` is recorded in llm.client.complete, the single
+              entry point, so it covers every path out — auth, capability,
+              transport, no-model. `null` means no turn has run yet: a third
+              state, and warning on it would be a false alarm in a new spelling.
+
+              The mock's own text never reaches a user (llm/client.py discards
+              it), so this must not say "canned text" — the honest statement is
+              that no model answered. */}
           {statusError && (
             <>
               <span
@@ -341,19 +357,21 @@ export const TopBar: React.FC = () => {
               <div className="h-3 w-px bg-[var(--line-faint)]" />
             </>
           )}
-          {status?.model && (status.model.mockFallback || !status.model.configured) && (
+          {status?.model && (!status.model.configured || status.model.lastTurn?.answered === false) && (
             <>
               <span
                 className="t-2xs flex items-center gap-1.5 rounded-full px-2 py-0.5"
                 style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
                 title={
-                  status.model.configured
-                    ? 'A provider is configured, but USE_MOCK_FALLBACK is on: if the provider fails, answers come from the deterministic mock instead of failing loudly.'
-                    : status.model.reason || 'No provider key is set.'
+                  !status.model.configured
+                    ? status.model.reason || 'No provider key is set.'
+                    : status.model.lastTurn?.reason ||
+                      'The last turn was not answered by a model. The reply came from the ' +
+                        'harness fallback, which reports what it measured and does not reason.'
                 }
               >
                 <AlertTriangle className="h-3 w-3" />
-                {status.model.configured ? 'mock fallback armed' : 'no model configured'}
+                {!status.model.configured ? 'no model configured' : 'last answer had no model'}
               </span>
               <div className="h-3 w-px bg-[var(--line-faint)]" />
             </>

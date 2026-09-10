@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   AlertTriangle,
   PlugZap,
+  HelpCircle,
   Link2,
   Download,
 } from 'lucide-react';
@@ -461,14 +462,26 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
               // finding is the brighter chip because it survived the gate; an
               // unsupported one recedes to the same surface as the panel it
               // sits on. No colour needed, and none spent.
+              //
+              // THREE states, not two. `gate` is optional by design — absent on
+              // every path the gate has not run on yet, and absent on all 144
+              // steps `GET /api/projects` returns today — and the else-branch
+              // stamped every one of them "supported", a verdict the backend
+              // never issued. Not-yet-judged now says so.
               className={`flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10px] ${
-                notSupported
+                notSupported || !gate
                   ? 'bg-[var(--surface-2)] text-[var(--text-muted)]'
                   : 'bg-[rgba(255,255,255,0.11)] text-[var(--text-primary)]'
               }`}
             >
-              {notSupported ? <XIcon className="h-2.5 w-2.5" /> : <Check className="h-2.5 w-2.5" />}
-              {notSupported ? 'not supported' : 'supported'}
+              {notSupported ? (
+                <XIcon className="h-2.5 w-2.5" />
+              ) : gate ? (
+                <Check className="h-2.5 w-2.5" />
+              ) : (
+                <HelpCircle className="h-2.5 w-2.5" />
+              )}
+              {notSupported ? 'not supported' : gate ? 'supported' : 'not yet judged'}
             </span>
           )}
           {withheld && (
@@ -502,8 +515,12 @@ const AgentMessage: React.FC<{ step: InvestigationStep }> = ({ step }) => {
               title={gate.summary}
             >
               <ShieldAlert className="h-2.5 w-2.5" />
-              not verified — {gate.claims_checked} claim
-              {gate.claims_checked === 1 ? '' : 's'} could not be checked
+              {/* `claims_checked` is claims EXAMINED, and most of them usually
+                  held: live gate `find-run-a6d0220c-agent` has 72 examined, 64
+                  of them grounded, and this line read "72 claims could not be
+                  checked". `gateWording` reads the `verdicts[]` breakdown the
+                  gate already sent. */}
+              not verified — {gateWording(gate)}
             </span>
           )}
         </div>

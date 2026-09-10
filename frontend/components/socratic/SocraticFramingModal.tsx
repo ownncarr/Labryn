@@ -39,10 +39,14 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
     runSocraticFraming,
     startInvestigation,
     framingSaveState,
+    framingStatus,
   } = useLabryn();
 
-  const [loading, setLoading] = useState(false);
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
+  // The store owns this now. Local `loading` only knew about a refresh started
+  // from THIS button, so the request the workspace fires when it opens the
+  // modal was invisible here and the failure of one was unrepresentable.
+  const loading = framingStatus?.state === 'loading';
 
   const showModal = isOpen !== undefined ? isOpen : isSocraticModalOpen;
   const handleClose = () => {
@@ -52,11 +56,7 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
 
   if (!showModal) return null;
 
-  const handleRefresh = async () => {
-    setLoading(true);
-    await runSocraticFraming();
-    setLoading(false);
-  };
+  const handleRefresh = () => void runSocraticFraming();
 
   const handleSelectOption = (questionId: string, option: string) => {
     saveFramingAnswer(questionId, option, customInputs[questionId]);
@@ -73,7 +73,10 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
     if (onLaunchInvestigation) {
       onLaunchInvestigation();
     } else {
-      startInvestigation();
+      // Pass the objective explicitly: `applyFramingToProject` has just queued
+      // it into state that React has not committed, so the store would still
+      // read the previous one.
+      startInvestigation(socraticFraming?.objective);
     }
   };
 
@@ -128,9 +131,19 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold">
                   Underlying Research Objective:
                 </div>
-                <div className="text-xs font-medium text-[var(--text-primary)] italic">
-                  &ldquo;{socraticFraming?.objective || activeProject?.objective || 'Investigate primary drivers of variance'}&rdquo;
-                </div>
+                {/* The fallback here was 'Investigate primary drivers of
+                    variance', rendered in QUOTATION MARKS under "Underlying
+                    Research Objective" — a sentence the user never wrote,
+                    typeset as though they had. Quotes go around a quote only. */}
+                {socraticFraming?.objective || activeProject?.objective ? (
+                  <div className="text-xs font-medium text-[var(--text-primary)] italic">
+                    &ldquo;{socraticFraming?.objective || activeProject?.objective}&rdquo;
+                  </div>
+                ) : (
+                  <div className="text-xs font-medium text-[var(--text-muted)]">
+                    Not set yet — the questions are generated from it.
+                  </div>
+                )}
               </div>
             </div>
 
@@ -182,21 +195,47 @@ export const SocraticFramingModal: React.FC<SocraticFramingModalProps> = ({
               )}
             </div>
 
-            {/* Between the header and the buttons there used to be NOTHING
-                while the questions were being generated — an empty modal that
-                looks broken and says nothing. The engine falls back to a fixed
-                question set when the request fails, so an empty list can only
-                mean it is still working. */}
-            {questions.length === 0 && (
-              <div className="empty-state">
-                <RefreshCw className="w-4 h-4 animate-spin text-[var(--text-faint)]" />
-                <span className="empty-state-title">Working out the questions…</span>
-                <p className="empty-state-body">
-                  Reading your objective and the dataset profile to ask about this
-                  investigation rather than research in general.
-                </p>
-              </div>
-            )}
+            {/* THREE reasons there are no questions, and a spinner can only
+                honestly mean one of them.
+
+                This rendered "Working out the questions…" with a spinner for
+                ANY empty list, on the reasoning that a failure could not
+                produce one — the store invented four questions instead. Both
+                halves of that were wrong: the fabrication is gone, and the
+                saved-framing endpoint answers 200 with a Python repr string
+                whose `.questions` reads as `[]`, so the modal sat there
+                asserting that work was in progress with nothing running. */}
+            {questions.length === 0 &&
+              (framingStatus?.state === 'error' ? (
+                <div className="empty-state">
+                  <AlertTriangle className="w-4 h-4" style={{ color: 'var(--caution)' }} />
+                  <span className="empty-state-title">No questions — the harness did not answer</span>
+                  <p className="empty-state-body">
+                    {framingStatus.message}
+                    <br />
+                    Nothing has been generated, and nothing is running. Retry with the
+                    refresh button above.
+                  </p>
+                </div>
+              ) : loading ? (
+                <div className="empty-state">
+                  <RefreshCw className="w-4 h-4 animate-spin text-[var(--text-faint)]" />
+                  <span className="empty-state-title">Working out the questions…</span>
+                  <p className="empty-state-body">
+                    Reading your objective and the dataset profile to ask about this
+                    investigation rather than research in general.
+                  </p>
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <HelpCircle className="w-4 h-4 text-[var(--text-faint)]" />
+                  <span className="empty-state-title">No framing questions yet</span>
+                  <p className="empty-state-body">
+                    None have been generated for this workspace. Use the refresh button
+                    above to ask the harness for a set.
+                  </p>
+                </div>
+              ))}
 
             {questions.map((q, idx) => {
               const isSelected = !!q.user_selected_option;

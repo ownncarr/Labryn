@@ -1,8 +1,10 @@
 """Monitored subprocess execution for model-authored Python.
 
 What this DOES enforce, measured and real: a wall-clock ceiling, a peak-RSS
-ceiling that counts grandchildren, a kill-tree on breach, a per-project working
-directory, and an environment with provider secrets and PYTHONPATH stripped.
+ceiling that counts grandchildren, a disk-write ceiling, an open-handle ceiling,
+a socket ceiling (counted in the child, by the guard), a kill-tree on breach, a
+per-project working directory, and an environment with provider secrets and
+PYTHONPATH stripped.
 
 Two targets are also denied outright, by an audit hook installed in the child
 before any generated code runs (see `sandbox_guard/sitecustomize.py`): provider
@@ -19,15 +21,24 @@ user drop. Code run here has the filesystem and network privileges of the
 backend process. Containment is by convention (cwd + injected paths), not by the
 OS. Treat generated code as trusted-by-the-operator, not as untrusted input.
 
+Process creation is audited too, and that is what closes the escape that used to
+be the deny hook's headline ceiling. Only this same guarded interpreter may be
+spawned, without `-S`/`-E`/`-I`/`-P` and without an environment that drops the
+guard from PYTHONPATH — so a child is always guarded in turn, while joblib and
+multiprocessing workers still work. `cmd /c type .env`, `os.system`, `os.exec*`,
+`os.spawn*` and `python -S -c ...` are refused, and every refusal is written to
+the child's stderr and lifted into `ExecutionResult.security_events`, so an
+attempt is on the run record even when the script swallows the exception.
+
 And the ceiling on the deny hook specifically, because an overclaimed boundary
-is worse than a named one: it is an in-process check, not an OS one. Code that
-launches `python -E` (ignores PYTHONPATH) or `python -S` (skips site, so
-sitecustomize never loads) gets a clean interpreter with no hook and can read
-both targets. `ctypes` bypasses the interpreter entirely. So this closes the
-whole accidental class and the casual deliberate one; it does not stop an
-adversary who is specifically trying to escape it. The only thing that would is
-a real OS boundary — a container, or a second OS user that owns `.env` and
-`.labrynn/` — and that is not what this is.
+is worse than a named one: it is an in-process check, not an OS one. `ctypes`
+and a direct `_winapi.CreateProcess` call the OS beneath the audited Python API
+— the second is REPORTED but not refused, because CPython 3.12 hands that event
+unusable arguments and refusing it blindly would break multiprocessing. So this
+closes the whole accidental class and the casual deliberate one, and now the
+scripted-escape class as well; it does not stop an adversary writing `ctypes`.
+The only thing that would is a real OS boundary — a container, or a second OS
+user that owns `.env` and `.labrynn/` — and that is not what this is.
 """
 import os
 import re
@@ -71,6 +82,28 @@ def deny_paths() -> list[str]:
     ]
 
 
+#: The guard writes one line per refusal to fd 2 with this prefix. Kept here
+#: (not imported from the guard) because the guard module is never importable by
+#: the parent — it lives on the CHILD's path only.
+_GUARD_MARK = "[LABRYNN-GUARD]"
+
+
+def _security_events(stderr: str) -> list[str]:
+    """Guard refusal lines the child wrote, in order, deduplicated."""
+    seen: dict[str, None] = {}
+    for line in stderr.splitlines():
+        line = line.strip()
+        if line.startswith(_GUARD_MARK):
+            seen[line[len(_GUARD_MARK):].strip()] = None
+    return list(seen)
+
+
+def _handle_count(proc: "psutil.Process") -> int:
+    """Open OS handles / file descriptors, whichever this platform reports."""
+    counter = getattr(proc, "num_handles", None) or getattr(proc, "num_fds", None)
+    return counter() if counter else 0
+
+
 #: Injected into every execution so a script's own randomness is pinned. A
 #: pipeline you cannot trust to repeat is not reusable, and "it was a different
 #: shuffle" is indistinguishable from "the data changed" after the fact.
@@ -88,6 +121,7 @@ class ExecutionResult:
         peak_ram_mb: float,
         artifacts: list[str],
         error_message: Optional[str] = None,
+        security_events: Optional[list[str]] = None,
     ):
         self.success = success
         self.stdout = stdout
@@ -96,6 +130,12 @@ class ExecutionResult:
         self.peak_ram_mb = peak_ram_mb
         self.artifacts = artifacts
         self.error_message = error_message
+        #: Guard refusals the child reported. A script can catch the
+        #: PermissionError the guard raises and carry on as if nothing happened;
+        #: the guard also writes a marker line to fd 2, and this field is where
+        #: that lands so the attempt reaches the run record rather than dying in
+        #: a `try/except` inside model-authored code.
+        self.security_events = security_events or []
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -106,6 +146,7 @@ class ExecutionResult:
             "peak_ram_mb": round(self.peak_ram_mb, 2),
             "artifacts": self.artifacts,
             "error_message": self.error_message,
+            "security_events": self.security_events,
         }
 
 
@@ -122,8 +163,17 @@ class ExecutionSandbox:
         dataset_path: Optional[str] = None,
         max_time_sec: int = 30,
         max_ram_mb: int = 1024,
+        max_disk_mb: int = 512,
+        max_sockets: int = 128,
+        max_handles: int = 4096,
     ) -> ExecutionResult:
-        """Executes a Python snippet in a monitored subprocess with memory and time caps."""
+        """Executes a Python snippet in a monitored subprocess with resource caps.
+
+        Time and RAM are sampled here; disk writes and open handles too (psutil
+        reports both per process). Sockets are capped inside the child by the
+        audit guard, because there is no cheap way to count a process's sockets
+        from outside on Windows.
+        """
         # Only ever create these UNDER an existing workspace. `mkdir(parents=True)`
         # here would rebuild the whole tree for a project that was deleted while
         # this run was in flight — the run then finishes writing plots into a
@@ -202,6 +252,7 @@ class ExecutionSandbox:
 
         start_time = time.time()
         peak_ram_mb = 0.0
+        disk_mb = 0.0
         # Stream child output to temp files rather than PIPEs. With PIPEs the child
         # blocks once it fills the ~64KB OS buffer (nothing drains it until the poll
         # loop exits), so any script printing more than that would deadlock until the
@@ -256,6 +307,7 @@ class ExecutionSandbox:
             # too, and a preamble is trivially escaped by spawning one.
             child_env["PYTHONPATH"] = str(_GUARD_DIR)
             child_env["LABRYNN_SANDBOX_DENY"] = os.pathsep.join(deny_paths())
+            child_env["LABRYNN_SANDBOX_MAX_SOCKETS"] = str(max_sockets)
             proc = subprocess.Popen(
                 [sys.executable, script_path],
                 stdout=out_file,
@@ -267,17 +319,66 @@ class ExecutionSandbox:
             # Monitor process resource consumption, including any children it spawns
             # (a bare rss read misses multiprocessing/BLAS workers entirely).
             p = psutil.Process(proc.pid)
+            kin: list[psutil.Process] = []
+            tick = 0
             while proc.poll() is None:
                 try:
+                    # Re-enumerating descendants walks the whole process table on
+                    # Windows, so it is the expensive half of a tick. Doing it
+                    # every 4th tick buys a 2.5x faster RAM sample (less overshoot
+                    # on a fast allocator) for LESS CPU than the old 50 ms loop.
+                    if tick % 4 == 0:
+                        try:
+                            kin = p.children(recursive=True)
+                        except (psutil.NoSuchProcess, psutil.AccessDenied):
+                            kin = []
+                    tick += 1
+
                     mem_bytes = p.memory_info().rss
-                    for child in p.children(recursive=True):
+                    written = 0
+                    try:
+                        written = p.io_counters().write_bytes
+                    except (AttributeError, psutil.Error):
+                        pass  # io_counters is not universal; the cap degrades off
+                    for child in kin:
                         try:
                             mem_bytes += child.memory_info().rss
-                        except (psutil.NoSuchProcess, psutil.AccessDenied):
+                            written += child.io_counters().write_bytes
+                        except (AttributeError, psutil.NoSuchProcess, psutil.AccessDenied):
                             continue
                     mem_mb = mem_bytes / (1024 * 1024)
                     if mem_mb > peak_ram_mb:
                         peak_ram_mb = mem_mb
+                    disk_mb = max(disk_mb, written / (1024 * 1024))
+
+                    if disk_mb > max_disk_mb:
+                        self._kill_tree(proc)
+                        so, se = _drain()
+                        return ExecutionResult(
+                            success=False,
+                            stdout=so,
+                            stderr=se or "Disk write limit exceeded",
+                            duration_sec=time.time() - start_time,
+                            peak_ram_mb=peak_ram_mb,
+                            artifacts=[],
+                            error_message=f"Process terminated: Disk writes {disk_mb:.1f} MB exceeded ceiling of {max_disk_mb} MB",
+                            security_events=_security_events(se),
+                        )
+
+                    handles = _handle_count(p)
+                    if handles > max_handles:
+                        self._kill_tree(proc)
+                        so, se = _drain()
+                        return ExecutionResult(
+                            success=False,
+                            stdout=so,
+                            stderr=se or "Open handle limit exceeded",
+                            duration_sec=time.time() - start_time,
+                            peak_ram_mb=peak_ram_mb,
+                            artifacts=[],
+                            error_message=f"Process terminated: {handles} open handles exceeded ceiling of {max_handles}",
+                            security_events=_security_events(se),
+                        )
 
                     if peak_ram_mb > max_ram_mb:
                         self._kill_tree(proc)
@@ -290,6 +391,7 @@ class ExecutionSandbox:
                             peak_ram_mb=peak_ram_mb,
                             artifacts=[],
                             error_message=f"Process terminated: Peak RAM {peak_ram_mb:.1f} MB exceeded ceiling of {max_ram_mb} MB",
+                            security_events=_security_events(se),
                         )
 
                     elapsed = time.time() - start_time
@@ -304,14 +406,16 @@ class ExecutionSandbox:
                             peak_ram_mb=peak_ram_mb,
                             artifacts=[],
                             error_message=f"Process timed out after {max_time_sec} seconds",
+                            security_events=_security_events(se),
                         )
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     break
-                # ponytail: 50 ms sampling, so a fast allocator overshoots the
-                # RAM ceiling by whatever it can allocate in one tick (measured
-                # ~9% at 1 GB). Upgrade path if that matters: a hard rlimit on
-                # POSIX / job object on Windows, which caps rather than samples.
-                time.sleep(0.05)
+                # ponytail: 20 ms sampling, so a fast allocator still overshoots
+                # the RAM ceiling by whatever it can allocate in one tick — it
+                # was 287 MB against a 256 MB ceiling at 50 ms. Sampling can only
+                # notice, never cap. Upgrade path: a hard rlimit on POSIX / a job
+                # object on Windows, which caps at the OS level.
+                time.sleep(0.02)
 
             proc.wait()
             duration = time.time() - start_time
@@ -334,6 +438,7 @@ class ExecutionSandbox:
                 peak_ram_mb=peak_ram_mb,
                 artifacts=artifacts,
                 error_message=stderr if proc.returncode != 0 else None,
+                security_events=_security_events(stderr),
             )
 
         except Exception as e:

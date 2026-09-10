@@ -132,8 +132,14 @@ const FindingCard: React.FC<{ finding: Finding }> = ({ finding }) => {
           </Chip>
         ) : notSupported ? (
           <Chip icon={<XIcon className="h-2.5 w-2.5" />}>not supported</Chip>
-        ) : (
+        ) : gate ? (
           <Chip icon={<Check className="h-2.5 w-2.5" />}>supported</Chip>
+        ) : (
+          /* `gate` is optional BY DESIGN — absent on every path the gate has
+             not run on yet. Falling through to "supported" stamped a finding
+             with a verdict the backend never issued, purely because its title
+             began with no negative word. Not-yet-judged reads as itself. */
+          <Chip icon={<HelpCircle className="h-2.5 w-2.5" />}>not yet judged</Chip>
         )}
       </div>
 
@@ -264,7 +270,12 @@ export const Brief: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
     // The tile counts the list that is on screen. `prog.findings_count` counts
     // a different collection and disagreed with it.
     ['findings', findings.length],
-    ['experiments', prog?.experiments_count ?? activeProject?.steps.length],
+    // STEPS, not experiments. Both available numbers are step counts: live,
+    // `proj-6898357c` reports `experiments_count: 15` and has exactly 15 steps,
+    // of which one is an OBSERVATION — and the local fallback counts PROFILE
+    // and HYPOTHESIS rows too. Neither is a count of experiments, so neither is
+    // labelled as one.
+    ['steps', prog?.experiments_count ?? activeProject?.steps.length],
     ['ruled out', prog?.rejected_explanations_count ?? ruledOut.length],
     ['open questions', prog?.unresolved_questions_count ?? uncertain.length],
     ['models', prog?.models_count ?? models.length],

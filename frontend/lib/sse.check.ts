@@ -219,5 +219,70 @@ const EVENTS = [
   assert.ok(cleanAt < handler.indexOf('eventType ==='), 'the frame is dispatched before it is cleaned');
 }
 
+// --- 6. a FLAPPING connection must reach `lost`, not retry forever ---------
+//
+// The bug: `onopen` did `attempt = 0` unconditionally, so a connection that
+// opened and then dropped — proxy idle timeout, uvicorn reload, laptop wake —
+// re-armed the ladder every single time. `attempt >= SSE_MAX_ATTEMPTS` was
+// therefore UNREACHABLE: `streamStatus` never became 'lost', the composer
+// stayed locked forever, and every reconnect replayed the whole backlog and
+// re-fired `synthesis_ready` again. Test 1 missed it because it calls `onopen`
+// exactly once, before the failure loop — so this one opens EVERY socket.
+{
+  const before = opened.length;
+  const seen: string[] = [];
+  const dispose = connectWorkflowSSE('p5', {
+    onLive: () => seen.push('live'),
+    onReconnecting: (a, m) => seen.push(`retry ${a}/${m}`),
+    onLost: () => seen.push('lost'),
+  });
+  for (let i = 0; i < 5; i += 1) {
+    const sock = opened[opened.length - 1];
+    sock.onopen!(); // it CONNECTS every time, and dies immediately after
+    sock.onerror!();
+    await wait(i < 4 ? 600 * 2 ** i + 250 : 50);
+  }
+  assert.ok(seen.includes('lost'), 'a flapping connection never reported lost');
+  assert.deepEqual(
+    seen.filter((s) => s.startsWith('retry')),
+    ['retry 1/4', 'retry 2/4', 'retry 3/4', 'retry 4/4'],
+    'the backoff ladder was re-armed by a reconnect'
+  );
+  assert.ok(opened.length - before <= 5, 'kept opening sockets after giving up');
+  dispose();
+}
+
+// --- 7. a malformed frame delivers NOTHING --------------------------------
+//
+// `data.step === undefined` does not throw, so the catch never saw it:
+// `cleanStep({})` returned `{title:'',description:''}` with `id: undefined`,
+// and the store's `steps.filter(x => x.id !== step.id)` then DELETED every
+// existing step carrying an undefined id and appended a phantom blank row that
+// renders as live work. One bad frame destroyed real rows and invented a fake
+// one.
+{
+  const before = opened.length;
+  const got: Record<string, unknown>[] = [];
+  const findings: unknown[] = [];
+  const synths: unknown[] = [];
+  connectWorkflowSSE('p6', {
+    onStep: (s) => got.push(s),
+    onFinding: (f) => findings.push(f),
+    onSynthesis: (x) => synths.push(x),
+  });
+  const sock = opened[before];
+  sock.emit('step_created', {}); // no step at all
+  sock.emit('step_created', { step: { title: 'no id here' } });
+  sock.emit('finding_added', { finding: { summary: 'no id' } });
+  sock.emit('synthesis_ready', { synthesis: null });
+  assert.deepEqual(got, [], 'a step with no id reached the store');
+  assert.deepEqual(findings, [], 'a finding with no id reached the store');
+  assert.deepEqual(synths, [], 'a null synthesis reached the store');
+  // ...and a well-formed frame after it still lands.
+  sock.emit('step_created', { step: { id: 's9', title: 't', description: 'd' } });
+  assert.equal(got.length, 1);
+  assert.equal(got[0].id, 's9');
+}
+
 console.log('sse: ok');
 process.exit(0);

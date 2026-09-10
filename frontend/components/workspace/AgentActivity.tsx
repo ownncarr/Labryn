@@ -162,13 +162,15 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
                       ) : (
                         <ShieldAlert className="h-3 w-3" />
                       )}
-                      {s.gate.certifiable
-                        ? gateWording(s.gate)
-                        : s.gate.blocking_count > 0
-                          ? `${s.gate.blocking_count} unsupported claim${s.gate.blocking_count === 1 ? '' : 's'} withheld`
-                          : s.gate.vacuous
-                            ? 'nothing here could be checked'
-                            : 'not verified'}
+                      {/* `gateWording` words any gate, certifiable or not, off
+                          its own `verdicts[]` — so an uncertified step now says
+                          which claims held instead of the bare "not verified",
+                          and a vacuous one still says nothing could be checked.
+                          Only the blocked case is worded here, because
+                          withholding is this panel's own decision. */}
+                      {!s.gate.certifiable && s.gate.blocking_count > 0
+                        ? `${s.gate.blocking_count} unsupported claim${s.gate.blocking_count === 1 ? '' : 's'} withheld`
+                        : gateWording(s.gate)}
                     </div>
                   )}
 

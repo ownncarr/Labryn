@@ -199,7 +199,7 @@ ACTION_SCHEMA: dict[str, Any] = {
         "tool": {
             "type": "string",
             "enum": [
-                "list_files", "read_file", "write_file", "edit_file",
+                "list_files", "search_files", "read_file", "write_file", "edit_file",
                 "run_python", "profile_dataset", "rank_signals",
                 "record_hypothesis", "test_hypothesis", "test_precedence",
                 "screen_leakage",
@@ -215,6 +215,14 @@ ACTION_SCHEMA: dict[str, Any] = {
         "new_string": {"type": "string", "description": "Replacement text for edit_file."},
         "code": {"type": "string", "description": "Python source for run_python."},
         "pattern": {"type": "string", "description": "Glob for list_files."},
+        "regex": {
+            "type": "string",
+            "description": "Regular expression for search_files (searches file CONTENTS).",
+        },
+        "glob": {
+            "type": "string",
+            "description": "Optional glob restricting which files search_files scans.",
+        },
         "target": {"type": "string", "description": "Target column."},
         # EVERY array property needs `items`. Google's function-declaration
         # validator rejects the whole tool with
@@ -427,6 +435,9 @@ SYSTEM_RULES = [
     "it parses into rows, attach it with its citation",
     "  open_page(url)                — see what data is on a page you know the publisher "
     "of; downloads nothing except the page's own HTML table",
+    "  search_files(regex, glob)     — regex-search file CONTENTS across the workspace, "
+    "returning path + line number per hit. Use this to FIND the file that has the column "
+    "or value you need; do not read_file your way through a directory to look for it",
     "  read_document(path)           — read a PDF/scan/DOCX/XLSX already in the workspace; "
     "reports per-page method (text layer vs OCR) and confidence",
     "  screen_leakage(path, target)  — quarantine target proxies",
@@ -1531,6 +1542,15 @@ class AgentLoop:
         try:
             if tool == "list_files":
                 out = wt.list_files(pid, str(action.get("pattern") or "**/*"))
+                return json.dumps(out, indent=2, default=str), True, None
+
+            if tool == "search_files":
+                regex = str(action.get("regex") or action.get("pattern") or "")
+                if not regex.strip():
+                    return "search_files needs 'regex'.", False, "InvalidArguments"
+                out = wt.search_files(
+                    pid, regex, glob=str(action.get("glob") or "**/*")
+                )
                 return json.dumps(out, indent=2, default=str), True, None
 
             if tool == "read_file":

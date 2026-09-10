@@ -99,6 +99,59 @@ def describe_active_model() -> dict[str, Any]:
     return snapshot
 
 
+def mock_has_fired() -> bool:
+    """True only once a turn has actually been answered by the canned mock.
+
+    `USE_MOCK_FALLBACK` is a POLICY ("if every provider fails, answer with the
+    mock rather than erroring"). Whether output IS canned is a different fact,
+    and a user acts on them differently: the policy is a configuration note,
+    the event means what you are reading was not reasoned. A status chip wired
+    to the policy warns continuously while a real model is working, which
+    trains the user to ignore the one chip that has to be believed on the day
+    it matters — and today it renders identically in both cases, so it cannot
+    report the event it exists for.
+
+    `get_llm` is the only writer: it sets provider="mock" on the fallback path
+    and the real provider name otherwise. The module-level default is "none",
+    so this is False before anything has run, which is correct — nothing has
+    been faked yet.
+    """
+    return _ACTIVE_MODEL.get("provider") == "mock"
+
+
+#: What the LAST completed turn actually was. `_ACTIVE_MODEL` records what
+#: `get_llm` CONSTRUCTED, which is a different fact and the wrong one for a
+#: status display: `ChatGoogleGenerativeAI(...)` constructs perfectly well with
+#: a dead key, and the 401 only arrives at invoke — so a product serving
+#: heuristic answers on a revoked key reported "Configured", a green dot, and
+#: no warning chip at all. Construction is also STICKY: one mock resolution
+#: pinned the warning on forever, and one later success cleared it while
+#: mock-authored replies were still on screen.
+#:
+#: This records the turn instead, which is the thing the user is looking at.
+_LAST_TURN: dict[str, Any] = {"answered": None, "source": "", "reason": ""}
+
+
+def record_turn(*, answered: bool, source: str = "", reason: str = "") -> None:
+    """Record whether the turn just finished was answered by a real model.
+
+    Called from exactly one place — `llm.client.complete`, the single public
+    entry point — so there is no second definition of "answered" to drift.
+    """
+    _LAST_TURN.update(answered=bool(answered), source=str(source or ""),
+                      reason=str(reason or "")[:400])
+
+
+def last_turn() -> dict[str, Any]:
+    """The last turn's outcome, or `answered: None` if none has run yet.
+
+    None is a third state and must not be collapsed into False: "no turn has
+    run" is not "the last turn failed", and a status chip that warns before the
+    user has asked anything is the same false alarm in a new spelling.
+    """
+    return dict(_LAST_TURN)
+
+
 def _resolve_provider(model: str) -> Optional[str]:
     """Decide which provider to use.
 
@@ -160,6 +213,8 @@ def configured_model() -> dict[str, Any]:
             "source": "environment",
             "reason": "No OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY set in backend/.env.",
             "mockFallback": bool(settings.USE_MOCK_FALLBACK),
+            "isMock": mock_has_fired(),
+            "lastTurn": last_turn(),
         }
     return {
         "provider": provider,
@@ -168,6 +223,8 @@ def configured_model() -> dict[str, Any]:
         "source": "environment",
         "reason": "",
         "mockFallback": bool(settings.USE_MOCK_FALLBACK),
+        "isMock": mock_has_fired(),
+        "lastTurn": last_turn(),
     }
 
 

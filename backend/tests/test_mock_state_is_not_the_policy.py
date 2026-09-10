@@ -1,0 +1,112 @@
+"""The status chip must report that the mock FIRED, not that it is permitted.
+
+`USE_MOCK_FALLBACK` is a policy; `isMock` is an event. Wired to the policy the
+top-bar chip warned continuously while a real provider answered every turn, and
+looked identical on the day the fallback actually fired.
+"""
+
+import app.engines.llm_factory as f
+
+
+def _reset(**kw):
+    f._ACTIVE_MODEL.update(
+        {"provider": "none", "model": None, "is_mock": True, "reason": "not yet initialized"}
+    )
+    f._ACTIVE_MODEL.update(kw)
+
+
+def test_nothing_has_been_faked_before_the_first_call():
+    _reset()
+    assert f.mock_has_fired() is False
+
+
+def test_a_live_provider_does_not_report_mock_output():
+    _reset(provider="google", model="gemini-3.6-flash", is_mock=False, reason="ok")
+    assert f.mock_has_fired() is False
+    assert f.configured_model()["isMock"] is False
+
+
+def test_the_fallback_actually_firing_is_reported():
+    _reset(provider="mock", model="mock-labrynn-reasoner", reason="no API key configured")
+    assert f.mock_has_fired() is True
+    assert f.configured_model()["isMock"] is True
+
+
+def test_the_policy_alone_never_claims_mock_output(monkeypatch):
+    """The mutation that started this: policy on, provider healthy -> silent."""
+    monkeypatch.setattr(f.settings, "USE_MOCK_FALLBACK", True)
+    _reset(provider="anthropic", model="claude-sonnet-5", is_mock=False, reason="ok")
+    payload = f.configured_model()
+    assert payload["mockFallback"] is True, "the policy is still reported, for /settings"
+    assert payload["isMock"] is False, "but it must not be mistaken for mock output"
+
+
+def test_health_carries_both_facts_separately():
+    _reset(provider="google", model="gemini-3.6-flash", is_mock=False, reason="ok")
+    payload = f.configured_model()
+    assert {"mockFallback", "isMock"} <= set(payload), (
+        "the chip cannot tell armed from fired unless /health sends both"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The turn outcome. Added after an adversarial reviewer proved that BOTH facts
+# above can say "healthy" while every turn fails.
+# ---------------------------------------------------------------------------
+def test_no_turn_yet_is_a_third_state_not_a_failure():
+    """`answered: None` must never collapse into False.
+
+    A chip that warns before the user has asked anything is the same false
+    alarm the policy flag produced, in a new spelling.
+    """
+    f._LAST_TURN.update(answered=None, source="", reason="")
+    assert f.last_turn()["answered"] is None
+    assert f.configured_model()["lastTurn"]["answered"] is None
+
+
+def test_a_revoked_key_is_visible_even_though_construction_succeeded():
+    """The state that showed a green dot and no chip at all.
+
+    `ChatGoogleGenerativeAI(...)` constructs fine with a dead key; the 401
+    arrives at invoke, which never touched `_ACTIVE_MODEL`. So `configured` was
+    True, `isMock` was False, and the product served heuristic answers while
+    reporting perfect health.
+    """
+    _reset(provider="google", model="gemini-3.6-flash", is_mock=False, reason="ok")
+    f.record_turn(answered=False, source="unavailable", reason="authentication failed")
+    payload = f.configured_model()
+    assert payload["configured"] is True, "construction really did succeed"
+    assert payload["isMock"] is False, "and no mock was resolved"
+    assert payload["lastTurn"]["answered"] is False, (
+        "the only field that can catch a revoked key — if this passes as True the "
+        "product is green while every turn fails"
+    )
+
+
+def test_a_healthy_turn_clears_the_warning():
+    _reset(provider="google", model="gemini-3.6-flash", is_mock=False, reason="ok")
+    f.record_turn(answered=True, source="model")
+    assert f.configured_model()["lastTurn"]["answered"] is True
+
+
+def test_the_recorded_reason_is_bounded():
+    """A provider traceback is not UI copy and must not arrive unbounded."""
+    f.record_turn(answered=False, source="unavailable", reason="x" * 5000)
+    assert len(f.last_turn()["reason"]) <= 400
+
+
+def test_complete_records_every_path_out():
+    """The recording must live at the ONE entry point, not per return.
+
+    A per-return recording is one refactor away from missing the path that
+    matters, which is exactly how the dead-key state stayed invisible.
+    """
+    import inspect
+
+    from app.engines.llm.client import LabrynnLLM
+
+    src = inspect.getsource(LabrynnLLM.complete)
+    assert "record_turn" in src, "complete() must record the turn it just ran"
+    assert "self._complete(" in src, (
+        "complete() must wrap the real implementation rather than duplicating it"
+    )

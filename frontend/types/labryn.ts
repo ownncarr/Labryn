@@ -134,8 +134,19 @@ export interface GateResult {
   /**
    * Share of the claims actually judged that reached recorded evidence, 0..1.
    * 0 means something blocked, or nothing grounded — never "we did not look".
+   *
+   * OPTIONAL, because the backend has two gate serializers and only one emits
+   * it. Live, right now: `GET /api/projects` returns 14 finding gates, 7 with
+   * no `confidence` key; `GET /api/projects/proj-6898357c/messages` returns 45
+   * gates and NONE of them carry it. Declared non-optional, `gate.confidence
+   * .toFixed(2)` type-checked and threw `Cannot read properties of undefined`
+   * during render, unmounting the whole conversation panel.
+   *
+   * Absent is not 0. Read it only through `gateWording` in lib/verdict.ts,
+   * which says "not reported" for the missing case and never prints 0.00 for
+   * it — 0.00 is a real reading meaning "nothing reached evidence".
    */
-  confidence: number;
+  confidence?: number;
   summary: string;
   /** Claims EXAMINED — not claims that held. `verdicts` says which held;
    *  see `gateWording` in lib/verdict.ts, which is the only place either

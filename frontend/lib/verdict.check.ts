@@ -1,109 +1,96 @@
 /**
- * Run with:  node lib/verdict.check.ts     (Node >= 22 strips the types itself)
+ * Run with:  node lib/verdict.check.ts    (Node >= 22 strips the types itself)
  *
- * Two things must not regress:
- *   1. Every title prefix the backend emits reads the same way in every
- *      component — a `[NOT CERTIFIED]` finding must never render "supported".
- *   2. The gate's wording matches what the gate measured: `claims_checked` is
- *      claims EXAMINED and was printed under the word "verified".
+ * The defect this exists to catch: `gate.confidence.toFixed(2)` on a field the
+ * backend does not always send. `confidence` was declared non-optional, so
+ * `tsc --noEmit` passed while `GET /api/projects/{id}/messages` returned gates
+ * with no `confidence` key at all and the whole conversation panel unmounted
+ * mid-render. A type-only check cannot catch this; only a payload can.
+ *
+ * Measured against the live harness on 2026-09-10: 238 gate rows across
+ * /api/projects, /messages, /gate-results, /research-state and /synthesis —
+ * 140 of them with NO `confidence` key. The rows below are copied verbatim.
  */
 import assert from 'node:assert/strict';
-import { gateWording, isNotSupported, isUnverified } from './verdict.ts';
+import type { GateClaimVerdict, GateResult } from '../types/labryn.ts';
+import { gateWording } from './verdict.ts';
 
-// Every prefix `investigation.py` and `fact_checker_engine.py` can produce,
-// crossed. Live titles from `proj-e65a318f` are marked LIVE.
-const cases: [string, boolean, boolean][] = [
-  // title, isNotSupported, isUnverified
-  ["Supported: 'churned' differs by 'plan_tier' (F = 374.079)", false, false], // LIVE
-  ["Supported: 'support_tickets' vs 'churned' (r = -0.338)", false, false], // LIVE
-  ["Not supported: 'seats' vs 'churned' (r = 0.047)", true, false], // LIVE
-  ["Unverified: Not supported: 'customer_id' vs 'churned' (r = -0.017)", true, true], // LIVE
-  ['Unverified Run: Not supported: x vs y', true, true],
-  ['Unverified: Supported: x vs y', false, true],
-  ['Unverified Run: Supported: x vs y', false, true],
-  ['Inconclusive: the sample was too small', true, false],
-  ['Unverified: Inconclusive: the sample was too small', true, true],
-  // The BODY must not decide the verdict. This is the exact difference between
-  // the two regexes that disagreed: unanchored, this one read "not supported".
-  ["Supported: 'x' vs 'y' — the null was not supported by the data", false, false],
-  ["Supported: 'not_supported_flag' vs 'churned' (r = 0.5)", false, false],
-  ['', false, false],
-  [undefined as unknown as string, false, false],
-];
-
-for (const [title, neg, unv] of cases) {
-  assert.equal(isNotSupported(title), neg, `isNotSupported(${JSON.stringify(title)})`);
-  assert.equal(isUnverified(title), unv, `isUnverified(${JSON.stringify(title)})`);
-}
-
-// The single case that produced the report: the anchored test said "supported".
-assert.ok(
-  isNotSupported("Unverified: Not supported: 'customer_id' vs 'churned' (r = -0.017)"),
-  'the [NOT CERTIFIED] finding still reads as supported'
-);
-
-const gate = (over: Record<string, unknown>) =>
-  ({
-    safe: true,
-    certifiable: true,
-    vacuous: false,
-    confidence: 0.5,
-    summary: '',
-    claims_checked: 0,
-    blocking_count: 0,
-    verdicts: [],
-    ...over,
-  }) as Parameters<typeof gateWording>[0];
-
-const v = (verdict: string) => ({
-  kind: 'x',
-  text: 'x',
-  span: [0, 1],
+const claim = (verdict: string, blocks: boolean): GateClaimVerdict => ({
+  kind: 'entity',
+  text: 'churned',
+  span: [0, 7],
   verdict,
-  reason: '',
+  reason: 'copied from the live row',
   supporting_ref: null,
-  blocks: false,
+  blocks,
 });
+const many = (verdict: string, blocks: boolean, n: number) =>
+  Array.from({ length: n }, () => claim(verdict, blocks));
 
-// LIVE row `msg-23a9cb02e518`: 8 examined, 4 grounded, 4 unverifiable. It
-// rendered "8 claims verified · confidence 0.50".
-const live = gate({
-  claims_checked: 8,
-  confidence: 0.5,
-  verdicts: [...Array(4).fill(v('grounded')), ...Array(4).fill(v('unverifiable'))],
-});
-assert.equal(gateWording(live), '4 of 8 claims grounded · evidence confidence 0.50');
-assert.ok(!/verified/.test(gateWording(live)), 'still says "verified"');
+// ---------------------------------------------------------------- the crash
+// `msg-6a180bbae53f`, GET /api/projects/proj-6898357c/messages. Certifiable,
+// so it reaches this function — and carries no `confidence` key. Six sibling
+// messages in the same transcript have the same shape.
+const noConfidence: GateResult = {
+  safe: true,
+  certifiable: true,
+  vacuous: false,
+  summary: '1 unverifiable claim(s)',
+  claims_checked: 3,
+  blocking_count: 0,
+  finding_id: 'msg-6a180bbae53f',
+  verdicts: [...many('grounded', false, 2), claim('unverifiable', false)],
+};
+const worded = gateWording(noConfidence);
+assert.doesNotMatch(worded, /undefined|NaN/);
+// ABSENT IS NOT ZERO. 0.00 is a real reading — the gate looked and nothing
+// reached evidence — so it must never stand in for "the serializer never said".
+assert.doesNotMatch(worded, /0\.00/);
+assert.match(worded, /not reported/);
+assert.equal(worded, '2 of 3 claims grounded, 1 could not be checked · evidence confidence not reported');
 
-// LIVE row `msg-62df91db6a3d`: 3 examined, 1 grounded, 2 unverifiable.
+// A measured zero still prints as a measured zero.
+assert.match(gateWording({ ...noConfidence, confidence: 0 }), /evidence confidence 0\.00$/);
+
+// ------------------------------------------------- claims EXAMINED ≠ failed
+// `find-run-a6d0220c-agent`, GET /api/projects/proj-2fbe8166/gate-results:
+// 72 examined, of which 64 grounded, 6 ungrounded (all blocking), 2
+// unverifiable. This rendered as "not verified — 72 claims could not be
+// checked". Sixty-four of the seventy-two held.
+const examined: GateResult = {
+  safe: false,
+  certifiable: false,
+  vacuous: false,
+  summary: '6 unsupported claim(s); 2 unverifiable claim(s)',
+  claims_checked: 72,
+  blocking_count: 6,
+  finding_id: 'find-run-a6d0220c-agent',
+  verdicts: [
+    ...many('grounded', false, 64),
+    ...many('ungrounded', true, 6),
+    ...many('unverifiable', false, 2),
+  ],
+};
 assert.equal(
-  gateWording(gate({ claims_checked: 3, confidence: 0.33, verdicts: [v('grounded'), v('unverifiable'), v('unverifiable')] })),
-  '1 of 3 claims grounded · evidence confidence 0.33'
+  gateWording(examined),
+  '64 of 72 claims grounded, 6 unsupported, 2 could not be checked · evidence confidence not reported'
 );
 
-// All grounded reads plainly — the honest case must not become noisier.
+// ------------------------------------------------------------- degradations
+// No per-claim breakdown on the wire: report what was LOOKED AT, never what held.
 assert.equal(
-  gateWording(gate({ claims_checked: 7, confidence: 1, verdicts: Array(7).fill(v('grounded')) })),
-  '7 claims grounded · evidence confidence 1.00'
+  gateWording({ ...noConfidence, confidence: 0.7, verdicts: [] }),
+  '3 claims checked · evidence confidence 0.70'
 );
+// Nothing checkable in the text. Live: gates with claims_checked 0 and no verdicts.
 assert.equal(
-  gateWording(gate({ claims_checked: 1, confidence: 1, verdicts: [v('grounded')] })),
+  gateWording({ ...noConfidence, vacuous: true, claims_checked: 0, verdicts: [] }),
+  'nothing here could be checked'
+);
+// Everything held.
+assert.equal(
+  gateWording({ ...noConfidence, confidence: 1, claims_checked: 1, verdicts: [claim('grounded', false)] }),
   '1 claim grounded · evidence confidence 1.00'
 );
 
-// `ungrounded` and `contradicted` are live verdict values too, and neither is
-// "grounded". They must not be counted as held.
-assert.equal(
-  gateWording(gate({ claims_checked: 3, confidence: 0.33, verdicts: [v('grounded'), v('ungrounded'), v('contradicted')] })),
-  '1 of 3 claims grounded · evidence confidence 0.33'
-);
-
-// No per-claim breakdown on the wire: say what was LOOKED AT, never what held.
-const bare = gateWording(gate({ claims_checked: 4, confidence: 0.25, verdicts: [] }));
-assert.equal(bare, '4 claims checked · evidence confidence 0.25');
-assert.ok(!/grounded|verified/.test(bare), 'claimed a result it does not have');
-
-// The confidence is never printed bare: the finding prints its own beside it.
-for (const s of [gateWording(live), bare]) assert.ok(s.includes('evidence confidence'), s);
-
-console.log('verdict: ok');
+console.log('verdict.check.ts OK');

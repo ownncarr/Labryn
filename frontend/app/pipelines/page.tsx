@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  HelpCircle,
   Loader2,
   Play,
   Repeat,
@@ -12,7 +13,13 @@ import {
 } from 'lucide-react';
 
 import { pipelineFailure, pipelineResults } from '@/lib/api';
-import type { Listing, PipelineRun, ProjectSource, SavedPipeline } from '@/lib/api';
+import type {
+  Listing,
+  PipelineRun,
+  PipelineStepResult,
+  ProjectSource,
+  SavedPipeline,
+} from '@/lib/api';
 import { cleanOutput, scrubPaths } from '@/lib/redact';
 import { useLabryn } from '@/lib/store';
 
@@ -54,6 +61,12 @@ function runWhen(run: PipelineRun): string {
     : `${d.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })} ${time}`;
 }
 
+/** A step's outcome as the wire actually carries it — `ok` is declared
+ *  non-optional in lib/api.ts, which is exactly the guarantee that did not
+ *  hold for `gate.confidence`. */
+const ok = (st: PipelineStepResult): boolean | undefined =>
+  (st as { ok?: boolean }).ok;
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -77,6 +90,8 @@ export default function PipelinesPage() {
   const [runError, setRunError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [history, setHistory] = useState<Listing<PipelineRun> | null>(null);
+  /** A `?id=` that matches no saved pipeline. Named, not swallowed. */
+  const [missingId, setMissingId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,11 +102,20 @@ export default function PipelinesPage() {
       setListing(result);
       // ?id= arrives from the home shelf. Read from location rather than
       // useSearchParams so this page needs no Suspense boundary.
+      //
+      // A link that names a pipeline gets THAT pipeline or nothing. This fell
+      // back to `rows[0]` when the id was stale or wrong, so a bookmarked or
+      // shared link silently selected a different pipeline and the Run button
+      // — one click away, already primed with a dataset — ran it.
       const wanted = new URLSearchParams(window.location.search).get('id');
-      const pick = result.rows.find((p) => p.pipelineId === wanted) || result.rows[0];
+      const pick = wanted
+        ? result.rows.find((p) => p.pipelineId === wanted)
+        : result.rows[0];
       if (pick) {
         setSelectedId(pick.pipelineId);
         setDataProjectId(pick.projectId);
+      } else if (wanted) {
+        setMissingId(wanted);
       }
     })();
     return () => {
@@ -248,8 +272,14 @@ export default function PipelinesPage() {
           <section className="min-w-0 space-y-5">
             {!selected ? (
               <div className="pane empty-state">
-                <span className="empty-state-title">No pipeline selected</span>
-                <p className="empty-state-body">Pick one on the left to re-run it.</p>
+                <span className="empty-state-title">
+                  {missingId ? 'That pipeline is not here' : 'No pipeline selected'}
+                </span>
+                <p className="empty-state-body">
+                  {missingId
+                    ? `Nothing saved has the id ${missingId} — it may have been deleted, or belong to another install. Pick one on the left; nothing has been selected for you, because running the wrong pipeline is worse than running none.`
+                    : 'Pick one on the left to re-run it.'}
+                </p>
               </div>
             ) : (
               <>
@@ -378,9 +408,14 @@ export default function PipelinesPage() {
                                   ? ` · ${r.datasetRowCount.toLocaleString()} rows`
                                   : ''}
                               </span>
+                              {/* The DENOMINATOR is how many steps the pipeline
+                                  has, and `results[]` only holds the ones that
+                                  reported — live run `plrun-5ceb009d7a` died at
+                                  step 1 of 3 and carries one result, so this
+                                  read "1/1": a complete run. An unknown total
+                                  is a question mark, never the numerator. */}
                               <span className="t-2xs shrink-0 font-mono text-[var(--text-faint)]">
-                                {r.stepsRun ?? pipelineResults(r).length}/
-                                {r.stepsTotal ?? pipelineResults(r).length}
+                                {r.stepsRun ?? pipelineResults(r).length}/{r.stepsTotal ?? '?'}
                               </span>
                               <span className="t-2xs w-[6ch] shrink-0 text-right font-mono text-[var(--text-faint)]">
                                 {typeof r.durationSec === 'number' ? `${r.durationSec.toFixed(2)}s` : ''}
@@ -438,6 +473,15 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
   const failed = run.status !== 'complete' && run.status !== 'running';
   const steps = pipelineResults(run);
   const failure = pipelineFailure(run);
+  // `results[]` holds the steps that REPORTED, so a run that died at step 2 of
+  // 5 carries two of them. Defaulting the total to that length turned every
+  // dead run into "2 of 2 steps" — a completed one. When the server does not
+  // say how many there were, say so.
+  const ran = run.stepsRun ?? steps.length;
+  const progress =
+    typeof run.stepsTotal === 'number'
+      ? `${ran} of ${run.stepsTotal} step${run.stepsTotal === 1 ? '' : 's'}`
+      : `${ran} step${ran === 1 ? '' : 's'} reported, total unknown`;
   return (
     <div className="pane p-4">
       <div className="flex items-center gap-2">
@@ -461,8 +505,7 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
         </span>
         {steps.length > 0 && (
           <span className="t-sm text-[var(--text-faint)]">
-            {run.stepsRun ?? steps.length} of {run.stepsTotal ?? steps.length} step
-            {(run.stepsTotal ?? steps.length) === 1 ? '' : 's'}
+            {progress}
             {typeof run.durationSec === 'number' ? ` · ${run.durationSec.toFixed(2)}s` : ''}
           </span>
         )}
@@ -511,10 +554,21 @@ const RunReport: React.FC<{ run: PipelineRun }> = ({ run }) => {
                   {st.durationSec.toFixed(2)}s
                 </span>
               )}
-              {st.ok ? (
+              {/* `ok` is declared non-optional and IS on every live step row,
+                  but the same non-optional declaration is what let
+                  `gate.confidence` crash the workspace: a wire field the type
+                  system cannot police. An absent `ok` is falsy, so this marked
+                  a step that succeeded FAILED. Only an explicit false is a
+                  failure; an absent one is unreported. */}
+              {ok(st) === false ? (
+                <XIcon className="h-3 w-3 shrink-0" style={{ color: 'var(--caution)' }} />
+              ) : ok(st) === true ? (
                 <Check className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
               ) : (
-                <XIcon className="h-3 w-3 shrink-0" style={{ color: 'var(--caution)' }} />
+                <HelpCircle
+                  className="h-3 w-3 shrink-0 text-[var(--text-faint)]"
+                  aria-label="this step did not report an outcome"
+                />
               )}
             </li>
           ))}

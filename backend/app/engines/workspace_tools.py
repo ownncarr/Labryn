@@ -267,8 +267,14 @@ def list_files(project_id: str, pattern: str = "**/*") -> dict[str, Any]:
     root = project_root(project_id)
     entries: list[dict[str, Any]] = []
 
+    resolved_root = root.resolve()
     for p in root.rglob("*"):
         if not p.is_file():
+            continue
+        # Same junction/symlink escape `search_files` was caught by. `rglob`
+        # follows them, so without this a planted link lists another tenant's
+        # files under an ordinary in-project name.
+        if not _contained(project_id, p, resolved_root):
             continue
         rel = _rel(project_id, p)
         # Match against the relative path so '*.csv' behaves as a user expects
@@ -296,6 +302,239 @@ def list_files(project_id: str, pattern: str = "**/*") -> dict[str, Any]:
         "count": len(entries),
         "truncated": truncated,
         "files": entries[:MAX_LIST_ENTRIES],
+    }
+
+
+#: Ceilings for `search_files`. A regex over a workspace is the one tool a model
+#: will reach for on a 2GB directory, and the cost has to be bounded on four
+#: independent axes -- how many files are opened, how much of each is READ (not
+#: merely scanned), how long a single line may be, and how many hits come back
+#: into context -- because any one of them alone still lets a run die.
+MAX_SEARCH_FILES = 400
+MAX_SEARCH_BYTES_PER_FILE = 2_000_000
+MAX_SEARCH_MATCHES = 200
+MAX_SEARCH_LINE = 4_000
+
+#: Nested quantifiers are how a regex becomes exponential. `re` has no timeout
+#: and the agent loop has no wall-clock deadline, and it runs under
+#: `asyncio.to_thread` -- a thread that CANNOT be cancelled -- so one `(a+)+$`
+#: against a long line permanently burns an executor thread. Measured: 22 a's
+#: 1.08s, 24 a's 5.76s, 26 a's 19.9s, 60 a's never returns.
+#:
+#: CEILING, stated plainly: this refuses the classic shapes and caps the line
+#: length the engine ever sees. It is not a proof of polynomial time -- only a
+#: real timeout or an automaton engine would be that -- so it narrows the
+#: window rather than closing it.
+_NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*][^)]*\)\s*[+*{]")
+
+
+def _contained(project_id: str, path: Path, root: Path) -> bool:
+    """Is `path` REALLY inside the project, after following every link?
+
+    `rglob` walks Windows directory junctions and POSIX symlinks, and `mklink
+    /J` needs no administrator. Without this, a junction planted by one step of
+    a run let the next step read another tenant's workspace -- and `_rel`
+    succeeded on the UNRESOLVED path, so the escaped file was reported under an
+    ordinary in-project name. `read_file` refuses the identical path; a listing
+    tool that does not is the same door with a different sign on it.
+    """
+    try:
+        return path.resolve().is_relative_to(root)
+    except (OSError, ValueError):
+        return False
+
+
+def _glob_matches(rel: str, name: str, glob: str) -> bool:
+    """Does this file match `glob`, including at the top level?
+
+    `fnmatch` has no notion of `**`: it treats the pattern as literal text with
+    `*` crossing `/` freely, so `**/*.py` requires TWO slashes in the path and
+    silently matches nothing at the workspace root. That produced a verification
+    that reported zero leaks because it had searched zero files -- a green
+    result that measured nothing, which is worse than a red one.
+
+    So `**/` means "here or below" and is tried both ways.
+    """
+    if glob in ("**/*", "*", ""):
+        return True
+    patterns = [glob, glob[3:]] if glob.startswith("**/") else [glob]
+    return any(
+        fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(name, g)
+        for g in patterns if g
+    )
+
+
+def search_files(
+    project_id: str,
+    pattern: str,
+    *,
+    glob: str = "**/*",
+    case_sensitive: bool = False,
+    max_matches: int = MAX_SEARCH_MATCHES,
+) -> dict[str, Any]:
+    """Regex-search workspace file CONTENTS. The missing half of `list_files`.
+
+    `list_files` matches names; nothing matched contents, so the only way to
+    answer "which of these 40 files has a churn column" was to `read_file` each
+    one into context until the budget ran out -- a search implemented as a scan,
+    paid for in tokens.
+
+    Returns line-level hits with line numbers, so the model can `read_file` the
+    one file that matters instead of all of them.
+
+    THE MOAT. A hit line is a FRAGMENT, and the redactor every route calls
+    (`scrub` -> `is_generated_source`) is a whole-string AST shape test: it asks
+    "does this text parse as a program". Handed `clf = RandomForestClassifier(`
+    it sees a SyntaxError and concludes "not a program", so it ships. Measured
+    on a real pipeline file: `read_file` redacted it entirely, and this tool
+    leaked 29 of its 31 lines, in order, with line numbers. Compactly-written
+    code leaked less; multi-line call style -- what a model writes by default --
+    leaked nearly all of it.
+
+    So the judgement is made about the FILE, never the fragment, using
+    `boundaries.holds_source` -- the same enumeration the download guard and the
+    chat redactor use, because two enumerations is how two doors come to
+    disagree. A source file still reports WHERE it matched; it never reports
+    WHAT matched. That keeps the tool's actual purpose (find the right file)
+    and gives up only the part that was leaking the pipeline.
+    """
+    if _NESTED_QUANTIFIER.search(str(pattern or "")):
+        raise WorkspacePathError(
+            "that pattern nests a quantifier inside a quantified group, which can take "
+            "exponential time on an ordinary line and cannot be interrupted once started. "
+            "Rewrite it without the nesting."
+        )
+    try:
+        rx = re.compile(pattern, 0 if case_sensitive else re.IGNORECASE)
+    except re.error as e:
+        raise WorkspacePathError(f"not a valid regular expression: {e}") from e
+
+    # create=False: this is a READ path. `project_root(create=True)` on a read
+    # is the trap `project_root`'s own docstring records as having shipped
+    # twice -- it conjures a workspace for a project that has no row, and
+    # `delete_project` can then never clean it up.
+    root = project_root_if_exists(project_id)
+    if root is None:
+        return {
+            "pattern": pattern, "glob": glob, "match_count": 0,
+            "files_scanned": 0, "files_skipped_not_text": 0,
+            "files_unreadable": 0, "files_over_ceiling": 0,
+            "files_truncated_at_scan_limit": [],
+            "hit_limit": False, "reached_file_ceiling": False,
+            "note": f"no workspace exists for project {project_id!r}",
+            "matches": [],
+        }
+    root = root.resolve()
+
+    from app.engines import boundaries
+
+    limit = max(1, min(int(max_matches or MAX_SEARCH_MATCHES), MAX_SEARCH_MATCHES))
+    matches: list[dict[str, Any]] = []
+    files_scanned = 0
+    skipped_binary = 0
+    unreadable = 0
+    truncated_files: list[str] = []
+
+    candidates: list[Path] = []
+    for f in root.rglob("*"):
+        try:
+            if not f.is_file():
+                continue
+        except OSError:
+            continue
+        if not _contained(project_id, f, root):
+            continue
+        candidates.append(f)
+
+    def _mtime(path: Path) -> float:
+        # Wrapped, unlike the first version of this: an OSError in a sort key
+        # raises out of the whole tool, and `list_files` had already learned
+        # that lesson on the identical call.
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    # Newest first: in a workspace, the file you just wrote is the one you mean.
+    candidates.sort(key=_mtime, reverse=True)
+
+    selected = [f for f in candidates if _glob_matches(_rel(project_id, f), f.name, glob)]
+    # Applied AFTER the glob, so the ceiling counts files this search would
+    # actually have opened rather than every file in the workspace.
+    over_ceiling = max(0, len(selected) - MAX_SEARCH_FILES)
+    selected = selected[:MAX_SEARCH_FILES]
+
+    for f in selected:
+        if len(matches) >= limit:
+            break
+        rel = _rel(project_id, f)
+        if f.suffix.lower() not in TEXT_SUFFIXES:
+            # Not "no matches" -- UNSCANNED. The two are different answers, and
+            # a model told the first concludes the string is absent.
+            skipped_binary += 1
+            continue
+        try:
+            with open(f, "rb") as fh:
+                raw = fh.read(MAX_SEARCH_BYTES_PER_FILE)
+                # `read_bytes()[:MAX]` reads the WHOLE file and then slices:
+                # measured 185MB -> 1686MB peak on one 1.5GB file. Reading one
+                # extra byte is how truncation is detected without loading the
+                # rest.
+                more = bool(fh.read(1))
+            text = raw.decode("utf-8", errors="replace")
+        except OSError:
+            # A file that could not be opened was NOT searched, and reporting
+            # zero matches for it with every counter clean is the lie this tool
+            # exists to avoid.
+            unreadable += 1
+            continue
+        if more:
+            truncated_files.append(rel)
+        files_scanned += 1
+
+        # One judgement, about the file, using the shared enumeration.
+        redact = False
+        try:
+            redact = boundaries.holds_source(text[:20_000])
+        except Exception:
+            # Fail CLOSED. If the enumeration cannot answer, withhold the text:
+            # the cost is a less convenient result, and the cost the other way
+            # is the pipeline leaving the harness.
+            redact = True
+
+        for n, line in enumerate(text.splitlines(), 1):
+            if len(matches) >= limit:
+                break
+            if not rx.search(line[:MAX_SEARCH_LINE]):
+                continue
+            matches.append({
+                "path": rel,
+                "line": n,
+                "text": (
+                    "[withheld — this file holds pipeline source, which does not "
+                    "leave the harness. The location is above; read it with a tool "
+                    "that can show you what it means.]"
+                    if redact else line.strip()[:400]
+                ),
+                "withheld": redact,
+            })
+
+    return {
+        "pattern": pattern,
+        "glob": glob,
+        "match_count": len(matches),
+        "files_scanned": files_scanned,
+        "files_skipped_not_text": skipped_binary,
+        #: Files the glob selected that could not be OPENED. Distinct from
+        #: "scanned and found nothing".
+        "files_unreadable": unreadable,
+        #: Files the glob selected that this search never reached because the
+        #: file ceiling cut it short. Silence here read as "searched, absent".
+        "files_over_ceiling": over_ceiling,
+        "reached_file_ceiling": over_ceiling > 0,
+        "files_truncated_at_scan_limit": truncated_files,
+        "hit_limit": len(matches) >= limit,
+        "matches": matches,
     }
 
 

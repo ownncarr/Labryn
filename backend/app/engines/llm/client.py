@@ -341,6 +341,38 @@ class LabrynnLLM:
         budget: Optional[Budget] = None,
         provider_extra: Optional[dict[str, Any]] = None,
     ) -> CompletionResult:
+        """Run one completion and RECORD whether a model actually answered it.
+
+        Wraps `_complete` rather than adding a line to each of its returns:
+        the status surface must describe every path out of here, and a per-
+        return recording is one refactor away from missing the path that
+        matters. What the product needs to display is not which client object
+        was constructed — that succeeds on a revoked key — but whether the
+        answer on screen came from a model.
+        """
+        from app.engines.llm_factory import record_turn
+
+        result = self._complete(
+            prompt, schema=schema, budget=budget, provider_extra=provider_extra
+        )
+        try:
+            record_turn(
+                answered=bool(result.ok) and not result.degraded,
+                source=str(result.source or ""),
+                reason=str(getattr(result, "reason", "") or ""),
+            )
+        except Exception:  # a status side-effect must never break a real answer
+            logger.debug("could not record turn outcome", exc_info=True)
+        return result
+
+    def _complete(
+        self,
+        prompt: PromptLike,
+        *,
+        schema: Optional[Any] = None,
+        budget: Optional[Budget] = None,
+        provider_extra: Optional[dict[str, Any]] = None,
+    ) -> CompletionResult:
         """Run one completion. Never raises; always returns a CompletionResult.
 
         `schema` may be a JSON Schema dict or a pydantic BaseModel subclass.

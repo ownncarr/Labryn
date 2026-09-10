@@ -166,19 +166,55 @@ export default function SettingsPage() {
                   nothing at all. That is the dangerous one: everything looks
                   healthy right up until a provider error is answered with a
                   placeholder that reads like analysis. */}
-              {model.mockFallback && model.configured && (
+              {/* The turn outcome comes FIRST because it is the only row here
+                  that describes the answers the user has actually read. The
+                  rows under it describe configuration, which can look perfect
+                  while every turn fails: a revoked key CONSTRUCTS a working
+                  client and is only rejected at invoke. */}
+              {model.lastTurn?.answered === false && (
+                <Row
+                  label="Last turn"
+                  mono={false}
+                  value={
+                    <span style={{ color: 'var(--caution)' }}>
+                      NOT ANSWERED BY A MODEL — the reply came from the harness fallback,
+                      which reports what it measured and does not reason.
+                      {model.lastTurn?.reason ? ` ${model.lastTurn.reason}` : ''}
+                    </span>
+                  }
+                />
+              )}
+              {model.lastTurn?.answered === true && (
+                <Row label="Last turn" mono={false} value="Answered by the configured model." />
+              )}
+              {model.isMock && (
                 <Row
                   label="Fallback"
                   mono={false}
                   value={
                     <span style={{ color: 'var(--caution)' }}>
-                      Armed — if this provider fails, a turn is answered by the deterministic
-                      mock instead of failing. Set USE_MOCK_FALLBACK=false to make failures loud.
+                      FIRED — a provider failed and the deterministic mock was resolved. Its
+                      output is discarded rather than shown, so turns it touched were answered
+                      by the harness fallback, not by canned text.
                     </span>
                   }
                 />
               )}
-              {model.mockFallback && !model.configured && (
+              {model.mockFallback && model.configured && !model.isMock && (
+                <Row
+                  label="Fallback"
+                  mono={false}
+                  value={
+                    <span style={{ color: 'var(--caution)' }}>
+                      Armed — if this provider fails, get_llm() resolves the deterministic mock
+                      rather than raising. The mock's text is discarded before it reaches a
+                      reply, so the effect is a turn answered without a model, not canned text
+                      on screen. Set USE_MOCK_FALLBACK=false to make the failure raise instead.
+                    </span>
+                  }
+                />
+              )}
+              {model.mockFallback && !model.configured && !model.isMock && (
                 <Row
                   label="Fallback"
                   mono={false}

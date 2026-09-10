@@ -223,7 +223,14 @@ class Document:
         """How the document as a whole was read: one method, or "mixed"."""
         used = {p.method for p in self.pages if p.method in (TEXT_LAYER, OCR)}
         if not used:
-            return UNREAD if any(p.method == UNREAD for p in self.pages) else BLANK
+            if any(p.method == UNREAD for p in self.pages):
+                return UNREAD
+            # NO PAGES AT ALL is not blankness. BLANK is this module's word for
+            # "we read it and there is nothing there"; a 0-byte, truncated,
+            # encrypted, or mis-named PDF yields no pages because nothing was
+            # ever read. Reporting that as `blank` is the silent-blank lie in
+            # the one field that names it.
+            return BLANK if self.pages else UNREAD
         return used.pop() if len(used) == 1 else "mixed"
 
     @property
@@ -854,7 +861,11 @@ def _table_from_grid(
         filled += sum(1 for c in padded if c)
         rows.append(dict(zip(named, padded)))
 
-    if rows and filled / (len(rows) * len(named)) < 0.5:
+    # `<= `, not `<`: a two-column table whose value column is 100% empty scores
+    # EXACTLY 0.500 and was therefore not flagged — and two columns is the
+    # commonest table shape there is. That hole is what let an unevaluated
+    # formula sheet through as `ambiguous=False, confidence 0.99`.
+    if rows and filled / (len(rows) * len(named)) <= 0.5:
         # More than half the grid empty is the signature of column boundaries
         # landing between the text rather than a genuinely sparse table.
         ambiguous = True

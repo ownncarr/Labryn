@@ -868,6 +868,20 @@ def _execute_python(
         raise Timeout(message, capability_id="sandbox_execute_python",
                       remediation="Raise max_time_sec or reduce the work the script does.",
                       details=payload)
+    # The sandbox gained a disk-write and an open-handle ceiling, which emit
+    # "Process terminated: Disk writes ..." and "... open handles exceeded ...".
+    # Matching on two phrases meant those arrived as an ordinary success=False,
+    # so a run that hit a resource ceiling was indistinguishable from a script
+    # with a bug — and the caller retries one and not the other.
+    if "Disk writes" in message or "open handles exceeded" in message:
+        raise BudgetExceeded(
+            message, capability_id="sandbox_execute_python",
+            remediation=(
+                "Write less to disk, or close files and sockets the script opened. "
+                "These are harness ceilings, not a bug in the script."
+            ),
+            details=payload,
+        )
     if "Peak RAM" in message:
         raise BudgetExceeded(message, capability_id="sandbox_execute_python",
                              remediation="Raise max_ram_mb or process the data in chunks.",

@@ -20,6 +20,64 @@ import type {
 export const BACKEND =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') || 'http://localhost:8000';
 
+/**
+ * FastAPI's `detail`, as a SENTENCE.
+ *
+ * Two shapes come out of the same field and only one of them is a string: a
+ * hand-raised `HTTPException` sends `detail: "message is required"`, while a
+ * validation failure sends a LIST of objects —
+ *   {"detail":[{"type":"string_type","loc":["body","message"],"msg":"Input should be a valid string"}]}
+ * (observed on `POST /api/projects/{id}/chat` with `{"message":123}`).
+ * `body.detail || ...` therefore passed an ARRAY to `new Error`, which
+ * stringifies it as "[object Object]" — seen on screen as "The harness rejected
+ * or could not receive this action: [object Object]". Every caller in this file
+ * had its own copy of that expression; there is now one.
+ *
+ * Returns '' when there is nothing readable, which is the signal to fall back to
+ * the caller's own sentence rather than print machine text.
+ */
+function detailText(body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === 'string') return detail.trim();
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d) => {
+        const e = d as { loc?: unknown[]; msg?: unknown };
+        const field = Array.isArray(e?.loc)
+          ? e.loc.filter((p) => p !== 'body' && p !== 'query').join('.')
+          : '';
+        const msg = typeof e?.msg === 'string' ? e.msg : '';
+        return [field, msg].filter(Boolean).join(': ');
+      })
+      .filter(Boolean)
+      .join('; ');
+  }
+  return '';
+}
+
+/**
+ * One Error for every non-2xx answer in this file.
+ *
+ * NEVER `res.text()`. A raw body is machine text — `{"detail":[{"type":...}]}`,
+ * or a traceback — and this codebase kept writing it straight into the
+ * transcript, which is the product's primary surface. The server's own SENTENCE
+ * is used when it sent one; otherwise the caller's plain-English `what`, plus
+ * the status so the reader can tell a refusal from an outage.
+ *
+ * `status` is set on the Error because callers act on it: SourcesPanel appends
+ * "is the backend running?" only when there is none, and the transcript says
+ * "the harness rejected this" rather than "could not reach" when there is one.
+ */
+async function failure(res: Response, what: string): Promise<Error & { status?: number }> {
+  const body = await res.json().catch(() => null);
+  const detail = detailText(body);
+  const err: Error & { status?: number } = new Error(
+    `${detail || what} (HTTP ${res.status})`
+  );
+  err.status = res.status;
+  return err;
+}
+
 export interface SynthesizeDatasetResult {
   profile: DatasetProfile;
   lineage: DatasetLineageReport;
@@ -41,11 +99,14 @@ export async function synthesizeDatasetAPI(
     body: JSON.stringify({ objective, projectId, requirements }),
   });
 
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to synthesize dataset: ${err}`);
-  }
+  if (!res.ok) throw await failure(res, 'The dataset could not be synthesized');
 
+  // NOT cleanDeep. A dataset profile is DATA — `previewRows` is the user's own
+  // file — and `csvFilePath`/`filePath` are paths the pipeline runner needs
+  // verbatim; `scrubPaths` would reduce them to a basename that resolves to
+  // nothing. Same reasoning as `fetchProjectSourcesListing`, which also carries
+  // a real `path`. The prose that comes off this pipeline (the lineage report)
+  // is cleaned at its own endpoint, where nothing reads a path back out.
   return res.json();
 }
 
@@ -54,23 +115,17 @@ export async function synthesizeDatasetAPI(
  */
 export async function fetchDatasetLineageAPI(projectId: string): Promise<{ projectId: string; content: string }> {
   const res = await fetch(`${BACKEND}/api/datasets/${projectId}/lineage`);
-  if (!res.ok) {
-    throw new Error('Lineage report not found');
-  }
-  return res.json();
+  if (!res.ok) throw await failure(res, 'The lineage report could not be read');
+  return cleanDeep(await res.json());
 }
 
-/**
- * Checks if the FastAPI backend is running and healthy.
- */
-export async function checkBackendHealth(): Promise<boolean> {
-  try {
-    const res = await fetch(`${BACKEND}/health`, { method: 'GET', signal: AbortSignal.timeout(1500) });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
+/* `checkBackendHealth()` used to live here: a 1.5s liveness ping returning a
+ * bare boolean. Its only caller was `startInvestigation`, which now reads
+ * `fetchSystemStatusAPI` instead — same request, but it also carries `limits`,
+ * which is what the run must be started with. The 1.5s budget was a second bug
+ * on its own: `/health` has been measured at 6.37s while the single uvicorn
+ * worker is busy, so pressing Start during a run reported the harness as
+ * unreachable when it was merely working. */
 
 /**
  * Uploads a raw dataset file to the backend and receives full column profiling.
@@ -93,11 +148,7 @@ export async function uploadDatasetToBackend(file: File, projectId?: string): Pr
     // connection failure: the panel used to append "is the backend running?" to
     // a clean HTTP 400, sending the user to restart a backend that had just
     // diagnosed their file for them.
-    const body = await res.json().catch(() => null);
-    const detail = (body && typeof body.detail === 'string' && body.detail.trim()) || (await res.text().catch(() => ''));
-    const err = new Error(`${detail || 'The file could not be profiled.'} (HTTP ${res.status})`);
-    (err as Error & { status?: number }).status = res.status;
-    throw err;
+    throw await failure(res, 'The file could not be profiled');
   }
 
   return res.json();
@@ -119,9 +170,7 @@ export async function startWorkflowAPI(params: {
     body: JSON.stringify(params),
   });
 
-  if (!res.ok) {
-    throw new Error('Failed to start research workflow');
-  }
+  if (!res.ok) throw await failure(res, 'The research workflow could not be started');
 
   return res.json();
 }
@@ -148,7 +197,7 @@ export async function startAgentRunAPI(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  if (!res.ok) throw new Error(`Failed to start agent run: ${await res.text()}`);
+  if (!res.ok) throw await failure(res, 'The agent run could not be started');
   return res.json();
 }
 
@@ -167,6 +216,22 @@ export async function startAgentRunAPI(
  * puts a reason on screen. A spinner is never the whole story.
  */
 const SSE_MAX_ATTEMPTS = 4;
+/**
+ * How long a connection must LAST before it earns a fresh retry budget.
+ *
+ * `onopen` used to do `attempt = 0` unconditionally, which made the exhaustion
+ * branch below unreachable for the failure this product actually has: a
+ * connection that OPENS and then drops — a proxy idle timeout, a uvicorn
+ * reload, a laptop waking up. Every reconnect re-armed the ladder, so
+ * `streamStatus` never reached `lost`, the composer stayed locked forever, and
+ * each new socket replayed the whole backlog and re-fired `synthesis_ready`
+ * again, indefinitely.
+ *
+ * A socket that survives longer than the entire backoff ladder (~9s) was a
+ * working connection, and a later drop is a NEW incident that deserves its own
+ * four attempts. One that dies sooner is a flap, and flaps accumulate.
+ */
+const SSE_STABLE_MS = 15000;
 
 export function connectWorkflowSSE(
   projectId: string,
@@ -189,6 +254,8 @@ export function connectWorkflowSSE(
 ): () => void {
   let source: EventSource | null = null;
   let attempt = 0;
+  /** When the current socket opened. 0 while it has never opened. */
+  let openedAt = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** Set when the caller disposes, or when the run has legitimately ended —
    *  a finished stream closes normally, which looks identical to a drop. */
@@ -199,7 +266,10 @@ export function connectWorkflowSSE(
     source = new EventSource(`${BACKEND}/api/workflows/${projectId}/stream`);
 
     source.onopen = () => {
-      attempt = 0;
+      // NOT `attempt = 0`. Opening is not the same as working — see
+      // SSE_STABLE_MS. The ladder is reset in `onerror`, and only for a
+      // connection that lasted.
+      openedAt = Date.now();
       callbacks.onLive?.();
     };
 
@@ -220,22 +290,50 @@ export function connectWorkflowSSE(
         // added next week is covered because it never had to be listed. The
         // dispatch below only decides WHERE an already-clean payload goes.
         const payload = cleanDeep(JSON.parse(event.data));
-        const eventType = payload.event;
-        const data = payload.data;
+        const eventType = payload?.event;
+        const data = (payload?.data ?? {}) as Record<string, unknown>;
+
+        // A MALFORMED FRAME MUST DELIVER NOTHING.
+        //
+        // The catch below only sees a frame that THROWS, and a missing field
+        // never throws: `data.step === undefined` reached `cleanStep`, which
+        // returned `{title:'', description:''}` with `id: undefined`. The store
+        // dedupes with `steps.filter(x => x.id !== step.id)`, so that one frame
+        // deleted every step already carrying an undefined id AND appended a
+        // phantom blank row that renders as live work. One bad frame destroyed
+        // real rows and invented a fake one, silently.
+        //
+        // So each dispatch below states what the frame must actually CARRY.
+        const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+        const drop = (why: string) => console.error(`SSE ${String(eventType)}: ${why}; frame dropped`);
 
         if (eventType === 'step_created' && callbacks.onStep) {
           // Still cleanStep on top: `cleanDeep` closes the door on the SHAPE of
           // a value, `cleanStep` is an allow-list that closes it on the NAME, so
           // `codeSnippet` cannot reach a component even by name.
-          callbacks.onStep(cleanStep(data.step));
+          const step = cleanStep(data.step);
+          if (step?.id) callbacks.onStep(step);
+          else drop('no step id');
         } else if (eventType === 'finding_added' && callbacks.onFinding) {
-          callbacks.onFinding(data.finding);
+          // Same dedupe-by-id in the store, same consequence.
+          const finding = data.finding as Finding | undefined;
+          if (finding?.id) callbacks.onFinding(finding);
+          else drop('no finding id');
         } else if (eventType === 'action_options_ready' && callbacks.onActionOptions) {
-          callbacks.onActionOptions(data.actionOptions, data.models || []);
+          if (Array.isArray(data.actionOptions)) {
+            callbacks.onActionOptions(
+              data.actionOptions as DynamicActionOption[],
+              Array.isArray(data.models) ? (data.models as ModelExperiment[]) : []
+            );
+          } else drop('actionOptions was not a list');
         } else if (eventType === 'synthesis_ready' && callbacks.onSynthesis) {
-          callbacks.onSynthesis(data.synthesis);
+          // A null here blanks a Brief that had a real synthesis in it.
+          if (obj(data.synthesis)) callbacks.onSynthesis(data.synthesis as ResearchSynthesis);
+          else drop('no synthesis object');
         } else if (eventType === 'research_state_updated' && callbacks.onResearchState) {
-          callbacks.onResearchState(data.researchProgramState);
+          if (obj(data.researchProgramState))
+            callbacks.onResearchState(data.researchProgramState as ResearchProgramState);
+          else drop('no researchProgramState object');
         } else if (eventType === 'workflow_completed') {
           // The run ended. Stop before `onerror` fires on the closing socket
           // and reports a completed investigation as a lost connection.
@@ -243,7 +341,12 @@ export function connectWorkflowSSE(
           source?.close();
           callbacks.onComplete?.();
         } else if (eventType === 'error' && callbacks.onError) {
-          callbacks.onError(data.message);
+          // A sentence, or nothing. The store renders this with `String(err)`,
+          // so an object arriving here reached the transcript as
+          // "[object Object]".
+          callbacks.onError(
+            typeof data.message === 'string' && data.message.trim() ? data.message : null
+          );
         }
       } catch (e) {
         console.error('Failed to parse SSE event:', e);
@@ -253,6 +356,12 @@ export function connectWorkflowSSE(
     source.onerror = () => {
       source?.close();
       if (done) return;
+      // A connection that RAN and then dropped starts a fresh incident. A
+      // connection that opened and died immediately is a flap, and its attempt
+      // stays on the count — which is what makes the exhaustion branch below
+      // reachable at all.
+      if (openedAt && Date.now() - openedAt >= SSE_STABLE_MS) attempt = 0;
+      openedAt = 0;
       if (attempt >= SSE_MAX_ATTEMPTS) {
         callbacks.onLost?.(
           `the connection to the harness dropped and did not come back after ${SSE_MAX_ATTEMPTS} attempts`
@@ -302,8 +411,14 @@ export async function probeRunAlive(
     const res = await fetch(`${BACKEND}/api/workflows/${projectId}/stream`, {
       signal: ac.signal,
     });
-    const alive = res.status !== 404;
-    return alive ? 'live' : 'gone';
+    // THREE answers, not two. `res.status !== 404` reported a 500 — and a 502
+    // from a proxy, and a 503 from a restarting worker — as 'live', so the
+    // caller opened an EventSource onto an endpoint that had just failed and
+    // sat in the retry ladder. Only a 2xx is evidence the run is there; only a
+    // 404 is evidence it is not; everything else is us not knowing, which is
+    // what 'unreachable' already means to the caller.
+    if (res.ok) return 'live';
+    return res.status === 404 ? 'gone' : 'unreachable';
   } catch {
     return 'unreachable';
   } finally {
@@ -334,8 +449,8 @@ export async function fetchProjectPlansAPI(projectId: string): Promise<PlanRow[]
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/plans`, {
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) throw new Error(`Could not read plans (HTTP ${res.status})`);
-  return res.json();
+  if (!res.ok) throw await failure(res, 'The filed plans could not be read');
+  return cleanDeep(await res.json());
 }
 
 /**
@@ -350,11 +465,8 @@ export async function dispatchWorkflowAction(projectId: string, actionId: string
   // A 404 (no live workflow — the usual case after a backend restart) and a 400
   // (unknown action) both parse as JSON, so without this check every rejection
   // was reported to the user as "accepted by the harness".
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Action rejected (HTTP ${res.status})`);
-  }
-  return res.json();
+  if (!res.ok) throw await failure(res, 'The harness rejected that action');
+  return cleanDeep(await res.json());
 }
 
 
@@ -386,6 +498,20 @@ export interface SystemStatus {
     source: string;
     reason: string;
     mockFallback: boolean;
+    /** The POLICY is `mockFallback`; this is whether a turn has ACTUALLY been
+     *  answered by the canned mock. Warn on this one — see mock_has_fired(). */
+    isMock?: boolean;
+    /** Outcome of the LAST completed turn. `answered: null` means no turn has
+     *  run yet — a third state, NOT the same as a failed turn. Recorded in
+     *  llm.client.complete, the single entry point, so it covers the dead-key
+     *  case where the client CONSTRUCTS fine and only fails at invoke.
+     *
+     *  OPTIONAL, and it must stay optional: measured against the backend
+     *  running on this machine (2026-09-10), `/health.model` carries exactly
+     *  provider/model/configured/source/reason/mockFallback/isMock and NO
+     *  `lastTurn`. An older harness therefore leaves this undefined, which
+     *  means UNKNOWN — never "the last turn failed" and never "it worked". */
+    lastTurn?: { answered: boolean | null; source: string; reason: string };
   };
 }
 
@@ -435,12 +561,9 @@ export async function fetchSocraticFramingAPI(params: {
     body: JSON.stringify(params),
   });
 
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to generate Socratic framing: ${err}`);
-  }
+  if (!res.ok) throw await failure(res, 'The framing questions could not be generated');
 
-  return res.json();
+  return cleanDeep(await res.json());
 }
 
 /**
@@ -456,12 +579,9 @@ export async function challengeHypothesisAPI(params: {
     body: JSON.stringify(params),
   });
 
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to challenge hypothesis: ${err}`);
-  }
+  if (!res.ok) throw await failure(res, 'The hypothesis could not be challenged');
 
-  return res.json();
+  return cleanDeep(await res.json());
 }
 
 /**
@@ -504,10 +624,8 @@ export interface GateResultRow {
  */
 export async function fetchGateResults(projectId: string): Promise<GateResultRow[]> {
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/gate-results`);
-  if (!res.ok) {
-    throw new Error('Failed to fetch gate results');
-  }
-  return res.json();
+  if (!res.ok) throw await failure(res, 'The gate verdicts could not be read');
+  return cleanDeep(await res.json());
 }
 
 /** A signal in ANOTHER workspace that reads one of this workspace's signals. */
@@ -555,7 +673,7 @@ export async function deleteProjectAPI(projectId: string): Promise<void> {
   // 404 means it was never persisted server-side (local-only workspace) — that
   // is not an error for the caller, who just wants it gone.
   if (!res.ok && res.status !== 404) {
-    throw new Error(`Failed to delete workspace: ${await res.text()}`);
+    throw await failure(res, 'The workspace could not be deleted');
   }
 }
 
@@ -596,7 +714,7 @@ export async function listProjectsAPI(): Promise<any[]> {
 export async function listMessagesAPI(projectId: string): Promise<ChatMessage[]> {
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/messages`);
   if (!res.ok) return [];
-  return res.json();
+  return cleanDeep(await res.json());
 }
 
 export async function appendMessageAPI(
@@ -611,7 +729,7 @@ export async function appendMessageAPI(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role, content, stepId: stepId ?? null }),
     });
-    return res.ok ? await res.json() : null;
+    return res.ok ? cleanDeep(await res.json()) : null;
   } catch {
     // A failed transcript write must not block the investigation itself.
     return null;
@@ -625,7 +743,7 @@ export async function createProjectAPI(name: string, objective = ''): Promise<an
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, description: '', objective }),
   });
-  if (!res.ok) throw new Error(`Failed to create workspace: ${await res.text()}`);
+  if (!res.ok) throw await failure(res, 'The workspace could not be created');
   return res.json();
 }
 
@@ -732,8 +850,8 @@ export interface ChatResult {
 
 export async function fetchMessagesAPI(projectId: string): Promise<ChatMessage[]> {
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/messages`);
-  if (!res.ok) throw new Error(`Could not load transcript (HTTP ${res.status})`);
-  return res.json();
+  if (!res.ok) throw await failure(res, 'The transcript could not be loaded');
+  return cleanDeep(await res.json());
 }
 
 export async function sendChatAPI(projectId: string, message: string): Promise<ChatResult> {
@@ -742,8 +860,12 @@ export async function sendChatAPI(projectId: string, message: string): Promise<C
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message }),
   });
-  if (!res.ok) throw new Error(`Chat failed: ${await res.text()}`);
-  return res.json();
+  if (!res.ok) throw await failure(res, 'The harness could not answer that message');
+  // The transcript is the product's primary surface and was the one boundary in
+  // this file with no `cleanDeep` on it, so a plain-prose traceback in `reply`
+  // — no fence, no backticks, `df = pd.read_csv(path)` and the host temp path
+  // included — rendered verbatim in the conversation.
+  return cleanDeep(await res.json());
 }
 
 
@@ -799,11 +921,8 @@ export async function fetchApprovedSourcesAPI(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ urls }),
   });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Fetch failed (HTTP ${res.status})`);
-  }
-  return res.json();
+  if (!res.ok) throw await failure(res, 'Those links could not be fetched');
+  return cleanDeep(await res.json());
 }
 
 export interface SavedPipeline {
@@ -903,9 +1022,15 @@ async function listing<T>(url: string, what: string): Promise<Listing<T>> {
 export const fetchAllPipelinesAPI = async () =>
   cleanDeep(await listing<SavedPipeline>(`${BACKEND}/api/projects/pipelines/all`, 'Saved pipelines'));
 
-/** Model experiments across every workspace. */
-export const fetchAllModelsAPI = () =>
-  listing<SavedModel>(`${BACKEND}/api/models`, 'Saved models');
+/** Model experiments across every workspace.
+ *
+ * Cleaned for the same reason pipelines are, and it was the asymmetry: the
+ * server has been seen sending `code`, `trainingScript`, `trace` and
+ * `artifactPath` on these rows. The type refuses to NAME them; this refuses to
+ * let one through by shape. No path on a model row is read back
+ * programmatically, so scrubbing costs nothing here. */
+export const fetchAllModelsAPI = async () =>
+  cleanDeep(await listing<SavedModel>(`${BACKEND}/api/models`, 'Saved models'));
 
 /** One step of one pipeline run, as `PipelineEngine.run` actually writes it.
  *
@@ -987,12 +1112,11 @@ export async function runPipelineAPI(
     body: JSON.stringify(params),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(
-      body.detail ||
-        (res.status === 404
-          ? 'This build of the harness has no pipeline re-run endpoint yet.'
-          : `The pipeline could not be started (HTTP ${res.status}).`)
+    throw await failure(
+      res,
+      res.status === 404
+        ? 'This build of the harness has no pipeline re-run endpoint yet.'
+        : 'The pipeline could not be started'
     );
   }
   return cleanDeep<PipelineRun>(await res.json());
@@ -1078,8 +1202,26 @@ export async function fetchSocraticAPI(
     });
     if (!res.ok) return null;
     const body = await res.json();
-    // The endpoint answers 200 with null/{} when nothing has been saved.
-    return body && Object.keys(body).length ? body : null;
+    // VALIDATE THE SHAPE, NOT THE TRUTHINESS.
+    //
+    // This was `body && Object.keys(body).length ? body : null`, and the live
+    // endpoint answers 200 with a JSON **string** — a Pydantic `__str__`,
+    // measured on GET /api/projects/proj-e65a318f/socratic/framing:
+    //   "session_id='soc-e5aa5a' objective='...' questions=[SocraticQuestion(...)]"
+    // `Object.keys` on a string returns its CHARACTER INDICES, so a 660-key
+    // "object" sailed through the guard, the store cast it to SocraticFraming,
+    // and the modal read `.questions` as `[]` — rendering "Working out the
+    // questions…" with a spinner permanently, asserting work in progress when
+    // nothing was running.
+    //
+    // A repr is not data. Nothing can parse it back without guessing, so it is
+    // refused here rather than half-read downstream. (Backend bug, reported.)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+    const row = body as Record<string, unknown>;
+    if (!Object.keys(row).length) return null;
+    // A framing without a question LIST is not a framing.
+    if (kind === 'framing' && !Array.isArray(row.questions)) return null;
+    return cleanDeep(row);
   } catch {
     return null;
   }
@@ -1093,7 +1235,6 @@ export async function renameProjectAPI(projectId: string, name: string): Promise
     body: JSON.stringify({ name }),
   });
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Rename failed (HTTP ${res.status})`);
+    throw await failure(res, 'The workspace could not be renamed');
   }
 }

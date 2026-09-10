@@ -6,7 +6,7 @@ from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 from grpc_reflection.v1alpha import reflection
 
 from app.config import settings
-from app.grpc_services.interceptors import TelemetryInterceptor, EpistemicFirewallInterceptor
+from app.grpc_services.interceptors import BusAuthInterceptor, TelemetryInterceptor, EpistemicFirewallInterceptor
 from app.grpc_services.sandbox_service import SandboxGrpcService
 from app.grpc_services.fact_checker_service import FactCheckerGrpcService
 from app.grpc_services.dataset_foundry_service import DatasetFoundryGrpcService
@@ -26,7 +26,10 @@ _grpc_server: Optional[grpc.aio.Server] = None
 
 def build_grpc_server() -> grpc.aio.Server:
     """Instantiates and registers all Labrynn microservice engines on an async gRPC server."""
+    # BusAuthInterceptor is outermost: an unauthenticated call must be rejected
+    # before any other interceptor or handler touches it.
     interceptors = [
+        BusAuthInterceptor(),
         TelemetryInterceptor(),
         EpistemicFirewallInterceptor(),
     ]
@@ -59,17 +62,21 @@ def build_grpc_server() -> grpc.aio.Server:
     health_servicer.set("labrynn.socratic.v1.SocraticService", health_pb2.HealthCheckResponse.SERVING)
     health_servicer.set("labrynn.orchestrator.v1.OrchestratorService", health_pb2.HealthCheckResponse.SERVING)
 
-    # 3. Register Server Reflection for grpcurl / Postman inspection
-    service_names = (
-        sandbox_pb2.DESCRIPTOR.services_by_name["SandboxService"].full_name,
-        fact_checker_pb2.DESCRIPTOR.services_by_name["FactCheckerService"].full_name,
-        dataset_foundry_pb2.DESCRIPTOR.services_by_name["DatasetFoundryService"].full_name,
-        socratic_pb2.DESCRIPTOR.services_by_name["SocraticService"].full_name,
-        orchestrator_pb2.DESCRIPTOR.services_by_name["OrchestratorService"].full_name,
-        health_pb2.DESCRIPTOR.services_by_name["Health"].full_name,
-        reflection.SERVICE_NAME,
-    )
-    reflection.enable_server_reflection(service_names, server)
+    # 3. Register Server Reflection for grpcurl / Postman inspection.
+    #    Debug-only: reflection hands any caller the full method/message catalog
+    #    of a code-execution bus. It stays off in normal runs and is not a
+    #    substitute for auth either way.
+    if getattr(settings, "DEBUG", False):
+        service_names = (
+            sandbox_pb2.DESCRIPTOR.services_by_name["SandboxService"].full_name,
+            fact_checker_pb2.DESCRIPTOR.services_by_name["FactCheckerService"].full_name,
+            dataset_foundry_pb2.DESCRIPTOR.services_by_name["DatasetFoundryService"].full_name,
+            socratic_pb2.DESCRIPTOR.services_by_name["SocraticService"].full_name,
+            orchestrator_pb2.DESCRIPTOR.services_by_name["OrchestratorService"].full_name,
+            health_pb2.DESCRIPTOR.services_by_name["Health"].full_name,
+            reflection.SERVICE_NAME,
+        )
+        reflection.enable_server_reflection(service_names, server)
 
     return server
 

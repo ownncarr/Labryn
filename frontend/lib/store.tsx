@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { BACKEND } from '@/lib/api';
-import type { AgentPlan, ChatMessage, SourceCandidate, Understanding } from '@/lib/api';
+import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
 import {
   AutonomyMode,
   DatasetProfile,
@@ -44,7 +44,7 @@ interface LabrynnContextType {
   updateObjective: (objective: string, projectId?: string) => void;
   updateConstraints: (constraints: OperationalConstraints) => void;
   updateAutonomyMode: (mode: AutonomyMode) => void;
-  startInvestigation: () => void;
+  startInvestigation: (objective?: string) => void;
   executeNextAction: (actionId: string) => void;
   submitCustomPrompt: (prompt: string) => Promise<void>;
   messages: ChatMessage[];
@@ -66,6 +66,11 @@ interface LabrynnContextType {
   saveFramingAnswer: (questionId: string, answer: string, notes?: string) => void;
   /** Where the user's framing answers stand with the server. */
   framingSaveState: { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string };
+  /** Where the framing QUESTIONS stand. `error` is a real state with a reason
+   *  in it: the store used to answer a failed request by inventing four
+   *  questions, so the modal had no way to render — and no way to KNOW — that
+   *  the harness had never been reached. */
+  framingStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
   streamStatus: StreamStatus;
   /** Set when the workspace list could not be READ after every retry.
    *  An empty switcher then means "could not ask", not "you have none" —
@@ -128,6 +133,22 @@ const markPlanHandled = (planId: string | null) => {
   LS.write(HANDLED_PLANS, [planId, ...handledPlans().filter((p) => p !== planId)].slice(0, 50));
 };
 
+/**
+ * What a workspace carries until the harness tells us its real limits.
+ *
+ * These are NOT facts about the sandbox and are never sent as if they were:
+ * `startInvestigation` reads `/health.limits` and POSTs those, then writes them
+ * back onto the workspace. Nothing renders these numbers — `/settings` and the
+ * top bar read `status.limits` straight from the harness — and they exist only
+ * because `OperationalConstraints` has no "unknown" state to hold.
+ * ponytail: delete this the day the type can say "not read yet".
+ */
+const PLACEHOLDER_CONSTRAINTS: OperationalConstraints = {
+  maxRamMb: 1024,
+  maxTimeMin: 10,
+  hardware: 'CPU Only',
+};
+
 // A blank workspace. This used to ship a fictional "Customer Churn Analysis"
 // project with a pre-written objective, which made every new install look like
 // it already had work in it.
@@ -137,11 +158,7 @@ const initialDefaultProject: Project = {
   description: '',
   createdAt: new Date().toISOString(),
   autonomyMode: 'autonomous',
-  constraints: {
-    maxRamMb: 1024,
-    maxTimeMin: 10,
-    hardware: 'CPU Only',
-  },
+  constraints: PLACEHOLDER_CONSTRAINTS,
   dataset: null,
   objective: '',
   status: 'idle',
@@ -172,6 +189,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [projectsSettled, setProjectsSettled] = useState(false);
   const [framingSaveState, setFramingSaveState] = useState<
     { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string }
+  >({ state: 'idle' });
+  const [framingStatus, setFramingStatus] = useState<
+    { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }
   >({ state: 'idle' });
 
   // NO `|| projects[0]` fallback. That single expression is how one workspace
@@ -454,8 +474,19 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     setFramingSaveState({ state: 'idle' });
     void (async () => {
       const { fetchSocraticAPI } = await import('@/lib/api');
+      // Returns null unless the body is really a framing OBJECT with a question
+      // list — the endpoint has been measured answering 200 with a Python repr
+      // STRING, which used to be cast straight to SocraticFraming and left the
+      // modal spinning on `[]` questions forever.
       const saved = await fetchSocraticAPI(activeProjectId, 'framing');
-      if (!cancelled && saved) setSocraticFraming(saved as unknown as SocraticFraming);
+      if (cancelled) return;
+      if (saved) {
+        setSocraticFraming(saved as unknown as SocraticFraming);
+        setFramingStatus({ state: 'ready' });
+      }
+      // No `else`: nothing saved is not a failure, and the caller that opened
+      // the modal has already asked for a fresh set. Overwriting the status
+      // here would report its in-flight request as an empty result.
     })();
     return () => {
       cancelled = true;
@@ -480,11 +511,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       description,
       createdAt: new Date().toISOString(),
       autonomyMode: 'autonomous',
-      constraints: {
-        maxRamMb: 1024,
-        maxTimeMin: 10,
-        hardware: 'CPU Only',
-      },
+      constraints: PLACEHOLDER_CONSTRAINTS,
       dataset: null,
       objective: '',
       status: 'idle',
@@ -736,26 +763,86 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrated, activeProjectId, projects]);
 
-  const startInvestigation = async () => {
+  const startInvestigation = async (objectiveText?: string) => {
     if (!activeProject || !activeProject.dataset) return;
+
+    // The caller may hold an objective React has not committed yet — the
+    // framing modal applies one and launches in the same tick, so
+    // `activeProject.objective` is still the previous value here.
+    //
+    // What is NOT done any more: substituting "Identify high variance drivers
+    // and evaluate feasible model alternatives." for an empty one. That string
+    // was POSTed to /api/workflows/start as the scientist's own objective, was
+    // PERSISTED, and was rendered afterwards as the stated purpose of the run.
+    const objective = (objectiveText || activeProject.objective || '').trim();
+    if (!objective) {
+      setProjects((prev) =>
+        prev.map((p) =>
+          p.id === activeProjectId
+            ? {
+                ...p,
+                status: 'idle',
+                steps: [
+                  ...p.steps,
+                  {
+                    id: `step-${Date.now()}`,
+                    timestamp: new Date().toTimeString().split(' ')[0],
+                    type: 'OBSERVATION',
+                    title: 'No objective to investigate',
+                    description:
+                      'This workspace has no objective, and a run is only as good as the ' +
+                      'question it was given. Say what you want to find out, then start it.',
+                  } as InvestigationStep,
+                ],
+              }
+            : p
+        )
+      );
+      return;
+    }
 
     setProjects((prev) =>
       prev.map((p) => (p.id === activeProjectId ? { ...p, status: 'analyzing', steps: [], findings: [] } : p))
     );
 
     try {
-      const { checkBackendHealth, startWorkflowAPI } = await import('@/lib/api');
-      const isBackendLive = await checkBackendHealth();
+      const { fetchSystemStatusAPI, startWorkflowAPI } = await import('@/lib/api');
+      // /health, not the liveness ping: it answers the same question AND
+      // carries `limits`, which is what the sandbox will actually enforce.
+      // The constraints POSTed here used to be the browser's own invention
+      // (maxRamMb 1024 / maxTimeMin 10, made up at workspace creation), sent as
+      // though the user had chosen them.
+      let status: SystemStatus | null = null;
+      try {
+        status = await fetchSystemStatusAPI();
+      } catch (e) {
+        console.warn('Could not read /health before starting:', e);
+      }
 
-      if (isBackendLive) {
+      if (status) {
+        const constraints = status.limits
+          ? {
+              ...activeProject.constraints,
+              maxRamMb: status.limits.maxRamMb,
+              maxTimeMin: status.limits.maxTimeMin,
+            }
+          : activeProject.constraints;
         // Real Backend LangGraph Execution
         await startWorkflowAPI({
           projectId: activeProjectId,
-          objective: activeProject.objective || 'Identify high variance drivers and evaluate feasible model alternatives.',
+          objective,
           dataset: activeProject.dataset,
-          constraints: activeProject.constraints,
+          constraints,
           autonomyMode: activeProject.autonomyMode,
         });
+
+        // Keep the workspace's own copy honest too, so nothing downstream
+        // renders the placeholder pair as a limit anybody agreed to.
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === activeProjectId ? { ...p, objective, constraints } : p
+          )
+        );
 
         // subscribe() closes any previous stream before opening this one.
         await subscribe(activeProjectId);
@@ -1037,9 +1124,16 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
           id: `local-err-${Date.now()}`,
           projectId,
           role: 'system',
-          content:
-            `I could not reach the Labrynn backend on ${BACKEND}, so this ` +
-            `message was not processed. ${e instanceof Error ? e.message : String(e)}`,
+          // WHICH failure. A 4xx means the harness was reached and refused —
+          // blaming the connection there sends the reader to restart a server
+          // that is working. `status` is set on the Error only when there was
+          // an HTTP answer.
+          content: (e as { status?: number } | null)?.status
+            ? `The harness did not accept that message. ${
+                e instanceof Error ? e.message : String(e)
+              }`
+            : `I could not reach the Labrynn backend on ${BACKEND}, so this ` +
+              `message was not processed. ${e instanceof Error ? e.message : String(e)}`,
           stepId: null,
           createdAt: new Date().toISOString(),
         },
@@ -1158,8 +1252,41 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     setActiveCanvasTab('data');
   };
 
+  /**
+   * Ask the harness for the framing questions. A FAILURE SAYS IT FAILED.
+   *
+   * What was here: on any error — backend down, 422, timeout — this invented a
+   * whole SocraticFraming client-side. A fake `session_id`, a fake
+   * `recommended_focus`, and four questions carrying invented THRESHOLDS:
+   * "A persistent >15% divergence across cohorts (p < 0.001)", "ROC-AUC > 0.85
+   * under 1GB RAM", ">40% of variance", "controlling for account tenure". Those
+   * are measurements. Nothing measured them, no dataset was consulted, and the
+   * modal rendered them pixel-identically to the ones the harness generates —
+   * which are real, and cite the file (see the live body for proj-e65a318f:
+   * "Nothing has been measured for this objective yet"). A user answering the
+   * invented set was pre-registering a falsifier against numbers this product
+   * made up. It is the exact class `startInvestigation` above congratulates
+   * itself on having deleted.
+   *
+   * There is no fallback question set. There is a reason, and the modal shows
+   * it.
+   */
   const runSocraticFraming = async (objectiveText?: string, intuitionText?: string): Promise<SocraticFraming | null> => {
-    const targetObjective = objectiveText || activeProject?.objective || 'Understand the primary drivers of variance';
+    // No invented objective either. This defaulted to "Understand the primary
+    // drivers of variance" and POSTed it as the scientist's own question, and
+    // the questions that came back were framed around it.
+    const targetObjective = (objectiveText || activeProject?.objective || '').trim();
+    if (!targetObjective) {
+      setSocraticFraming(null);
+      setFramingStatus({
+        state: 'error',
+        message:
+          'This workspace has no objective yet, and the questions are generated from it. ' +
+          'Say what you want to find out first.',
+      });
+      return null;
+    }
+    setFramingStatus({ state: 'loading' });
     try {
       const { fetchSocraticFramingAPI } = await import('@/lib/api');
       const framing = await fetchSocraticFramingAPI({
@@ -1170,65 +1297,28 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         dataset: activeProject?.dataset || null,
         scientistIntuition: intuitionText,
       });
+      // The server can answer 200 with something that is not a framing. An
+      // empty question list is not a question set, and rendering it produces
+      // the same permanent spinner the repr bug did.
+      if (!framing || !Array.isArray(framing.questions) || framing.questions.length === 0) {
+        setSocraticFraming(null);
+        setFramingStatus({
+          state: 'error',
+          message: 'The harness answered, but sent no questions back.',
+        });
+        return null;
+      }
       setSocraticFraming(framing);
+      setFramingStatus({ state: 'ready' });
       return framing;
     } catch (err) {
       console.warn('Failed to fetch socratic framing from backend:', err);
-      // Deterministic fallback if backend is momentarily offline
-      const fallbackFraming: SocraticFraming = {
-        session_id: `soc-${Date.now().toString(36)}`,
-        objective: targetObjective,
-        recommended_focus: 'Explore competing mechanistic explanations before fitting high-capacity non-linear models.',
-        questions: [
-          {
-            id: 'q-intent',
-            category: 'intent',
-            question: 'What is the ultimate discovery goal of this research session?',
-            rationale: 'Distinguishing mechanistic explanation from predictive classification guides model complexity.',
-            suggested_options: [
-              'Explain the underlying causal mechanism',
-              'Build the highest-accuracy predictive classifier',
-              'Discover unobserved subgroups or clusters',
-              'Identify optimal operational intervention points',
-            ],
-          },
-          {
-            id: 'q-threshold',
-            category: 'threshold',
-            question: 'What would count as a meaningful scientific or operational discovery?',
-            rationale: 'Pre-specifying effect sizes prevents over-indexing on statistically significant noise.',
-            suggested_options: [
-              'A persistent >15% divergence across cohorts (p < 0.001)',
-              'A baseline model achieving ROC-AUC > 0.85 under 1GB RAM',
-              'Identifying a single dominant bottleneck driving >40% of variance',
-            ],
-          },
-          {
-            id: 'q-falsification',
-            category: 'falsification',
-            question: 'What specific observations would convince you that your primary suspicion is wrong?',
-            rationale: 'Falsification criteria are the hallmark of real scientific discovery versus confirmation bias.',
-            suggested_options: [
-              'If the relationship disappears when controlling for account tenure or time',
-              'If high-performing cohorts exhibit the exact same pattern without negative impact',
-              'If variance is explained entirely by seasonal or periodic cycles',
-            ],
-          },
-          {
-            id: 'q-confounder',
-            category: 'confounder',
-            question: "Which unmeasured or latent variables could create a spurious relationship?",
-            rationale: 'Detecting confounders early prevents deploying models with label leakage.',
-            suggested_options: [
-              'Simultaneous policy changes or pricing shifts',
-              'Survivorship bias in older cohorts',
-              'Data recording latency / asynchronous logging',
-            ],
-          },
-        ],
-      };
-      setSocraticFraming(fallbackFraming);
-      return fallbackFraming;
+      setSocraticFraming(null);
+      setFramingStatus({
+        state: 'error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return null;
     }
   };
 
@@ -1385,6 +1475,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         runHypothesisChallenge,
         saveFramingAnswer,
         framingSaveState,
+        framingStatus,
         streamStatus,
         projectsError,
         projectsLoading: !projectsSettled,

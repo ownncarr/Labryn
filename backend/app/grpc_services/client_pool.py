@@ -3,6 +3,7 @@ from typing import Optional
 import grpc
 
 from app.config import settings
+from app.grpc_services.interceptors import BUS_TOKEN, BUS_TOKEN_METADATA_KEY
 from app.grpc_gen.labrynn.sandbox.v1 import sandbox_pb2_grpc
 from app.grpc_gen.labrynn.fact_checker.v1 import fact_checker_pb2_grpc
 from app.grpc_gen.labrynn.dataset_foundry.v1 import dataset_foundry_pb2_grpc
@@ -10,6 +11,36 @@ from app.grpc_gen.labrynn.socratic.v1 import socratic_pb2_grpc
 from app.grpc_gen.labrynn.orchestrator.v1 import orchestrator_pb2_grpc
 
 logger = logging.getLogger("labrynn.grpc.client_pool")
+
+
+def _with_token(client_call_details):
+    """Return call details with the bus token appended to metadata."""
+    md = list(client_call_details.metadata or [])
+    md.append((BUS_TOKEN_METADATA_KEY, BUS_TOKEN))
+    return grpc.aio.ClientCallDetails(
+        method=client_call_details.method,
+        timeout=client_call_details.timeout,
+        metadata=md,
+        credentials=client_call_details.credentials,
+        wait_for_ready=client_call_details.wait_for_ready,
+    )
+
+
+class _BusTokenClientInterceptor(
+    grpc.aio.UnaryUnaryClientInterceptor, grpc.aio.UnaryStreamClientInterceptor
+):
+    """Injects the per-process bus token into every outbound call.
+
+    Covers the two call types the bus exposes (unary-unary, unary-stream); there
+    are no client-streaming RPCs on it. Doing it here means no call site needs to
+    know the token exists.
+    """
+
+    async def intercept_unary_unary(self, continuation, client_call_details, request):
+        return await continuation(_with_token(client_call_details), request)
+
+    async def intercept_unary_stream(self, continuation, client_call_details, request):
+        return await continuation(_with_token(client_call_details), request)
 
 
 class GrpcClientPool:
@@ -35,6 +66,7 @@ class GrpcClientPool:
                     ("grpc.keepalive_time_ms", 30000),
                     ("grpc.keepalive_timeout_ms", 10000),
                 ],
+                interceptors=[_BusTokenClientInterceptor()],
             )
         return self._channel
 

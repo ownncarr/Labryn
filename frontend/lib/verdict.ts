@@ -46,32 +46,56 @@ export function isUnverified(title?: string | null): boolean {
 }
 
 /**
- * What the gate MEASURED, in words that match it.
+ * What the gate MEASURED, in words that match it. ONE implementation, for
+ * every gate — certifiable or not. Callers pick the icon and the colour off
+ * `certifiable`; nobody else words the numbers.
  *
- * `claims_checked` is the number of claims EXAMINED and was printed under the
+ * `claims_checked` is the number of claims EXAMINED. It was printed under the
  * word "verified": live row `msg-23a9cb02e518` examined 8 claims of which 4
  * came back `grounded` and 4 `unverifiable`, and rendered "8 claims verified".
- * Four of those eight were never verified. The honest number is in the payload
- * — `verdicts[].verdict === 'grounded'` — and no component read it.
+ * Then the same number was printed under "could not be checked": live gate
+ * `find-run-a6d0220c-agent` (GET /api/projects/proj-2fbe8166/gate-results) has
+ * `claims_checked: 72, blocking_count: 6` and rendered "not verified — 72
+ * claims could not be checked", when its own `verdicts[]` say 64 grounded,
+ * 6 ungrounded and 2 unverifiable. Both directions are the same mistake: the
+ * honest breakdown is in `verdicts[]`, so that is what is read here.
  *
  * Live `verdict` values, counted across every gate in `GET /api/projects`:
  * `grounded`, `ungrounded`, `unverifiable`, `contradicted`.
  *
- * `confidence` is the gate's own share-of-claims-grounded figure and used to be
- * printed bare beside the finding's own confidence — two unlabelled numbers on
- * one row, one contradicting the other. It is labelled here.
+ * `confidence` is the gate's own share-of-claims-grounded figure. It is
+ * OPTIONAL on the wire — the /messages and /gate-results serializers omit the
+ * key entirely (45 of 45 message gates, 7 of 14 finding gates, live) — and an
+ * absent one is NOT 0.00. 0.00 means the gate looked and nothing reached
+ * evidence; absent means the serializer never said. They are different facts,
+ * so the missing case is named rather than defaulted.
  */
 export function gateWording(gate: GateResult): string {
-  const conf = `evidence confidence ${gate.confidence.toFixed(2)}`;
-  const n = gate.claims_checked;
   const verdicts = gate.verdicts ?? [];
+  const n = gate.claims_checked ?? verdicts.length;
+  if (!n && !verdicts.length) return 'nothing here could be checked';
+
+  const conf =
+    typeof gate.confidence === 'number'
+      ? ` · evidence confidence ${gate.confidence.toFixed(2)}`
+      : ' · evidence confidence not reported';
+
   if (!verdicts.length) {
     // No per-claim breakdown on the wire: say what we know, which is how many
     // were looked at — never how many held.
-    return `${n} claim${n === 1 ? '' : 's'} checked · ${conf}`;
+    return `${n} claim${n === 1 ? '' : 's'} checked${conf}`;
   }
   const grounded = verdicts.filter((v) => v.verdict === 'grounded').length;
-  return grounded === verdicts.length
-    ? `${grounded} claim${grounded === 1 ? '' : 's'} grounded · ${conf}`
-    : `${grounded} of ${verdicts.length} claims grounded · ${conf}`;
+  if (grounded === verdicts.length) {
+    return `${grounded} claim${grounded === 1 ? '' : 's'} grounded${conf}`;
+  }
+  // `blocks` is the gate's own field for "this one stopped the answer", and it
+  // is what `blocking_count` counts. Everything left over was examined and
+  // simply could not be judged.
+  const blocked = verdicts.filter((v) => v.blocks).length;
+  const open = verdicts.length - grounded - blocked;
+  const parts = [`${grounded} of ${verdicts.length} claims grounded`];
+  if (blocked) parts.push(`${blocked} unsupported`);
+  if (open) parts.push(`${open} could not be checked`);
+  return `${parts.join(', ')}${conf}`;
 }

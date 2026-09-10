@@ -5,7 +5,11 @@ from typing import Any, Optional, Sequence
 import pandas as pd
 import numpy as np
 
+import logging
+
 from app.schemas.dataset import ColumnDataType, ColumnProfile, DatasetProfile
+
+logger = logging.getLogger("labrynn.data_engine")
 
 
 @lru_cache(maxsize=64)
@@ -211,10 +215,33 @@ def _cols(df: pd.DataFrame, requested) -> list[str]:
 
 
 def _numeric_cols(df: pd.DataFrame, requested) -> list[str]:
+    """The numeric columns among `requested`. Filters UNCONDITIONALLY.
+
+    The filter used to apply only when the caller passed nothing — so naming a
+    column explicitly, which the tool schema invites, skipped it. `scale` and
+    `outliers` then coerced a text column and assigned the result: measured,
+    `outliers` on a name column turned alice/bob/carol/dave into four nulls and
+    reported `rows_affected: 0, rowsIn 4, rowsOut 4`. Four real values
+    destroyed, every count identical, and the damage carried into the next op
+    and into the written CSV.
+
+    `astype` already counts coerced nulls and says so, with the comment "doing
+    that silently is how a column of '1,234' becomes a column of nulls nobody
+    notices". This is the same coercion with no counter, so the honest thing is
+    not to perform it at all.
+    """
     names = _cols(df, requested)
-    if requested in (None, "", [], "*"):
-        names = [c for c in names if pd.api.types.is_numeric_dtype(df[c])]
-    return names
+    numeric = [c for c in names if pd.api.types.is_numeric_dtype(df[c])]
+    dropped = [c for c in names if c not in numeric]
+    if dropped and requested not in (None, "", [], "*"):
+        # Named and skipped is a different fact from "not selected", and the
+        # caller asked for these by name — saying nothing is what made the
+        # destruction invisible.
+        logger.warning(
+            "skipping non-numeric column(s) %s: this operation would coerce them "
+            "and the coercion is not counted anywhere", dropped,
+        )
+    return numeric
 
 
 class DataTransformer:
@@ -234,6 +261,18 @@ class DataTransformer:
     def rename(df, op):
         mapping = _need(op, "map", "old->new column names")
         _cols(df, list(mapping))
+        # `_cols` validates the KEYS. Nothing validated that the VALUES do not
+        # collide, so {"a": "b"} on a frame with a and b produced columns
+        # ["b", "b"] with columnsOut unchanged — so the count guard saw nothing
+        # — and re-reading the output silently renamed one of them to "b.1".
+        after = [mapping.get(c, c) for c in df.columns]
+        clashed = sorted({c for c in after if after.count(c) > 1})
+        if clashed:
+            raise TransformError(
+                f"renaming to {clashed} would give two columns the same name. One of them "
+                "would be unreachable and re-reading the file would silently rename it. "
+                "Drop or rename the other column first."
+            )
         return df.rename(columns=mapping), f"renamed {mapping}"
 
     @staticmethod

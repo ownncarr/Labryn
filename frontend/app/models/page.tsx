@@ -58,7 +58,9 @@ export default function ModelsPage() {
           <h1 className="t-xl text-[var(--text-primary)]">Model experiments</h1>
           <p className="t-sm mt-1.5 max-w-[68ch] leading-relaxed text-[var(--text-secondary)]">
             Every candidate Labrynn has cross-validated, across all workspaces. RAM and
-            runtime are measured on the machine that ran them, not estimated.
+            runtime are readings from the machine that ran them, never estimates — but
+            the harness does not always take one, and a run with no reading shows a
+            dash rather than a number.
           </p>
           {metric && <p className="t-mono mt-2 text-[var(--text-faint)]">Score: {metric}</p>}
         </header>
@@ -129,11 +131,20 @@ export default function ModelsPage() {
                       <td className="t-mono px-3 py-2 text-right text-[var(--text-muted)]">
                         {m.featuresUsed ?? '—'}
                       </td>
-                      {/* A measured zero is a real reading and is shown as one;
-                          a missing reading shows an em dash. They are different
-                          facts and psutil legitimately produces both. */}
-                      <td className="t-mono px-3 py-2 text-right text-[var(--text-muted)]">
-                        {typeof m.actualRamMb === 'number' ? `${m.actualRamMb} MB` : '—'}
+                      {/* 0 MB is the harness's NOT-MEASURED sentinel, not a
+                          reading. Live `GET /api/models`: 45 of 50 rows report
+                          `actualRamMb: 0`, one of them alongside
+                          `actualTimeSec: 723` — a twelve-minute fit does not run
+                          in zero megabytes. psutil never sends the key absent,
+                          so a dash on 0 is the only way this column can tell
+                          "we did not measure" from "we did". Time is left
+                          alone: 0s there is a real sub-second run (every
+                          DummyClassifier baseline scores and reports 0s). */}
+                      <td
+                        className="t-mono px-3 py-2 text-right text-[var(--text-muted)]"
+                        title={m.actualRamMb === 0 ? 'no RAM reading was recorded for this run' : undefined}
+                      >
+                        {m.actualRamMb ? `${m.actualRamMb} MB` : '—'}
                       </td>
                       <td className="t-mono px-3 py-2 text-right text-[var(--text-muted)]">
                         {typeof m.actualTimeSec === 'number' ? `${m.actualTimeSec}s` : '—'}
