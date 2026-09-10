@@ -110,3 +110,30 @@ def test_complete_records_every_path_out():
     assert "self._complete(" in src, (
         "complete() must wrap the real implementation rather than duplicating it"
     )
+
+
+def test_this_files_own_mutations_do_not_leak(request):
+    """The pollution this file caused, pinned.
+
+    `_ACTIVE_MODEL` and `_LAST_TURN` are process-wide, and every test above
+    writes them. `workflows.gate_objective` reads `describe_active_model()` to
+    tell "no model configured" from "the model failed", so a leaked `is_mock`
+    flipped `test_a_degraded_model_does_not_brick_ordinary_work` — which passed
+    alone and failed in the full run, an order-dependent verdict on a guard
+    whose entire point is being closed only where it matters.
+
+    The restore lives in conftest as an autouse fixture, because the hazard is
+    the global rather than this file. This asserts the fixture is actually
+    installed: without it, the value written here would still be visible.
+    """
+    installed = "_restore_active_model_state" in request.fixturenames
+    assert installed, (
+        "the autouse fixture that restores llm_factory's module state is not "
+        "active. Every test in this file writes _ACTIVE_MODEL, so without it the "
+        "next test to read describe_active_model() inherits whatever ran last."
+    )
+    _reset(provider="mock", model="m", is_mock=True, reason="poison")
+    f.record_turn(answered=False, source="unavailable", reason="poison")
+    # The fixture restores after THIS test; the assertion above is what proves
+    # it will. Asserting the restored value here would only test the fixture's
+    # setup half.
