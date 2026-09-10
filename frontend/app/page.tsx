@@ -432,7 +432,13 @@ export default function WelcomePage() {
                   because a file name is machine state. The whole chip is the
                   remove control — one target, and no button nested in a
                   button. */}
-              <div className="flex items-start gap-2 py-2 pl-3 pr-11">
+              {/* No right padding. The button's clearance is the FIELD's, once,
+                  derived from `--send-*` — this row said `pr-11` as well, which
+                  stacked on top of it and left the field ending 5.6rem short of
+                  the composer's own edge with the arrow floating past the end of
+                  it. The row runs the full width and the button hovers over the
+                  padding the field already reserves. */}
+              <div className="flex items-start gap-2 py-2 pl-3">
                 {file && (
                   <button
                     onClick={() => setFile(null)}

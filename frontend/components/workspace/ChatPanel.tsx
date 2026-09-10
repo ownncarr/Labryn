@@ -867,7 +867,7 @@ const SourceOffer: React.FC<{
               }
             }}
             placeholder="…or paste a link you want fetched"
-            className="t-sm w-full bg-transparent py-2 pl-2 pr-16 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            className="t-sm min-w-0 flex-1 bg-transparent py-2 pl-2 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
           />
           <button
             onClick={() => {
@@ -875,7 +875,12 @@ const SourceOffer: React.FC<{
               setPasted('');
             }}
             disabled={!pasted.trim() || busy}
-            className="btn-ghost t-sm absolute right-1.5 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)] disabled:opacity-40"
+            // IN FLOW, not absolute. "Fetch" is a word, so its width depends on
+            // the font and the language — there is no `--send-size` to derive a
+            // clearance from, and `pr-16` was a guess that would be wrong the
+            // first time this string is translated. A flex sibling reserves
+            // exactly its own width, whatever that turns out to be.
+            className="btn-ghost t-sm mr-1.5 shrink-0 rounded-[var(--radius)] px-2 py-1 text-[var(--text-secondary)] disabled:opacity-40"
           >
             Fetch
           </button>

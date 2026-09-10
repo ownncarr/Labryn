@@ -14,6 +14,7 @@ fact enumerated twice, and the only thing that has ever caught it is a test
 that fails mechanically when the two copies stop matching.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -93,18 +94,31 @@ def test_the_field_takes_its_clearance_from_the_shared_class(path):
 
 
 @pytest.mark.parametrize("path", COMPOSERS, ids=lambda p: p.name)
-def test_no_composer_hand_pads_around_the_button(path):
-    """`pr-10` is how the touching-text version was written."""
+def test_nothing_in_a_composer_hand_pads_around_its_button(path):
+    """`pr-10` is how the touching-text version was written, and `pr-11` on the
+    row WRAPPING the field is how a fourth copy survived the first version of
+    this test — which only inspected lines containing `composer-field`, so it
+    never saw the parent stacking another 2.6rem on top and leaving the field
+    ending 5.6rem short of the composer's own edge.
+
+    The rule is therefore about every element, not the field: nothing in these
+    files declares a right padding. Clearance is `.composer-field`'s, derived
+    from the button's own geometry, and a text-labelled button (whose width
+    depends on the string) sits in flow instead.
+
+    Anchored on `className=` so it cannot fire on the comments that explain it
+    — a guard that trips on its own documentation gets the documentation
+    deleted."""
     src = path.read_text(encoding="utf-8")
     offenders = [
         line.strip()
         for line in src.splitlines()
-        if "composer-field" in line
-        and any(tok in line for tok in (" pr-", '"pr-', "padding-right"))
+        if "className=" in line
+        and re.search(r"[\s\"'`]pr-\d", line)
     ]
     assert not offenders, (
-        f"{path.name} sets its own right padding beside `.composer-field`: "
-        f"{offenders}. Two answers to one question is how they drifted."
+        f"{path.name} hand-pads to clear a button: {offenders}. Derive it from "
+        f"`--send-*` via `.composer-field`, or put the button in flow."
     )
 
 
