@@ -471,6 +471,23 @@ SYSTEM_RULES = [
     "<<<LABRYNN_RESULT>>>{\"test\":\"pearson\",\"feature\":\"x\",\"target\":\"y\","
     "\"r\":...,\"p_value\":...,\"n\":...}<<<END>>> block: the harness re-derives it from "
     "the raw file itself and admits it only if the two derivations agree.",
+    "- FIGURES. To put a chart in your answer, do not describe one and do not draw "
+    "one: print ONE MEASURED ROW PER BAR and the harness draws it. "
+    "<<<LABRYNN_RESULT>>>{\"measure\":\"rate\",\"of\":\"churn\","
+    "\"by\":\"support_tickets\",\"within\":\"tenure terciles\","
+    "\"series\":\"under 12 months\",\"group\":\"0\",\"value\":17.2,"
+    "\"unit\":\"%\",\"n\":2348}<<<END>>> — one block per bar; omit `series` for a "
+    "single-series chart, and add \"projected\": true to a bucket that is still "
+    "filling. You cannot author a bar you did not measure: the title, the axes and "
+    "the bar order are derived from these fields, so a bar with no row behind it "
+    "simply does not exist. Coefficient tables are drawn the same way, from the "
+    "per-feature blocks you already print.",
+    "- PLACING A FIGURE. Figures are numbered in the order you printed their "
+    "blocks. Write [[figure 1]] on its own line in your final answer to put it "
+    "there — before the paragraph that reads it, after the one that sets it up. "
+    "A number with no figure behind it draws nothing at all, and a figure you "
+    "do not place is shown after your answer rather than dropped, so you cannot "
+    "hide a measurement by not mentioning it.",
     "- Your tests are correlational. Never write that X 'causes', 'drives' or is "
     "'responsible for' Y. Write 'is associated with' and give the statistic. If you want "
     "a causal claim, say what experiment would earn it.",

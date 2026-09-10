@@ -18,13 +18,14 @@ import {
 
 import { ClarifyChoice } from '@/components/workspace/ClarifyChoice';
 import { Markdown } from '@/components/workspace/Markdown';
-import { BarChart, type BarChartData } from '@/components/workspace/BarChart';
+import { BarChart } from '@/components/workspace/BarChart';
 import { ResultTable } from '@/components/workspace/ResultTable';
 import { useLabryn } from '@/lib/store';
 import { gateWording, isNotSupported } from '@/lib/verdict';
+import { splitFigures } from '@/lib/api';
 import type {
   ProjectSource,
-  ResultArtifact,
+  Artefact,
   SourceCandidate,
   Understanding,
 } from '@/lib/api';
@@ -42,23 +43,37 @@ import type { InvestigationStep } from '@/types/labryn';
  * harness produces one — an unreachable renderer is the honest state, and
  * inventing data to reach it is the failure this component exists to prevent.
  */
-type Artefact = ResultArtifact | ({ kind: 'chart' } & BarChartData);
+// The union is `lib/api.ts`'s, not a second copy of it — see `Artefact` there.
 
 /** The measured results this workspace supports, in the order the harness sent
  *  them. Empty on most turns — 2 of 182 live projects support a table — so
  *  rendering nothing is the ordinary path and not an edge case. */
-const Artefacts: React.FC<{ items: Artefact[] }> = ({ items }) =>
-  items.length === 0 ? null : (
-    <div className="mt-3 space-y-3">
-      {items.map((a, i) =>
-        a.kind === 'chart' ? (
-          <BarChart key={i} data={a} />
-        ) : (
-          <ResultTable key={i} data={a} />
-        )
-      )}
-    </div>
-  );
+const Figure: React.FC<{ item: Artefact }> = ({ item }) =>
+  item.kind === 'chart' ? <BarChart data={item} /> : <ResultTable data={item} />;
+
+/** The reply, with its figures where it puts them.
+ *
+ *  `splitFigures` owns the placement rules (see `lib/api.ts`); this only
+ *  renders what it returns. The prose is still `Markdown`, so the gate's
+ *  redaction of inline code is untouched — a figure is placed BETWEEN
+ *  markdown blocks and never inside one. */
+const Body: React.FC<{ text: string; items: Artefact[]; className?: string }> = ({
+  text,
+  items,
+  className,
+}) => (
+  <>
+    {splitFigures(text, items.length).map((seg, i) =>
+      seg.kind === 'text' ? (
+        <Markdown key={i} text={seg.text} className={className} />
+      ) : (
+        <div key={i} className="mt-3">
+          <Figure item={items[seg.index]} />
+        </div>
+      )
+    )}
+  </>
+);
 
 type ChatEntry =
   | { kind: 'user'; id: string; text: string; at: string }
@@ -713,16 +728,16 @@ const AgentMessage: React.FC<{ step: InvestigationStep; artefacts?: Artefact[] }
             </details>
           </div>
         ) : (
-          <Markdown
+          /* Withheld prose does not get its illustrations: a table beside an
+             answer the gate blocked would be evidence for a claim the gate
+             refused to certify. So the withheld branch above renders
+             `Markdown` alone, and only this one is given the figures. */
+          <Body
             text={step.description}
+            items={artefacts}
             className="mt-1 max-w-[68ch] t-md text-[var(--text-secondary)]"
           />
         )}
-
-        {/* Withheld prose does not get its illustrations: a table beside an
-            answer the gate blocked would be evidence for a claim the gate
-            refused to certify. */}
-        {!withheld && <Artefacts items={artefacts} />}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { cleanDeep, cleanStep, isStatement, scrubPaths } from '@/lib/redact';
+import type { BarChartData } from '@/components/workspace/BarChart';
 import type {
   DatasetLineageReport,
   DatasetProfile,
@@ -845,6 +846,83 @@ export interface ClarifyQuestion {
  *
  *  Any row value may be null. Null is "not measured" and renders as an em dash,
  *  never as 0. */
+/** Where a reply's figures go.
+ *
+ *  The reference design interleaves them: prose, then the coefficient table,
+ *  then the paragraph that reads it, then the chart, then the caveat. Rendering
+ *  every artefact in a heap after the reply loses that — the sentence that
+ *  explains a figure ends up above all of them, pointing at nothing in
+ *  particular.
+ *
+ *  So a reply may place a figure with `[[figure 1]]`, one-based, in derivation
+ *  order. Four rules, and each one is a claim about honesty rather than layout:
+ *
+ *  - A marker naming a figure that does not exist renders NOTHING, and the
+ *    marker text never reaches the page. The model can ask for a figure it did
+ *    not measure; it cannot thereby put a gap, a placeholder, or a raw
+ *    `[[figure 4]]` in front of the reader.
+ *  - A figure nobody referenced is appended after the prose. A measurement the
+ *    harness derived is never hidden by the model forgetting to mention it —
+ *    which would let a reply quietly drop the evidence that disagrees with it.
+ *  - A figure referenced twice is drawn once, at the first mention. The same
+ *    measurement appearing twice reads as two measurements.
+ *  - Markers are stripped from the prose either way, so a reply that predates
+ *    this convention, or one that over-marks, still reads correctly.
+ */
+export type FigureSegment = { kind: 'text'; text: string } | { kind: 'figure'; index: number };
+
+const FIGURE_MARKER = /\[\[\s*(?:figure|fig)\s*:?\s*(\d+)\s*\]\]/gi;
+
+export function splitFigures(text: string, available: number): FigureSegment[] {
+  const out: FigureSegment[] = [];
+  const placed = new Set<number>();
+  let cursor = 0;
+
+  // `matchAll` rather than a stateful `exec` loop: FIGURE_MARKER is a module
+  // constant with the `g` flag, and `lastIndex` on a shared regex is how the
+  // second call to a function like this silently starts halfway through.
+  for (const m of (text || '').matchAll(FIGURE_MARKER)) {
+    const at = m.index ?? 0;
+    const one = Number(m[1]);
+    const idx = one - 1;
+    const before = (text || '').slice(cursor, at);
+    cursor = at + m[0].length;
+
+    if (before) out.push({ kind: 'text', text: before });
+    // Out of range, or already drawn: the marker is consumed and nothing is
+    // emitted for it.
+    if (idx >= 0 && idx < available && !placed.has(idx)) {
+      placed.add(idx);
+      out.push({ kind: 'figure', index: idx });
+    }
+  }
+
+  const tail = (text || '').slice(cursor);
+  if (tail) out.push({ kind: 'text', text: tail });
+
+  for (let i = 0; i < available; i += 1) {
+    if (!placed.has(i)) out.push({ kind: 'figure', index: i });
+  }
+  return out;
+}
+
+/** A chart artefact, and the union the wire actually carries.
+ *
+ *  `artifacts` was typed `ResultArtifact[]`, and `ResultArtifact.kind` is the
+ *  literal `'table'` — so the wire type asserted that every artefact is a
+ *  table while the server was free to send a chart. `ChatPanel` widened it
+ *  again locally, which made the union TWO enumerations that were already
+ *  disagreeing: nothing in the type system connected them, and `tsc` passed
+ *  because the narrower one was never contradicted on this side.
+ *
+ *  `BarChartData` is imported rather than restated. The import is type-only
+ *  and erased, so it costs no runtime coupling, and it means the renderer's
+ *  contract and the wire's contract cannot drift — which is the whole reason
+ *  the chart could not be sent in the first place. */
+export type ChartArtifact = { kind: 'chart' } & BarChartData;
+
+export type Artefact = ResultArtifact | ChartArtifact;
+
 export interface ResultArtifact {
   kind: 'table';
   title: string;
@@ -879,7 +957,7 @@ export interface ChatResult {
   /** Tables this project's MEASURED output supports. Empty on most turns and
    *  empty is the common case — 2 of 182 live projects support one — so
    *  rendering nothing must be the natural path rather than an edge case. */
-  artifacts?: ResultArtifact[];
+  artifacts?: Artefact[];
   /** Null on most turns, and null means NOTHING BLOCKED the turn -- not "no
    *  question". The prose form is already inside `reply`, so a client that
    *  ignores this loses the buttons and not the question. */

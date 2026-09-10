@@ -692,6 +692,62 @@ def project_steps(project_id: str) -> list[dict[str, Any]]:
     return [_loads(r["payload"]) for r in rows if r["payload"]]
 
 
+def steps_that_wrote_data(project_ids: Optional[list[str]] = None) -> list[dict[str, Any]]:
+    """Every recorded step that named a data file it WROTE.
+
+    This is how "Labrynn produced this dataset" is answered, and it is answered
+    from a recorded fact rather than from a filename convention: `write_file`
+    stores the path it was given in `agentAction.args.path`, and
+    `data_transform` returns `outputPath` (data_engine.py:707), which lands in
+    the step's stdout. A file in `data/` that appears in neither, and has no
+    fetch provenance, was put there by the user.
+
+    Filtered in SQL rather than by reading every payload. `steps_for_projects`
+    exists for the case where the caller wants them all, and its own docstring
+    records what pulling everything cost: 66,944 ms across 1,698 queries on a
+    738-project install. The home screen is the FIRST call the UI makes, so
+    this one narrows before it deserialises — the two `LIKE` clauses are the
+    only two shapes a write can take, and `test_resources.py` fails if a third
+    is ever added without coming through here.
+    """
+    where = "(payload LIKE '%outputPath%' OR payload LIKE '%\"write_file\"%')"
+    with connect() as conn:
+        if project_ids:
+            rows = []
+            for chunk in _chunked(list(project_ids)):
+                marks = ",".join("?" * len(chunk))
+                rows.extend(
+                    conn.execute(
+                        f"SELECT project_id, run_id, payload, created_at FROM steps"
+                        f" WHERE project_id IN ({marks}) AND {where}"
+                        " ORDER BY project_id, seq",
+                        chunk,
+                    ).fetchall()
+                )
+        else:
+            rows = conn.execute(
+                f"SELECT project_id, run_id, payload, created_at FROM steps"
+                f" WHERE {where} ORDER BY project_id, seq"
+            ).fetchall()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            payload = json.loads(r["payload"])
+        except (ValueError, TypeError):
+            # A payload we cannot parse is not evidence of anything. Skipping it
+            # under-claims, which is the right direction: the file falls back to
+            # "uploaded", and nothing is asserted about an origin nobody read.
+            continue
+        out.append({
+            "projectId": r["project_id"],
+            "runId": r["run_id"],
+            "createdAt": r["created_at"],
+            "payload": payload,
+        })
+    return out
+
+
 def project_findings(
     project_id: str, *, include_retracted: bool = False
 ) -> list[dict[str, Any]]:

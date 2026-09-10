@@ -31,6 +31,16 @@ export type SeriesColour = 'measured' | 'projected' | 'neutral';
 export interface BarChartSeries {
   label: string;
   colour: SeriesColour;
+  /** Which luminance step within `colour`, for a chart whose series share one
+   *  provenance.
+   *
+   *  Three measured rates need telling apart, and the reference figure does it
+   *  with three different hues. That is the one thing this palette exists to
+   *  prevent: drawing two measured series in `--projected` and the grey ramp
+   *  says, in colour, that they were not measured. So provenance stays in the
+   *  HUE and the series distinction moves to lightness — same information,
+   *  without the lie. Absent or 0 is the full-strength hue. */
+  shade?: number;
 }
 
 export interface BarChartGroup {
@@ -62,6 +72,17 @@ const FILL: Record<SeriesColour, string> = {
   projected: 'var(--projected-bar)',
   neutral: 'rgba(255, 255, 255, 0.30)',
 };
+
+/** Luminance steps within one provenance hue. Three is the useful limit: past
+ *  it the steps stop being distinguishable and a legend is doing all the work,
+ *  so a fourth series repeats the ramp rather than fading to invisible. */
+const SHADE = [1, 0.62, 0.36];
+
+function fillOf(s: BarChartSeries): string {
+  const base = FILL[s.colour] ?? FILL.neutral;
+  const step = SHADE[(s.shade ?? 0) % SHADE.length];
+  return step === 1 ? base : `color-mix(in srgb, ${base} ${Math.round(step * 100)}%, transparent)`;
+}
 
 /** A tick step of 1, 2 or 5 × 10ⁿ — the only three that read as round numbers
  *  at a glance. Derived from the data's own maximum; nothing is padded. */
@@ -119,7 +140,7 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
               <span
                 aria-hidden
                 className="h-2 w-2 rounded-[2px]"
-                style={{ background: FILL[s.colour] }}
+                style={{ background: fillOf(s) }}
               />
               <span className="t-mono text-[var(--text-muted)]">{s.label}</span>
             </span>
@@ -172,7 +193,7 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
                     y={y(Math.abs(v))}
                     width={Math.max(barW - 2, 1)}
                     height={h}
-                    fill={FILL[data.series[si].colour]}
+                    fill={fillOf(data.series[si])}
                   />
                 );
               })}

@@ -162,3 +162,68 @@ assert.equal(argValue('C:/Users/Admin/Desktop/Onkar/Labryn/backend/workspace/p1/
 assert.equal(humanKey('max_ram_mb'), 'max ram mb');
 
 console.log('pipeline.check.ts OK');
+
+// ---------------------------------------------------------------------------
+// splitFigures — where a reply's figures go
+// ---------------------------------------------------------------------------
+// Each rule here is a claim about honesty, not layout. The two that matter
+// most: a marker for a figure that does not exist must put NOTHING on the
+// page (not a gap, not the raw `[[figure 4]]`), and a figure nobody referenced
+// must still be shown — otherwise a reply could quietly drop the measurement
+// that disagrees with it by simply not mentioning it.
+const { splitFigures } = await import('./api.ts');
+
+const shape = (segs: ReturnType<typeof splitFigures>) =>
+  segs.map((s) => (s.kind === 'text' ? s.text.trim() : `#${s.index}`));
+
+// Placed where the reply puts it.
+assert.deepEqual(shape(splitFigures('Before. [[figure 1]] After.', 1)), [
+  'Before.',
+  '#0',
+  'After.',
+]);
+
+// One-based in the prose, zero-based in the array — the off-by-one that would
+// silently show the wrong figure. Figure 1 goes unreferenced here, so it is
+// appended: this assertion originally omitted it and the append rule caught
+// the test, which is the right way round.
+assert.deepEqual(shape(splitFigures('a [[figure 2]] b', 2)), ['a', '#1', 'b', '#0']);
+
+// Out of range: the marker is consumed, nothing is drawn, and the raw text
+// never reaches the reader.
+{
+  const segs = splitFigures('Look here [[figure 4]] and here.', 1);
+  assert.ok(!segs.some((s) => s.kind === 'figure' && s.index === 3));
+  const text = segs.filter((s) => s.kind === 'text').map((s) => (s as { text: string }).text).join('');
+  assert.ok(!text.includes('[[figure'), 'a marker leaked into the prose');
+  // Figure 1 was never referenced, so it is still shown.
+  assert.deepEqual(shape(segs), ['Look here', 'and here.', '#0']);
+}
+
+// Referenced twice, drawn once — the same measurement twice reads as two.
+{
+  const segs = splitFigures('[[figure 1]] then again [[figure 1]]', 1);
+  assert.equal(segs.filter((s) => s.kind === 'figure').length, 1);
+}
+
+// Nothing referenced: every figure still appears, in derivation order.
+assert.deepEqual(shape(splitFigures('Just prose.', 2)), ['Just prose.', '#0', '#1']);
+
+// No figures: exactly the prose, and no empty segments to render.
+assert.deepEqual(shape(splitFigures('Only words.', 0)), ['Only words.']);
+assert.deepEqual(splitFigures('', 0), []);
+
+// Marker spellings the model might reasonably use.
+for (const m of ['[[figure 1]]', '[[figure:1]]', '[[fig 1]]', '[[ figure : 1 ]]', '[[FIGURE 1]]']) {
+  assert.deepEqual(shape(splitFigures(`x ${m} y`, 1)), ['x', '#0', 'y'], `marker ${m} not matched`);
+}
+
+// The regex is a module constant with /g/. Calling twice must not resume from
+// the previous `lastIndex` — the classic stateful-regex bug.
+{
+  const once = shape(splitFigures('a [[figure 1]] b', 1));
+  const twice = shape(splitFigures('a [[figure 1]] b', 1));
+  assert.deepEqual(once, twice, 'splitFigures is not idempotent across calls');
+}
+
+console.log('splitFigures OK');

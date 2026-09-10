@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { ClarifyQuestion, ResultArtifact } from '@/lib/api';
+import type { Artefact, ClarifyQuestion } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
 import {
@@ -86,7 +86,7 @@ interface LabrynnContextType {
   /** Tables the HARNESS derived from this workspace's measured step output.
    *  Empty on most turns — 180 of 182 live projects support none — so
    *  rendering nothing is the normal path, not an edge case. */
-  artifacts: ResultArtifact[];
+  artifacts: Artefact[];
   answerClarify: (chosen: string[]) => void;
   sendTurn: (projectId: string, text: string) => Promise<void>;
   resetActiveProjectDataset: () => void;
@@ -276,7 +276,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   // something instead of spinning.
   const [thinking, setThinking] = useState<Understanding | null>(null);
   const [pendingClarify, setPendingClarify] = useState<ClarifyQuestion | null>(null);
-  const [artifacts, setArtifacts] = useState<ResultArtifact[]>([]);
+  const [artifacts, setArtifacts] = useState<Artefact[]>([]);
   // Bumped by every send. A transcript load that started before a send must
   // not land after it and wipe the turn — the welcome screen creates a
   // workspace and sends immediately, so the two always race.

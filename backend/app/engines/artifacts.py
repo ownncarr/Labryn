@@ -168,6 +168,143 @@ def _association_table(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
     }
 
 
+#: A chart is bounded the same way a table is, and for the same reason: past
+#: this many the figure stops being readable inside a transcript.
+MAX_GROUPS = 12
+MAX_SERIES = 6
+
+
+def _humanise(name: Any) -> str:
+    """`support_tickets` -> `support tickets`. The column's own name, spaced."""
+    return str(name or "").replace("_", " ").strip()
+
+
+def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """A grouped bar chart, pivoted from ONE MEASURED ROW PER BAR.
+
+    The renderer (`components/workspace/BarChart.tsx`) is a pure function of
+    its data and carries no sample values, so the only open question is who
+    authors the numbers. It cannot be the model: a model that can author a
+    chart can fabricate the bars, and a fabricated chart on a research tool is
+    indistinguishable from a measured one.
+
+    So a script does not print a chart. It prints the MEASUREMENTS, one block
+    per bar:
+
+        {"measure": "rate", "of": "churn", "by": "support_tickets",
+         "within": "tenure terciles", "series": "under 12 months",
+         "group": "0", "value": 17.2, "unit": "%", "n": 2348}
+
+    and the harness pivots them. Three consequences worth stating. A bar cannot
+    exist without a row that measured it. A (group, series) pair nobody
+    measured is `None`, which the renderer draws as ABSENT rather than as a
+    zero-height bar -- a zero-height bar reads as a real measurement of
+    nothing. And the title, the axes and the ordering are derived here from
+    field names the script already had to supply, so the only string it
+    authors is a caption carrying no number.
+
+    `projected: true` on a row marks a bucket still filling, the one case where
+    a bar is arithmetic rather than a finished reading. It colours the whole
+    series `--projected`, because a half-measured series is not a measured one.
+    """
+    rows: list[dict[str, Any]] = []
+    for b in blocks:
+        by = str(b.get("by") or "").strip()
+        group = b.get("group")
+        value = _num(b.get("value"))
+        # All three are load-bearing: without `by` there is no x axis, without
+        # `group` the bar has nowhere to stand, and without a finite value
+        # there is no bar. A row missing any of them is not a measurement.
+        if not by or group is None or str(group).strip() == "" or value is None:
+            continue
+        rows.append({
+            "by": by,
+            "group": str(group).strip(),
+            "series": str(b.get("series") or "").strip(),
+            "value": value,
+            "projected": bool(b.get("projected")),
+            "of": str(b.get("of") or "").strip(),
+            "measure": str(b.get("measure") or "").strip(),
+            "within": str(b.get("within") or "").strip(),
+            "unit": str(b.get("unit") or "").strip(),
+            "xLabel": str(b.get("x_label") or "").strip(),
+        })
+    if not rows:
+        return None
+
+    # One chart per x axis. Two axes in one run are two figures, and merging
+    # them would put unrelated groups on one scale.
+    by = rows[0]["by"]
+    rows = [r for r in rows if r["by"] == by]
+
+    # First-seen order throughout, never sorted: a script that loops its
+    # buckets in order has already stated the order, and re-sorting
+    # "0, 1, 2, 3, 4 or more" alphabetically would put "4 or more" second.
+    series_labels: list[str] = []
+    group_labels: list[str] = []
+    for r in rows:
+        if r["series"] not in series_labels:
+            series_labels.append(r["series"])
+        if r["group"] not in group_labels:
+            group_labels.append(r["group"])
+    series_labels = series_labels[:MAX_SERIES]
+    group_labels = group_labels[:MAX_GROUPS]
+
+    cells: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in rows:
+        if r["series"] in series_labels and r["group"] in group_labels:
+            # Last row for a cell wins. A script that measures the same bar
+            # twice has recomputed it, and the later reading is the one it
+            # meant.
+            cells[(r["group"], r["series"])] = r
+
+    if not cells:
+        return None
+
+    projected_series = {s for (_g, s), r in cells.items() if r["projected"]}
+    series = [
+        {
+            "label": _humanise(s) or _humanise(rows[0]["of"]) or "measured",
+            "colour": "projected" if s in projected_series else "measured",
+            # Series of the SAME provenance are told apart by luminance, not by
+            # borrowing another provenance's hue. Three measured rates drawn in
+            # green, grey and amber would say two of them were not measured,
+            # which is the one thing this palette exists to prevent.
+            "shade": i,
+        }
+        for i, s in enumerate(series_labels)
+    ]
+    groups = [
+        {
+            "label": g,
+            "values": [
+                cells[(g, s)]["value"] if (g, s) in cells else None
+                for s in series_labels
+            ],
+        }
+        for g in group_labels
+    ]
+
+    first = rows[0]
+    subject = _humanise(first["of"])
+    measure = _humanise(first["measure"])
+    head = f"{subject} {measure}".strip() or _humanise(by)
+    title = f"{head[:1].upper()}{head[1:]} by {_humanise(by)}"
+    if first["within"]:
+        title = f"{title}, within {_humanise(first['within'])}"
+
+    return {
+        "kind": "chart",
+        "form": "grouped-bar",
+        "title": title,
+        "xLabel": first["xLabel"] or _humanise(by),
+        "yLabel": None,
+        "ySuffix": first["unit"] or None,
+        "series": series,
+        "groups": groups,
+    }
+
+
 def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every renderable artefact a run's steps genuinely support.
 
@@ -201,6 +338,17 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         table = _coefficient_table(group, target=target, test=test)
         if table:
             artifacts.append(table)
+
+    chart = _grouped_bar_chart(leftovers)
+    if chart:
+        artifacts.append(chart)
+        # A block that became a bar is not also an association row: `by`/`group`
+        # is the chart's shape, and it would otherwise be counted twice -- once
+        # as a bar and once as a nameless statistic.
+        leftovers = [
+            b for b in leftovers
+            if not (b.get("by") and b.get("group") is not None)
+        ]
 
     other = _association_table(leftovers)
     if other:
