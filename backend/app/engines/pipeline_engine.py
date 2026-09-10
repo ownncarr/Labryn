@@ -74,6 +74,53 @@ REPLAYABLE = frozenset({
 #: stored step — including inside generated source text.
 DATASET_TOKEN = "${DATASET}"
 
+#: Arguments a stored step may satisfy with a REFERENCE instead of a value.
+#: `{real_argument: reference_argument}`.
+#:
+#: One entry so far, and it is the one the product needed: a node names a model
+#: by id, and the id becomes a path at run time and only then.
+#:
+#: This exists because `_refuse_stale` refuses any step naming a saved
+#: artefact, deliberately and with nine extensions covered — the docstring
+#: cites a shipped pipeline that scored new rows against a frozen champion
+#: nobody had chosen. That guard does not get relaxed. A frozen champion
+#: reused BY ACCIDENT and one reused BECAUSE THE USER NAMED IT are different
+#: events, and this is what makes the second expressible: the stored row holds
+#: an id, never a path, so
+#:
+#:   - `_unbound_absolute` sees no path, because there is none to see;
+#:   - `_refuse_stale` sees no artefact read, for the same reason;
+#:   - the path exists only inside `resolved_args`, for the length of one
+#:     invoke, and the run records WHICH model it resolved.
+REFERENCE_ARGS: dict[str, str] = {"artifact_path": "model_id"}
+
+
+def resolve_reference(name: str, value: str) -> str:
+    """A reference to the thing it names, or raise.
+
+    Resolved through the store, so a model id the caller could not read
+    resolves to nothing — the id is not trusted as a path and never becomes
+    one by string arithmetic.
+    """
+    from app import store
+
+    if name != "model_id":
+        raise PipelineError(f"unknown reference argument {name!r}")
+    row = store.get_model(value)
+    if not row:
+        raise PipelineError(
+            f"no saved model {value!r}. A pipeline that names a model runs against "
+            f"that model, so a missing one is a refusal rather than a fallback."
+        )
+    path = str(row.get("artifactPath") or "")
+    if not path:
+        raise PipelineError(
+            f"model {value!r} has no fitted artefact — it was cross-validated and "
+            f"discarded, or it never beat the baseline. Nothing can score with it."
+        )
+    return path
+
+
 #: Matches a Windows drive path or a POSIX absolute path anywhere in a string.
 #: A stored step containing one is, by definition, pinned to a machine and a
 #: moment — it cannot be re-pointed and must not be replayed.
@@ -1026,8 +1073,12 @@ class PipelineStep:
         `code`. So a pipeline built on a 600-row file, re-run against a 50-row
         file, reported status "complete" and stdout "ROWS 600".
         """
+        # References resolve HERE and nowhere earlier. `_refuse_stale` has
+        # already run by this point, so it judged a step holding an id and not
+        # a path — which is the whole reason a named model is expressible while
+        # a literal artefact path is still refused.
         if not self.bindings:
-            return dict(self.args)
+            return self._dereferenced(dict(self.args))
         if not dataset_path:
             raise PipelineError(
                 f"step '{self.label or self.capability}' binds {self.bindings} but no dataset "
@@ -1058,6 +1109,26 @@ class PipelineStep:
                 f"step '{self.label or self.capability}' still contains {DATASET_TOKEN} "
                 "after substitution."
             )
+        return self._dereferenced(out)
+
+    def _dereferenced(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Reference arguments replaced by what they name.
+
+        The reference is REMOVED once resolved: leaving `model_id` beside
+        `artifact_path` would send the capability an argument its schema never
+        declared, and `_check_arguments` refuses those — correctly.
+        """
+        out = dict(args)
+        for real, ref in REFERENCE_ARGS.items():
+            value = out.pop(ref, None)
+            if value in (None, ""):
+                continue
+            if out.get(real):
+                raise PipelineError(
+                    f"step '{self.label or self.capability}' names both {ref} and {real}. "
+                    f"One of them is wrong and this run will not guess which."
+                )
+            out[real] = resolve_reference(ref, str(value))
         return out
 
     def to_dict(self) -> dict[str, Any]:

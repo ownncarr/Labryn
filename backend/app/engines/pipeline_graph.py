@@ -634,7 +634,18 @@ class PipelineGraph:
                 # The dataset itself is bound by the runtime, so it is excluded
                 # from the required set; everything else the capability declares
                 # must actually be on the node before this can be called ready.
-                absent = [a for a in _required_args(node.capability) if a not in node.args]
+                # A REFERENCE satisfies the argument it stands in for: a node
+                # naming a model by id has said which artefact to score with,
+                # and requiring the path as well would make the reference
+                # useless. The mapping lives in `pipeline_engine`, read here
+                # rather than restated — a second copy would let a node
+                # validate with a reference the runtime cannot resolve.
+                from app.engines.pipeline_engine import REFERENCE_ARGS
+
+                absent = [
+                    a for a in _required_args(node.capability)
+                    if a not in node.args and REFERENCE_ARGS.get(a) not in node.args
+                ]
                 if absent:
                     problems.append(
                         f"node {node.id!r} ({node.title}) runs {node.capability!r}, which "

@@ -281,7 +281,7 @@ accepts a chat POST mid-run quite happily. So:
       and `from_dict` must keep `nodeId`, `nodeKind` and `credentials`. **Cover
       it with a test that actually runs a graph-promoted pipeline** — the gap
       that hid this.
-- [ ] **3.4 Explicit model references.** A node names a model by id; resolved at
+- [x] **3.4 Explicit model references.** A node names a model by id; resolved at
       run time to the artefact, recorded in provenance. `_refuse_stale` keeps
       refusing implicit artefact reads.
 - [x] **3.5 `args` into `ACTION_SCHEMA`** so the design conversation can set
