@@ -285,7 +285,7 @@ def get(project_id: str, name: str) -> str:
 
     Every caller of this is a node about to make an authenticated call. It must
     never be reached from an API response, a step observation, a ledger entry,
-    a chat reply or a prompt. `test_credentials_never_leave.py` is the tripwire
+    a chat reply or a prompt. `tests/test_credentials.py` is the tripwire
     and asserts on the caller set, not on this function.
     """
     entry = _read_vault(project_id).get(name)

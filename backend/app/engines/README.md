@@ -6,7 +6,7 @@ chooses what to look at; nothing here lets it choose what is true.
 
 Start with **`identity.py`**. It is the authoritative statement of what this
 layer can do, it is short, and every capability line in it names the module that
-implements it — `test_identity_is_not_marketing` imports each one, so a claim
+implements it — `test_every_claimed_capability_has_an_implementation` imports each one, so a claim
 whose implementation is deleted or renamed fails the suite rather than becoming
 a sentence the model repeats.
 
