@@ -692,7 +692,12 @@ def project_steps(project_id: str) -> list[dict[str, Any]]:
     return [_loads(r["payload"]) for r in rows if r["payload"]]
 
 
-def steps_that_wrote_data(project_ids: Optional[list[str]] = None) -> list[dict[str, Any]]:
+def steps_that_wrote_data(
+    project_ids: Optional[list[str]] = None,
+    *,
+    tools: Optional[tuple[str, ...]] = None,
+    result_keys: Optional[tuple[str, ...]] = None,
+) -> list[dict[str, Any]]:
     """Every recorded step that named a data file it WROTE.
 
     This is how "Labrynn produced this dataset" is answered, and it is answered
@@ -710,7 +715,19 @@ def steps_that_wrote_data(project_ids: Optional[list[str]] = None) -> list[dict[
     only two shapes a write can take, and `test_resources.py` fails if a third
     is ever added without coming through here.
     """
-    where = "(payload LIKE '%outputPath%' OR payload LIKE '%\"write_file\"%')"
+    # Built from the caller's own lists rather than restated here. They were
+    # two enumerations of "which steps write a file": this narrowing clause,
+    # and the tool check in `resources._written`. A tool added to one and not
+    # the other does not error — the step never arrives, and its output is
+    # silently reclassified as something the user uploaded, which is a failure
+    # with no symptom.
+    names = tuple(tools or ())
+    keys = tuple(result_keys or ())
+    if not names and not keys:
+        return []
+    clauses = [f"payload LIKE '%\"{n}\"%'" for n in names]
+    clauses += [f"payload LIKE '%{k}%'" for k in keys]
+    where = "(" + " OR ".join(clauses) + ")"
     with connect() as conn:
         if project_ids:
             rows = []

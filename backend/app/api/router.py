@@ -19,6 +19,7 @@ from app.api.models import router as models_router
 from app.api.workspace import router as workspace_router
 from app.api.pipelines import router as pipelines_router
 from app.api.signals import router as signals_router
+from app.api.resources import router as resources_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -37,6 +38,12 @@ api_router.include_router(pipelines_router)
 # /v1 on the app itself (`main.py`), versioned in the path because other software
 # pins to it.
 api_router.include_router(signals_router)
+
+# What investigations left behind, as one list: datasets Labrynn wrote or
+# fetched, models it trained, pipelines it saved. Three stores answered three
+# questions in three shapes, so anything wanting "everything Labrynn has made"
+# had to ask three endpoints and reconcile them.
+api_router.include_router(resources_router)
 
 #: The choke point. Must stay last in this module.
 GUARDED_ROUTES = harden(api_router)

@@ -13,8 +13,14 @@ import {
 } from 'lucide-react';
 
 import { BACKEND } from '@/lib/api';
-import type { Listing, SavedModel, SavedPipeline, SystemStatus } from '@/lib/api';
-import type { DatasetProfile, Project } from '@/types/labryn';
+import type {
+  Listing,
+  ResourceIndex,
+  ResourceRow,
+  SavedPipeline,
+  SystemStatus,
+} from '@/lib/api';
+import type { Project } from '@/types/labryn';
 import { useLabryn } from '@/lib/store';
 
 /** A short, human workspace name from the first question asked. */
@@ -59,14 +65,6 @@ function whenLabel(raw: string | undefined): string {
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
-/** The last moment anything actually happened in a workspace. The harness sends
- *  no `updatedAt`, so the newest STEP is the only real evidence of activity;
- *  `createdAt` is the fallback and, for a workspace with no steps, is also the
- *  truth. Nothing here is guessed forward. */
-function lastActivity(p: Project): string | undefined {
-  const stamps = (p.steps ?? []).map((s) => s.timestamp).filter(Boolean);
-  return stamps.length ? stamps[stamps.length - 1] : p.createdAt;
-}
 
 /** A shelf, or a rail pane: a titled surface with a bounded count, and three
  *  distinct bodies — could not read / read and empty / rows.
@@ -256,15 +254,26 @@ export default function WelcomePage() {
   // scoped to one. Both degrade to [] rather than blocking the page: the
   // composer is what this screen is for.
   const [pipelines, setPipelines] = useState<Listing<SavedPipeline> | null>(null);
-  const [models, setModels] = useState<Listing<SavedModel> | null>(null);
+  /** What investigations have LEFT BEHIND: datasets Labrynn wrote or fetched,
+   *  and the models it trained.
+   *
+   *  Distinct from the files on this machine, and the distinction is the whole
+   *  point — 121 of the 125 datasets in this install were uploaded by the
+   *  user. A shelf headed "what Labrynn produced" must not count those, so the
+   *  server classifies each one from a recorded step or a fetch record and
+   *  never from its name. */
+  const [made, setMade] = useState<ResourceIndex | null>(null);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const { fetchAllPipelinesAPI, fetchAllModelsAPI } = await import('@/lib/api');
-      const [ps, ms] = await Promise.all([fetchAllPipelinesAPI(), fetchAllModelsAPI()]);
+      const { fetchAllPipelinesAPI, fetchResourcesAPI } = await import('@/lib/api');
+      const [ps, rs] = await Promise.all([
+        fetchAllPipelinesAPI(),
+        fetchResourcesAPI({ kinds: ['dataset', 'model'] }),
+      ]);
       if (!cancelled) {
         setPipelines(ps);
-        setModels(ms);
+        setMade(rs);
       }
     })();
     return () => {
@@ -294,26 +303,24 @@ export default function WelcomePage() {
   }, []);
 
   // ── Derived shelves ───────────────────────────────────────────────────────
-  const recent = useMemo(
-    () =>
-      [...projects]
-        .sort((a, b) => (lastActivity(b) ?? '').localeCompare(lastActivity(a) ?? ''))
-        .slice(0, 5),
-    [projects]
+  /** Datasets Labrynn produced, newest first.
+   *
+   *  `produced` means a run WROTE the file, or `acquire` fetched it and
+   *  recorded where from and under what licence. An upload is the one case
+   *  where "where did this come from" is answered by "you put it there", and
+   *  it belongs on a different shelf from this one. */
+  const madeDatasets = useMemo(
+    () => (made?.rows ?? []).filter((r) => r.kind === 'dataset').slice(0, 8),
+    [made]
   );
 
-  /** Files on the bench: every dataset the harness has actually profiled,
-   *  deduplicated by name and newest first. Nothing is listed that was not
-   *  profiled — an "attached but unread" file has no record to read. */
-  const benchFiles = useMemo(() => {
-    const seen = new Map<string, { profile: DatasetProfile; project: Project }>();
-    for (const p of projects) {
-      const d = p.dataset;
-      if (!d?.fileName || seen.has(d.fileName)) continue;
-      seen.set(d.fileName, { profile: d, project: p });
-    }
-    return [...seen.values()].slice(0, 8);
-  }, [projects]);
+  /** Models Labrynn trained. No origin question arises here: the row exists
+   *  because a run trained it. */
+  const madeModels = useMemo(
+    () => (made?.rows ?? []).filter((r) => r.kind === 'model').slice(0, 8),
+    [made]
+  );
+
 
   /** The profile whose columns the suggestion strip and the composer status
    *  line are written from — and it is named on screen, because it belongs to
@@ -626,52 +633,55 @@ export default function WelcomePage() {
             // height baked into the component forced that pane to 21rem of
             // mostly nothing.
             className="shelf-bounded"
-            label="Pick up where you left off"
-            qualifier={`${projects.length} investigation${projects.length === 1 ? '' : 's'}`}
-            href="/projects"
-            error={projectsError}
-            loading={projectsLoading && projects.length === 0}
-            count={recent.length}
-            emptyTitle="Nothing to pick up yet"
-            empty="Ask your first question above. Every investigation stays here with the step it reached and the file it read."
+            label="Datasets Labrynn made"
+            qualifier={
+              made
+                ? `${made.counts.dataset ?? 0} produced`
+                : 'reading'
+            }
+            error={made?.error}
+            loading={!made}
+            count={madeDatasets.length}
+            emptyTitle="Nothing produced yet"
+            // Not "no datasets": there are 121 in this install and the user
+            // uploaded every one of them. The distinction IS the shelf, so the
+            // empty state has to name it rather than read as a broken list.
+            empty="Files you upload live in the workspace that reads them. This shelf is what Labrynn made itself — a table it wrote out, or a source it went and fetched. Ask it to fetch or reshape something and the result lands here."
           >
-            {recent.map((p) => (
+            {madeDatasets.map((d) => (
               <button
-                key={p.id}
+                key={`${d.projectId}-${d.ref}`}
                 onClick={() => {
-                  selectProject(p.id);
+                  selectProject(d.projectId);
                   router.push('/analysis');
                 }}
-                className="row-quiet group block w-full text-left"
+                className="row-quiet group flex w-full items-start gap-2 text-left"
               >
-                <div className="t-sm line-clamp-2 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
-                  {p.objective || p.name}
-                </div>
-                <div className="t-2xs mt-[0.15rem] flex flex-wrap items-baseline gap-x-2 gap-y-1 font-mono text-[var(--text-faint)]">
-                  {/* The step count is the number of steps RECORDED. The
-                      harness sends no plan total, so this is never rendered as
-                      "step 3 of 4" — the denominator does not exist. */}
-                  {p.status === 'analyzing' ? (
-                    <span className="tag tag-projected">
-                      <span className="state-dot state-dot-projected" />
-                      step {(p.steps ?? []).length} running
-                    </span>
-                  ) : p.status === 'ready' ? (
-                    <span className="tag tag-measured">
-                      {(p.steps ?? []).length} steps complete
-                    </span>
-                  ) : p.status === 'profiling' ? (
-                    <span className="tag tag-projected">profiling</span>
-                  ) : (
-                    <span className="tag">
-                      {(p.steps ?? []).length === 0
-                        ? 'no steps yet'
-                        : `${(p.steps ?? []).length} steps`}
-                    </span>
-                  )}
-                  <span>{whenLabel(lastActivity(p))}</span>
-                  <span className="truncate">{p.dataset?.fileName ?? NONE}</span>
-                </div>
+                <span className="min-w-0 flex-1">
+                  <span className="t-sm block truncate font-mono text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
+                    {d.name}
+                  </span>
+                  <span className="t-2xs mt-[0.15rem] flex flex-wrap items-baseline gap-x-2 font-mono text-[var(--text-faint)]">
+                    <span className="truncate">{d.projectName || d.projectId}</span>
+                    {typeof d.detail.sizeBytes === 'number' && d.detail.sizeBytes > 0 && (
+                      <span>{formatBytes(d.detail.sizeBytes as number)}</span>
+                    )}
+                  </span>
+                </span>
+                {/* WHICH KIND of produced, because the two are different
+                    claims. `written` means a step of a recorded run wrote this
+                    file. `fetched` means Labrynn went and got it, and the
+                    provenance record says from where — so it is measured
+                    provenance either way, and coloured accordingly. An
+                    unclassified row would say so instead of borrowing one of
+                    these two words. */}
+                <span
+                  className={`tag mt-[0.1rem] shrink-0 ${
+                    d.originKnown ? 'tag-measured' : 'tag-withheld'
+                  }`}
+                >
+                  {d.originKnown ? d.origin : 'origin unrecorded'}
+                </span>
               </button>
             ))}
           </Shelf>
@@ -745,100 +755,66 @@ export default function WelcomePage() {
             // height baked into the component forced that pane to 21rem of
             // mostly nothing.
             className="shelf-bounded"
-            label="On the bench"
-            qualifier={`${benchFiles.length} file${benchFiles.length === 1 ? '' : 's'}`}
-            error={projectsError}
-            loading={projectsLoading && projects.length === 0}
-            // The bench is empty only when there is neither a profiled file nor
-            // a kept model; a machine with fifty models and no attached file
-            // still has something on the bench.
-            count={benchFiles.length + (models?.rows.length ?? 0)}
-            emptyTitle="The bench is empty"
-            empty="Attach a dataset and ask for a baseline. Profiled files and the models Labrynn kept both land here."
+            label="Models Labrynn trained"
+            qualifier={made ? `${made.counts.model ?? 0} kept` : 'reading'}
+            href="/models"
+            error={made?.error}
+            loading={!made}
+            count={madeModels.length}
+            emptyTitle="No model kept yet"
+            // "Kept" is load-bearing. The tournament trains four candidates
+            // and keeps one only if it beats the baseline by more than the
+            // corrected standard error, so an empty shelf can mean the runs
+            // happened and nothing earned keeping — which is a result, not a
+            // gap.
+            empty="Attach a dataset and ask for a baseline. Labrynn trains a ladder of candidates and keeps one only if it beats the class prior by more than the error on the estimate, so a run that keeps nothing is still an answer."
           >
-            {benchFiles.map(({ profile: d, project: p }) => (
+            {madeModels.map((m) => (
               <button
-                key={d.fileName}
+                key={`${m.projectId}-${m.ref}`}
                 onClick={() => {
-                  selectProject(p.id);
+                  selectProject(m.projectId);
                   router.push('/analysis');
                 }}
-                className="row-quiet flex w-full items-start gap-2 text-left"
+                className="row-quiet group flex w-full items-start gap-2 text-left"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="t-sm block truncate font-mono text-[var(--text-secondary)]">
-                    {d.fileName}
+                  <span className="t-sm block truncate font-mono text-[var(--text-secondary)] transition-colors group-hover:text-[var(--text-primary)]">
+                    {m.name}
                   </span>
-                  <span className="t-2xs mt-[0.15rem] block font-mono text-[var(--text-faint)]">
-                    {num(d.rowCount)} rows × {num(d.columnCount)} columns
+                  <span className="t-2xs mt-[0.15rem] flex flex-wrap items-baseline gap-x-2 font-mono text-[var(--text-faint)]">
+                    {/* The target is what the model PREDICTS, which is the one
+                        fact that makes a saved model reusable — without it the
+                        row is an algorithm name. */}
+                    <span className="truncate">
+                      {m.detail.targetColumn ? `predicts ${m.detail.targetColumn}` : NONE}
+                    </span>
+                    {/* `scoreable` is the exact predicate for "can this score
+                        new data": a fitted artefact was kept and the file is
+                        still there. 21 live rows are false WITH a real score,
+                        so it says nothing about whether a score exists — which
+                        is why it is a separate word and not a dash. */}
+                    {m.detail.scoreable ? <span>can score new data</span> : null}
                   </span>
                 </span>
-                {/* `profiled` is a measured fact: the profile is what is being
-                    read to draw this row. No time is shown — the harness stamps
-                    none on a profile. */}
-                <span className="tag tag-measured mt-[0.1rem] shrink-0">profiled</span>
+                {/* Measured, and the metric is part of the number: a score
+                    without its metric is not a figure anyone can compare. A
+                    candidate that was refused has no score and gets no green
+                    figure — that refusal is the thing this screen exists to
+                    make visible. */}
+                {typeof m.detail.metricScore === 'number' ? (
+                  <span
+                    className="t-2xs mt-[0.1rem] shrink-0 font-mono tabular"
+                    style={{ color: 'var(--measured)' }}
+                    title={String(m.detail.metricName || '')}
+                  >
+                    {(m.detail.metricScore as number).toFixed(4)}
+                  </span>
+                ) : (
+                  <span className="tag tag-projected mt-[0.1rem] shrink-0">not scored</span>
+                )}
               </button>
             ))}
-
-            {models?.error ? (
-              <div className="notice-warn t-2xs mx-1 mt-2 px-2 py-2">
-                <AlertTriangle className="mt-[0.15rem] h-3 w-3 shrink-0 opacity-80" />
-                <span>{models.error} The models are unread, not absent.</span>
-              </div>
-            ) : (
-              <>
-                <div className="section-head mt-3 px-2 pb-1">
-                  <span className="label t-sm">Models kept from these runs</span>
-                  <span className="qualifier">{models ? models.rows.length : NONE}</span>
-                </div>
-                {models && models.rows.length === 0 && (
-                  <p className="t-2xs px-2 font-mono text-[var(--text-faint)]">
-                    nothing kept yet
-                  </p>
-                )}
-                {(models?.rows ?? []).slice(0, 8).map((m, i) => (
-                  <button
-                    key={m.id || `${m.name}-${i}`}
-                    onClick={() => {
-                      selectProject(m.projectId);
-                      router.push('/analysis');
-                    }}
-                    className="row-quiet flex w-full items-start gap-2 text-left"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="t-sm block truncate font-mono text-[var(--text-secondary)]">
-                        {m.name || m.algorithm || 'Model'}
-                      </span>
-                      <span className="t-2xs mt-[0.15rem] block font-mono text-[var(--text-faint)]">
-                        {/* Both halves are measured, or neither is shown. */}
-                        measured{' '}
-                        {typeof m.actualTimeSec === 'number' ? `${m.actualTimeSec}s` : NONE} ·{' '}
-                        {typeof m.featuresUsed === 'number' ? m.featuresUsed : NONE} features
-                      </span>
-                    </span>
-                    {/* The API sends `metricScore`; the old read was `cvScore`,
-                        which it has never sent, so every row showed a status
-                        word where its number should be. A refused candidate has
-                        no score and gets no green figure — that refusal is the
-                        thing this screen exists to make visible. */}
-                    {typeof m.metricScore === 'number' ? (
-                      <span
-                        className="t-2xs mt-[0.1rem] shrink-0 font-mono tabular"
-                        style={{ color: 'var(--measured)' }}
-                      >
-                        {m.metricScore.toFixed(4)}
-                      </span>
-                    ) : m.rejectionReason ? (
-                      <span className="tag tag-projected mt-[0.1rem] shrink-0">not run</span>
-                    ) : (
-                      <span className="t-2xs mt-[0.1rem] shrink-0 font-mono text-[var(--text-faint)]">
-                        {NONE}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </>
-            )}
           </Shelf>
         </div>
       </div>

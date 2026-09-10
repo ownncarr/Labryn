@@ -161,15 +161,15 @@ tool, so every plan that asked for a model had that step silently marked
 
 The keystone. Nothing else in this document works without it.
 
-- [ ] **1.1 Decide what "produced" means, from the data.** A dataset Labrynn
+- [x] **1.1 Decide what "produced" means, from the data.** A dataset Labrynn
       wrote has a run behind it; an uploaded one does not. Establish the
       predicate from `sources` + `runs` + `data_transform`'s `output_path`,
       never from a filename convention.
-- [ ] **1.2 One resource index.** `GET /api/resources` returning datasets,
+- [x] **1.2 One resource index.** `GET /api/resources` returning datasets,
       models and pipelines in a uniform shape — `kind`, `id`, `name`,
       `producedByRunId`, `producedInProject`, `createdAt`, plus a per-kind
       `detail`. Derived from the existing stores; no new table.
-- [ ] **1.3 Home screen.** "Pick up where you left off" → **datasets Labrynn
+- [x] **1.3 Home screen.** "Pick up where you left off" → **datasets Labrynn
       produced** (not uploads). "On the bench" → **models Labrynn produced**.
       Investigations come off the home screen; the navbar workspace switcher
       already covers them.
@@ -182,6 +182,13 @@ The keystone. Nothing else in this document works without it.
 - [ ] **1.6 Guard.** A referenced resource must exist and belong to the caller —
       the IDOR shape, tested. Plus a tripwire that every `kind` the index emits
       is one the picker can render.
+
+**Measured on the live install while building this:** 125 datasets, of which
+**121 were uploaded and 4 were fetched** — Labrynn has written none. 183 steps
+total, 0 `transform_data`, 1 `write_file`, and that one wrote
+`reports/worklog.md`. So the datasets shelf is real but small, and the models
+(80) and pipelines (30) shelves carry the weight. A predicate that defaulted to
+"produced" would have looked completely fine and been wrong 121 times.
 
 ## Block 1A — build mode and execute mode
 

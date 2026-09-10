@@ -1178,6 +1178,85 @@ async function listing<T>(url: string, what: string): Promise<Listing<T>> {
   }
 }
 
+/** One thing an investigation left behind, as `GET /api/resources` returns it.
+ *
+ *  An investigation is a conversation that PRODUCES resources: a dataset it
+ *  wrote or fetched, a model it trained, a pipeline it saved. Before this
+ *  there was nothing for a later conversation to point at — a dataset was a
+ *  path, a model was a row you could not score with, a pipeline was bound to
+ *  one file.
+ *
+ *  `origin` is the one judgement the server makes, and it makes it from
+ *  recorded facts: `written` (a step named this file as its output),
+ *  `fetched` (`acquire` recorded a URL and the licence the publisher
+ *  declared), or `uploaded` (neither — the user put it here). A file whose
+ *  record cannot be read comes back `uploaded`, which under-claims on
+ *  purpose: the alternative is telling a researcher Labrynn produced a file it
+ *  merely found on disk. */
+export interface ResourceRow {
+  kind: 'dataset' | 'model' | 'pipeline';
+  /** What a reference RESOLVES TO — workspace-relative for a dataset, the
+   *  stored id for a model or pipeline. Never an absolute path. */
+  ref: string;
+  name: string;
+  projectId: string;
+  projectName: string;
+  createdAt: string;
+  origin: '' | 'written' | 'fetched' | 'uploaded';
+  /** Empty `origin` on a dataset means "not classified", which is different
+   *  from "uploaded" and must not render the same. */
+  originKnown: boolean;
+  producedByRunId: string;
+  produced: boolean;
+  detail: Record<string, unknown>;
+}
+
+export interface ResourceIndex {
+  rows: ResourceRow[];
+  /** The kinds THIS build serves. Read rather than hardcoded, so a picker
+   *  cannot offer a kind the engine has dropped. */
+  kinds: string[];
+  counts: Record<string, number>;
+  error: string | null;
+}
+
+export async function fetchResourcesAPI(opts?: {
+  kinds?: string[];
+  projectId?: string;
+  /** Datasets only. `false` returns uploads too, labelled. */
+  produced?: boolean;
+}): Promise<ResourceIndex> {
+  const q = new URLSearchParams();
+  if (opts?.kinds?.length) q.set('kind', opts.kinds.join(','));
+  if (opts?.projectId) q.set('projectId', opts.projectId);
+  if (opts?.produced === false) q.set('produced', 'false');
+  const url = `${BACKEND}/api/resources${q.size ? `?${q}` : ''}`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      return {
+        rows: [],
+        kinds: [],
+        counts: {},
+        error: `What Labrynn has made could not be read (HTTP ${res.status}).`,
+      };
+    }
+    // Same redaction as every other read. The index carries no generated
+    // source, but it inherits the boundary rather than being exempt from it.
+    return { ...cleanDeep(await res.json()), error: null };
+  } catch (e) {
+    return {
+      rows: [],
+      kinds: [],
+      counts: {},
+      error:
+        e instanceof Error && e.name === 'TimeoutError'
+          ? 'What Labrynn has made did not answer in time.'
+          : `What Labrynn has made could not be reached — is the backend running on ${BACKEND}?`,
+    };
+  }
+}
+
 /**
  * Saved pipelines across every workspace. Latest version of each.
  *

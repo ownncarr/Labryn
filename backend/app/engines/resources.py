@@ -1,0 +1,405 @@
+"""What an investigation LEFT BEHIND, as things you can point at.
+
+An investigation is a conversation that produces resources: a dataset it
+wrote, a model it trained, a pipeline it saved. Until now none of those was a
+first-class object. A dataset was a path, a model was a row you could not
+score with, and a pipeline was a step list bound to one file — so there was
+nothing for the user to reference in a later conversation, and nothing for a
+home screen to list.
+
+This is the index. It derives from the existing stores and adds no table.
+
+THE ONE JUDGEMENT IT MAKES is whether Labrynn produced a dataset or the user
+put it there, and it makes it from recorded facts rather than from a filename
+convention:
+
+  written   a step of a recorded run named this file as its output --
+            `write_file` stores the path it was given, and `data_transform`
+            returns `outputPath`, which lands in the step's stdout.
+  fetched   `acquire` wrote a provenance entry for it, with the URL, the
+            licence the publisher declared, and when we looked.
+  uploaded  neither. The user put it here, which is itself the answer to
+            "where did this come from".
+
+A file whose record cannot be read falls back to `uploaded`. That
+under-claims, and under-claiming is the right direction: the alternative is
+telling a researcher that Labrynn produced a file it merely found on disk.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Optional
+
+from app import store
+from app.engines import workspace_tools as wt
+
+logger = logging.getLogger(__name__)
+
+KIND_DATASET = "dataset"
+KIND_MODEL = "model"
+KIND_PIPELINE = "pipeline"
+#: The kinds a reference can name. Ordered as the pickers list them.
+KINDS: tuple[str, ...] = (KIND_DATASET, KIND_MODEL, KIND_PIPELINE)
+
+ORIGIN_WRITTEN = "written"
+ORIGIN_FETCHED = "fetched"
+ORIGIN_UPLOADED = "uploaded"
+
+#: "Labrynn produced this." Fetching is producing: the user did not put the
+#: file there, Labrynn went and got it, and the provenance record says from
+#: where. Uploading is the one case where the answer is "you did".
+PRODUCED: frozenset[str] = frozenset({ORIGIN_WRITTEN, ORIGIN_FETCHED})
+
+#: Result keys that name a file a capability chose itself. `data_transform`
+#: picks the output name when the caller omits `output_path`, and reports it as
+#: `outputPath` — which is the only record of the commonest call.
+WRITE_RESULT_KEYS: tuple[str, ...] = ("outputPath",)
+
+#: What counts as a dataset. Deliberately NOT every file a run writes: the one
+#: `write_file` step in this install wrote `reports/worklog.md`, and a report is
+#: not a dataset. Mirrors `sources.MENTIONABLE_SUFFIXES`, and
+#: `test_resources.py` fails if the two drift.
+DATA_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".json", ".jsonl", ".parquet")
+
+
+@dataclass(frozen=True)
+class Resource:
+    """One thing a later conversation can point at."""
+
+    kind: str
+    #: What a reference RESOLVES TO. Workspace-relative for a dataset, because
+    #: that is what every tool takes; the stored id for a model or a pipeline.
+    #: Never an absolute path — those are refused everywhere else in the
+    #: product and would be the one way to smuggle one to the client.
+    ref: str
+    name: str
+    projectId: str
+    projectName: str = ""
+    createdAt: str = ""
+    #: Datasets only. Empty for kinds where the question does not arise: a
+    #: model row exists because Labrynn trained it.
+    origin: str = ""
+    #: The run that produced it, when one is recorded. Empty is "not recorded",
+    #: never "none".
+    producedByRunId: str = ""
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def produced(self) -> bool:
+        return self.kind != KIND_DATASET or self.origin in PRODUCED
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "ref": self.ref,
+            "name": self.name,
+            "projectId": self.projectId,
+            "projectName": self.projectName,
+            "createdAt": self.createdAt,
+            "origin": self.origin,
+            "originKnown": bool(self.origin),
+            "producedByRunId": self.producedByRunId,
+            "produced": self.produced,
+            "detail": self.detail,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Datasets
+# ---------------------------------------------------------------------------
+def _paths_from_write_file(args: dict[str, Any], _payload: dict[str, Any]) -> list[str]:
+    """The path the tool was given. Always present, always the file written."""
+    return [str(args.get("path") or "")]
+
+
+def _paths_from_transform(args: dict[str, Any], payload: dict[str, Any]) -> list[str]:
+    """`output_path` when the caller named one, and the RESULT either way.
+
+    `output_path` is optional; when it is omitted the engine picks the name and
+    reports it as `outputPath`, which is the only record of the commonest
+    call.
+    """
+    out = [str(args.get("output_path") or "")]
+    for block in _json_objects(payload.get("stdout")):
+        out.append(str(block.get("outputPath") or ""))
+    return out
+
+
+#: How each tool names the file it wrote. ONE enumeration: `WRITE_TOOLS` is its
+#: keys, and `store.steps_that_wrote_data` builds its narrowing SQL from that,
+#: so a tool added here reaches the classifier rather than being filtered out
+#: before it arrives.
+#:
+#: `edit_file` is absent deliberately, not by oversight — it only changes a
+#: file that already exists, so it never introduces a dataset.
+_EXTRACTORS: dict[str, Any] = {
+    "write_file": _paths_from_write_file,
+    "transform_data": _paths_from_transform,
+}
+
+WRITE_TOOLS: tuple[str, ...] = tuple(_EXTRACTORS)
+
+
+def _written(project_ids: Optional[list[str]] = None) -> dict[tuple[str, str], str]:
+    """`(projectId, filename) -> runId`, for every file a run recorded writing.
+
+    Dispatch is on the TOOL and on nothing else, which is load-bearing twice
+    over. A stored step's `args` carries every property of the action schema
+    regardless of which tool ran, so `args["path"]` is populated on steps that
+    wrote nothing at all. And the store's narrowing is a substring match, so a
+    step whose thought merely mentions `write_file`, or whose stdout happens to
+    contain `outputPath`, arrives here too. Keying off either would classify
+    files the run only looked at as files Labrynn produced.
+    """
+    out: dict[tuple[str, str], str] = {}
+    for row in store.steps_that_wrote_data(
+        project_ids, tools=WRITE_TOOLS, result_keys=WRITE_RESULT_KEYS
+    ):
+        payload = row["payload"]
+        pid = row["projectId"]
+        run_id = str(row.get("runId") or "")
+        action = payload.get("agentAction") or {}
+        extract = _EXTRACTORS.get(str(action.get("tool") or ""))
+        if extract is None:
+            continue
+
+        for raw in extract(action.get("args") or {}, payload):
+            # Basename only: the map is keyed by the name the directory scan
+            # sees. No suffix filter — this is consulted as
+            # `written.get((pid, name))` for names that already passed the
+            # scan's own filter, and a second copy of that rule could not
+            # change an outcome. Mutation testing proved it by deleting it with
+            # the suite still green.
+            name = raw.replace("\\", "/").rsplit("/", 1)[-1].strip()
+            if name:
+                out[(pid, name)] = run_id
+    return out
+
+
+def _json_objects(text: Any) -> Iterable[dict[str, Any]]:
+    """Top-level JSON objects in a step's stdout, best effort.
+
+    A step's stdout is a tool result dumped with `json.dumps`, sometimes
+    truncated at `MAX_OBSERVATION_CHARS`. A truncated one will not parse and
+    yields nothing, which costs the file its `written` classification and
+    claims nothing false.
+    """
+    import json
+
+    raw = str(text or "").strip()
+    if not raw.startswith("{"):
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return [parsed] if isinstance(parsed, dict) else []
+
+
+def _fetched(project_id: str) -> dict[str, dict[str, Any]]:
+    """The provenance `acquire` recorded, or `{}` when it recorded none."""
+    try:
+        from app.engines.acquire import provenance_for
+
+        return provenance_for(project_id) or {}
+    except Exception:  # pragma: no cover - a missing record is not an error
+        logger.debug("no provenance readable for %r", project_id, exc_info=True)
+        return {}
+
+
+def datasets(
+    project_id: Optional[str] = None,
+    *,
+    produced_only: bool = True,
+) -> list[Resource]:
+    """Datasets in one workspace, or in all of them.
+
+    `produced_only` is the default because that is the question the home
+    screen asks. It is a filter and not a different derivation: the origin is
+    computed the same way either way, so a caller that wants the uploads gets
+    them labelled rather than guessed at.
+    """
+    projects = (
+        [{"id": project_id, "name": ""}]
+        if project_id
+        else store.list_projects()
+    )
+    names = {str(p.get("id")): str(p.get("name") or "") for p in projects}
+    ids = list(names)
+    written = _written(ids)
+
+    out: list[Resource] = []
+    for pid in ids:
+        try:
+            data_dir = wt.project_root(pid) / "data"
+        except wt.WorkspacePathError:
+            continue
+        if not data_dir.is_dir():
+            continue
+
+        fetched = _fetched(pid)
+        for path in sorted(
+            (p for p in data_dir.iterdir() if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        ):
+            name = path.name
+            if name.startswith(".") or not name.lower().endswith(DATA_SUFFIXES):
+                continue
+
+            run_id = written.get((pid, name), "")
+            prov = fetched.get(name) or {}
+            if run_id:
+                origin = ORIGIN_WRITTEN
+            elif prov.get("url"):
+                origin = ORIGIN_FETCHED
+            else:
+                origin = ORIGIN_UPLOADED
+
+            if produced_only and origin not in PRODUCED:
+                continue
+
+            try:
+                size = path.stat().st_size
+                when = _iso(path.stat().st_mtime)
+            except OSError:
+                size, when = 0, ""
+
+            out.append(Resource(
+                kind=KIND_DATASET,
+                ref=f"data/{name}",
+                name=name,
+                projectId=pid,
+                projectName=names.get(pid, ""),
+                createdAt=when,
+                origin=origin,
+                producedByRunId=run_id,
+                detail={
+                    "sizeBytes": size,
+                    # The publisher's own words, verbatim, or absent. Never
+                    # "free to use" by default.
+                    "url": str(prov.get("url") or ""),
+                    "licence": str(prov.get("licence") or ""),
+                    "fetchedAt": str(prov.get("fetchedAt") or ""),
+                },
+            ))
+    return out
+
+
+def _iso(mtime: float) -> str:
+    import datetime
+
+    return datetime.datetime.fromtimestamp(
+        mtime, datetime.timezone.utc
+    ).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Models and pipelines
+# ---------------------------------------------------------------------------
+def models(project_id: Optional[str] = None, *, limit: int = 200) -> list[Resource]:
+    """Every model Labrynn trained. No origin question arises: the row exists
+    because a run trained it."""
+    rows = (
+        store.project_models(project_id)
+        if project_id
+        else store.all_models(limit=limit)
+    )
+    out: list[Resource] = []
+    for row in rows:
+        payload = row if "algorithm" in row else (row.get("payload") or row)
+        mid = str(row.get("id") or payload.get("id") or "")
+        if not mid:
+            continue
+        out.append(Resource(
+            kind=KIND_MODEL,
+            ref=mid,
+            name=str(payload.get("name") or payload.get("algorithm") or mid),
+            projectId=str(row.get("project_id") or row.get("projectId") or ""),
+            projectName=str(row.get("projectName") or ""),
+            createdAt=str(row.get("created_at") or row.get("createdAt") or ""),
+            producedByRunId=str(row.get("run_id") or row.get("runId") or ""),
+            detail={
+                "algorithm": str(payload.get("algorithm") or ""),
+                "targetColumn": str(payload.get("targetColumn") or ""),
+                "metricName": str(payload.get("metricName") or ""),
+                "metricScore": payload.get("metricScore"),
+                # The exact predicate for "can this score new data". 21 live
+                # rows are False WITH a real score, so it says nothing about
+                # whether a score exists.
+                "scoreable": bool(payload.get("scoreable")),
+                "status": str(payload.get("status") or ""),
+            },
+        ))
+    return out
+
+
+def pipelines(project_id: Optional[str] = None, *, limit: int = 200) -> list[Resource]:
+    rows = (
+        store.list_pipelines(project_id)
+        if project_id
+        else store.all_pipelines(limit=limit)
+    )
+    out: list[Resource] = []
+    for row in rows:
+        pid = str(row.get("pipeline_id") or row.get("pipelineId") or "")
+        if not pid:
+            continue
+        steps = row.get("steps") or []
+        out.append(Resource(
+            kind=KIND_PIPELINE,
+            ref=pid,
+            name=str(row.get("name") or pid),
+            projectId=str(row.get("project_id") or row.get("projectId") or ""),
+            projectName=str(row.get("projectName") or ""),
+            createdAt=str(row.get("created_at") or row.get("createdAt") or ""),
+            detail={
+                "version": row.get("version"),
+                "stepCount": len(steps) if isinstance(steps, list) else 0,
+            },
+        ))
+    return out
+
+
+def index(
+    kinds: Optional[Iterable[str]] = None,
+    *,
+    project_id: Optional[str] = None,
+    produced_only: bool = True,
+    limit: int = 200,
+) -> list[Resource]:
+    """The whole index, or the kinds asked for.
+
+    Unknown kinds are IGNORED rather than raising: this is read by a picker,
+    and a client from a later build asking for a kind this one does not have
+    should get the kinds it does, not a 400 that empties the list.
+    """
+    wanted = [k for k in (list(kinds) if kinds else list(KINDS)) if k in KINDS]
+    out: list[Resource] = []
+    if KIND_DATASET in wanted:
+        out.extend(datasets(project_id, produced_only=produced_only))
+    if KIND_MODEL in wanted:
+        out.extend(models(project_id, limit=limit))
+    if KIND_PIPELINE in wanted:
+        out.extend(pipelines(project_id, limit=limit))
+    return out
+
+
+def resolve(kind: str, ref: str, project_id: Optional[str] = None) -> Optional[Resource]:
+    """The resource a reference names, or None.
+
+    None is the whole point: a reference the user could not have is a
+    reference that resolves to nothing, and the caller then has no id to act
+    on. Scanning the index rather than trusting the ref means a crafted one
+    cannot reach a workspace the caller does not own — the same reason
+    `resolve_in_project` exists for paths.
+    """
+    ref = (ref or "").strip()
+    if not ref or kind not in KINDS:
+        return None
+    for r in index([kind], project_id=project_id, produced_only=False):
+        if r.ref == ref:
+            return r
+    return None
