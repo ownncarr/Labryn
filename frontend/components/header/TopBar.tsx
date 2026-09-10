@@ -20,25 +20,48 @@ import {
 
 import { useLabryn } from '@/lib/store';
 
-/** One reading in the resource strip.
+/** One host reading: a prose LABEL and a mono VALUE.
  *
- * `null` means the figure could not be measured — the backend is down, or
- * psutil could not read it. It shows an em dash rather than a zero or a
- * comforting word: this strip exists to tell you what the machine is doing, and
- * a made-up value defeats the only reason to look at it.
+ *  `null` means the figure could not be measured — the backend is down, or
+ *  psutil could not read it. It shows an em dash rather than a zero or a
+ *  comforting word: this strip exists to say what the machine is doing, and a
+ *  made-up value defeats the only reason to look at it.
+ *
+ *  The split is the point. Mono is this product's signal that a figure was
+ *  measured rather than written, and it is applied nowhere decoratively — so
+ *  "Memory" is prose because it is a word, and "2.6 / 15.7 GB" is mono because
+ *  a machine produced it. A reading that could not be taken shows an em dash,
+ *  never a zero: the models page printing an unmeasured `0 MB` is the same
+ *  mistake one screen over.
+ *
+ *  `fill` draws the reading as a magnitude next to the number when it has a
+ *  natural ceiling. Two glyphs for one fact beats a number the reader has to
+ *  relate to a maximum they were never shown.
  */
-const Stat: React.FC<{ icon: React.ReactNode; label: string; value: string | null }> = ({
-  icon,
-  label,
-  value,
-}) => (
-  <div className="flex items-center gap-1">
+const Stat: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  value: string | null;
+  /** 0..1 of a known ceiling, when there is one. */
+  fill?: number | null;
+}> = ({ icon, label, value, fill }) => (
+  <div className="flex items-center gap-1.5">
     {icon}
-    <span>
-      {label}{' '}
-      <span className={value ? 'text-[var(--text-secondary)]' : 'text-[var(--text-faint)]'}>
-        {value ?? '—'}
+    <span className="text-[var(--text-faint)]">{label}</span>
+    {typeof fill === 'number' && Number.isFinite(fill) && (
+      <span className="bar w-7 shrink-0" aria-hidden>
+        <span
+          className="fill"
+          style={{ ['--fill' as string]: `${Math.max(0, Math.min(1, fill)) * 100}%` }}
+        />
       </span>
+    )}
+    <span
+      className={`t-mono ${
+        value ? 'text-[var(--text-secondary)]' : 'text-[var(--text-faint)]'
+      }`}
+    >
+      {value ?? '—'}
     </span>
   </div>
 );
@@ -168,8 +191,13 @@ export const TopBar: React.FC = () => {
             className="flex items-center gap-2 transition-opacity hover:opacity-80"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="Labrynn" className="h-6 w-auto shrink-0 drop-shadow-sm" />
-            <span className="t-md font-semibold text-[var(--text-primary)]">
+            <img src="/logo.png" alt="Labrynn" className="h-5 w-auto shrink-0 drop-shadow-sm" />
+            {/* Letterspaced caps. At this size a wordmark set as ordinary
+                title case reads as a heading that happens to be there; opened
+                up, it reads as a mark. The tracking is positive because caps
+                have no descenders to separate them and set tight they close
+                into a block. */}
+            <span className="t-sm font-semibold uppercase tracking-[0.16em] text-[var(--text-primary)]">
               Labrynn
             </span>
           </Link>
@@ -378,10 +406,20 @@ export const TopBar: React.FC = () => {
           )}
           <Stat
             icon={<HardDrive className="h-3.5 w-3.5" />}
-            label="RAM"
+            label="Memory"
             value={
               host?.availableRamMb != null && host?.totalRamMb != null
-                ? `${(host.availableRamMb / 1024).toFixed(1)} / ${(host.totalRamMb / 1024).toFixed(1)} GB free`
+                ? `${(host.availableRamMb / 1024).toFixed(1)} / ${(host.totalRamMb / 1024).toFixed(1)} GB`
+                : null
+            }
+            /* USED over total, not free over total. The bar is a magnitude and
+               a magnitude has to grow as the thing it measures grows — a bar
+               that shrinks while memory fills reads backwards at a glance,
+               which is worse than no bar. The NUMBER stays available/total
+               because that is the figure a person acts on. */
+            fill={
+              host?.availableRamMb != null && host?.totalRamMb
+                ? (host.totalRamMb - host.availableRamMb) / host.totalRamMb
                 : null
             }
           />

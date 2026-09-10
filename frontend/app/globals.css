@@ -124,6 +124,42 @@ html {
   --caution: #d3bd91;                          /* withheld / unverified */
   --caution-dim: rgba(211, 189, 145, 0.09);
   --caution-line: rgba(211, 189, 145, 0.26);
+
+  /* ======================================================================
+     PROVENANCE HUES — the one place chroma is allowed, because here it
+     carries the product's central claim rather than decorating it.
+
+     Named for what they MEAN, not what they look like. `--measured` instead
+     of `--green` is deliberate: a token called green can be used anywhere,
+     and the moment it appears beside a projected figure the interface has
+     told a lie in colour. A token called `--measured` cannot be used on an
+     estimate without the author noticing.
+
+       --measured   a figure a run actually produced. Scores, timings, row
+                    counts, `kept`, a fill ratio, a done step.
+       --projected  arithmetic, not measurement — a cost extrapolated from a
+                    pilot, a candidate refused before it ran, a step still
+                    running, the action you have not taken yet.
+       --over       a real measurement that broke its ceiling. Distinct from
+                    projected: the number is true and the run is not usable.
+
+     This is a monochrome scheme with three semantic exceptions, which is why
+     the smallest amount of chroma is unmissable. `--accent` stays white: an
+     accent that competes with these would blunt them.
+     ====================================================================== */
+  --measured: #5ec9a7;
+  --measured-dim: rgba(94, 201, 167, 0.10);
+  --measured-line: rgba(94, 201, 167, 0.28);
+  --measured-bar: rgba(94, 201, 167, 0.72);
+
+  --projected: #e8a33d;
+  --projected-dim: rgba(232, 163, 61, 0.10);
+  --projected-line: rgba(232, 163, 61, 0.30);
+  --projected-bar: rgba(232, 163, 61, 0.82);
+
+  --over: #d4674e;
+  --over-dim: rgba(212, 103, 78, 0.10);
+  --over-line: rgba(212, 103, 78, 0.30);
   --danger: #cf9a9a;                            /* destructive / failed */
   --danger-dim: rgba(207, 154, 154, 0.12);
   --positive: #a9bdb0;                          /* settled, complete */
@@ -1259,4 +1295,169 @@ input,
   background: var(--caution-dim);
   color: var(--caution);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+/* ==========================================================================
+   STATE TAGS — a fixed vocabulary, so a badge cannot be invented per screen.
+
+   Every chip in the product is one of these. The list is short on purpose: a
+   reader learns six shapes once, and a seventh that means "roughly the same
+   as one of the others" costs more than it says.
+
+     .tag                 neutral. A count, a version, a step total.
+     .tag-measured       a run produced this. `kept`, `measured`, `complete`.
+     .tag-projected      not measured. `refused`, `projected`, `step 3 running`.
+     .tag-over           measured, and past its ceiling. `over cap`.
+     .tag-withheld       the gate would not certify it. `unverified`.
+     .tag-dropped        excluded from the work, and struck through so the
+                          exclusion reads at a glance rather than being a
+                          word you have to notice.
+
+   Named `.tag`, not `.tag`: `.chip-quiet` above is a PRESSABLE control, and
+   these are not pressable. One prefix for two behaviours is how a reader
+   comes to expect a badge to do something when clicked.
+
+   Mono, because every tag labels machine state. Uppercase is deliberately
+   NOT used: these sit inline beside prose and small caps at this size costs
+   legibility for no gain.
+   ========================================================================== */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.05rem var(--space-2);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  letter-spacing: var(--tr-2xs);
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--line-faint);
+}
+.tag-measured {
+  color: var(--measured);
+  background: var(--measured-dim);
+  border-color: var(--measured-line);
+}
+.tag-projected {
+  color: var(--projected);
+  background: var(--projected-dim);
+  border-color: var(--projected-line);
+}
+.tag-over {
+  color: var(--over);
+  background: var(--over-dim);
+  border-color: var(--over-line);
+}
+.tag-withheld {
+  color: var(--caution);
+  background: var(--caution-dim);
+  border-color: var(--caution-line);
+}
+.tag-dropped {
+  color: var(--text-faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--line);
+}
+
+/* A lit dot for a live state. Sized to sit on a mono baseline. */
+.state-dot {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex: none;
+}
+.state-dot-measured { background: var(--measured); }
+.state-dot-projected {
+  background: var(--projected);
+  /* Only the RUNNING state animates. A pulse on a finished step is motion
+     that means nothing, and motion that means nothing is what makes a
+     genuinely live indicator invisible. */
+  animation: state-pulse 1.9s var(--spring, ease-in-out) infinite;
+}
+@keyframes state-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* ==========================================================================
+   SECTION HEADERS — a stating half and a bounding half.
+
+   The pattern throughout the reference design: a sans-serif label that says
+   what this is, and a mono qualifier beside it that says what it does NOT
+   include. "What will run — in this order, nothing else". "Refused before
+   training — 3 candidates". "Version history — a new version is cut whenever
+   a step changes".
+
+   Worth making a primitive because the qualifier is where the honesty lives.
+   A header that only states invites the reader to assume the scope; a header
+   that bounds tells them. Both halves are one element so a caller cannot ship
+   the label without the bound.
+   ========================================================================== */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.section-head > .label {
+  font-size: var(--text-md);
+  line-height: var(--lh-md);
+  letter-spacing: var(--tr-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.section-head > .qualifier {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: var(--tr-2xs);
+  color: var(--text-faint);
+}
+
+/* ==========================================================================
+   MEASURED BARS — an inline magnitude, and a ceiling it may have crossed.
+
+   `--fill` is the measured fraction. `--cap` positions a tick where the
+   ceiling sits, so "12.4s measured" and "60s allowed" are one glyph rather
+   than two numbers the reader has to relate. Past the tick the fill switches
+   to `--over` at the call site, because a bar that stays green while it
+   overruns is the chart telling the opposite of the caption.
+   ========================================================================== */
+.bar {
+  position: relative;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  overflow: hidden;
+}
+.bar > .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill, 0%);
+  border-radius: 999px;
+  background: var(--measured-bar);
+}
+.bar-projected > .fill {
+  background: var(--projected-bar);
+  /* Hatched, so a projection is legible as one without reading the label.
+     A solid bar for an unmeasured figure is the same lie as a green number
+     for an estimate. */
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.22) 0 2px,
+    transparent 2px 5px
+  );
+}
+.bar-over > .fill { background: var(--over); }
+.bar > .cap {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: var(--cap, 100%);
+  width: 1px;
+  background: rgba(255, 255, 255, 0.42);
 }
