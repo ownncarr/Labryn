@@ -503,10 +503,17 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
     Second-guessing the canonical detector with a weaker copy is what produced
     the false negatives; the copy is gone.
 
-    ONE guard survives, and only for the case that is genuinely ambiguous: a
-    bare four-digit number is both a year and a perfectly good id. A year
-    repeats across rows; an id does not. Nothing else is second-guessed.
+    TWO guards survive, and neither second-guesses the canonical detector:
+
+      - a bare four-digit number is both a year and a perfectly good id, which
+        is genuinely ambiguous. A year repeats across rows; an id does not.
+      - `ORDER_MIN_DISTINCT`, which is the canonical detector's OWN floor,
+        imported rather than restated. Without it this function said yes to a
+        constant date column that `order_kind` says no to, and the two answers
+        reach the same chat turn.
     """
+    from app.engines.data_engine import ORDER_MIN_DISTINCT
+
     rows = (profile or {}).get("rowCount")
     out: list[OrderColumn] = []
     for col in (profile or {}).get("columns") or []:
@@ -514,6 +521,19 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
             continue
         name = str(col.get("name") or "")
         if not name:
+            continue
+        # The canonical detector's own floor (`data_engine.ORDER_MIN_DISTINCT`,
+        # applied in `order_kind`), applied here too so the answer the refusal
+        # gate reads cannot contradict the answer measured from the file. A
+        # daily extract whose `report_date` holds one value for all 200 rows was
+        # typed `date` by the profiler and offered here as an order column,
+        # while `order_kind` rejected it — so the prompt said CROSS_SECTIONAL
+        # and the route staged a forecast on the same turn.
+        # `distinctCount` is the profiler's whole-file count; when it is absent
+        # nothing has been measured and the column is judged on its values as
+        # before, because "unknown" is not "one" (house rule 5).
+        distinct = col.get("distinctCount")
+        if isinstance(distinct, int) and distinct < ORDER_MIN_DISTINCT:
             continue
         dtype = str(col.get("type") or col.get("dtype") or "").lower()
         if "date" in dtype or "time" in dtype:
@@ -556,8 +576,31 @@ def _order_coverage(samples: list[str]) -> float:
         return time_coverage(samples)
 
 
-def render_dataset(profile: Optional[dict[str, Any]], max_columns: int = 20) -> str:
-    """Schema summary only. previewRows are deliberately never inlined."""
+def render_dataset(
+    profile: Optional[dict[str, Any]],
+    max_columns: int = 20,
+    *,
+    nature: Any = None,
+) -> str:
+    """Schema summary only. previewRows are deliberately never inlined.
+
+    A PURE FORMATTER. It reads the profile dict it is handed and touches no
+    file, because every caller is on the asyncio event loop: `api/projects.py`
+    calls it inside `async def chat` before its first `await`, and
+    `build_context` calls it up to four more times while it fits the window.
+
+    It briefly derived the nature itself, from `profile['filePath']`, and that
+    put the whole of `dataset_nature.describe` - a sha256, a 200k-row sample
+    read, a whole-file profile, an order detection and a leakage screen - on the
+    loop: 48.32s measured on a 12.6 MB CSV, on the first turn per file version,
+    per process. That is the incident this route's own comment records
+    (`/health` 0.22s -> 14.56s), with the stall an order of magnitude bigger.
+
+    So `nature` is supplied BY THE CALLER or it is not rendered at all. A caller
+    that wants the block computes it off the loop:
+
+        nature = await asyncio.to_thread(dataset_nature.describe_quietly, path)
+    """
     if not profile:
         return ""
     columns = profile.get("columns") or []
@@ -573,7 +616,17 @@ def render_dataset(profile: Optional[dict[str, Any]], max_columns: int = 20) -> 
         f"Shape: {format(rows, ',') if isinstance(rows, int) else 'unknown'} rows x "
         f"{profile.get('columnCount', len(columns))} columns"
     )
-    lines.append(f"Target candidate: {profile.get('targetCandidate') or 'none detected'}")
+    # ONE target line. It shipped twice - here from the stored profile blob, and
+    # again six lines down from the nature, which re-profiles from DISK. Same
+    # question, two answers, and after a file is replaced in place they are
+    # answers about different bytes with nothing to say which is current. The
+    # nature's is preferred when there is one: it carries the WHY (an outcome
+    # keyword, or the profiler's positional fallback) and it describes the bytes
+    # on disk now.
+    if nature is not None and nature.was_read:
+        lines.append(f"Target candidate: {nature.target_reason}")
+    else:
+        lines.append(f"Target candidate: {profile.get('targetCandidate') or 'none detected'}")
     if shown:
         lines.append(
             "Columns: " + ", ".join(f"{c.get('name')} ({c.get('type')})" for c in shown)
@@ -582,6 +635,14 @@ def render_dataset(profile: Optional[dict[str, Any]], max_columns: int = 20) -> 
     # invent a reason: the composer was handed names and dtypes only, so when
     # the harness told it there was no time column it had no way to notice that
     # `when_it_happened` held twelve ordered months.
+    #
+    # ALWAYS RENDERED, even beside a nature that answers the same question from
+    # the file. This is the answer the harness ACTS on - api/projects.py's
+    # no-time-dimension refusal and affordances.py both gate on
+    # `order_columns(profile)` - and suppressing it did not leave one answer in
+    # the prompt, it left the answer nobody acts on. A single-date daily extract
+    # then printed "CROSS_SECTIONAL - no column orders these rows" while the
+    # route staged a forecast plan off the very same turn.
     ordering = order_columns(profile)
     lines.append(
         "Time/order columns: " + "; ".join(str(o) for o in ordering)
@@ -590,6 +651,26 @@ def render_dataset(profile: Optional[dict[str, Any]], max_columns: int = 20) -> 
         "sampled values parse as dates or periods. That is what was checked; it "
         "is not a claim about anything else in these rows."
     )
+    if nature is not None:
+        # Carried even when UNREAD: "the file could not be read" is a different
+        # thing to say than "these rows are cross-sectional", and the model has
+        # to be able to tell them apart (house rule 5).
+        lines.append(nature.as_prompt_block())
+        # The two detectors read different inputs - sampled profile values here,
+        # the whole file there - so they can differ, and a disagreement the model
+        # is left to notice for itself is worse than either answer. Say it, and
+        # say which one the harness will act on.
+        if nature.was_read and bool(ordering) != nature.is_temporal:
+            lines.append(
+                "NOTE - these two disagree: the profile's sampled values say "
+                + (f"'{ordering[0].name}' can order these rows" if ordering
+                   else "no column can order these rows")
+                + ", the file itself says the opposite (above). The refusal gate and the "
+                "tool-affordance list act on the profile's answer, so a temporal request "
+                "will be "
+                + ("allowed through" if ordering else "refused")
+                + " on this turn regardless of what the file says."
+            )
     omitted = len(columns) - len(shown)
     if omitted > 0:
         lines.append(

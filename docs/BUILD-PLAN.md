@@ -544,3 +544,210 @@ reach them); deferred tool schemas (that solves 55K tokens of MCP definitions �
 Labrynn has 11 capabilities); permission modes (build/execute plus the standing
 permissions pane already covers it); MCP (no third-party ecosystem to attach).
 Each encodes an assumption untrue of Labrynn and would be dead weight on arrival.
+
+---
+
+## Block 9 — what the engine audit measured
+
+Everything in this block came out of `.labrynn/labrynn.db`, not out of reading
+code: 37 runs, 183 recorded steps, 228 pipeline runs, 293 gate verdicts, 93
+plans, 84 models, 1,271 Socratic exchanges. Published as an artifact.
+
+### The three measurements that drive it
+
+**26 loop tools exist; 9 have ever been called.** `test_hypothesis` 59,
+`run_python` 20, `profile_dataset` 19, `screen_leakage` 19, `record_hypothesis`
+18, `finish` 14, `train_model` 14, `rank_signals` 11, `write_file` 1,
+`read_file` 1. Never once chosen, while being offered on every turn:
+`summarise`, `list_files`, `search_files`, `edit_file`, `transform_data`,
+`test_precedence`, `fetch_source`, `open_page`, `read_document`, `fetch_api`,
+`design_pipeline`, `publish_signal`. A tool that is strictly MORE GENERAL
+absorbs its neighbours' traffic — `run_python` can do anything, so
+`transform_data` is never picked.
+
+**4 capabilities have ever run inside a pipeline**, across 228 runs:
+`sandbox_execute_python` 208, `dataset_profile` 26, `model_train` 11,
+`investigation_rank_signals` 2. One tool is 84% of all capability execution.
+
+**The discovery loop cannot discover.** `_hypothesize_node` calls
+`generate_initial_hypotheses(objective, dataset_profile)` on EVERY iteration —
+same inputs, same list. The queue was computed before any measurement existed
+and nothing measured can add to it. `_next_actions_node` does generate
+evidence-derived directions, and it is the LAST NODE BEFORE END: its output is
+printed for a human and never fed back.
+
+### What the audit did NOT conclude
+
+That the narrow engines should go. `timeseries` fires on 3 of 59
+`test_hypothesis` calls — 5% — and without it the ordinary test called 176 of
+200 INDEPENDENT RANDOM WALKS significant. Cutting it would not simplify
+Labrynn; it would make it confidently wrong on every dataset with a date
+column. The correct criticism is different and applies to a dozen engines:
+**they only ever say no.** They never contribute when things are fine, never
+propose anything, never add to what the agent knows. Tripwires are worth
+keeping and are not what "make the agent stronger" means.
+
+So the shape of the fix is: the ENGINES do not become more general, the
+INTERFACE does. Narrow, expert, opinionated engines behind wide, obvious verbs.
+
+- [x] **9.1 `discover.py` — propose from evidence.** What to ask next, derived
+      from findings, tested hypotheses and their `adjudicate` verdicts, ruled-out
+      avenues and ranked signals. A proposal is a QUESTION, never a finding: no
+      confidence, and it must never render where a measured result would.
+      DONE: `discover.py`, five evidence-derived rules (CONTROL, PRECEDENCE,
+      UNCLAIMED, SUBGROUP, METHOD) reading findings, hypothesis statuses,
+      adjudicate's verdicts and `rank_candidate_signals`.
+- [x] **9.2 `exhausted()` — the real stop condition.** The loop ends when
+      `discover` proposes nothing clearing a novelty bar, not when a counter
+      runs out. `MAX_LOOP_ITERATIONS` demoted to a runaway guard, and stopping
+      BECAUSE of it must be reported differently from stopping because nothing
+      is left to ask — only the second means the investigation is complete.
+      DONE: `exhausted()` plus `completion_report()` — ONE definition, so the
+      two stops cannot come to read alike. `MAX_LOOP_ITERATIONS` demoted to a
+      commented runaway guard.
+- [x] **9.3 Feed it back.** `_next_actions_node` → `_hypothesize_node`, MERGING
+      with the pre-registered initial list rather than replacing it. Replacing
+      it would destroy the one thing that makes pre-registration mean anything.
+      DONE: `_next_actions_node` appends every question clearing the novelty
+      bar onto `hypotheses` as untested — the edge that closes the loop — and
+      `_hypothesize_node` MERGES rather than rebuilding, so the pre-registration
+      survives.
+- [x] **9.4 `affordances.py` — the agent knows what it has.** A derived,
+      live statement of what can be done in THIS workspace right now: saved
+      models that can be scored, credentials that make `fetch_api` reachable
+      (it reads zero because nobody knows a key exists), corroborated knowledge
+      claims, and — loudest of all when it is true — that there is no dataset
+      yet and acquisition is the only sensible move.
+      DONE: `affordances.py`, wired into `_next_action`. It forced a real fix on
+      the way: `profile_dataset` now STORES the profile, because
+      `affordances._ordering` reads the stored one — without it the block told
+      the model to profile a file it had already profiled, on every turn.
+- [x] **9.5 Tool descriptions that say when they are the right choice.** A tool
+      the model never picks is a description problem before it is a capability
+      problem. `transform_data`'s honest answer is that its edits are recorded,
+      replayable and reversible while a `run_python` blob is opaque. A tool with
+      no such answer should be DELETED rather than given an invented advantage.
+      PARTIALLY. Descriptions rewritten for the twelve never-called tools. One
+      honest answer came back NEGATIVE and is recorded rather than papered over:
+      `summarise` has NO advantage over `finish` — `_execute` rewrites it to
+      `finish` on arrival, so it is an exact synonym offered on all 183 turns.
+      Removing it means renaming the planner's final action in `PLANNABLE`
+      first, because `test_tool_contract` requires every plannable action to be
+      a loop tool. Queued, not done.
+- [x] **9.6 `dataset_nature.py` — decide once, constrain everywhere.** Temporal
+      or cross-sectional, with the column and how it was decided; target;
+      protected attributes (calling `ethics`, not re-deriving); leakage suspects
+      (calling `verification_engine`); grouping columns. Cached on the dataset's
+      sha256 — a nature that outlives the file it described is a lie with
+      provenance. This is what promotes `timeseries` from 5% to
+      always-consulted without writing one new statistic.
+      DONE: `dataset_nature.py`, cached on the file's sha256, orchestrating the
+      detectors that already exist rather than reimplementing them. Five of six
+      sharedEdits applied — `test_hypothesis`, `test_precedence`,
+      `screen_leakage` and `profile_dataset` now read ONE verdict, and
+      `model_engine` refuses ordered folds when the ordering is
+      measured-and-dirty (duplicate timestamps put sibling rows on both sides of
+      a fold boundary).
+      The SIXTH was deliberately NOT applied and the agent's own caveat was
+      right on both counts: it called `nature.to_dict()`, which `DatasetNature`
+      does not have, and it would have added a key to a dict that
+      `api/datasets.py:246` re-validates through `DatasetProfile.model_validate`
+      — pydantic's default extra="ignore" would have dropped it in silence. An
+      edit that looks applied and does nothing is worse than one that fails.
+- [x] **9.7 Subagent parity.** Widen each spec's allow-list, derived from the
+      tool list rather than retyped, and give each subagent the affordance block
+      scoped to what IT may use. Two constraints survive: no subagent spawns a
+      subagent, and widening what a subagent can DO must never widen what its
+      prose can PROVE — `delegate` stays out of `_GROUNDING_TOOLS`.
+      DONE, with both constraints intact: no subagent spawns a subagent, and
+      widening what a subagent can DO did not widen what its prose can PROVE —
+      `delegate` stays out of `_GROUNDING_TOOLS`.
+
+### Deferred, deliberately
+
+- **`get_data` as one door** over `fetch_source`/`open_page`/`read_document`/
+  `web_search`. This reclaims 5,141 lines of working code that has never
+  executed once — but it is a tool-surface merge with its own blast radius and
+  it does not belong in the same round as the loop change.
+- **Mandatory walk-forward before a model can be saved.** Measured: 21 of 84
+  models mention out-of-sample evaluation, so three quarters of saved models
+  report a number the product's own vision says does not count.
+- **`pipeline_fragments`** — 352 lines, ZERO importers. Wire it or cut it; an
+  unimported module cannot be enforcing the non-exportability rule it documents.
+
+
+---
+
+## Block 10 — magnitude, and the moonshot
+
+Two engines added for the same reason from opposite ends: the harness could say
+whether an effect EXISTED and nothing else.
+
+- [x] **10.1 `magnitude.py` — how big, and would we have seen it.** Fires on
+      every hypothesis test, the hottest path in the system (59 of 183 recorded
+      steps). A grep for power / MDE / minimum-detectable across `app/engines/`
+      returned ZERO files before this.
+      Two live failures it catches: an effect that is REAL AND WORTHLESS
+      (r = 0.04 over 4,000 rows is significant and accounts for 0.15% of the
+      outcome — reported as SUPPORTED, correctly and uselessly), and a null
+      nobody can tell from an underpowered test ("no association" versus "no
+      association as large as r = 0.49 would have been detected at n = 30").
+      The only thing asking for this before was a sentence in the system prompt
+      telling the model to judge effects "practically, not just statistically",
+      and a prompt is not a measurement.
+      It never invents a domain threshold: there is no `is_important` field,
+      because whether r = 0.31 matters for churn is a question about the
+      business, and a harness that answered it would fabricate the single most
+      consequential number in the report. The conventional band is called
+      `cohenBand` so nobody reads a convention as a judgement.
+      Attached at the RETURN of `multivariate.analyse` and `timeseries.analyse`,
+      never at the caller — there are four callers and a fifth is one feature
+      away.
+
+- [x] **10.2 `moonshot.py` — the engine that only speaks at a dead end.**
+      An optimistic reframe and a generator; one module, because the reframe is
+      the generator's only input.
+      THE GATE IS THE PRODUCT and it is cumulative: the discovery loop must be
+      exhausted, at least MIN_DEAD_ENDS = 3 avenues must be closed WITH STATED
+      REASONS, and — absolutely, vetoing on its own — no conventional path may
+      remain untried. A pre-registered step never run, a recorded hypothesis
+      never tested, or an open `discover` proposal each silence it. Proposing
+      something fascinating while an obvious experiment sits unrun is the
+      fastest way to make this engine worthless, because the user learns it
+      fires when it should not and stops reading it.
+      It is SAFE to be wild for one structural reason: a proposal cannot enter
+      the evidence record. No confidence field, speculative:true on every
+      serialisation, never a capability, never in `_GROUNDING_TOOLS`. The
+      provenance system is not what stops Labrynn being creative — it is the
+      only reason it can afford to be.
+      The generator does not free-associate. Six named MOVES run over the
+      failure record (invert the shared assumption, relax the binding
+      constraint, transfer from another field, invert the objective, change the
+      regime, question the measurement) and every proposal must name the dead
+      end it grew from. One citing a failure the record does not contain is
+      DROPPED — an invented premise presented as derived from the user's own
+      work is the one output here that would be genuinely dangerous.
+
+- [x] **10.3 Carry-forward, and the property that came free.** `carry_forward`
+      turns proposals into untested hypotheses, so a moonshot gets planned,
+      tested, adjudicated and gated like any other claim — and if it is nonsense
+      the harness says so in public, with a measurement.
+      A carried proposal is an UNTESTED hypothesis, and an untested hypothesis
+      is a road not taken. So the moment this engine speaks, its own output
+      vetoes it from speaking again until every proposal has been walked to its
+      end. Nothing was added to enforce that: the same rule that makes it wait
+      for a dead end makes it wait for its own ideas.
+      A proposal with no first step is NOT carried — a hypothesis nothing can
+      test would sit in the queue forever, vetoing the engine permanently and
+      blocking the loop behind an item that can never close.
+
+- [ ] **10.4 Wire the moonshot into the loop's stop.** `consider()` is complete
+      and nothing calls it: `_should_continue_loop` should consult it when
+      `exhausted()` is true, instead of ending the run. Until that lands this is
+      the TENTH complete-but-unwired mechanism in this codebase — a pattern now
+      well enough established to name in advance rather than discover again.
+
+- [ ] **10.5 Surface both.** `magnitude` rides on the analysis dict and no
+      frontend reads it yet; a moonshot has nowhere to render at all. The
+      quarantine has to survive the trip: a proposal must never be styled like
+      a finding.

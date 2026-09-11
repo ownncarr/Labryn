@@ -61,6 +61,7 @@ from app.engines.capabilities import (
     register_builtins,
 )
 from app.engines.llm import LEDGER, Budget, LabrynnLLM, PromptPlan
+from app.engines import affordances as _affordances
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
 from app.engines import workspace_tools as wt
@@ -254,7 +255,11 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "screen_leakage",
                 "transform_data", "train_model",
                 "fetch_source", "open_page", "read_document", "fetch_api",
-                "web_search", "read_page",                "knowledge_context", "read_page",
+                # `read_page` was in this list TWICE. A JSON-Schema enum with a
+                # repeated member is rejected outright by some providers and
+                # silently deduplicated by others, so the tool surface the model
+                # saw depended on who was serving it.
+                "web_search", "read_page", "knowledge_context",
                 "design_pipeline", "publish_signal",
                 # Deliberately NOT in `_GROUNDING_TOOLS` — and its MEASUREMENTS
                 # are not in this run's ledger either. `_detached_evidence` is
@@ -624,9 +629,30 @@ SYSTEM_RULES = [
     "A plausible guess is a failure.",
     "",
     "TOOLS",
-    "  list_files(pattern) read_file(path) write_file(path, content) "
-    "edit_file(path, old_string, new_string)",
-    "  run_python(code)              — sandboxed, real RAM/time limits, real tracebacks",
+    # Every line below answers ONE question: when is this the right choice
+    # RATHER THAN run_python? Measured over 183 recorded steps, twelve of these
+    # tools had been called zero times while being offered on every single turn,
+    # and the pattern was not that they are bad — it is that a strictly more
+    # general tool absorbs its neighbours' traffic unless the description says
+    # what the specific one buys. `run_python` can do anything, so a line that
+    # only says WHAT a tool does is a line the model has no reason to act on.
+    "  list_files(pattern)           — the workspace as the harness sees it, with sizes "
+    "and which files are text. Cheaper and safer than an os.listdir in run_python, which "
+    "runs in a sandbox whose working directory you then have to reason about",
+    "  read_file(path)               — read a text file back. Use it on anything you or a "
+    "tool wrote; run_python's stdout is truncated and its interpreter is gone next step",
+    "  write_file(path, content)     — put a script, a note or a table in the workspace. "
+    "This is the ONLY way a file outlives the step that made it in a form the user can "
+    "open; a string held in a run_python variable does not exist after that call returns",
+    "  edit_file(path, old_string, new_string)  — change ONE exact passage of a file you "
+    "already wrote. Right whenever a script needs a fix: it refuses when `old_string` is "
+    "absent or ambiguous, so a failed edit is reported rather than silently applied to the "
+    "wrong place — a write_file rewrite of the whole file instead loses everything you did "
+    "not re-type, and neither the user nor you can see what changed",
+    "  run_python(code)              — sandboxed, real RAM/time limits, real tracebacks. "
+    "The general tool, and therefore the wrong one wherever a specific tool exists: it "
+    "grounds nothing, records nothing a later run can replay, and leaves the reader a blob "
+    "to audit instead of a named operation",
     "  profile_dataset(path)         — measured schema, nulls, cardinality, target guess",
     "  rank_signals(path, target)    — features ranked by measured association",
     "  record_hypothesis(hypothesis, falsifier, feature, direction, effect_measure, "
@@ -639,17 +665,39 @@ SYSTEM_RULES = [
     "  test_precedence(path, feature, target, order_by, controls, max_lag)  — does "
     "`feature` PREDICT `target`, or merely REFLECT it? Cross-correlation asymmetry plus a "
     "bidirectional nested F. REFLECTS is a complete finding, not a failure: report it as "
-    "one. Temporal precedence is still not causation",
-    "  fetch_source(url)             — download a file you know the exact URL of, verify "
-    "it parses into rows, attach it with its citation",
-    "  open_page(url)                — see what data is on a page you know the publisher "
-    "of; downloads nothing except the page's own HTML table",
+    "one. Temporal precedence is still not causation. THE RIGHT CHOICE whenever the rows "
+    "have a clock in them and the question has a direction in it — 'does X lead Y', 'is "
+    "this a leading indicator', 'can we forecast'. A correlation, written by hand or "
+    "otherwise, is symmetric and cannot tell those two worlds apart, so it answers the "
+    "question confidently and wrongly; this one also GROUNDS, and a hand-rolled lag "
+    "regression in run_python does not",
+    # The three acquisition doors, described by WHICH DOOR rather than by what
+    # each returns. 5,141 lines of working acquisition code had executed zero
+    # times across 183 steps: not because the tools are bad but because three
+    # tools with overlapping one-line summaries and nothing saying which applies
+    # is indistinguishable, from the outside, from no tool at all.
+    "  fetch_source(url)             — YOU KNOW THE EXACT URL OF A FILE (a .csv, .json, "
+    ".parquet — a link that downloads). It fetches it, VERIFIES it parses into rows before "
+    "accepting it, and attaches it with its citation. run_python cannot: the sandbox has "
+    "no network, so a pandas.read_csv of a URL fails there",
+    "  open_page(url)                — YOU KNOW THE PUBLISHER, NOT THE FILE. It reads the "
+    "page's own HTML table and shows you the rows that are on it, downloading nothing "
+    "else. This is the door when a statistics agency has the number on a page and you "
+    "cannot see a download link",
+    "  read_document(path)           — THE MATERIAL IS ALREADY HERE and is not rows: a "
+    "PDF, a scan, a DOCX, an XLSX. It reports per page whether the text came from a text "
+    "layer or from OCR, and the confidence. That provenance is the reason not to reach for "
+    "a parser in run_python, which would hand you a number with no indication it might be "
+    "an OCR misread. A data dictionary is usually one of these, and it is what tells you "
+    "what a column MEANS — which is the half `screen_leakage` cannot see",
     "  fetch_api(url)                — GET one https URL the USER gave you and store the "
     "response with its provenance (url, fetch time, sha256, the licence the platform "
     "declared). It stores bytes; it does not parse them, so profile the file before citing "
     "anything. A URL you remembered rather than were given is a guess: ask for it. An "
     "authenticated endpoint belongs in a pipeline SOURCE NODE, where the key is a "
-    "${NAME} reference the run resolves — you never see a key",
+    "${NAME} reference the run resolves — you never see a key. THE RIGHT CHOICE the "
+    "moment this workspace holds a credential: the platform behind that name is already "
+    "reachable and needs nothing further from the user",
     # The warning is `acquire.SNIPPET_NOTE` itself, not a paraphrase of it. The
     # observation this loop builds already reads the constant, so a hand-copied
     # third wording here is the version that goes stale — and the one the model
@@ -669,9 +717,21 @@ SYSTEM_RULES = [
     "`problem`, so treat it as the shell it is. What comes back is "
     "what the page SAYS; that is not the same as what is TRUE, and a page is not evidence "
     "for a number. Use it to learn a method, then MEASURE over the user's own rows",
+    # It had no line at all — offered in the enum, described nowhere, which is
+    # the condition the twelve zero-call tools were all in.
+    "  knowledge_context()           — recall the external claims THIS workspace has "
+    "already had checked, each with how many INDEPENDENT sources carry it and when that "
+    "was last confirmed. Cheaper and more honest than re-searching: an unchecked, "
+    "contradicted or stale claim is withheld rather than returned, so what comes back is "
+    "the admissible set. It is still what somebody WROTE, not a measurement — it grounds "
+    "nothing and it is a lead to go and test on the user's rows",
     "  publish_signal(slug, value_key, path)  — publish a figure from a file you produced "
     "as the next VERSION of a signal the user already declared. Never invent a slug: if "
-    "the workspace has none, say so and let the user declare one",
+    "the workspace has none, say so and let the user declare one. THE RIGHT CHOICE when a "
+    "number you measured is one the user tracks OVER TIME: published, it gets a version, a "
+    "history and a lineage back to what produced it, so next month's value is comparable "
+    "with this one. A figure that only appears in your written answer has none of that and "
+    "cannot be recomputed",
     "  design_pipeline(action, ...)  — build a pipeline WITH the user, one node at a "
     "time: action=add_node(kind, title, capability, first, needs, credentials) | connect | "
     "relate | record_verdict | remove_node | set_objective | promote | show | credentials. "
@@ -680,15 +740,24 @@ SYSTEM_RULES = [
     "a stated relationship, model trains, signal publishes. A relationship the user states "
     "is UNTESTED and must not be used as a predictor until test_precedence has said whether "
     "it LEADS the target or merely TRACKS it — those are different answers and only one "
-    "supports a forecast. A node references a credential by NAME; never put a key in a node",
+    "supports a forecast. A node references a credential by NAME; never put a key in a node. "
+    "THE RIGHT CHOICE when the answer has to happen AGAIN — next month, on next month's "
+    "file, unattended. A pipeline holds no absolute paths, so it rebinds to a new dataset; "
+    "an analysis written in run_python is a one-off that nobody can re-run without you",
     "  search_files(regex, glob)     — regex-search file CONTENTS across the workspace, "
     "returning path + line number per hit. Use this to FIND the file that has the column "
-    "or value you need; do not read_file your way through a directory to look for it",
-    "  read_document(path)           — read a PDF/scan/DOCX/XLSX already in the workspace; "
-    "reports per-page method (text layer vs OCR) and confidence",
+    "or value you need; do not read_file your way through a directory to look for it, and "
+    "do not write a glob-and-grep loop in run_python — this one already returns the line "
+    "number and stays inside the workspace boundary",
     "  screen_leakage(path, target)  — quarantine target proxies",
     "  transform_data(path, ops, output_path)  — join/pivot/resample/aggregate/dedupe/"
-    "impute/encode/scale/outliers/filter/select/drop/rename/astype/sort",
+    "impute/encode/scale/outliers/filter/select/drop/rename/astype/sort. THE RIGHT CHOICE "
+    "for every clean and reshape, because each op is RECORDED as a named operation with "
+    "the measured row and column counts either side of it: the result is replayable "
+    "against next month's file, reversible step by step, and readable by someone deciding "
+    "whether to trust it. The same work in run_python is an opaque blob — a reader cannot "
+    "tell a dedupe from a filter that dropped a third of the rows, and nothing can re-run "
+    "it. It also GROUNDS (its counts are measurements); a pandas chain does not",
     "  train_model(path, target)     — cross-validated tournament vs a dummy baseline; "
     "persists the winner so it can score new data",
     # The catalogue is `subagent.SPECS` read out loud. A hand-written second
@@ -703,7 +772,16 @@ SYSTEM_RULES = [
     "question. The subagent sees none of this conversation: state the whole task. Its "
     "summary is NOT a measurement and grounds nothing — to cite a number, measure it here.",
     _subagent.catalogue(),
-    "  finish(answer)",
+    "  finish(answer)                — the answer, and the end of the run",
+    # `summarise` had NO line here at all while sitting in the tool enum on every
+    # turn: 26 offers, one of them undescribed. It is an exact alias — `_execute`
+    # rewrites it to `finish` — and it exists only because `planner.PLANNABLE`
+    # names the final step "summarise", so it cannot simply be deleted from the
+    # enum without breaking `test_tool_contract`. Saying what it is beats
+    # offering it blank; the real fix is to rename the planner's action, which is
+    # a change in a file this one does not own.
+    "  summarise(answer)             — the same thing as finish(answer), under the name "
+    "the plan uses for its last step. There is no reason to prefer it: call finish",
     "",
     "USE transform_data FOR CLEANING AND RESHAPING, not hand-written pandas. It records "
     "what it did and — unlike a script — it can be re-run next month against a different "
@@ -1953,6 +2031,41 @@ class AgentLoop:
                 + [f"  • {r['hypothesis']}\n    falsified if: {r['falsifier']}" for r in registered]
             ))
         volatile.append("WORKSPACE:\n" + wt.workspace_tree(self.project_id))
+
+        # BESIDE the handoff, not inside it, and emitted on EVERY turn including
+        # the ones before a handoff exists.
+        #
+        # The handoff is a record of THIS RUN — objective, plan with per-step
+        # status, what was ruled out, the findings, the files this run wrote. The
+        # affordance block is a statement about the WORKSPACE: a credential in
+        # the vault, a model with a fitted artefact, whether these rows carry a
+        # clock, a withheld knowledge claim. Not one of those facts is in a
+        # handoff, so this restates nothing (the rule that suppressed the plan
+        # and pre-registration blocks) and folding it in would make a bounded,
+        # reducible artifact carry something its reduction ladder has no ranking
+        # for. It also has to be present at turn 1, where there is no handoff at
+        # all — and turn 1 of an empty workspace is exactly when "there is no
+        # dataset here, acquisition is the only move" needs saying.
+        #
+        # It sits after WORKSPACE because it is the same store read one level up:
+        # the tree says which files exist, this says what having them makes
+        # possible. Its own budget, from the same ContextBudget everything else
+        # uses; empty when the workspace has nothing true to offer.
+        affordances = _affordances.build(
+            self.project_id,
+            # The REAL enum, so a block can never name a tool this loop does not
+            # have — the same derivation each subagent makes from its allow-list.
+            tools=ACTION_SCHEMA["properties"]["tool"]["enum"],
+            dataset_path=dataset_path or self.dataset_path,
+            # The model object, so the block's budget is a twentieth of THIS
+            # window. Without it `ContextBudget.detect()` falls to the default
+            # 32k and the block takes the same 1,275 tokens on a 200k model,
+            # dropping offers there was room for.
+            llm=self.llm,
+        )
+        if affordances:
+            volatile.append(affordances)
+
         if history:
             # Most recent last: the tail is what the next decision depends on.
             older = (
@@ -2180,10 +2293,39 @@ class AgentLoop:
                 return body[:MAX_OBSERVATION_CHARS], ok, None if ok else "ExecutionFailed"
 
             if tool == "profile_dataset":
+                from app import store as _store
+
                 path = str(action.get("path") or "")
                 out = self.registry.invoke("dataset_profile", file_path=str(wt.resolve_in_project(pid, path)))
                 self.ledger.add_profile(out)
-                return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+                # STORE it, not just ledger it. `affordances._ordering` reads the
+                # STORED profile — it is what decides between "these rows are
+                # ordered in time, here is the column" and "nothing here knows
+                # this file's shape; profile_dataset settles it". Without this
+                # line the second one came back on every subsequent turn no
+                # matter how many times the agent obeyed it, which is a block
+                # instructing the model to do something it has already done.
+                #
+                # Guarded: the profile is already measured, already in the
+                # ledger and already on its way back to the model. A store that
+                # will not open is a reason for the next turn to be told less,
+                # never a reason to report this measurement as FAILED.
+                try:
+                    _store.upsert_project(pid, dataset_profile=out)
+                except Exception:
+                    logger.debug("could not store the dataset profile", exc_info=True)
+                # Said once, HERE, where the file enters the run: whether these
+                # rows are ordered decides which tests are valid on them, and a
+                # constraint stated up front costs nothing while a refusal
+                # discovered three turns later costs a turn and reads as the
+                # harness changing its mind.
+                from app.engines import dataset_nature as _dn
+
+                nature = _dn.describe(wt.resolve_in_project(pid, path))
+                return (
+                    json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    + "\n\n" + nature.as_prompt_block()
+                )[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "rank_signals":
                 path = str(action.get("path") or "")
@@ -2394,14 +2536,21 @@ class AgentLoop:
                 # inside levels is a different question and `timeseries` does
                 # not estimate it. Saying so beats silently dropping it.
                 order = None
+                order_why = ""
                 if not stratify_by:
-                    from app.engines import data_engine as _de
+                    from app.engines import dataset_nature as _dn
 
-                    try:
-                        order = _de.order_column(df, exclude=wanted)
-                    except Exception:  # pragma: no cover - pathological column
-                        logger.warning("order detection failed", exc_info=True)
-                        order = None
+                    # ONE verdict. `dataset_nature` decided whether this file is
+                    # temporal once, cached on its sha256, and that same verdict
+                    # is already in the prompt this turn -- so the model was told
+                    # the rows are ordered BEFORE it picked this test instead of
+                    # being refused after. `order_for` answers the case the old
+                    # `exclude=wanted` answered: an axis that is itself under
+                    # test cannot also order the test, and it returns the
+                    # sentence saying so.
+                    nature = _dn.describe(wt.resolve_in_project(pid, path))
+                    column, order_why = nature.order_for(exclude=wanted)
+                    order = nature.order_detail if column else None
                 if order:
                     from app.engines import timeseries as _ts
 
@@ -2616,8 +2765,14 @@ class AgentLoop:
                         False, "InvalidArguments",
                     )
                 if order_by is None:
-                    detected = _de.order_column(df, exclude=[feature, target, *controls])
-                    order_by = detected["column"] if detected else None
+                    from app.engines import dataset_nature as _dn
+
+                    # Read the run's one verdict rather than asking again: this
+                    # branch and test_hypothesis's used to be able to disagree
+                    # about the same file.
+                    order_by, _order_why = _dn.describe(
+                        wt.resolve_in_project(pid, path)
+                    ).order_for(exclude=[feature, target, *controls])
                 if order_by is None:
                     # Precedence is a statement about ORDER. Running it on rows
                     # whose order is the order they happen to sit in the file
@@ -2708,15 +2863,25 @@ class AgentLoop:
                 return "\n".join(body)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "screen_leakage":
-                from app.engines.verification_engine import screen_leakage as _screen
-                import pandas as _pd
+                from app.engines import dataset_nature as _dn
 
                 path = str(action.get("path") or "")
                 target = str(action.get("target") or "")
                 resolved = wt.resolve_in_project(pid, path)
-                df = _pd.read_csv(resolved)
-                profile = self.registry.invoke("dataset_profile", file_path=str(resolved))
-                out = _screen(profile, frame=df, target=target or None)
+                # The file's nature already ran this screen once, against the
+                # profiler's own target candidate. Re-running it is a second
+                # read of the same bytes and a second chance for the two answers
+                # to differ; the only case that genuinely needs a fresh screen
+                # is a DIFFERENT target.
+                nature = _dn.describe(resolved)
+                if nature.leakage is not None and (not target or target == nature.target):
+                    out = nature.leakage
+                else:
+                    import pandas as _pd
+                    from app.engines.verification_engine import screen_leakage as _screen
+
+                    profile = self.registry.invoke("dataset_profile", file_path=str(resolved))
+                    out = _screen(profile, frame=_pd.read_csv(resolved), target=target or None)
                 return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "fetch_source":

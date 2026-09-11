@@ -531,7 +531,7 @@ def _preprocessor(numeric: list[str], categorical: list[str]) -> ColumnTransform
 # ---------------------------------------------------------------------------
 # CV design
 # ---------------------------------------------------------------------------
-def _order_info(df: pd.DataFrame, target: str) -> Optional[dict[str, Any]]:
+def _order_info(df: pd.DataFrame, target: str, *, path: Optional[str] = None) -> Optional[dict[str, Any]]:
     """The frame's time axis, from the ONE canonical detector.
 
     ``data_engine.order_column`` decides by PARSING VALUES. The rule this
@@ -540,6 +540,16 @@ def _order_info(df: pd.DataFrame, target: str) -> Optional[dict[str, Any]]:
     TimeSeriesSplit under the name `date` and a shuffled StratifiedKFold under
     the name `as_of` -- and the integer pair `timestamp` / `epoch` did the same.
     """
+    if path:
+        from app.engines import dataset_nature
+
+        # The run's ONE verdict about this file, not a fifth re-derivation of
+        # it. Identical detector underneath (`order_column`), so this cannot
+        # change an answer -- it can only stop two call sites disagreeing.
+        nature = dataset_nature.describe(path)
+        if nature.was_read:
+            column, _ = nature.order_for(exclude=[target])
+            return nature.order_detail if column else None
     return order_column(df, exclude=[target])
 
 

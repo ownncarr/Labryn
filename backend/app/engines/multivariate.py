@@ -68,6 +68,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from app.engines import magnitude
+
 logger = logging.getLogger("labrynn.multivariate")
 
 #: Maximum distinct levels a categorical predictor may have before it is
@@ -1225,7 +1227,7 @@ def analyse(
 
     headline = adjusted if (adjusted and adjusted.available) else crude
     focal = headline.focal if headline and headline.available else None
-    return {
+    result = {
         "status": "ok" if (crude.available or (adjusted and adjusted.available)) else "error",
         "test": "multivariate",
         "feature": feature,
@@ -1253,6 +1255,16 @@ def analyse(
         "reversal": reversal,
         "reason": (headline.reason if headline and not headline.available else ""),
     }
+    # HOW BIG, and WOULD WE HAVE SEEN IT. Attached here rather than at the
+    # caller because there are four callers and a fifth is one feature away:
+    # a magnitude statement that depends on being remembered is one that will
+    # be missing from exactly the report that needed it.
+    #
+    # `assess` never raises and never recomputes the fit -- it reads the dict
+    # above. A result that cannot be sized comes back `computable: false` with
+    # the reason, so the finding survives either way.
+    result["magnitude"] = magnitude.assess(result, alpha=alpha)
+    return result
 
 
 # ======================================================================

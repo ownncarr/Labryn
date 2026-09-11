@@ -1,4 +1,5 @@
 import datetime
+import json
 import logging
 import sqlite3
 import time
@@ -10,7 +11,13 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.engines.state import LabrynnState, LabrynState
 from app.engines.data_engine import DataEngine
 from app.engines.context_engine import ContextEngine
-from app.engines.investigation import InvestigationEngine
+from app.engines.investigation import (
+    InvestigationEngine,
+    RESULT_END,
+    RESULT_START,
+    SANDBOX_KIND,
+)
+from app.engines import discover as discovery
 from app.engines.sandbox import ExecutionSandbox
 from app.engines.model_engine import ModelEngine
 from app.engines.artifact_engine import ArtifactEngine
@@ -24,8 +31,11 @@ from app.schemas.workflow import InvestigationStep
 
 logger = logging.getLogger("labrynn.orchestrator")
 
-# Runaway guard only. Termination is decided by whether any ranked
-# hypothesis is still untested, not by this number.
+# RUNAWAY GUARD, NOT A TERMINATOR. Termination is decided by
+# `discover.exhausted`: nothing untested and nothing new worth asking. Since the
+# queue now GROWS from evidence, this cap can fire on a healthy investigation
+# that still has open questions -- and when it does, `completion_report` says so
+# in those words rather than reporting a completed run.
 MAX_LOOP_ITERATIONS = 8
 
 
@@ -154,22 +164,35 @@ class LabrynnOrchestrator:
 
         This previously keyed off an 'autonomy_mode' string and a max_iterations
         constant (1 or 2), so the loop halted after a fixed number of steps
-        regardless of whether anything was left to test. The real terminating
-        condition is that every ranked hypothesis has been tested — with a hard
-        cap only as a runaway guard.
+        regardless of whether anything was left to test. Then it keyed off "is
+        any ranked hypothesis still untested" — honest, but the ranked list was
+        recomputed from the objective and the profile alone, so it was the SAME
+        list every iteration and nothing measured could ever extend it. The loop
+        drained a fixed queue.
+
+        `_next_actions_node` now appends every evidence-derived question that
+        cleared the novelty bar onto that queue, so "nothing untested" finally
+        means "nothing left to ask" — which is what `discover.exhausted` asks.
+
+        WHAT ACTUALLY CHANGED, stated plainly because the first version of this
+        docstring oversold it: the cap below is still a hard `return "end"`,
+        checked BEFORE anything else, and `exhausted(hypotheses, [])` with no
+        proposals reduces to "is any hypothesis untested" — the same boolean
+        this function returned before. The queue it reads is what changed. The
+        two stops are told apart by `completion_report`, not here.
         """
         if state.get("is_complete", False):
             return "end"
 
-        iterations = state.get("iteration_count", 0)
-        if iterations >= MAX_LOOP_ITERATIONS:
+        # The runaway guard, first and unconditional. It can cut off a live
+        # queue; `_next_actions_node` records that as a cap stop, not as a
+        # completed investigation.
+        if state.get("iteration_count", 0) >= MAX_LOOP_ITERATIONS:
             return "end"
 
-        untested = [
-            h for h in state.get("hypotheses", [])
-            if h.get("status") == "untested"
-        ]
-        return "continue" if untested else "end"
+        # Proposals are already merged into `hypotheses` by the node upstream,
+        # so there is no second queue to consult here.
+        return "end" if discovery.exhausted(state.get("hypotheses", []), []) else "continue"
 
     # -------------------------------------------------------------------------
     # Graph Nodes
@@ -268,11 +291,29 @@ class LabrynnOrchestrator:
             )
         )
 
+        # THE PRE-REGISTRATION. Recomputed every iteration because it is
+        # deterministic in (objective, profile) and its ids are stable, so a
+        # prior status merges straight back onto it below.
         hypotheses = InvestigationEngine.generate_initial_hypotheses(
             objective,
             dataset_profile,
             dataset_path=state.get("dataset_file_path"),
         )
+
+        # MERGE, never replace. Everything `discover` appended to the queue in a
+        # previous iteration lives only in state; rebuilding `hypotheses` from
+        # `generate_initial_hypotheses` alone would silently drop every
+        # evidence-derived question — and rebuilding it from state alone would
+        # drop the pre-registration, which is the one thing that makes
+        # pre-registration mean anything. Both halves survive: the initial list
+        # keeps its position at the front, the discovered ones follow in the
+        # order they were proposed.
+        known = {h["id"] for h in hypotheses}
+        for row in state.get("hypotheses", []):
+            if row.get("id") not in known and row.get("origin") == "discovered":
+                hypotheses.append(dict(row))
+                known.add(row["id"])
+
         for h in hypotheses:
             retriever.index_hypothesis(h, state["project_id"])
 
@@ -282,7 +323,12 @@ class LabrynnOrchestrator:
         prior = {h.get("id"): h for h in state.get("hypotheses", [])}
         for h in hypotheses:
             if h["id"] in prior:
-                h.update({k: v for k, v in prior[h["id"]].items() if k in ("status", "evidence", "tested_in_step_id")})
+                # `no_evidence_reason` travels with `evidence: None` or the
+                # absence loses its explanation on the very next iteration —
+                # which is the failure mode the field exists to prevent. It is
+                # read by `generate_unresolved_questions`.
+                h.update({k: v for k, v in prior[h["id"]].items()
+                          if k in ("status", "evidence", "tested_in_step_id", "no_evidence_reason")})
 
         untested = [h for h in hypotheses if h.get("status") == "untested" and h["id"] not in tested_ids]
         active = untested[0] if untested else (hypotheses[0] if hypotheses else None)
@@ -378,8 +424,23 @@ class LabrynnOrchestrator:
                 else "Analysis script"
             ),
             description=(
-                f"Generated a statistical test script for '{active.get('target_feature')}' "
-                f"against target '{target}'. It runs in the sandbox and emits a structured result block.\n\n"
+                (
+                    # Say which channel will actually measure it. A discovered
+                    # control or precedence question does NOT run this script:
+                    # `_sandbox_execute_node` routes it to the engine named on
+                    # the row, and describing it as a sandbox script would
+                    # misreport where the number came from.
+                    f"'{active.get('target_feature')}' against target '{target}' is a "
+                    f"{active.get('proposal_kind')} question; it is measured in-process "
+                    f"by {active.get('suggested_tool')}, which emits the same structured "
+                    f"result block.\n\n"
+                    if active.get("proposal_kind")
+                    and active.get("proposal_kind") != SANDBOX_KIND
+                    else
+                    f"Generated a statistical test script for '{active.get('target_feature')}' "
+                    f"against target '{target}'. It runs in the sandbox and emits a structured "
+                    f"result block.\n\n"
+                )
                 + context_note
                 if active else "No hypothesis to test.\n\n" + context_note
             ),
@@ -428,11 +489,75 @@ class LabrynnOrchestrator:
             logger.warning("Cross-check of the sandbox result block failed: %s", e)
         return None
 
+    @staticmethod
+    def _engine_observation(state: LabrynnState, block: dict[str, Any]) -> dict[str, Any]:
+        """Node 4, taken by a question the generated script cannot measure.
+
+        The block is printed in the SAME envelope the sandbox prints, so
+        `parse_result_block`, `synthesize_finding_from_observation` and the
+        error budget downstream need no second path and cannot tell the two
+        channels apart by accident — only by the `engine` key, which every
+        reader-facing sentence names.
+
+        No grounding kind. `_grounding_kind_for` grants RESULT_BLOCK evidence
+        only when `cross_check_measurement` re-derives the headline statistic
+        from the raw file, and that channel re-derives a MARGINAL statistic: an
+        adjusted coefficient or a lead-lag direction has nothing there to be
+        compared against, so claiming grounding would be claiming a check that
+        did not happen.
+        """
+        detail = str(block.get("detail") or "")
+        stdout = (
+            f"--- {block.get('engine')} ---\n"
+            + (detail + "\n" if detail else "")
+            + RESULT_START + json.dumps(block, default=str) + RESULT_END + "\n"
+        )
+        step = InvestigationStep(
+            id=f"step-{uuid.uuid4().hex[:6]}",
+            timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
+            type="OBSERVATION",
+            title=f"Engine measurement: {block.get('engine')}",
+            description=(
+                f"'{block.get('feature')}' vs '{block.get('target')}' is a "
+                f"{block.get('kind')} question, which the sandbox script generator "
+                f"cannot measure. It was estimated in-process by "
+                f"{block.get('engine')} (status: {block.get('status')})."
+            ),
+            stdout=stdout,
+            groundingKind=None,
+            peakRamMb=_process_ram_mb(),
+            durationSec=0.0,
+        ).model_dump()
+        return {
+            "last_observation": stdout,
+            "steps": state.get("steps", []) + [step],
+            "status_message": (
+                f"{block.get('engine')} measured this question "
+                f"(status: {block.get('status')})"
+            ),
+        }
+
     def _sandbox_execute_node(self, state: LabrynnState) -> dict[str, Any]:
         """Node 4: Execute code inside the isolated sandbox with resource monitoring."""
         code = state.get("active_code_snippet", "")
         dataset_path = state.get("dataset_file_path")
         constraints = state.get("constraints", {})
+
+        # A DISCOVERED QUESTION IS MEASURED BY ITS ENGINE, not refused. Before
+        # this, `discover` put control and precedence questions on the queue and
+        # `create_sandbox_code_for_hypothesis` refused every one of them: each
+        # cost a loop iteration, a sandbox run and a 0.0-confidence
+        # "Inconclusive" row in the user's findings panel, and the run's net new
+        # measurements from discovery were zero. The estimators already existed;
+        # nothing called them. They run HERE, in-process, because the sandbox
+        # child deliberately cannot import `app`.
+        engine_block = InvestigationEngine.answer_with_engine(
+            state.get("active_hypothesis") or {},
+            dataset_path,
+            str((state.get("dataset_profile") or {}).get("targetCandidate") or ""),
+        )
+        if engine_block is not None:
+            return self._engine_observation(state, engine_block)
 
         sandbox = ExecutionSandbox()
         res = sandbox.execute_python(
@@ -537,16 +662,32 @@ class LabrynnOrchestrator:
         hypotheses = [dict(h) for h in state.get("hypotheses", [])]
         for h in hypotheses:
             if active and h.get("id") == active.get("id"):
-                h["status"] = (
-                    "supported" if supported
-                    # "not_supported" (rather than "refuted") when the raw test
-                    # was significant but multiplicity control removed it: the
-                    # data did not argue against the hypothesis, the run's own
-                    # test count did.
-                    else ("not_supported" if corrected_away
-                          else ("refuted" if result.get("status") == "ok" else "inconclusive"))
+                # The four status strings live in `discover.status_after_test`, not
+                # here: `discover._TESTED_STATUSES` reads them to decide what
+                # counts as already answered, and a fifth one invented at this
+                # write site would have silently stopped counting as tested.
+                h["status"] = discovery.status_after_test(
+                    bh_significant=supported,
+                    raw_significant=raw_significant,
+                    result_ok=result.get("status") == "ok",
                 )
                 h["tested_in_step_id"] = step_id
+                if result.get("status") != "ok":
+                    # NO EVIDENCE, said as no evidence. This used to write an
+                    # evidence dict regardless, so a run that measured nothing
+                    # at all carried `{"test": None, "summary": "None: n/a",
+                    # "adjusted_p": None}` — a row that every reader treats as
+                    # a measurement because the key is present, with an
+                    # adjusted p of None in a field whose whole purpose is to
+                    # be a number. Reachable before this on any degenerate or
+                    # columns_missing result, and reachable on every discovered
+                    # question the sandbox script generator refuses.
+                    h["evidence"] = None
+                    h["no_evidence_reason"] = str(
+                        result.get("detail") or result.get("reason")
+                        or result.get("status") or "the sandbox returned no result block"
+                    )
+                    continue
                 h["evidence"] = {
                     "test": result.get("test"),
                     "p_value": p_value,
@@ -576,7 +717,11 @@ class LabrynnOrchestrator:
             h["evidence"]["adjusted_verdict"] = prior_row["adjusted_verdict"]
             h["evidence"]["n_tests_in_run"] = prior_row["n_tests_in_run"]
             if h.get("status") == "supported" and not prior_row["bh_significant"]:
-                h["status"] = "not_supported"
+                # Same vocabulary, same one definition: raw-significant and
+                # withdrawn by the correction.
+                h["status"] = discovery.status_after_test(
+                    bh_significant=False, raw_significant=True, result_ok=True
+                )
 
         # The Finding text is written from the raw p alone. Say so on the record
         # when correction overturned it, rather than shipping "significant".
@@ -626,6 +771,25 @@ class LabrynnOrchestrator:
         dynamic_actions = InvestigationEngine.generate_data_driven_actions(findings_raw, dataset_profile)
         next_actions = [a.model_dump() for a in dynamic_actions]
 
+        # 1b. DISCOVERY — and this is the edge that closes the loop. This node
+        # was the last one before END: it derived next directions from the
+        # findings, rendered them for a human, and threw them away. Every
+        # question that clears the novelty bar is appended to the hypothesis
+        # queue as UNTESTED, which is what `_hypothesize_node` reads and what
+        # `_should_continue_loop` asks about.
+        #
+        # Appended, never prepended: the pre-registered list keeps its position,
+        # so a reader can still tell what was asked before any data was seen.
+        proposals = discovery.discover(
+            findings_raw,
+            state.get("hypotheses", []),
+            dataset_profile,
+            dataset_path=state.get("dataset_file_path"),
+        )
+        hypotheses = [dict(h) for h in state.get("hypotheses", [])] + [
+            p.to_hypothesis() for p in proposals
+        ]
+
         # 2. Resource-aware model tournament audited by FactChecker
         candidate_models = [
             m.model_dump()
@@ -636,10 +800,15 @@ class LabrynnOrchestrator:
         # 3. Generate computational research program state and 5-Part Synthesis
         findings_objs = [Finding(**f) for f in findings_raw]
         rejected_objs = InvestigationEngine.generate_rejected_explanations(
-            state.get("hypotheses", []),
+            hypotheses,
             step_id=state["steps"][-1]["id"] if state.get("steps") else None,
         )
-        unresolved_objs = InvestigationEngine.generate_unresolved_questions(objective, dataset_profile)
+        # `hypotheses`, so a row that was attempted and produced NO measurement
+        # is reported as the open question it is, carrying the reason
+        # `_observe_evaluate_node` recorded. Nothing else reads that field.
+        unresolved_objs = InvestigationEngine.generate_unresolved_questions(
+            objective, dataset_profile, hypotheses
+        )
         assumptions_objs = InvestigationEngine.generate_assumptions(findings_objs)
 
         # Evidence traces extracted from fact checks
@@ -679,7 +848,7 @@ class LabrynnOrchestrator:
         program_state = InvestigationEngine.build_research_program_state(
             project_id=state["project_id"],
             objective=objective,
-            hypotheses=state.get("hypotheses", []),
+            hypotheses=hypotheses,
             findings=findings_objs,
             rejected=rejected_objs,
             unresolved=unresolved_objs,
@@ -702,18 +871,21 @@ class LabrynnOrchestrator:
         budget_summary = budget.summary()
 
         curr_iter = state.get("iteration_count", 0) + 1
-        remaining = [h for h in state.get("hypotheses", []) if h.get("status") == "untested"]
-        is_complete = not remaining or curr_iter >= MAX_LOOP_ITERATIONS
-
-        if not remaining:
-            status = f"Tested every ranked hypothesis ({curr_iter} iteration(s))."
-        elif curr_iter >= MAX_LOOP_ITERATIONS:
-            status = (
-                f"Reached the {MAX_LOOP_ITERATIONS}-iteration safety cap with "
-                f"{len(remaining)} hypothesis(es) still untested."
+        remaining = [h for h in hypotheses if h.get("status") == "untested"]
+        # `exhausted` reads the merged queue, so a question discovered a moment
+        # ago counts as open. Two stops, two different sentences — see
+        # `completion_report`: only the first one means "complete".
+        is_complete, status, reason = discovery.completion_report(
+            is_exhausted=discovery.exhausted(hypotheses, proposals),
+            iteration=curr_iter,
+            cap=MAX_LOOP_ITERATIONS,
+            open_count=len(remaining),
+        )
+        if proposals:
+            status += (
+                f" Discovery added {len(proposals)} evidence-derived question(s): "
+                + "; ".join(p.question for p in proposals[:3])
             )
-        else:
-            status = f"Iteration {curr_iter} complete. {len(remaining)} hypothesis(es) left to test."
 
         if budget_summary["n_tests"]:
             status += (
@@ -722,8 +894,38 @@ class LabrynnOrchestrator:
                 f"correction ({budget_summary['n_naive_significant']} raw)."
             )
 
+        # THE TWO STOPS, WHERE A HUMAN CAN SEE THEM. `is_complete` is True for
+        # both, `store.finish_run` files both as "complete" and
+        # `workflow_completed.runStatus` says "complete" for both — so a run cut
+        # off at the cap with questions still open used to be delivered exactly
+        # like an exhausted one. The distinction lived only in `status_message`,
+        # which is not in `NEW_STATE_EVENTS` and which nothing in the frontend
+        # reads. A step IS read: it is persisted by `store.append_step` and
+        # streamed as `step_created` to the activity panel. The machine-readable
+        # `reason` is deliberately NOT put on the state: `LabrynnState` is a
+        # TypedDict in `engines/state.py` and an undeclared key is not this
+        # module's to add — declaring `completion_reason` there, and mapping
+        # "iteration_cap" onto the run status in `api/workflows.py`, is the
+        # follow-up that makes the stop machine-readable too.
+        steps = state.get("steps", [])
+        if reason:
+            steps = steps + [InvestigationStep(
+                id=f"step-{uuid.uuid4().hex[:6]}",
+                timestamp=datetime.datetime.now().strftime("%H:%M:%S"),
+                type="OBSERVATION",
+                title=(
+                    "Investigation exhausted" if reason == "exhausted"
+                    else f"Investigation CUT OFF at the {MAX_LOOP_ITERATIONS}-iteration cap"
+                ),
+                description=status,
+                durationSec=0.0,
+                peakRamMb=_process_ram_mb(),
+            ).model_dump()]
+
         return {
             "next_actions": next_actions,
+            "hypotheses": hypotheses,
+            "steps": steps,
             "error_budget": _serialise_error_budget(budget, summary=budget_summary),
             "models": models,
             "rejected_explanations": [r.model_dump() for r in rejected_objs],

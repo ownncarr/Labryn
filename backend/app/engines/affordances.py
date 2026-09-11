@@ -1,0 +1,678 @@
+"""What can be done RIGHT NOW, given what this workspace actually contains.
+
+Why this exists
+---------------
+Measured over 183 recorded steps: the agent is offered 26 tools on every turn
+and has ever called nine. Twelve have been called ZERO times — `summarise`,
+`list_files`, `search_files`, `edit_file`, `transform_data`, `test_precedence`,
+`fetch_source`, `open_page`, `read_document`, `fetch_api`, `design_pipeline`,
+`publish_signal` — while sitting in the system prompt on all 183 of them. So the
+system prompt's static tool list is not the fix for this; it IS the thing that
+demonstrably does not work. A list of 26 capabilities that is identical on turn
+1 of an empty workspace and turn 40 of a workspace holding three models, an API
+key and a data dictionary tells the model nothing about which of the 26 is
+reachable, and it reads as furniture.
+
+This block is the opposite: a small number of OPPORTUNITIES, derived from what
+the workspace holds at this moment. `fetch_api` reads zero not because nobody
+needs an API but because nothing anywhere tells the agent that a credential is
+already stored. That is a one-line fix and it is below.
+
+The rule that makes it worth its tokens
+---------------------------------------
+EVERY LINE MUST BE TRUE OF THIS WORKSPACE AT THIS MOMENT. A block listing a
+capability the workspace cannot currently use is worse than no block: it spends
+context, and the first time the model acts on a line that turns out to be false
+it learns the whole block is furniture too — which is exactly the state the
+static tool list is already in, reproduced at higher cost.
+
+Two consequences, both mechanical rather than intended:
+
+  * an offer names the tools that MAKE IT ACTIONABLE in `Offer.tools`, and
+    `build()` DROPS any offer naming a tool the receiving agent may not call. A
+    subagent whose allow-list refuses `train_model` is never shown a line
+    telling it to train a model — that is house rule 6 (a control that will
+    refuse must not offer itself) enforced by construction rather than by two
+    lists kept in step.
+
+    A tool the prose MENTIONS IN PASSING is not one of those, and it goes in
+    `Offer.extra`/`extra_tools` instead. That split is not tidiness: the first
+    cut kept one list, so `_credentials` — the module's headline fact, a stored
+    key nothing else in the prompt reveals — named `design_pipeline` in a
+    subordinate clause, `design_pipeline` is refused to every subagent, and the
+    WHOLE credential line was therefore deleted for all three of them while the
+    header above it kept asserting that a capability not named here is one this
+    workspace cannot use. `_models` lost the fitted artefact the same way. One
+    incidental mention must cost that clause, never the fact.
+  * a fact that could not be READ is reported as unread, never as zero. "No
+    credentials are stored" and "the vault could not be opened" are different
+    facts, and the second one rendered as the first sends the agent off to ask
+    the user for a key they already gave. A listing TRUNCATED at its cap is a
+    third such state and is reported as unread too, not as "no documents here".
+
+Budget
+------
+This is context, so it is bounded, and by the SAME object every other consumer
+budgets with (`context_engine.ContextBudget`) rather than a second scheme:
+`default_budget()` is a twentieth of what the window has for content. Offers
+carry a rank, the render is ordered by it, and the TAIL is what drops — so the
+things a fresh turn cannot discover for itself (a stored credential, a saved
+model, whether the rows are ordered) outlive the things it can (a draft
+pipeline, one more document). A drop is stated, with a count; it is never
+silent, for the same reason `handoff` renders NOT IN THIS HANDOFF every time —
+INCLUDING the total drop, where the HEADER goes with the offers rather than
+standing alone over nothing and claiming this workspace can do nothing.
+
+What this deliberately does NOT say
+-----------------------------------
+The file listing. `agent_loop` already puts `workspace_tree` in the prompt and
+the handoff carries the files a run wrote, so re-listing datasets here would be
+a third copy of one fact. This block only carries what reading those files
+CONCLUDES — that the rows have a clock in them, that one of them is a PDF, that
+a model trained off one of them can be applied again.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable, Optional
+
+logger = logging.getLogger("labrynn.affordances")
+
+HEADER = (
+    "WHAT THIS WORKSPACE OFFERS RIGHT NOW — derived from its own contents this turn, "
+    "not a tool list. Every line is true of it now; a capability not named here is one "
+    "this workspace cannot currently use."
+)
+
+#: Header for the facts that could not be read. Separate from the offers on
+#: purpose: an offer is something you can do, an unread fact is something
+#: nobody knows. Rendering the second as the absence of the first is the defect
+#: house rule 5 names, and it is the one that makes a block untrustworthy.
+UNREAD_HEADER = "COULD NOT BE READ THIS TURN (unknown, NOT none):"
+
+
+@dataclass(frozen=True)
+class Offer:
+    """One thing this workspace can do, and the tools that do it."""
+
+    text: str
+    #: Every tool named in `text`, and the ones this offer is FOR. `build()`
+    #: refuses to render an offer whose tools the receiving agent cannot call,
+    #: so this is not documentation — it is the check. An offer that names a
+    #: tool in prose and not here would slip past it, which `test_affordances`
+    #: asserts against the real tool enum.
+    tools: tuple[str, ...]
+    #: Lower survives longer under budget pressure. Ranked by what a fresh turn
+    #: could NOT find out for itself: a stored credential is invisible from the
+    #: file tree, a draft pipeline is one `design_pipeline show` away.
+    rank: int = 5
+    #: A trailing clause naming tools OUTSIDE `tools` — the ones this offer
+    #: mentions in passing rather than depends on. Rendered only to a receiver
+    #: that holds `extra_tools`; dropped, on its own, otherwise. Without this
+    #: split one incidental mention deleted the whole fact (see the module
+    #: docstring: the credential line reached no subagent at all).
+    extra: str = ""
+    extra_tools: tuple[str, ...] = ()
+
+    def render(self, allowed: set[str]) -> str:
+        """`text`, plus `extra` where the receiver can act on it."""
+        if self.extra and allowed.issuperset(self.extra_tools):
+            return self.text + self.extra
+        return self.text
+
+
+#: What a failed read returns. NOT None, and not an empty list: `get_project`
+#: legitimately returns None for "there is no stored profile", and `names()`
+#: legitimately returns [] for "there are no credentials". Both of those are
+#: answers; a vault that would not open is not, and collapsing the three into
+#: one falsy value is exactly how "not measured" comes to render as zero.
+UNREAD = object()
+
+
+@dataclass
+class _Reading:
+    """Facts read from the store, with the ones that could not be read named."""
+
+    offers: list[Offer] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)
+
+    def read(self, what: str, fn: Callable[[], Any], recover: str) -> Any:
+        """Call `fn`, or record that `what` is UNKNOWN and how to find out.
+
+        Returns `UNREAD` on failure, which no caller may treat as an empty
+        result — that is why the failure is recorded here rather than left to a
+        caller's `except: pass`. `recover` is the action that would settle it: a
+        line saying something is unknown and not what to do about it is house
+        rule 6 in miniature.
+        """
+        try:
+            return fn()
+        except Exception:
+            logger.debug("affordances could not read %s", what, exc_info=True)
+            self.unread.append(f"  • {what} — {recover}")
+            return UNREAD
+
+
+def default_budget(llm: Any = None) -> int:
+    """Tokens one affordance block may occupy.
+
+    A twentieth of what the window has for content, from the same
+    `ContextBudget` every other consumer uses — never a constant, because a
+    constant is wrong for every model whose window is not the one it was picked
+    for. `llm` is what makes that true rather than merely stated: `detect()`
+    reads the window off the MODEL OBJECT, and called without one it falls to
+    `DEFAULT_WINDOW_TOKENS` and returns the same 1275 on a 200k-window model as
+    on a 32k one. Both callers have the model in hand and pass it.
+
+    The floor exists so the block cannot be squeezed below its first offer,
+    which is the one carrying acquisition on an empty workspace.
+    """
+    try:
+        from app.engines.context_engine import ContextBudget
+
+        return max(150, ContextBudget.detect(llm).available // 20)
+    except Exception:  # pragma: no cover - defensive, matches handoff's fallback
+        logger.debug("window detection unavailable; using a conservative block budget")
+        return 300
+
+
+# ----------------------------------------------------------------------
+# The readings
+# ----------------------------------------------------------------------
+#: The four acquisition doors, keyed by the CONDITION that picks one rather than
+#: by what each returns — the measured defect was three overlapping one-line
+#: summaries with nothing saying WHICH applies, behind which 5,141 lines of
+#: working code ran zero times in 183 steps.
+#:
+#: The condition sentences are the parent's own, from `agent_loop.SYSTEM_RULES`.
+#: Two hand-written copies of "which door is this" is one fact enumerated twice,
+#: so `test_affordances.test_the_acquisition_doors_match_the_parents_own_words`
+#: asserts every one of these is still literally in the loop's TOOLS block. That
+#: test is the join; it fails the moment either side is reworded.
+ACQUISITION_DOORS: tuple[tuple[str, str, str], ...] = (
+    ("fetch_source(url)", "you know the exact URL of a FILE",
+     "It downloads it, checks it parses into rows, and attaches it with its citation."),
+    ("open_page(url)", "you know the PUBLISHER, NOT THE FILE",
+     "It reads the page's own HTML table and shows you the rows that are on it."),
+    ("read_document(path)", "the material is already here",
+     "It is not rows: a PDF, a scan, a DOCX or an XLSX, read with its OCR confidence."),
+    ("fetch_api(url)", "GET one https URL the USER gave you",
+     "It stores the bytes with their provenance; it does not parse them."),
+)
+
+
+def _acquisition(
+    r: _Reading, datasets: Any, dataset_path: Optional[str], listing: Any
+) -> None:
+    """No data means acquisition is the ONLY move, and it says so loudest.
+
+    `datasets is UNREAD` is not the same as `datasets == []`: the first is a
+    workspace whose index could not be read, and announcing that it has no data
+    would send the agent to download a file already sitting in it.
+
+    `listing` is consulted for the same reason one level down: `resources.index`
+    scans the top-level `data/` directory only, while `write_file`, `run_python`
+    and `transform_data` write wherever the model names them to. A run started
+    with no dataset whose agent has just written `results.csv` was being sent to
+    download the rows it had in its hand, because the index reported [] and
+    nothing else was asked.
+    """
+    if datasets is UNREAD or datasets or dataset_path:
+        return
+    if listing is not UNREAD and listing:
+        from app.engines.resources import DATA_SUFFIXES
+
+        if any(
+            str(f.get("path") or "").lower().endswith(DATA_SUFFIXES)
+            for f in (listing.get("files") or [])
+        ):
+            return
+    doors = "\n".join(
+        f"      {call:<20}{condition} — {what}"
+        for call, condition, what in ACQUISITION_DOORS
+    )
+    r.offers.append(Offer(
+        text=(
+            "  • THERE IS NO DATASET HERE. Nothing can be measured, profiled, tested or "
+            "modelled until data arrives, so ACQUISITION is the only move that changes "
+            "that, and it is four different doors:\n" + doors + "\n"
+            "    If you do not know which, web_search(query) first. Asking the user for a "
+            "file is also a complete answer; guessing a URL is not."
+        ),
+        tools=("fetch_source", "open_page", "read_document", "fetch_api", "web_search"),
+        rank=0,
+    ))
+
+
+def _credentials(r: _Reading, project_id: str) -> None:
+    """Stored keys, which are invisible from everywhere else in the prompt.
+
+    This is the whole reason `fetch_api` has been called zero times: the key is
+    in the vault, and nothing the model can see says so.
+    """
+    from app.engines import credentials
+
+    names = r.read(
+        "whether this workspace holds credentials",
+        lambda: credentials.names(project_id),
+        "the vault would not open; ask the user rather than assuming there is no key",
+    )
+    if names is UNREAD or not names:
+        return
+    r.offers.append(Offer(
+        text=(
+            "  • CREDENTIALS ARE ALREADY STORED HERE: " + ", ".join(names) + ". The "
+            "platforms behind those names are reachable from this workspace without "
+            "asking the user for anything. fetch_api(url) GETs one https endpoint and "
+            "stores the response with its provenance."
+        ),
+        # `design_pipeline` is a passing mention, NOT what this offer is for:
+        # putting it in `tools` deleted this whole line for every subagent,
+        # which is the one fact the module docstring calls its reason to exist.
+        tools=("fetch_api",),
+        extra=(
+            " An endpoint that needs the key IN ITS REQUEST belongs in a design_pipeline "
+            "source node, where the credential is a ${NAME} reference the run resolves and "
+            "you never see the value."
+        ),
+        extra_tools=("design_pipeline",),
+        rank=1,
+    ))
+
+
+def _models(r: _Reading, models: Any) -> None:
+    """Saved models, split by whether they can actually be APPLIED.
+
+    `scoreable` is the exact predicate for "there is a fitted artefact to run",
+    and it is False on real rows that carry a real score — so a model row is not
+    evidence that anything can be scored, and this block must not say it is.
+    """
+    if models is UNREAD or not models:
+        return
+    usable, cited_only = [], []
+    for m in models:
+        detail = getattr(m, "detail", {}) or {}
+        metric = detail.get("metricName") or "score"
+        value = detail.get("metricScore")
+        # "not recorded" rather than 0: a model whose score never came back and
+        # one that scored zero are different facts.
+        shown = f"{metric} {value}" if value is not None else f"{metric} not recorded"
+        line = f"{m.ref} ({detail.get('algorithm') or 'model'}, target {detail.get('targetColumn') or '?'}, {shown})"
+        (usable if detail.get("scoreable") else cited_only).append(line)
+    if usable:
+        r.offers.append(Offer(
+            text=(
+                "  • MODELS THIS WORKSPACE ALREADY TRAINED, with a fitted artefact, so they "
+                "can be APPLIED to new rows rather than retrained: " + "; ".join(usable)
+                + ". Calling train_model again on the same target starts from nothing and "
+                "throws this away."
+            ),
+            # Same split as `_credentials`, same reason: an `adversary` sent to
+            # refute a model finding holds `train_model` and not
+            # `design_pipeline`, and naming both here told it nothing about the
+            # fitted artefact sitting in the workspace — so it retrained from
+            # nothing or reported "could not verify", and a grader that cannot
+            # refute clears things.
+            tools=("train_model",),
+            extra=(
+                " A model is reused through design_pipeline — add_node(kind='model', "
+                "capability='model_score') and reference it by id; the run resolves the id "
+                "to its artefact."
+            ),
+            extra_tools=("design_pipeline",),
+            rank=1,
+        ))
+    if cited_only:
+        r.offers.append(Offer(
+            text=(
+                "  • CROSS-VALIDATED BUT NOT APPLICABLE: " + "; ".join(cited_only)
+                + ". These have a measured score and NO fitted artefact, so the score can be "
+                "cited and the model cannot be run on new rows. Re-run train_model if you "
+                "need one that can."
+            ),
+            tools=("train_model",),
+            rank=4,
+        ))
+
+
+def _ordering(r: _Reading, project_id: str, has_data: bool) -> None:
+    """Whether these rows have a clock in them — which opens the temporal tools.
+
+    Read from the STORED profile, never by re-profiling: this block is assembled
+    on every turn and a file read per turn is a cost the block cannot justify.
+    The absence of a stored profile is therefore a real and common state, and it
+    is reported as unread rather than as "no time dimension" — those two send
+    the agent to opposite conclusions.
+    """
+    if not has_data:
+        return
+    from app import store
+    from app.engines.context_engine import order_columns
+
+    profile = r.read(
+        "whether these rows are ordered in time",
+        lambda: (store.get_project(project_id) or {}).get("datasetProfile"),
+        "the stored profile would not read, so treat the ordering as unknown rather than "
+        "as absent; profiling the file settles it",
+    )
+    if profile is UNREAD:
+        return
+    if not profile:
+        # Read successfully, and empty. Distinct from the unread case above, and
+        # said out loud because "we looked and there is no profile" is the fact
+        # that makes profile_dataset the next move.
+        r.offers.append(Offer(
+            text=(
+                "  • NO DATASET PROFILE HAS BEEN STORED, so nothing here knows this file's "
+                "schema, its nulls or whether its rows are ordered in time. "
+                "profile_dataset(path) is what finds out, and it STORES what it finds, so "
+                "the answer reaches every later turn of this run rather than this line "
+                "reappearing."
+            ),
+            # This used to end "and the temporal tools stay unavailable until it
+            # has". Both halves were false: `test_precedence` reads the CSV
+            # itself and checks only that the columns are real — there is no
+            # profile gate — and the remedy could not have cleared the line
+            # anyway, because the loop's `profile_dataset` branch wrote the
+            # ledger and never the store. The store write is now there; this
+            # says what profiling is actually FOR.
+            tools=("profile_dataset",),
+            extra=(
+                " The temporal tools are not gated on it: test_precedence(path, feature, "
+                "target, order_by) reads the file itself. What is missing is the NAME of "
+                "the ordering column, which is what profiling hands you."
+            ),
+            extra_tools=("test_precedence",),
+            rank=2,
+        ))
+        return
+    cols = r.read(
+        "whether these rows are ordered in time",
+        lambda: order_columns(profile),
+        "the stored profile could not be read for an ordering column",
+    )
+    if cols is UNREAD or not cols:
+        return
+    # `basis` says HOW the column was found to be an axis — "declared by the
+    # profiler" reads the whole file, "parsed from the values" reads a sample.
+    # Carried rather than flattened, because they are different strengths of
+    # claim and only one of them was measured over every row.
+    named = ", ".join(f"{c.name} ({c.basis})" for c in cols[:3])
+    r.offers.append(Offer(
+        text=(
+            f"  • THESE ROWS ARE ORDERED IN TIME by {named}. That makes the temporal "
+            "questions answerable here and they are not answerable on unordered rows: "
+            "test_precedence(path, feature, target, order_by) decides whether a feature "
+            "PREDICTS the target or merely REFLECTS it — a correlation cannot tell those "
+            "two apart, and REFLECTS is a complete finding that kills a forecasting use. "
+            "test_hypothesis also switches to its temporal form on these rows."
+        ),
+        tools=("test_precedence", "test_hypothesis"),
+        rank=1,
+    ))
+
+
+def _documents(r: _Reading, listing: Any) -> None:
+    """PDFs, scans and spreadsheets sitting in the workspace, unread.
+
+    The suffixes come from `extract.SUPPORTED_SUFFIXES` — the module that
+    actually decides what `read_document` can open — so this cannot come to
+    offer a file type the tool refuses.
+    """
+    from app.engines.extract import SUPPORTED_SUFFIXES
+
+    if listing is UNREAD or not listing:
+        return
+    docs = [
+        str(f.get("path") or "")
+        for f in (listing.get("files") or [])
+        if str(f.get("path") or "").lower().endswith(SUPPORTED_SUFFIXES)
+    ]
+    if not docs:
+        if listing.get("truncated"):
+            # THE THIRD STATE. `list_files` caps at MAX_LIST_ENTRIES, newest
+            # first, so on a busy workspace the oldest file is outside the
+            # slice — and the commonest document of all, a data dictionary
+            # uploaded before any work started, is exactly the oldest file.
+            # Returning silently here renders "nobody looked at the older
+            # files" as "there are no documents here", under a header saying
+            # read_document is a capability this workspace cannot use: house
+            # rule 5 broken inside the module written to enforce it.
+            r.unread.append(
+                "  • whether this workspace holds documents — the listing was capped at "
+                f"{len(listing.get('files') or [])} of {listing.get('count') or 'many'} "
+                "files, newest first, and a data dictionary is usually the OLDEST file "
+                "here; search_files(pattern) finds it by name"
+            )
+        return
+    r.offers.append(Offer(
+        text=(
+            "  • DOCUMENTS HERE THAT ARE NOT ROWS: " + ", ".join(docs[:5])
+            + (f" (+{len(docs) - 5} more)" if len(docs) > 5 else "")
+            + ". read_document(path) reads them and reports, per page, whether the text "
+            "came from a text layer or from OCR and how confident that was — so a number "
+            "lifted out of a scan arrives with the chance it is an OCR error attached to "
+            "it. A data dictionary is usually one of these, and it is what says what a "
+            "column MEANS, which no statistic can tell you."
+        ),
+        tools=("read_document",),
+        rank=2,
+    ))
+
+
+def _knowledge(r: _Reading, project_id: str) -> None:
+    """Checked external claims — and the withheld ones, which are NOT usable.
+
+    `for_context` is the only admissible route for an external claim into a
+    prompt; `withheld` is its counterpart. Both are reported, and the withheld
+    ones are reported as WITHHELD rather than as a count of available knowledge,
+    because a contradicted claim presented as knowledge is the precise failure
+    the knowledge layer exists to prevent.
+    """
+    from app.engines import knowledge
+
+    usable = r.read(
+        "the checked knowledge in this workspace",
+        lambda: knowledge.for_context(project_id),
+        "the knowledge base would not read; do not assume it is empty",
+    )
+    held = r.read(
+        "the withheld knowledge claims in this workspace",
+        lambda: knowledge.withheld(project_id),
+        "the knowledge base would not read; withheld claims may exist",
+    )
+    # UNREAD on both halves means the block says nothing about knowledge and the
+    # unread lines carry it instead. One half readable is still worth reporting.
+    if usable is UNREAD and held is UNREAD:
+        return
+    if not usable and not held:
+        return
+    parts = []
+    if usable is UNREAD:
+        parts.append(
+            "the admissible claims could not be read, so how much checked knowledge is "
+            "available here is UNKNOWN — not none"
+        )
+    elif usable:
+        corroborated = sum(1 for c in usable if int(c.get("independentSources") or 0) > 1)
+        parts.append(
+            f"{len(usable)} claim(s) are admissible ({corroborated} carried by more than one "
+            "independent source); knowledge_context recalls them with their source counts"
+        )
+    else:
+        parts.append("no claim is admissible yet; knowledge_context would return nothing")
+    if held is UNREAD:
+        parts.append("whether any claim is WITHHELD could not be read")
+    elif held:
+        parts.append(
+            f"{len(held)} further claim(s) are WITHHELD as unchecked, contradicted or stale. "
+            "They are not knowledge and knowledge_context will not return them — do not "
+            "treat them as available and do not cite them"
+        )
+    r.offers.append(Offer(
+        text="  • EXTERNAL KNOWLEDGE RECORDED HERE: " + "; ".join(parts)
+             + ". None of it measures anything about these rows: it is a lead to go and test.",
+        tools=("knowledge_context",),
+        rank=2,
+    ))
+
+
+def _signals(r: _Reading, project_id: str) -> None:
+    """Declared signal slugs. Without one, `publish_signal` can only refuse."""
+    from app.engines import signals
+
+    rows = r.read(
+        "the signals this workspace has declared",
+        lambda: signals.list_signals(project_id),
+        "the signal store would not read; do not invent a slug on the strength of it",
+    )
+    if rows is UNREAD or not rows:
+        return
+    slugs = [str(s.get("slug") or "") for s in rows if s.get("slug")]
+    if not slugs:
+        return
+    r.offers.append(Offer(
+        text=(
+            "  • SIGNALS THIS WORKSPACE HAS DECLARED: " + ", ".join(slugs[:6])
+            + ". publish_signal(slug, value_key, path) publishes a figure from a file you "
+            "produced as the NEXT VERSION of one of these, which is what makes a number "
+            "re-checkable later instead of a line in a report. It refuses any slug not in "
+            "that list, so these are the only ones that exist."
+        ),
+        tools=("publish_signal",),
+        rank=3,
+    ))
+
+
+def _draft(r: _Reading, project_id: str) -> None:
+    """A half-built pipeline the user and a previous turn were assembling."""
+    from app.engines import pipeline_design
+
+    graph = r.read(
+        "the pipeline draft in this workspace",
+        lambda: pipeline_design.load_draft(project_id),
+        "the draft would not load; reading it back directly is the way to find out",
+    )
+    if graph is UNREAD:
+        return
+    nodes = list(getattr(graph, "nodes", None) or [])
+    if not nodes:
+        return
+    r.offers.append(Offer(
+        text=(
+            f"  • A PIPELINE DRAFT IS IN PROGRESS with {len(nodes)} node(s). "
+            "design_pipeline(action='show') reads it back; it is unfinished until it is "
+            "promoted, and it is the only artefact of this run that can be re-run next "
+            "month against a different file."
+        ),
+        tools=("design_pipeline",),
+        rank=4,
+    ))
+
+
+# ----------------------------------------------------------------------
+# The block
+# ----------------------------------------------------------------------
+def build(
+    project_id: str,
+    *,
+    tools: Iterable[str],
+    dataset_path: Optional[str] = None,
+    budget_tokens: Optional[int] = None,
+    llm: Any = None,
+) -> str:
+    """The affordance block for an agent holding exactly `tools`.
+
+    `tools` is the RECEIVING agent's own tool set — the parent's `ACTION_SCHEMA`
+    enum, or a subagent spec's allow-list — and offers naming anything outside
+    it are dropped rather than rendered. That is the scoping the subagents need:
+    a subagent told to `train_model` by a block whose allow-list then refuses
+    `train_model` is a control that offers itself and then says no.
+
+    Returns "" when there is nothing true to say. An empty string is correct and
+    is the common case on a workspace that holds one CSV and nothing else — a
+    block that pads itself out to look substantial is the failure mode this
+    module was written to end.
+    """
+    allowed = set(tools)
+    r = _Reading()
+
+    from app.engines import resources
+    from app.engines import workspace_tools as wt
+
+    # Read ONCE and passed to both readers that need it. `_acquisition` needs it
+    # because the resource index only sees `data/`, `_documents` because that is
+    # where the PDFs are; two calls would be two chances for the two to disagree
+    # about the same workspace within one block.
+    listing = r.read(
+        "what files this workspace holds",
+        lambda: wt.list_files(project_id),
+        "the workspace would not list; the file listing above is the last known state",
+    )
+
+    index = r.read(
+        "what this workspace has produced",
+        # produced_only=False: an UPLOADED csv is still a dataset, and treating
+        # it as absent would put the acquisition block in front of an agent
+        # sitting on the user's own file.
+        lambda: resources.index(project_id=project_id, produced_only=False),
+        "the resource index would not read; the workspace tree above is still authoritative",
+    )
+    datasets = models = UNREAD
+    if index is not UNREAD:
+        datasets = [x for x in index if x.kind == resources.KIND_DATASET]
+        models = [x for x in index if x.kind == resources.KIND_MODEL]
+
+    _acquisition(r, datasets, dataset_path, listing)
+    _credentials(r, project_id)
+    _models(r, models)
+    _ordering(r, project_id, bool((datasets is not UNREAD and datasets) or dataset_path))
+    _documents(r, listing)
+    _knowledge(r, project_id)
+    _signals(r, project_id)
+    _draft(r, project_id)
+
+    # THE SCOPING CHECK. Not a review step someone has to remember: an offer is
+    # rendered only if every tool it names is callable by the agent receiving it.
+    offers = [o for o in r.offers if allowed.issuperset(o.tools)]
+    offers.sort(key=lambda o: o.rank)
+    if not offers and not r.unread:
+        return ""
+
+    from app.engines.context_engine import estimate_tokens
+
+    ceiling = default_budget(llm) if budget_tokens is None else max(120, int(budget_tokens))
+    head = [HEADER]
+    tail = ([UNREAD_HEADER] + r.unread) if r.unread else []
+    rendered = [o.render(allowed) for o in offers]
+
+    # Drop from the TAIL, one offer at a time, and say how many went. The unread
+    # block is never dropped: it is the shortest thing here and the only part
+    # whose absence would be read as a fact about the workspace.
+    kept = list(rendered)
+    while kept:
+        dropped = len(rendered) - len(kept)
+        note = (
+            # No tool named in the note: the note is rendered to whoever asked,
+            # and a name here escapes the scoping filter above (house rule 6).
+            [f"  ({dropped} further offer(s) omitted for context budget — the least "
+             "urgent ones; their absence is a budget fact, not a fact about this "
+             "workspace)"]
+            if dropped else []
+        )
+        text = "\n".join(head + kept + note + tail)
+        if estimate_tokens(text) <= ceiling:
+            return text
+        kept.pop()
+    # Everything dropped. The HEADER goes with them: over zero offers it asserts
+    # that a capability not named here is one this workspace cannot use, which
+    # on an empty workspace means "this run can do nothing" on the exact turn
+    # where acquisition was the only move and the budget was the only problem.
+    # A drop is stated with a count, and the total drop is the one that most
+    # needs saying.
+    return "\n".join(
+        [f"  ({len(rendered)} workspace affordance(s) omitted entirely for context "
+         "budget — this says NOTHING about what this workspace can do; ask it "
+         "directly rather than concluding anything from this line)"] + tail
+    )

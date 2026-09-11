@@ -790,6 +790,16 @@ def transform_dataset(
 #: A column must parse this well before it can order anything.
 ORDER_COVERAGE = 0.95
 
+#: And it must hold at least this many DISTINCT values. A column with one value
+#: places every row at the same instant, which is not an ordering - a daily
+#: extract stamped with its own extraction date is the common case, and calling
+#: it a time axis is how a forecast gets staged on a snapshot. Named rather than
+#: written as a `2` inside `order_kind`, because `context_engine.order_columns`
+#: answers the same question from sampled profile values and has to apply the
+#: same rule; when the two disagree the chat prompt says one thing and the
+#: refusal gate does another.
+ORDER_MIN_DISTINCT = 2
+
 _YEAR_LO, _YEAR_HI = 1800, 2200
 
 #: Units whose only evidence is a range, so they must earn it. See above.
@@ -988,7 +998,7 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
     if coverage < ORDER_COVERAGE:
         return None
     vals = key.dropna()
-    if len(vals) < 3 or int(vals.nunique()) < 2:
+    if len(vals) < 3 or int(vals.nunique()) < ORDER_MIN_DISTINCT:
         return None
     steps = vals.diff().dropna()
     zero = pd.Timedelta(0) if pd.api.types.is_timedelta64_dtype(steps) else 0

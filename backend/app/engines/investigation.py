@@ -46,6 +46,72 @@ RESULT_END = "<<<END>>>"
 # approximately right; the sandbox then tests the chosen hypothesis on full data.
 _SCAN_ROWS = 20000
 
+#: The bar at which a finding is solid enough to build the NEXT question on.
+#: Derived from the measured p by `synthesize_finding_from_observation`
+#: (confidence = 1 - p), so 0.95 is p < 0.05 restated. Named because
+#: `generate_data_driven_actions` and `discover` must apply the SAME bar; two
+#: copies of it drift and then the two disagree about what was supported.
+SUPPORTED_CONFIDENCE = 0.95
+
+#: Above this share of nulls a column biases any estimate that uses it.
+HIGH_NULL_RATE = 0.2
+
+#: How many ranked signals the PRE-REGISTRATION takes. Named because `discover`
+#: has to rank DEEPER than this to find anything unclaimed: it calls
+#: `rank_candidate_signals` with the same file, the same target and the same
+#: deterministic sample, so at the same depth every feature it can see is
+#: already on the queue and the unclaimed rule returns nothing on every real run.
+PREREGISTERED_SIGNALS = 8
+
+#: The one question kind the generated sandbox script measures: a plain
+#: marginal association between a feature and the target.
+SANDBOX_KIND = "association"
+
+#: Every OTHER question kind that may be asked, and the engine entry point that
+#: answers it, as "<module>.<callable>" under `app.engines`.
+#:
+#: ONE table, read by three places that would otherwise each keep a list:
+#: `discover` reads it to decide what may be proposed AT ALL,
+#: `answer_with_engine` reads it to dispatch, and
+#: `create_sandbox_code_for_hypothesis` reads it to decide what the generated
+#: script must refuse. A kind that is not here has no answerer, and proposing
+#: one puts a question on the queue that the system is guaranteed to refuse —
+#: which costs a loop iteration, a sandbox run, and leaves a 0.0-confidence
+#: "Inconclusive" row in the user's findings panel for a test nobody ran. That
+#: is exactly what shipped before: three of three proposals on the real queue
+#: were kinds nothing could answer.
+#:
+#: Measured in-process rather than inside generated code because the sandbox
+#: child deliberately cannot import `app` (`sandbox.py` drops PYTHONPATH so
+#: generated code cannot reach the store), so the only way to run these there
+#: would be a second copy of the estimator inside a template string.
+ENGINE_FOR_KIND: dict[str, str] = {
+    "control": "multivariate.adjusted_association",
+    "precedence": "leadlag.analyse",
+}
+
+
+def high_null_columns(
+    columns: list[dict[str, Any]],
+    row_count: int,
+) -> list[str]:
+    """Names of columns whose missingness makes them unsafe to estimate with.
+
+    ONE definition. This test was written out twice — once in
+    `generate_unresolved_questions` to raise a missingness question and once in
+    `generate_data_driven_actions` to raise the CLEAN_DATA action — and
+    `discover` needs a third read of it to keep a 40%-null column out of a
+    control set. Three copies of a threshold is three chances to disagree about
+    which columns are trustworthy.
+    """
+    if not row_count:
+        return []
+    return [
+        str(c.get("name"))
+        for c in (columns or [])
+        if int(c.get("nullCount", 0) or 0) / row_count > HIGH_NULL_RATE
+    ]
+
 
 def _hypothesis_id(target: Optional[str], feature: str) -> str:
     """Stable id for a (target, feature) hypothesis across graph iterations."""
@@ -75,7 +141,7 @@ class InvestigationEngine:
         cls,
         dataset_path: Optional[str],
         target: Optional[str],
-        max_signals: int = 8,
+        max_signals: int = PREREGISTERED_SIGNALS,
     ) -> list[dict[str, Any]]:
         """Rank features by measured association with the target.
 
@@ -255,6 +321,118 @@ class InvestigationEngine:
         return hypotheses
 
     # ------------------------------------------------------------------
+    # ENGINE MEASUREMENT — for the questions the sandbox script cannot ask
+    # ------------------------------------------------------------------
+    @classmethod
+    def answer_with_engine(
+        cls,
+        hypothesis: dict[str, Any],
+        dataset_path: Optional[str],
+        target_col: str,
+    ) -> Optional[dict[str, Any]]:
+        """Measure a discovered question with the engine named for its kind.
+
+        Returns a result block in the SAME shape the sandbox script prints — so
+        `parse_result_block`, `synthesize_finding_from_observation` and the
+        error budget need no second code path — or None when this hypothesis is
+        a plain association, which the sandbox answers.
+
+        This is the half that was missing. `discover` proposed control and
+        precedence questions, `create_sandbox_code_for_hypothesis` refused every
+        one of them, and the run paid an iteration and an "Inconclusive" finding
+        per question for zero measurements. The estimators already existed
+        (`multivariate`, `leadlag`); nothing called them.
+
+        A status other than "ok" is an honest NO ESTIMATE: `detail` carries the
+        engine's own reason (too few rows, collinear control, autocorrelated
+        residuals), never a substituted number.
+        """
+        kind = str(hypothesis.get("proposal_kind") or SANDBOX_KIND)
+        entry = ENGINE_FOR_KIND.get(kind)
+        if kind == SANDBOX_KIND or not entry:
+            return None
+
+        feature = str(hypothesis.get("target_feature") or "")
+        block: dict[str, Any] = {
+            "feature": feature,
+            "target": target_col,
+            "kind": kind,
+            # Named in the block so the finding's own description can say which
+            # channel produced the figures instead of claiming "the sandbox".
+            "engine": entry,
+        }
+        if not feature or not target_col or not dataset_path:
+            return {**block, "status": "columns_missing",
+                    "detail": "feature or target not present in the dataset"}
+
+        try:
+            if kind == "control":
+                from app.engines.multivariate import adjusted_association
+
+                controls = [str(c) for c in (hypothesis.get("controls") or []) if c]
+                fit = adjusted_association(dataset_path, feature, target_col, controls)
+                if not (fit.available and fit.focal):
+                    return {**block, "status": "no_estimate", "controls": controls,
+                            "detail": fit.reason or "the model could not be estimated"}
+                est = fit.focal
+                held = ", ".join(controls) or "nothing"
+                return {
+                    **block,
+                    "status": "ok",
+                    "test": f"{fit.model}_adjusted",
+                    "p_value": float(est.p_value),
+                    "n": int(fit.n),
+                    "controls": controls,
+                    "effect_label": (
+                        f"{fit.effect_measure} = {est.estimate:.4g} "
+                        f"[{est.ci_low:.4g}, {est.ci_high:.4g}]"
+                    ),
+                    "impact": (
+                        f"{est.direction} {fit.effect_measure.replace('_', ' ')} "
+                        f"{est.estimate:.4g} holding {held} fixed"
+                    ),
+                }
+
+            if kind == "precedence":
+                from app.engines.leadlag import analyse as leadlag_analyse
+
+                res = leadlag_analyse(
+                    dataset_path, feature, target_col,
+                    order_by=hypothesis.get("order_by"),
+                )
+                pr = res.get("precedence") or {}
+                fwd = pr.get("forward") or {}
+                # The nested F in the FORWARD direction is the test of the
+                # question asked ("does the feature help predict the target
+                # beyond the target's own past"), so it is the headline p.
+                # `direction` is the answer `leadlag` exists to give, and it is
+                # carried as the effect rather than re-derived from the p.
+                if not pr.get("available") or fwd.get("p_value") is None:
+                    return {**block, "status": "no_estimate",
+                            "detail": str(res.get("summary") or pr.get("reason")
+                                          or res.get("reason")
+                                          or "the precedence test could not be run")}
+                return {
+                    **block,
+                    "status": "ok",
+                    "test": "leadlag",
+                    "p_value": float(fwd["p_value"]),
+                    "n": int(fwd.get("rows") or pr.get("n") or 0),
+                    "direction": res.get("direction"),
+                    "effect_label": f"direction {res.get('direction')}, F = {fwd.get('F')}",
+                    "impact": str(res.get("summary") or res.get("direction") or "")[:240],
+                }
+        except Exception as e:  # an engine failure is an absence, not a crash
+            logger.warning("Engine %s failed on %s: %s", entry, feature, e)
+            return {**block, "status": "engine_error",
+                    "detail": f"{entry} raised {type(e).__name__}: {e}"}
+
+        # ENGINE_FOR_KIND named an entry this method has no branch for. Say so
+        # rather than falling through to a marginal test of a different question.
+        return {**block, "status": "no_estimate",
+                "detail": f"No dispatch for question kind {kind!r}; route it to {entry}."}
+
+    # ------------------------------------------------------------------
     # SANDBOX SCRIPT — computes the statistics and emits a result block
     # ------------------------------------------------------------------
     @classmethod
@@ -265,6 +443,48 @@ class InvestigationEngine:
         target_col: str,
     ) -> str:
         feature = hypothesis.get("target_feature", "")
+
+        # A discovered question that is NOT a marginal association cannot be
+        # answered by the script below, and answering it anyway is worse than
+        # refusing: an unadjusted Pearson returned as the answer to "does this
+        # hold once C is held fixed" is the TEST_MISMATCH `adjudicate` exists to
+        # catch, dressed as a result. The adjusted and stratified estimators
+        # already exist in `multivariate`, and precedence in `leadlag`; writing
+        # a second copy of them into a template string is how the two drift.
+        #
+        # So the script REFUSES, and the refusal names the engine that answers
+        # it. `synthesize_finding_from_observation` turns a non-"ok" status into
+        # an honest inconclusive finding, so nothing is asserted.
+        #
+        # A BACKSTOP, not the route: `answer_with_engine` measures every kind in
+        # ENGINE_FOR_KIND in-process before the sandbox is ever reached, so on
+        # the graph path this branch fires only for a kind nothing answers. It
+        # stays because refusing is still better than running the wrong test if
+        # some other caller hands this generator a discovered question.
+        kind = hypothesis.get("proposal_kind")
+        if kind and kind != SANDBOX_KIND:
+            tool = (
+                hypothesis.get("suggested_tool")
+                or ENGINE_FOR_KIND.get(str(kind))
+                or "a dedicated engine"
+            )
+            return f'''import json
+RESULT = {{
+    "feature": {feature!r},
+    "target": {target_col!r},
+    "status": "needs_engine",
+    "detail": (
+        "This question is a {kind!s} question. The sandbox script generator only "
+        "runs marginal association tests, so it did not measure anything. Route it "
+        "to {tool!s}, which computes this estimate directly. No statistic is "
+        "reported because none was computed."
+    ),
+}}
+print("--- refused ---")
+print(RESULT["detail"])
+print("{RESULT_START}" + json.dumps(RESULT) + "{RESULT_END}")
+'''
+
         return f'''import json
 import numpy as np
 import pandas as pd
@@ -481,7 +701,18 @@ print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
         test = result.get("test", "unknown")
         significant = p is not None and p < 0.05
 
-        if test == "pearson":
+        if result.get("effect_label"):
+            # Measured by one of the ENGINE_FOR_KIND engines, which reports on
+            # its own scale — an odds ratio, a coefficient, a lead-lag
+            # direction. Re-labelling that as an r or an F here would be this
+            # module inventing a statistic the measurement never produced.
+            effect = str(result["effect_label"])
+            impact = str(result.get("impact") or effect)
+            title = (
+                f"{'Supported' if significant else 'Not supported'}: "
+                f"{str(hypothesis.get('statement'))[:70]}"
+            )
+        elif test == "pearson":
             r = float(result.get("r", 0.0))
             effect = f"r = {r:.3f}"
             impact = f"{'positive' if r > 0 else 'negative'} correlation, r = {r:.3f}"
@@ -508,7 +739,8 @@ print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
                 "The association is NOT statistically significant at alpha = 0.05; "
                 "the hypothesis is not supported by this test."
             )
-            + " All figures are read from the sandbox result block."
+            + f" All figures are read from the {result.get('engine') or 'sandbox'} "
+              "result block."
         )
 
         chart = None
@@ -601,17 +833,55 @@ print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
         cls,
         objective: str,
         dataset_profile: dict[str, Any],
+        hypotheses: Optional[list[dict[str, Any]]] = None,
     ) -> list[UnresolvedQuestion]:
-        """Derive open questions from real gaps in this dataset."""
+        """Derive open questions from real gaps in this dataset.
+
+        `hypotheses` is optional and defaults to "not supplied", which is not
+        the same as "none were attempted" — a caller that does not pass them
+        gets the dataset-derived questions only, never a claim that nothing
+        failed to measure.
+        """
         questions: list[UnresolvedQuestion] = []
+
+        # A HYPOTHESIS THAT PRODUCED NO MEASUREMENT IS AN OPEN QUESTION, and
+        # this is the one place its reason is read. `_observe_evaluate_node`
+        # writes `no_evidence_reason` when the result block was unusable
+        # (columns missing, the engine refused, the script produced nothing);
+        # before this, `grep no_evidence_reason` found exactly one hit in the
+        # whole backend — the write — so an absence was recorded with its
+        # explanation and shown to nobody.
+        for h in (hypotheses or []):
+            why = str(h.get("no_evidence_reason") or "").strip()
+            if not why or h.get("evidence"):
+                continue
+            questions.append(
+                UnresolvedQuestion(
+                    id=f"unres-{uuid.uuid4().hex[:6]}",
+                    question=f"Unmeasured: {str(h.get('statement') or h.get('id'))[:160]}",
+                    why_uncertain=(
+                        f"This hypothesis was attempted and produced no measurement: {why}. "
+                        "It is neither supported nor refuted; nothing was estimated."
+                    ),
+                    potential_confounders=[],
+                    recommended_probe=(
+                        f"Re-run it against {h['suggested_tool']}, which computes this estimate directly."
+                        if h.get("suggested_tool") else
+                        "Supply the columns this test needs, or route the question to an engine that can estimate it."
+                    ),
+                    severity="MODERATE",
+                )
+            )
+
         columns = dataset_profile.get("columns", []) or []
         target = dataset_profile.get("targetCandidate")
         row_count = int(dataset_profile.get("rowCount", 0) or 0)
 
         # Columns with substantial missingness are a real, measurable limitation.
+        dirty = set(high_null_columns(columns, row_count))
         for col in columns:
             null_count = int(col.get("nullCount", 0) or 0)
-            if row_count and null_count / row_count > 0.2:
+            if str(col.get("name")) in dirty:
                 questions.append(
                     UnresolvedQuestion(
                         id=f"unres-{uuid.uuid4().hex[:6]}",
@@ -722,7 +992,10 @@ print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
         # RAM estimate scales with the actual data, rather than being a fixed literal.
         est_ram = max(64, int((row_count * max(col_count, 1) * 8) / (1024 * 1024)) + 96)
 
-        supported = [f for f in findings if float(f.get("confidence", 0) or 0) >= 0.95]
+        supported = [
+            f for f in findings
+            if float(f.get("confidence", 0) or 0) >= SUPPORTED_CONFIDENCE
+        ]
         if supported:
             top = supported[0]
             actions.append(
@@ -740,19 +1013,19 @@ print("{RESULT_START}" + json.dumps(RESULT, default=str) + "{RESULT_END}")
                 )
             )
 
-        high_null = [
-            c for c in columns
-            if row_count and int(c.get("nullCount", 0) or 0) / row_count > 0.2
-        ]
+        high_null = high_null_columns(columns, row_count)
         if high_null:
-            names = ", ".join(str(c.get("name")) for c in high_null[:3])
+            names = ", ".join(high_null[:3])
             actions.append(
                 DynamicActionOption(
                     id="act-clean-data",
                     title=f"Handle missingness in {len(high_null)} column(s)",
-                    rationale=f"{names} exceed 20% nulls, which biases any estimate that uses them.",
+                    rationale=(
+                        f"{names} exceed {HIGH_NULL_RATE:.0%} nulls, which biases any "
+                        "estimate that uses them."
+                    ),
                     actionType="CLEAN_DATA",
-                    targetColumn=str(high_null[0].get("name")),
+                    targetColumn=high_null[0],
                     estimatedRamMb=est_ram,
                     estimatedTimeSec=20,
                 )

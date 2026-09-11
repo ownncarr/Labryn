@@ -19,6 +19,7 @@ no guard, and the failure surfaces somewhere unrelated.
 """
 
 import pathlib
+import ast
 import re
 
 TESTS = pathlib.Path(__file__).resolve().parent
@@ -58,6 +59,43 @@ def test_no_fixture_isolates_with_a_variable_nothing_reads():
     )
 
 
+#: Store functions that create a project row. A file that CALLS one of these
+#: without isolating writes into the shipped database.
+_WRITERS = ("upsert_project", "create_project")
+
+
+def _calls_a_writer(src: str) -> bool:
+    """Does this file actually CALL a project writer?
+
+    An AST walk, not a substring search, and the difference is not academic:
+    `test_affordances.py` was reported as an offender because it contains
+
+        monkeypatch.setattr(_store, "upsert_project", lambda pid, **kw: ...)
+
+    which is the exact OPPOSITE of a write — it replaces the writer so that
+    nothing reaches the store. A substring check cannot tell a call from a
+    mention, and this suite has now had five guards fire on text that was
+    preventing the thing they were watching for.
+
+    Only a call node counts. The name inside a string, a comment, an import or
+    a monkeypatch argument does not, because none of those write a row.
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:  # pragma: no cover - an unparseable test file
+        # UNPARSEABLE, so unknown. Reported as an offender rather than waved
+        # through: a file this cannot read is a file this cannot clear.
+        return True
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+        if name in _WRITERS:
+            return True
+    return False
+
+
 def test_every_file_that_writes_projects_isolates_the_workspace():
     """A file calling `upsert_project` must first move WORKSPACE_ROOT.
 
@@ -71,7 +109,7 @@ def test_every_file_that_writes_projects_isolates_the_workspace():
     offenders: list[str] = []
     for path in _test_files():
         src = path.read_text(encoding="utf-8")
-        if "upsert_project" not in src and "create_project" not in src:
+        if not _calls_a_writer(src):
             continue
         if not isolating.search(src):
             offenders.append(path.name)

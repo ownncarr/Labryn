@@ -148,6 +148,8 @@ from app.engines.multivariate import (
     NOTABLE_FOCAL_VIF,
 )
 
+from app.engines import magnitude
+
 logger = logging.getLogger("labrynn.timeseries")
 
 #: Minimum ordered rows before an ADF test is attempted at all. Below this the
@@ -1026,7 +1028,7 @@ def analyse(
         status = "error"
     else:
         status = "refused"
-    return {
+    result = {
         "status": status,
         "test": "timeseries",
         "feature": feature,
@@ -1069,3 +1071,9 @@ def analyse(
         "adjusted": adjusted.to_dict() if adjusted else None,
         "reason": refusal or (headline.reason if not headline.available else ""),
     }
+    # HOW BIG, and on a REFUSED temporal result, the fact that there is no
+    # size to report -- which is itself the answer. A refusal that arrived
+    # with no magnitude block at all would look like a different SHAPE of
+    # result from an ok one, and every consumer would need two readers.
+    result["magnitude"] = magnitude.assess(result, alpha=alpha)
+    return result

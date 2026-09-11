@@ -75,8 +75,11 @@ from __future__ import annotations
 import json
 import logging
 import time
+
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+
+from app.engines import affordances as _affordances
 
 logger = logging.getLogger("labrynn.subagent")
 
@@ -84,6 +87,42 @@ logger = logging.getLogger("labrynn.subagent")
 #: parent's 6,000: a subagent exists to keep bulk out of the parent, and it
 #: cannot do that by hoarding the same bulk itself.
 MAX_OBSERVATION_CHARS = 4_000
+
+
+#: Tools NO subagent may have, whatever its spec says, each with the reason it
+#: is refused. The dispatch reads this through `spec.tools`, so a tool added to
+#: the parent reaches every subagent unless its name is here — the allow-lists
+#: used to be typed out per spec, which is why a subagent spent 183 steps unable
+#: to read a PDF that was sitting in the workspace it was sent to examine.
+#:
+#: `delegate` is the load-bearing one and it is not a preference. A subagent
+#: holds the PARENT'S `_execute`, which knows how to delegate, so depth is
+#: bounded by refusing the name rather than by not offering it. A subagent does
+#: not spawn subagents in this build.
+#:
+#: The VALUES are the refusal a worker is shown — `_dispatch` reads this map for
+#: the reason rather than stating delegation's reason for every refused tool, so
+#: there is one copy of "why not this one" and the dispatch cannot drift from it.
+#:
+#: Note what this does NOT change: `delegate` stays out of
+#: `agent_loop._GROUNDING_TOOLS`, so a subagent's SUMMARY still grounds nothing
+#: in the parent's run, and `_detached_evidence` still keeps its MEASUREMENTS
+#: out of the parent's ledger. Widening what a subagent can DO must not widen
+#: what its prose can PROVE, and those two are separate mechanisms on purpose.
+REFUSED_TO_SUBAGENTS: dict[str, str] = {
+    "delegate": "a subagent does not spawn subagents; depth is bounded here",
+    "finish": "only the parent ends the run — a subagent ends with report(summary)",
+    "summarise": "an exact alias of finish in the parent's _execute; same reason",
+    # Both of these WRITE something the user sees, attributed to a run whose
+    # ledger deliberately does not contain the work behind it. A published
+    # signal version or a promoted pipeline produced by an unseen worker is
+    # exactly the laundering `_detached_evidence` exists to prevent, one layer
+    # out: it would carry the run's name and none of the run's evidence.
+    "publish_signal": "publishing is an act on the user's workspace and the parent's "
+                      "ledger does not contain the work behind it",
+    "design_pipeline": "promoting or editing the workspace's pipeline draft is the "
+                       "parent's act, done with the user",
+}
 
 
 @dataclass(frozen=True)
@@ -96,16 +135,84 @@ class SubagentSpec:
     #: says rather than a second description that drifts from it.
     purpose: str
     rules: tuple[str, ...]
-    #: The bounded tool set. Anything outside it is refused at dispatch.
-    tools: tuple[str, ...]
-    #: Argument keys the schema exposes. Kept per-spec because a large tool
-    #: surface degrades selection accuracy — the same reason the parent's
-    #: ACTION_SCHEMA is deliberately small.
-    arg_keys: tuple[str, ...]
     max_steps: int
+    #: Tools this spec has that the parent does not — `record_claim` is the only
+    #: one. Kept separate so `tools` can be derived from the parent's enum
+    #: rather than retyped beside it.
+    local_tools: tuple[str, ...] = ()
+    #: Parent tools this spec withholds ON TOP of `REFUSED_TO_SUBAGENTS`, each
+    #: because it is not this worker's job. Kept SHORT: the default is that a
+    #: subagent has what the parent has, and every name here is an argument that
+    #: has to be made rather than a list somebody forgot to extend.
+    withheld: tuple[str, ...] = ()
+    #: False when this subagent's job is not the user's rows. The MEASURING
+    #: tools are then withheld, DERIVED from `agent_loop._GROUNDING_TOOLS` — the
+    #: set that defines what a measurement is here — rather than copied, so
+    #: adding a measuring tool cannot quietly hand it to a worker whose output
+    #: is claims about the literature.
+    measures_data: bool = True
     #: Verdict vocabulary for `report`, or () when this subagent has no verdict.
     #: The FIRST entry is what an unfinished or malformed run reports.
     verdicts: tuple[str, ...] = ()
+
+    @property
+    def tools(self) -> tuple[str, ...]:
+        """The bounded tool set. Anything outside it is refused at dispatch.
+
+        DERIVED from the parent's own enum, in the parent's own order, so the
+        answer to "what can a subagent do" cannot drift from the answer to "what
+        can the agent do". The import is deferred because `agent_loop` imports
+        this module at its top, and nothing reads this during either import.
+        """
+        from app.engines.agent_loop import (
+            ACTION_SCHEMA, _EXTERNAL_SOURCE_KIND, _GROUNDING_TOOLS,
+        )
+
+        out = set(REFUSED_TO_SUBAGENTS) | set(self.withheld)
+        if not self.measures_data:
+            # The tools that measure THE USER'S ROWS, which is not the same set
+            # as "the tools that ground". `fetch_source`, `open_page`,
+            # `fetch_api` and `read_document` also ground, as EXTERNAL_SOURCE —
+            # they bring material IN, which is precisely what a literature
+            # worker is for, so they stay. Reading the kind rather than the key
+            # is what keeps those two ideas apart; the first cut of this line
+            # took the whole map and left `literature` unable to open the PDF it
+            # had been sent to read.
+            out |= {
+                tool for tool, kind in _GROUNDING_TOOLS.items()
+                if kind is not _EXTERNAL_SOURCE_KIND
+            }
+        # dict.fromkeys, not set(): the enum's order is the order the parent's
+        # prompt lists them in, and a tool list that reshuffles per process is
+        # one more thing that cannot be diffed.
+        enum = dict.fromkeys(ACTION_SCHEMA["properties"]["tool"]["enum"])
+        return tuple([t for t in enum if t not in out] + list(self.local_tools))
+
+    @property
+    def arg_keys(self) -> tuple[str, ...]:
+        """Argument keys the schema exposes, derived from the tools it has.
+
+        There is no tool-to-arguments map anywhere in this product, and writing
+        one here would be a second copy of every tool's contract — the defect
+        this file already avoids by reading `ACTION_SCHEMA` for descriptions. So
+        it takes every argument the parent declares except the ones belonging to
+        actions a subagent cannot perform, plus its own local keys.
+
+        These lists used to be per-spec and short, on the reasoning that a large
+        surface degrades selection accuracy. That reasoning survives in the
+        TOOLS block the prompt builds, which now says when each tool is the
+        right one; an argument key the schema omits is not a smaller surface, it
+        is a tool that silently runs without its argument.
+        """
+        from app.engines.agent_loop import ACTION_SCHEMA
+
+        skip = {
+            "thought", "tool",          # the schema declares its own
+            "answer",                   # finish only, and finish is refused
+            "subagent",                 # delegate only, and delegate is refused
+        }
+        parent = [k for k in ACTION_SCHEMA["properties"] if k not in skip]
+        return tuple(parent + [k for k in _LOCAL_ARGS if k not in parent])
 
 
 LITERATURE = SubagentSpec(
@@ -130,9 +237,18 @@ LITERATURE = SubagentSpec(
         "Then report: what the literature says, where it disagrees with itself, and what it "
         "does NOT settle. 'The sources do not agree on this' is a complete answer.",
     ),
-    tools=("web_search", "read_page", "record_claim"),
-    arg_keys=("query", "url", "text", "quote", "claim_id"),
     max_steps=8,
+    local_tools=("record_claim",),
+    # Its output is CHECKED CLAIMS with quotes, never figures. The measuring
+    # tools come off by `measures_data=False` (derived from _GROUNDING_TOOLS),
+    # and these four come off by name for the same reason stated differently:
+    # a number this worker produced would arrive in the parent as prose that
+    # reads exactly like a measurement and grounds nothing, which is the
+    # confusion the whole knowledge layer exists to prevent. It keeps every
+    # READING tool — the workspace ones included, because the method it is sent
+    # to check is often described in a PDF sitting right here.
+    measures_data=False,
+    withheld=("run_python", "record_hypothesis", "write_file", "edit_file"),
 )
 
 ADVERSARY = SubagentSpec(
@@ -153,10 +269,16 @@ ADVERSARY = SubagentSpec(
         "Be specific or be quiet. 'Could be confounded' is not a refutation — name the "
         "column, run the adjusted test, and report the number.",
     ),
-    tools=("profile_dataset", "rank_signals", "test_hypothesis", "run_python",
-           "read_file", "list_files"),
-    arg_keys=("path", "target", "feature", "controls", "stratify_by", "code", "pattern"),
     max_steps=10,
+    # Withholds NOTHING beyond the universal refusals. An adversary asked to
+    # break a finding and handed six tools could not screen for leakage, could
+    # not reach the data dictionary that says what a column means, could not
+    # fetch the external series that would settle a confounder, and could not
+    # re-cut the file to test the subgroup where the sign reverses — so it
+    # "could not refute" for want of a door, and a grader that cannot refute
+    # clears things. Writing is included because it already had `run_python`,
+    # which can write anything: excluding write_file would have been theatre.
+    withheld=(),
     # REFUTED first: it is what an unfinished, malformed or model-less run
     # reports. A grader whose silence reads as approval is not a grader.
     verdicts=("refuted", "stands"),
@@ -181,10 +303,12 @@ SCREEN = SubagentSpec(
         "feature.",
         "Report the columns by name, with the reason and the measured figure behind each.",
     ),
-    tools=("profile_dataset", "screen_leakage", "rank_signals", "read_file",
-           "list_files", "search_files"),
-    arg_keys=("path", "target", "pattern", "regex", "glob"),
     max_steps=8,
+    # Same: nothing beyond the universal refusals. `read_document` matters most
+    # here and was missing — a column is a leak because of what it MEANS, the
+    # screen only sees numbers, and what a column means is written in the data
+    # dictionary, which is a PDF.
+    withheld=(),
     verdicts=("clean", "leakage_found", "undetermined"),
 )
 
@@ -226,6 +350,60 @@ _LOCAL_ARGS: dict[str, dict[str, Any]] = {
         ),
     },
 }
+
+
+#: The one tool with no counterpart in the parent's TOOLS block, so the only one
+#: whose line is written here. Everything else is READ from the parent's prompt.
+_LOCAL_TOOL_LINES: dict[str, str] = {
+    "record_claim": (
+        "  record_claim(text, url, quote, claim_id)  — record what a page SAYS, quoting "
+        "it exactly. The quote is checked against the page you read; a claim_id marks a "
+        "SECOND publisher corroborating one you already recorded"
+    ),
+}
+
+
+def tool_prompt(spec: SubagentSpec) -> str:
+    """This subagent's tools, described in the PARENT'S OWN WORDS.
+
+    Read out of `agent_loop.SYSTEM_RULES`, filtered to what this spec may call.
+    Not copied: those lines are where the measured fix lives — twelve tools went
+    183 steps uncalled because nothing said when each was the right choice
+    rather than `run_python` — and a subagent handed a bare comma-separated list
+    of 21 names is the exact condition that produced the zeroes. A second set of
+    descriptions here would be the one that goes stale, and it would be the one
+    the subagent is trained on.
+
+    A tool with no line in the parent's block is still OFFERED — the enum is the
+    authority on what may be called, the block only on how it is described — and
+    arrives named-but-undescribed, which is what it is in the parent too. There
+    is no such tool today (`knowledge_context` was the example until it got a
+    line), so the fallback is live and currently has no instance; do not read
+    the empty case as dead code.
+    """
+    from app.engines.agent_loop import SYSTEM_RULES
+
+    allowed = set(spec.tools)
+    lines: list[str] = []
+    for line in SYSTEM_RULES[SYSTEM_RULES.index("TOOLS") + 1:]:
+        if not line:  # the blank line that closes the block
+            break
+        # The tool a line describes is its first token up to the open paren.
+        # `delegate`'s line and the subagent catalogue fail this and are dropped,
+        # which is the point: a refused tool must not be described to the agent
+        # that will be refused it (house rule 6).
+        name = line.strip().split("(")[0].strip()
+        if name in allowed:
+            lines.append(line)
+    lines.extend(_LOCAL_TOOL_LINES[t] for t in spec.tools if t in _LOCAL_TOOL_LINES)
+    described = {ln.strip().split("(")[0].strip() for ln in lines}
+    undescribed = [t for t in spec.tools if t not in described]
+    if undescribed:
+        # Named rather than silently absent: a tool in the enum and not in the
+        # block is callable, and a worker that cannot see it will not call it.
+        lines.append("  also available, undescribed: " + ", ".join(undescribed))
+    tail = "  report(summary" + (", verdict)" if spec.verdicts else ")")
+    return "TOOLS" + "\n" + "\n".join(lines + [tail])
 
 
 def _schema(spec: SubagentSpec) -> dict[str, Any]:
@@ -356,10 +534,20 @@ def _dispatch(
     schema did not offer it.
     """
     if tool not in spec.tools:
+        # The REASON comes from `REFUSED_TO_SUBAGENTS`, which is where the
+        # reasons are written. It used to be hardcoded here as delegation's
+        # reason for every refused tool, so a `screen` worker that tried to
+        # publish a figure was answered with a non-sequitur about spawning
+        # subagents while the real reason — the parent's ledger does not contain
+        # the work behind it — was read by nothing in production at all.
+        reason = REFUSED_TO_SUBAGENTS.get(tool)
+        why = (
+            f"Refused to every subagent: {reason}. " if reason
+            else f"It is not part of the {spec.name} spec. "
+        )
         return (
-            f"{tool!r} is not available to the {spec.name} subagent. It may use: "
-            + ", ".join(spec.tools)
-            + ". Delegation is not among them: a subagent does not spawn subagents.",
+            f"{tool!r} is not available to the {spec.name} subagent. " + why
+            + "It may use: " + ", ".join(spec.tools) + ".",
             False,
         )
 
@@ -493,16 +681,32 @@ def run(
         "again. Call report when you are done, or when further work would not change the "
         "answer.",
         "You may not delegate. There are no subagents below you.",
-        "TOOLS: " + ", ".join(spec.tools) + ", report(summary"
-        + (", verdict)" if spec.verdicts else ")"),
+        tool_prompt(spec),
     ]
-
     steps = 0
     detail: Optional[str] = None
     for i in range(spec.max_steps):
         volatile = [f"OBJECTIVE: {objective}"]
         if context:
             volatile.append(f"CONTEXT:\n{context}")
+        # The same workspace-derived affordance block the parent gets, SCOPED to
+        # what this spec may actually call — `build` drops any offer naming a
+        # tool outside the allow-list, so a subagent is never told to do
+        # something its own dispatch would then refuse (house rule 6).
+        #
+        # Rebuilt EVERY TURN, like the parent's. It was built once before this
+        # loop, on the reasoning that the workspace does not change much under a
+        # handful of steps — which is wrong for every spec that exists:
+        # `literature` holds fetch_source/fetch_api/open_page, `adversary` and
+        # `screen` hold transform_data/train_model/write_file. A literature
+        # worker that fetched a file on step 1 then read "THERE IS NO DATASET
+        # HERE ... ACQUISITION is the only move" on the seven turns where it
+        # should have been reading the file it had just fetched. The block's own
+        # rule is EVERY LINE MUST BE TRUE OF THIS WORKSPACE AT THIS MOMENT, and
+        # a paragraph carried forward unchanged cannot honour it.
+        affordances = _affordances.build(project_id, tools=spec.tools, llm=llm)
+        if affordances:
+            volatile.append(affordances)
         if history:
             volatile.append("YOUR WORK SO FAR:\n" + "\n\n".join(history[-6:]))
         volatile.append(
