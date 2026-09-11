@@ -457,6 +457,18 @@ export const TopBar: React.FC = () => {
               >
                 Bench
               </Link>
+              {/* The node designer, in BOTH modes. It writes the same draft
+                  `pipeline_design.apply` writes, through `app/api/graph.py`,
+                  and no route it uses consults a model — so it is the one
+                  construction surface execute mode does not have to take
+                  away. */}
+              <Link
+                href="/design"
+                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
+                title="Edit this workspace's pipeline node by node"
+              >
+                Design
+              </Link>
               {/* A failed switch is stated. Silently reverting the box would
                   leave the user believing the agent is off. */}
               {modeError && (

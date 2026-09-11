@@ -76,7 +76,35 @@ REPLAYABLE = frozenset({
     # withdrawal nobody re-authorised.
     "external_api_fetch",
     "signal_publish",
+    # Searching and reading, unattended. Both are vetted for repeat execution
+    # in the sense that matters here: they write nothing, they carry no
+    # credential, every address goes through `acquire._check_url`, robots.txt
+    # is honoured, and a page that cannot be read RAISES with the reason rather
+    # than returning empty text a scheduled run would file as "nothing found".
+    # A monthly pipeline that re-reads a regulator's guidance page is the whole
+    # point: the guidance changes, and nobody notices by hand.
+    "web_search",
+    "web_read_page",
+    "knowledge_context",
 })
+
+#: Replayable capabilities whose output is TEXT and never a file.
+#:
+#: `run()` records `node_files[node_id]` only when a step's output carries a
+#: `path` — that is the one key a capability uses to name a file it produced —
+#: so a node running one of these writes nothing a downstream node can read.
+#: Nothing downstream then fails: `_upstream_file` returns None, the step keeps
+#: the RUN'S SEED DATASET, and the profile of last month's CSV is filed as the
+#: result of reading a guidance page, with the run stored `complete`. That is
+#: the exact failure recorded in `run()` below — "completed while publishing the
+#: caller's seed dataset instead of the response it had just fetched" — and it
+#: reopened the moment a source capability that returns text was registered.
+#:
+#: `pipeline_graph` reads this to refuse such an edge at DESIGN time, where the
+#: user is still deciding, rather than at 3am when the schedule fires. Membership
+#: is checkable: neither seam dict has a `path` key, and
+#: `test_a_text_source_is_the_one_that_writes_no_file` asserts it.
+PRODUCES_NO_FILE = frozenset({"web_search", "web_read_page", "knowledge_context"})
 
 #: The token a pipeline's dataset argument is stored as. A pipeline exists to
 #: run a fixed shape over NEW data, so the dataset can never be a literal in a
@@ -183,6 +211,17 @@ _URL_RE = re.compile(r"https://[^\s\"'<>|\\]+")
 def _without_urls(text: str) -> str:
     """`text` with pasted https URLs blanked out, so a URL is not read as a path."""
     return _URL_RE.sub(" ", text)
+
+
+#: Arguments that hold PROSE, never a path. A question in words is not a file
+#: reference, and scanning one for paths refused perfectly good pipelines:
+#: `_ABSOLUTE_PATH_RE`'s POSIX half matches the `/churn/` in "how to compute
+#: /churn/ rate", so a `web_search` node was refused at SAVE time with a message
+#: about re-pointing datasets, quoting the user's own query back at them. Same
+#: class as `_URL_RE` above, which exists because a pasted URL is not a path
+#: either — and kept narrow for the same reason: every other argument here does
+#: name a file, and a wide exemption is how the guard stops guarding.
+_PROSE_ARGS = frozenset({"query"})
 
 
 class PipelineError(RuntimeError):
@@ -447,8 +486,11 @@ def _mentioned_paths(args: dict[str, Any]) -> set[str]:
     """
     # URLs out first. A pasted `…/series.json` is not a workspace file that
     # could be left over from last month, and reporting it as a stale read
-    # refused every source node that names an endpoint.
-    text = _without_urls(json.dumps(args, default=str))
+    # refused every source node that names an endpoint. Prose arguments out for
+    # the same reason: "what format is churn.csv" names no file this run could
+    # read, and refusing it as a stale read is the same defect one level down.
+    text = _without_urls(json.dumps(
+        {k: v for k, v in args.items() if k not in _PROSE_ARGS}, default=str))
     out = set()
     for match in _DATA_PATH_RE.finditer(text):
         value = _norm_path(match.group(0))
@@ -1061,6 +1103,8 @@ def _credential_reference_outside_the_vault_slots(args: dict[str, Any]) -> Optio
 def _unbound_absolute(args: dict[str, Any]) -> Optional[str]:
     """The first argument still carrying an absolute path, if any."""
     for key, value in args.items():
+        if key in _PROSE_ARGS:
+            continue
         if isinstance(value, str) and _ABSOLUTE_PATH_RE.search(_without_urls(value)):
             return f"{key}={value[:160]}"
         if isinstance(value, (list, dict)):
@@ -1885,6 +1929,9 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
                                           "output_path": "output_path"}),
     "train_model": ("model_train", {"path": "dataset_path", "target": "target"}),
     "fetch_api": ("external_api_fetch", {"url": "url"}),
+    "web_search": ("web_search", {"query": "query"}),
+    "read_page": ("web_read_page", {"url": "url"}),
+    "knowledge_context": ("knowledge_context", {}),
     "publish_signal": ("signal_publish", {"slug": "slug", "value_key": "value_key",
                                           "path": "dataset_path"}),
 }
@@ -1895,6 +1942,11 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
 #: `external_api_fetch` writes the response into `<project>/data`, and
 #: `signal_publish` may only name a signal THIS workspace declared — without
 #: the id, the second one would be a cross-workspace write.
+#: `web_search` and `web_read_page` are ABSENT and belong absent: they return
+#: text and write no file, so there is no workspace for them to be pointed at.
+#: Adding them would pass a `project_id` neither capability's schema declares,
+#: which `registry.invoke` rejects as an unknown argument — a pipeline that
+#: validated at design time and failed when the schedule fired.
 _NEEDS_PROJECT = frozenset({
     "sandbox_execute_python", "model_train", "external_api_fetch", "signal_publish",
 })

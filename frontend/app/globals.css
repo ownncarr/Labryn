@@ -1143,6 +1143,35 @@ input,
   transform: scale(0.97);
 }
 
+/* A text control at rest. Built on `.raised`'s surface rather than a fourth
+   hand-rolled combination of border, background and padding — the node
+   inspector needs an input, a select and a textarea that read as one family,
+   and the alternative is the same six declarations typed three times. The
+   focus ring is the app's own: a visible state that is not the browser's
+   white outline. */
+.input-quiet {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-primary);
+  transition:
+    border-color var(--dur-fast) var(--spring),
+    background-color var(--dur-fast) var(--spring);
+}
+.input-quiet:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+.input-quiet:focus {
+  outline: none;
+  border-color: var(--text-muted);
+  background: var(--surface-3);
+}
+.input-quiet::placeholder {
+  color: var(--text-faint);
+}
+
 /* A quiet row: recents, file lists. Reads as a list, not a grid of cards, so
    it does not compete with the primary surface above it. */
 .row-quiet {

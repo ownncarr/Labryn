@@ -210,8 +210,15 @@ def test_availability_reports_a_reason_for_every_unavailable_capability(registry
         assert statuses[cid].unmet_requirement == "dataset"
         assert "no dataset attached" in statuses[cid].reason
 
-    ids = [c.id for c in registry.available(_env(dataset=False, sandbox=False))]
-    assert ids == ["investigation_parse_result_block"]
+    # With neither a dataset nor a sandbox, exactly these two remain. Both are
+    # pure reads over things the workspace already holds: one parses a result
+    # block it is handed, the other recalls checked claims from the store.
+    # Updated deliberately when `knowledge_context` landed — the list is pinned
+    # EXACTLY so that a capability quietly becoming available with no dataset
+    # and no sandbox has to be noticed and justified, which is precisely what
+    # happened here.
+    ids = sorted(c.id for c in registry.available(_env(dataset=False, sandbox=False)))
+    assert ids == ["investigation_parse_result_block", "knowledge_context"]
 
 
 def test_vision_requirement_gated_on_capability_not_provider_name(registry):

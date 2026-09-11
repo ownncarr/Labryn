@@ -92,6 +92,17 @@ KIND_CAPABILITIES: dict[str, frozenset[str]] = {
     KIND_SOURCE: frozenset({
         "dataset_profile",
         "acquire_fetch_source", "acquire_open_page", "external_api_fetch",
+        # "a file, a URL, an API, a SEARCH" — the kind's own description, and
+        # until now the search was the one it could not offer. `web_read_page`
+        # brings in TEXT rather than rows, which is still material the pipeline
+        # did not have: a regulator's guidance page re-read monthly is a source
+        # in exactly the sense this kind means.
+        "web_search", "web_read_page",
+        # Recall, not acquisition — but it belongs to the SOURCE kind for the
+        # same reason those two do: it brings material the pipeline did not
+        # already have. The difference is that this material has been checked,
+        # and it arrives carrying how many independent sources carry it.
+        "knowledge_context",
     }),
     KIND_SHAPE: frozenset({"data_transform"}),
     KIND_MEASURE: frozenset({
@@ -116,6 +127,21 @@ KIND_CAPABILITIES: dict[str, frozenset[str]] = {
 #:
 #: These are refused at DESIGN time with a sentence, because a pipeline that
 #: validates now and fails when the schedule fires at 3am is the worse failure.
+
+
+def _text_only_capabilities() -> frozenset[str]:
+    """Capabilities that return TEXT and write no file. Read, never listed here.
+
+    `pipeline_engine` is where the consequence lives — it is the module that
+    records a node's output file only when the output carries a `path` — so it
+    owns the fact and this reads it. A second copy is a copy that drifts, and
+    the drift here is a graph that validates and then profiles the wrong file.
+    """
+    try:
+        from app.engines.pipeline_engine import PRODUCES_NO_FILE
+    except Exception:  # pragma: no cover - import cycle safety
+        return frozenset()
+    return PRODUCES_NO_FILE
 
 
 def _planned_capabilities() -> frozenset[str]:
@@ -676,6 +702,27 @@ class PipelineGraph:
                         f"needs {', '.join(absent)} — not set on this node. Without it the "
                         "pipeline would validate now and fail when it runs."
                     )
+            # A node that takes a FILE cannot take one from a node that
+            # produces TEXT. Nothing downstream would fail: the run would bind
+            # the seed dataset instead and store `complete`, so a profile of
+            # last month's CSV is filed as the result of reading a guidance
+            # page. Refused here, at design time, with the sentence that says
+            # what to do — the runtime cannot tell the two apart at 3am.
+            text_only = [
+                d for d in node.needs
+                if d in self.nodes
+                and self.nodes[d].capability in _text_only_capabilities()
+            ]
+            if text_only and _dataset_arg(node.capability):
+                upstream = self.nodes[text_only[0]]
+                problems.append(
+                    f"node {node.id!r} ({node.title}) reads the file node "
+                    f"{upstream.id!r} ({upstream.title}) produces, but "
+                    f"{upstream.capability!r} returns TEXT and writes no file. This run "
+                    f"would silently work on the pipeline's own dataset instead and report "
+                    f"success. Read the page in its own node and give "
+                    f"{node.id!r} a source that produces rows."
+                )
             if node.kind in NEEDS_UPSTREAM and not node.needs:
                 problems.append(
                     f"node {node.id!r} ({node.title}) is a {node.kind} node with no input; "

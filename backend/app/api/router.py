@@ -4,7 +4,7 @@
 45 operations were served with no redaction of any kind — including
 `GET /api/models`, which returned a field named `code`, and
 `GET /api/projects/{id}/pipelines`, a URL under `/api/projects/` that is defined
-on the pipelines router. Ten routers now, ten chances to forget.
+on the pipelines router. Eleven routers now, eleven chances to forget.
 
 So it is applied HERE, to the whole tree, after everything is included: a new
 route on any of these routers — or a seventh router — is covered because it is
@@ -22,6 +22,7 @@ from app.api.signals import router as signals_router
 from app.api.resources import router as resources_router
 from app.api.credentials import router as credentials_router
 from app.api.graph import router as graph_router
+from app.api.knowledge import router as knowledge_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -59,6 +60,13 @@ api_router.include_router(credentials_router)
 # complete engines reachable ONLY by talking to the agent, which is why no
 # visual editor could exist: there was nothing for one to read or write.
 api_router.include_router(graph_router)
+
+# What Labrynn has read from the world. `knowledge.py` was a finished engine
+# reachable only through the `knowledge_context` capability, so the claims, the
+# source counts and — the part that matters — the ones being WITHHELD as
+# contradicted or unchecked were invisible to the person whose research they
+# are.
+api_router.include_router(knowledge_router)
 
 #: The choke point. Must stay last in this module.
 GUARDED_ROUTES = harden(api_router)

@@ -1661,3 +1661,78 @@ export async function renameProjectAPI(projectId: string, name: string): Promise
     throw await failure(res, 'The workspace could not be renamed');
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * What Labrynn has read from the world.
+ * ------------------------------------------------------------------------ */
+
+/** A claim fit to be used as context, LABELLED with how strongly it is held.
+ *
+ * `independentSources` is part of the fact, not decoration. A claim rendered
+ * without it reads exactly like a measurement, and it is not one: it is
+ * something websites say. Note what this type does NOT have — no `isTrue`.
+ * The backend derives `verdict` from the evidence on every read and stores no
+ * such flag, so there is nothing here to go stale against it. */
+export interface KnowledgeClaim {
+  claimId: string;
+  text: string;
+  verdict: string;
+  independentSources: number;
+  /** Domains, and only domains. Legitimately longer than `independentSources`
+   *  — one paper on two mirrors is two domains and one source. */
+  sourceDomains: string[];
+  lastCheckedAt: string | null;
+  ageDays: number | null;
+}
+
+/** A claim the context filter REFUSED, with the reason and both sides of it.
+ *
+ * This half is the point. A screen that showed only the usable claims would
+ * present a shorter list than the one that exists and call it the knowledge
+ * base — the silent drop the backend's `withheld()` was written to prevent. */
+export interface WithheldClaim {
+  claimId: string;
+  text: string;
+  verdict: string;
+  reason: string;
+  quotes: { stance: 'for' | 'against'; url: string; quote: string; staleAt: string | null }[];
+}
+
+export interface KnowledgeBase {
+  claims: KnowledgeClaim[];
+  withheld: WithheldClaim[];
+  /** The vocabulary THIS build derives. Read, never hardcoded here, so a new
+   *  verdict renders as itself rather than as a blank chip. */
+  verdicts: string[];
+  contextSafe: string[];
+  error: string | null;
+}
+
+const NO_KNOWLEDGE = { claims: [], withheld: [], verdicts: [], contextSafe: [] };
+
+/** Claims read from the world for one workspace, and the ones being withheld.
+ *
+ * Both halves in one read, because they are one answer: "3 usable" means
+ * something completely different beside "0 withheld" than beside "9 withheld".
+ */
+export async function fetchKnowledgeAPI(projectId: string): Promise<KnowledgeBase> {
+  const url = `${BACKEND}/api/knowledge?projectId=${encodeURIComponent(projectId)}`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      return { ...NO_KNOWLEDGE, error: `What Labrynn has read could not be loaded (HTTP ${res.status}).` };
+    }
+    // A claim carries a QUOTE from a fetched page — free-form text off the open
+    // web, which is the one thing on this client that nobody wrote. It goes
+    // through the same boundary as every other read.
+    return { ...cleanDeep(await res.json()), error: null };
+  } catch (e) {
+    return {
+      ...NO_KNOWLEDGE,
+      error:
+        e instanceof Error && e.name === 'TimeoutError'
+          ? 'What Labrynn has read did not answer in time.'
+          : `What Labrynn has read could not be reached — is the backend running on ${BACKEND}?`,
+    };
+  }
+}

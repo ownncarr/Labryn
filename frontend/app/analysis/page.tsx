@@ -9,6 +9,7 @@ import { ChatPanel } from '@/components/workspace/ChatPanel';
 import { AgentActivity } from '@/components/workspace/AgentActivity';
 import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
+import { KnowledgePanel } from '@/components/workspace/KnowledgePanel';
 import type { Project } from '@/types/labryn';
 
 /**
@@ -37,9 +38,10 @@ import type { Project } from '@/types/labryn';
  * running every pane sits at the same height, because emphasising everything
  * emphasises nothing.
  */
-/** Three views of the same run: what it is DOING, what it CONCLUDED, and the
+/** Four views of one workspace: what the run is DOING, what it CONCLUDED, the
  * code — which the harness redacts server-side, so that tab says so rather
- * than pretending the panel is empty.
+ * than pretending the panel is empty — and what Labrynn has READ from the
+ * world, which until now no screen in the product could show at all.
  *
  * `activeCanvasTab` has existed in the store since the beginning and no
  * component read it — including the `setActiveCanvasTab('brief')` the store
@@ -48,6 +50,7 @@ const RIGHT_TABS = [
   { id: 'activity' as const, label: 'Activity' },
   { id: 'brief' as const, label: 'Brief' },
   { id: 'code' as const, label: 'Code' },
+  { id: 'knowledge' as const, label: 'Knowledge' },
 ] as const;
 
 /** "today 15:31" / "yesterday 11:02" / "8 Sep" — the reference's own three
@@ -125,14 +128,19 @@ export default function WorkspacePage() {
   // The store still writes 'data' on a workspace switch and 'brief' when a run
   // completes, and both are legitimate senders. Anything that is not brief or
   // code is the Activity tab.
-  const tab = activeCanvasTab === 'brief' || activeCanvasTab === 'code' ? activeCanvasTab : 'activity';
+  const tab = RIGHT_TABS.some((t) => t.id === activeCanvasTab && t.id !== 'activity')
+    ? (activeCanvasTab as (typeof RIGHT_TABS)[number]['id'])
+    : 'activity';
   const tabIndex = RIGHT_TABS.findIndex((t) => t.id === tab);
   const rightTabs = (
     <div
-      className="tab-strip ml-auto grid w-fit shrink-0 grid-cols-3"
+      className="tab-strip ml-auto grid w-fit shrink-0"
       role="tablist"
       style={
         {
+          // Derived, not `grid-cols-N`. The column count and `--tab-count`
+          // were the same number written twice, one line apart.
+          gridTemplateColumns: `repeat(${RIGHT_TABS.length}, minmax(0, 1fr))`,
           '--tab-count': RIGHT_TABS.length,
           '--tab-index': tabIndex,
         } as React.CSSProperties
@@ -282,6 +290,8 @@ export default function WorkspacePage() {
             <Brief tabs={rightTabs} />
           ) : tab === 'code' ? (
             <CodePane tabs={rightTabs} />
+          ) : tab === 'knowledge' ? (
+            <KnowledgePanel tabs={rightTabs} />
           ) : (
             <AgentActivity tabs={rightTabs} />
           )}

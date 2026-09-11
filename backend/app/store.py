@@ -259,6 +259,36 @@ CREATE TABLE IF NOT EXISTS signal_inputs (
     PRIMARY KEY (downstream_id, upstream_slug)
 );
 CREATE INDEX IF NOT EXISTS idx_siginputs_up ON signal_inputs(upstream_id);
+
+-- Claims READ FROM THE WORLD — the knowledge base behind `engines/knowledge.py`.
+-- A row here is not a measurement and must never be treated as one: nothing in
+-- the run produced it, a web page said it.
+--
+-- There is deliberately NO `is_true` column and NO `verdict` column. The
+-- verdict (unchecked / corroborated / uncorroborated / contradicted / stale) is
+-- DERIVED on read from the evidence below, for the same reason `signals` stores
+-- no freshness flag: a stored verdict beside the evidence it summarises is the
+-- pair that drifts, and the one that drifts is always the one being shown.
+--
+-- `sources` and `contradictions` are JSON lists of evidence objects, each
+-- carrying the exact quoted span plus the page sha256 it was taken from — that
+-- pair is what makes staleness DETECTABLE instead of assumed. Contradictions
+-- live in their own column and are never merged into or cancelled by `sources`:
+-- counting them against each other is how a majority of bad sources wins.
+--
+-- `last_checked_at` is NULL until something actually re-derived this claim.
+-- NULL means "never checked", which is a different fact from "checked and only
+-- one source has it", and the two must not collapse.
+CREATE TABLE IF NOT EXISTS knowledge_claims (
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    text            TEXT NOT NULL,
+    sources         TEXT NOT NULL DEFAULT '[]',
+    contradictions  TEXT NOT NULL DEFAULT '[]',
+    first_seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    last_checked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_project ON knowledge_claims(project_id, first_seen_at DESC);
 """
 
 
@@ -470,7 +500,8 @@ def delete_project(project_id: str) -> bool:
     """Delete a project's rows AND its workspace directory.
 
     The UI promises the user that everything "will be permanently removed". The
-    eleven tables cascade, but WORKSPACE_ROOT/<project_id> — the scripts, CSVs
+    project-scoped tables cascade (a count used to stand here; it went stale the
+    first time a table was added), but WORKSPACE_ROOT/<project_id> — the scripts, CSVs
     and outputs the agent wrote — survived, so a deleted project left its data
     on disk and a re-created project with the same id would have inherited it.
 
@@ -906,12 +937,26 @@ def project_hypotheses(project_id: str) -> list[dict[str, Any]]:
 
 
 def stats() -> dict[str, int]:
+    """Row counts for every table, read FROM THE SCHEMA.
+
+    The list used to be typed out here, and it went stale the same way
+    `delete_project`'s "eleven tables" count did: `knowledge_claims` was added
+    and every project's claims counted as zero wherever stats was shown. The
+    table names live in SCHEMA; asking sqlite what it actually has cannot drift
+    from it.
+    """
     with connect() as conn:
+        tables = [
+            r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+        ]
         return {
-            table: conn.execute(f"SELECT COUNT(*) AS c FROM {table}").fetchone()["c"]
-            for table in ("projects", "runs", "steps", "findings", "hypotheses", "messages",
-                          "socratic", "models", "gate_results", "pipelines", "pipeline_runs",
-                          "plans")
+            # The names come from sqlite_master, never from a caller, so there
+            # is nothing here to interpolate but sqlite's own identifiers.
+            t: conn.execute(f'SELECT COUNT(*) AS c FROM "{t}"').fetchone()["c"]
+            for t in tables
         }
 
 

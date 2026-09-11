@@ -818,3 +818,77 @@ def test_the_palettes_fallback_reason_is_the_engines(client, monkeypatch):
         f"sentence and they have drifted: {offered['reason']!r} is not in "
         f"{engine_problem!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Editing what a node IS
+#
+# `PATCH /nodes/{id}` accepted `args` and `ownInput` and nothing else, so a node
+# could be CREATED with a title, a capability, credentials and a note and then
+# never edited: correcting a typo in a title meant deleting the node and
+# rebuilding every edge into it. `note` is the field the user asked for by name
+# — it is where a node's instruction, its intent and the model it should use get
+# written — and it was write-once.
+# ---------------------------------------------------------------------------
+def test_a_node_can_be_renamed(client):
+    _source(client)
+    r = _patch(client, "spot", title="Brent spot price")
+    assert r.status_code == 200, r.text
+    assert load_draft(PID).nodes["spot"].title == "Brent spot price"
+
+
+def test_a_nodes_instruction_can_be_written_after_it_exists(client):
+    _source(client)
+    r = _patch(client, "spot", note="Pull the daily close, not the intraday mid.")
+    assert r.status_code == 200, r.text
+    assert load_draft(PID).nodes["spot"].note == "Pull the daily close, not the intraday mid."
+
+
+def test_an_empty_title_is_refused_with_the_engines_sentence(client):
+    """The reason `node.validate()` is now called on this route.
+
+    It used to be documented as a call no input could make fail — true while
+    the route could only set `args` and `ownInput`, and false the moment it
+    learned to set the title. An untitled node is one nobody can maintain, and
+    the engine already says so; this proves the sentence still arrives.
+    """
+    _source(client)
+    r = _patch(client, "spot", title="   ")
+    assert r.status_code == 409, r.text
+    assert "no title" in r.json()["detail"]
+    # Refused means NOT SAVED. The graph was loaded for the request and is
+    # written on one line; a refusal has to be discarded with the request.
+    assert load_draft(PID).nodes["spot"].title == "Spot price"
+
+
+def test_a_capability_the_kind_may_not_run_is_refused(client):
+    """The kind is a contract, not a label — and this is the route that could
+    have broken it silently. A `source` node set to run a shaping capability
+    would validate clean at design time and be refused when the schedule
+    fired."""
+    _source(client)
+    r = _patch(client, "spot", capability="data_transform")
+    assert r.status_code == 409, r.text
+    assert "cannot run" in r.json()["detail"]
+    assert load_draft(PID).nodes["spot"].capability == "dataset_profile"
+
+
+def test_the_kind_itself_is_not_editable(client):
+    """Deliberate, and the 400 says so by listing what IS editable.
+
+    `kind` decides which capabilities a node may run, which arguments are
+    required and whether it may be first. Changing it in place would leave the
+    capability and args already on the node silently invalid.
+    """
+    _source(client)
+    r = _patch(client, "spot", kind="shape")
+    assert r.status_code == 400, r.text
+    # Refused by the body allow-list. The refusal deliberately does NOT repeat
+    # the offending field back -- one might be a value pasted into the wrong box
+    # -- so what is asserted is the ACCEPTED list, which is the same tuple the
+    # route filters on and therefore cannot drift from it.
+    detail = r.json()["detail"]
+    accepted = detail.split("Accepted fields:")[1]
+    assert "kind" not in accepted, detail
+    assert "title" in accepted and "note" in accepted, detail
+    assert load_draft(PID).nodes["spot"].kind == "source"

@@ -37,9 +37,11 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
+import os
 import re
 import socket
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -325,13 +327,35 @@ def _is_public_address(host: str) -> bool:
     return True
 
 
+def _quotable(url: str) -> str:
+    """`url` with the query string, fragment and any userinfo removed.
+
+    Every refusal below quotes the URL back, and those messages travel: into
+    `ExecutionFailed.message`, into the agent observation, into the transcript
+    and through `client_step` to the browser. An operator's
+    `LABRYNN_SEARCH_ENDPOINT` is `https://api.example/search?key=SECRET`, and
+    `_endpoint_results` appends `&q=...` to it — so the unredacted form put the
+    key in front of the model. `credentials.py` rule 4 (a value is never handed
+    to a model) had no equivalent on this path. The scheme, host and path are
+    kept: they are what the operator has to look at to fix the refusal.
+    """
+    parsed = urlparse(url)
+    shown = f"{parsed.scheme}://{parsed.hostname or ''}" if parsed.scheme else str(url)
+    if parsed.port:
+        shown += f":{parsed.port}"
+    shown += parsed.path or ""
+    if parsed.query or parsed.fragment:
+        shown += "?…"                      # said, so nobody reports the wrong address
+    return shown or str(url)
+
+
 def _check_url(url: str) -> str:
     """Validate one URL and return its host, or raise with a plain reason."""
     parsed = urlparse(url)
     if parsed.scheme != "https":
-        raise AcquisitionError(f"Refused {url!r}: only https downloads are allowed.")
+        raise AcquisitionError(f"Refused {_quotable(url)!r}: only https downloads are allowed.")
     if not parsed.hostname:
-        raise AcquisitionError(f"Refused {url!r}: no hostname.")
+        raise AcquisitionError(f"Refused {_quotable(url)!r}: no hostname.")
     if not _is_public_address(parsed.hostname):
         raise AcquisitionError(
             f"Refused {parsed.hostname!r}: it resolves to a private or local address."
@@ -1611,3 +1635,812 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
         # linked here is readable.
         out.append(table)
     return out, f"Read that page with {page.method} and found {len(found)} data link(s)."
+
+
+# ---------------------------------------------------------------------------
+# Reading the web for its own sake
+# ---------------------------------------------------------------------------
+# Everything above this line is shaped around FILES: `discover` returns
+# `Candidate`s, `probe` refuses a link whose content type is `text/html`, and
+# `_safe_name` refuses anything that is not one of six data extensions. That is
+# correct for acquiring a dataset and it is the wrong shape for the other half
+# of the job — going and READING something. A regulator's methodology note, a
+# vendor's changelog, a paper describing the estimator we are about to use: none
+# of those are datasets, all of them are why an analysis is right or wrong.
+#
+# So this section adds the general path BESIDE the dataset path rather than
+# bending it. It shares every address decision (`_check_url`), every header
+# (`_HEADERS`) and the whole citation record (`Provenance`, `_licence_of`) with
+# the download path, because a second SSRF predicate or a second notion of
+# "where did this come from" is the two-copies defect this codebase keeps
+# paying for.
+#
+# THE SEAM. What comes out of here is a READ PAGE — {url, finalUrl, title,
+# fetchedAt, sha256, text, contentType, statusCode} plus the provenance record
+# and an honest `problem` when there is no readable text. Nothing here produces
+# a verdict, a claim, or a judgement of reliability: whether what a page says is
+# TRUE is the knowledge layer's question, and a fetcher that answered it would
+# be certifying a stranger's sentence with our name on it.
+
+#: Ceiling on the bytes read for ONE page. Far below `MAX_BYTES`, and
+#: deliberately so: a dataset is streamed to disk, a page is held in memory to
+#: be turned into text, and a 250 MB "page" is not a page.
+MAX_PAGE_BYTES = 16 * 1024 * 1024
+
+#: Ceiling on the text handed back. A 400-page PDF read by OCR is real text and
+#: it is not something to paste into a prompt whole; the caller is TOLD when it
+#: was cut, because silently truncated text reads as a document that stopped.
+MAX_PAGE_TEXT_CHARS = 120_000
+
+#: The one value `browser.RenderedPage.method` carries when a browser ACTUALLY
+#: rendered the page. Its sibling is "httpx", the cheap fetch that ran no
+#: JavaScript, and writing `how = f"rendered: {page.method}"` for whichever
+#: arrived produced the literal string "rendered: httpx" — a render that did not
+#: happen, asserted to the model. `test_the_render_method_is_the_name_browser_
+#: writes` fails if `browser` renames it.
+RENDER_METHOD = "playwright"
+
+#: Content types read as a document by `extract.py` rather than as markup.
+#: PDF only for now: that is what a paper arrives as, and `extract.py` already
+#: reads it — text layer first, OCR second, per-page confidence either way.
+_PDF_TYPES = ("application/pdf", "application/x-pdf")
+
+#: A DOI, as registered: `10.` + registrant + `/` + suffix. Deliberately greedy
+#: to the first character that cannot be in a suffix — a DOI printed in running
+#: text ends at a space, a quote or a closing bracket, and trailing sentence
+#: punctuation is stripped by the caller.
+_DOI_RE = re.compile(r"\b10\.\d{4,9}/[-._;()/:A-Za-z0-9]+", re.I)
+
+#: An arXiv id in either scheme: the post-2007 `2301.07041v2` and the old
+#: `math.GT/0309136`. Matched from `arXiv:` or from an `/abs/` or `/pdf/` path,
+#: so both the URL and the text of a paper surface the same id.
+_ARXIV_RE = re.compile(
+    r"(?:arxiv[:/]|/abs/|/pdf/)\s*((?:\d{4}\.\d{4,5}(?:v\d+)?)|(?:[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?))",
+    re.I,
+)
+
+
+def identifiers_in(*texts: str) -> dict[str, str]:
+    """The DOI and arXiv id carried by these strings, or "" for each absent one.
+
+    A URL rots — a working paper moves from a lab's server to a publisher's, a
+    statistics office reorganises its site — and a citation that only holds the
+    URL rots with it. A DOI does not, and an arXiv id does not. So wherever one
+    is sitting in the address or in the text, it is lifted out and reported
+    beside the URL rather than left inside prose nobody will re-read.
+
+    EMPTY means "no identifier was found in what we looked at". It never means
+    "this work has no DOI": most of the web is not indexed, and a guess at one
+    would be a fabricated citation, which is the worst kind this product can
+    emit.
+    """
+    joined = "\n".join(t for t in texts if t)
+    doi = ""
+    m = _DOI_RE.search(joined)
+    if m:
+        # Trailing sentence punctuation is not part of the DOI; a bare `.` or
+        # `)` on the end is how a copied citation silently fails to resolve.
+        doi = m.group(0).rstrip(".,;:)]}>\"'")
+    arxiv = ""
+    m = _ARXIV_RE.search(joined)
+    if m:
+        arxiv = m.group(1).strip().rstrip(".,;:)]}>\"'")
+    return {"doi": doi, "arxivId": arxiv}
+
+
+class _TextOnly(HTMLParser):
+    """Markup in, readable text out. stdlib, for the reason `browser._Scan` is.
+
+    `browser._Scan` counts text (`text_len`) without keeping it, because it was
+    written to find LINKS. Rather than change a parser three other callers
+    depend on, this one keeps the text and the <title>, and drops the two things
+    that are never prose — <script> and <style> — whose contents would otherwise
+    arrive as "readable text" and make a JS bundle look like an article.
+    """
+
+    #: Tags after which a line break belongs, so paragraphs do not run together
+    #: into one wall the reader cannot find a sentence in.
+    _BREAK = frozenset({
+        "p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+        "section", "article", "header", "footer", "blockquote", "pre", "td",
+    })
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+        self._parts: list[str] = []
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in ("script", "style", "noscript"):
+            self._skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in self._BREAK:
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style", "noscript"):
+            self._skip = max(0, self._skip - 1)
+        elif tag == "title":
+            self._in_title = False
+        elif tag in self._BREAK:
+            self._parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+            return
+        self._parts.append(data)
+
+    def result(self) -> tuple[str, str]:
+        """(title, text). Both stripped; blank lines collapsed to one."""
+        # NULs are dropped rather than kept as characters: a page declared
+        # `text/html` can still carry them, and `split()` does not treat them as
+        # whitespace, so they survive into "readable text" as invisible noise.
+        raw = "".join(self._parts).replace("\x00", "")
+        lines = [" ".join(line.split()) for line in raw.splitlines()]
+        text = "\n".join(line for line in lines if line)
+        return " ".join(self.title.split()), text.strip()
+
+
+def _html_text(html: str) -> tuple[str, str]:
+    """(title, text) from markup. Malformed input keeps whatever was parsed."""
+    parser = _TextOnly()
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception as e:  # pragma: no cover - malformed markup is not a crash
+        logger.debug("HTML text extraction stopped early: %s", e)
+    return parser.result()
+
+
+def _fetch_bytes(url: str, ceiling: int = MAX_PAGE_BYTES) -> tuple[bytes, str, int, Any]:
+    """GET one url and return (body, final_url, status, headers). Raises AcquisitionError.
+
+    Why this exists next to `download` and `_external_api_fetch` rather than
+    inside one of them: the ONLY difference is where the bytes go. `download`
+    streams a 250 MB dataset straight to disk and must never hold it in memory;
+    `_external_api_fetch` does the same while carrying the user's credential and
+    therefore refuses redirects outright. This one holds a small page IN MEMORY
+    because its whole purpose is to hand back text, sends no credential, and so
+    follows redirects the way `download` does — re-checking every hop.
+    Everything that decides WHETHER a request may happen is shared: `_check_url`
+    per hop, `_HEADERS`, `MAX_REDIRECTS`, `TIMEOUT_SEC`. The ceiling is enforced
+    WHILE reading, so a lying content-length cannot fill this process's memory.
+    """
+    import httpx
+
+    current = url
+    with httpx.Client(follow_redirects=False, timeout=TIMEOUT_SEC) as client:
+        for _ in range(MAX_REDIRECTS + 1):
+            _check_url(current)
+            with client.stream("GET", current, headers=_HEADERS) as r:
+                if r.status_code in (301, 302, 303, 307, 308):
+                    nxt = r.headers.get("location")
+                    if not nxt:
+                        raise AcquisitionError("The server redirected without a destination.")
+                    current = str(httpx.URL(current).join(nxt))
+                    continue
+                chunks: list[bytes] = []
+                size = 0
+                for chunk in r.iter_bytes(1 << 16):
+                    size += len(chunk)
+                    if size > ceiling:
+                        raise AcquisitionError(
+                            f"That page is larger than the {ceiling // (1024 * 1024)} MB "
+                            "I will read into memory."
+                        )
+                    chunks.append(chunk)
+                return b"".join(chunks), current, r.status_code, r.headers
+    raise AcquisitionError("Too many redirects.")
+
+
+def _read_page_result(url: str) -> dict[str, Any]:
+    """The seam dict, pre-filled with the honest empties."""
+    import datetime
+
+    return {
+        "ok": False,
+        "url": url,
+        "finalUrl": "",
+        # The page's own <title>, and EMPTY for a PDF: a PDF has no title
+        # element, and the opening line is not one (see `firstLine`). An
+        # unrecorded title and a wrong one must not look the same.
+        "title": "",
+        # A PDF's opening line, under a name that says what it is. It is
+        # usually the title and routinely is not — arXiv stamps a licence
+        # banner above it — so it is reported, never asserted as the title.
+        "firstLine": "",
+        "fetchedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "sha256": "",
+        "text": "",
+        "contentType": "",
+        "statusCode": 0,
+        # What robots.txt said, VERBATIM from `browser.robots_check`, which
+        # fails OPEN. "robots.txt allows this path" and "robots.txt not read
+        # (ConnectTimeout)" are different facts — the publisher permitted this,
+        # versus we never saw the publisher's file — and both used to render as
+        # the same silence. Same distinction `provenance.licenceKnown` draws.
+        "robots": "",
+        # How the text was obtained: "html", "html (rendered: playwright)",
+        # "html (NOT rendered)", "pdf text-layer", "pdf ocr", "pdf mixed". Not
+        # decoration — a figure lifted off a text layer and one guessed by OCR
+        # at 0.55 are different evidence, and a page a browser rendered and one
+        # whose JavaScript never ran are different pages.
+        "how": "",
+        "confidence": None,
+        "doi": "",
+        "arxivId": "",
+        "truncated": False,
+        # What is wrong with this read: why there is no text when there is
+        # none, and — with `ok` True — that the text was TRUNCATED. Empty means
+        # the read is whole and this field has nothing to say.
+        "problem": "",
+        "remediation": "",
+        "provenance": None,
+        "citation": "",
+        "charCount": 0,
+    }
+
+
+def _refused(out: dict[str, Any], problem: str, remediation: str = "") -> dict[str, Any]:
+    """Fill in a refusal. `text` stays "" and `problem` says why — the two are
+    never allowed to look like "the page said nothing"."""
+    out["ok"] = False
+    out["problem"] = problem
+    out["remediation"] = remediation
+    return out
+
+
+def read_page(url: str) -> dict[str, Any]:
+    """Fetch one https URL and return its READABLE TEXT, whatever it is made of.
+
+    HTML becomes text; a PDF goes through `extract.py` (text layer first, OCR
+    second, per-page confidence either way) because a research paper is the
+    thing this exists to read and there must not be a second PDF reader.
+
+    Returns the seam dict — {ok, url, finalUrl, title, firstLine, fetchedAt,
+    sha256, text, contentType, statusCode, robots} plus `how`, `confidence`,
+    `doi`, `arxivId`, `truncated`, `charCount`, `provenance`, `citation` and a
+    `problem`/`remediation` pair. It NEVER returns a verdict, a claim, or an
+    assessment of whether the page is trustworthy: that is not this half of the
+    system.
+
+    A page that cannot be read SAYS SO. An image with no OCR available, a login
+    wall, a challenge screen, a 404 and an empty body are five different facts,
+    and every one of them used to come back as `text: ""` — which reads as "the
+    page says nothing", the one thing none of them means. A challenge screen is
+    the one that carries WORDS, so "it has text" is exactly the test that cannot
+    tell it apart from a page: `browser.fetch_page` decides that, and `gated` is
+    read here whatever the text says.
+
+    BLOCKING, like everything else here:
+    `await asyncio.to_thread(read_page, url)`.
+    """
+    import datetime
+
+    from app.engines import browser
+
+    url = str(url or "").strip()
+    out = _read_page_result(url)
+    out["finalUrl"] = url
+    try:
+        _check_url(url)
+    except AcquisitionError as e:
+        return _refused(out, str(e), (
+            "Give an https URL on a publicly routable host. http://, file:// and any "
+            "address that resolves inside this machine's network are refused: a reader "
+            "that reaches those is a way to read the machine Labrynn runs on."
+        ))
+
+    # Robots BEFORE the request, through `browser`'s cached check rather than a
+    # second one — it fetches robots.txt through the same guarded path and
+    # fails OPEN while saying it never saw the file. Reading a page a publisher
+    # asked us not to read is not a capability worth having by accident.
+    allowed, robots = browser.robots_check(url)
+    # Recorded, not just consulted. `robots_check` fails OPEN and says which it
+    # did; dropping the note made "the publisher permitted this" and "we never
+    # saw the publisher's file" byte-identical in the seam dict.
+    out["robots"] = robots
+    if not allowed:
+        return _refused(out, f"Not read: {robots}.", (
+            "The publisher's robots.txt disallows this path. Find the same material on a "
+            "path it allows, or cite the page without reading it."
+        ))
+
+    try:
+        body, final_url, status, headers = _fetch_bytes(url)
+    except AcquisitionError as e:
+        return _refused(out, str(e), "Check the address, then try again.")
+    except Exception as e:
+        return _refused(out, f"Could not reach that page: {type(e).__name__}.",
+                        "Check the host is reachable and the URL is exactly as published.")
+
+    ctype = (headers.get("content-type") or "").split(";")[0].strip().lower()
+    out.update({
+        "finalUrl": final_url,
+        "statusCode": status,
+        "contentType": ctype,
+        "sha256": hashlib.sha256(body).hexdigest(),
+    })
+    prov = Provenance(
+        url=url,
+        fetchedAt=out["fetchedAt"],
+        sizeBytes=len(body),
+        sha256=out["sha256"],
+        contentType=ctype,
+        # Verbatim or empty, exactly as a download records it. Empty is UNKNOWN,
+        # never "you may quote this".
+        licence=_licence_of(headers),
+        lastModified=(headers.get("last-modified") or "").strip(),
+        etag=(headers.get("etag") or "").strip(),
+    )
+    out["provenance"] = prov.to_dict()
+    out["citation"] = prov.cite()
+
+    if status >= 400:
+        # A refusal must say what to do, and the four common statuses want four
+        # different things done.
+        advice = {
+            401: "That page needs a login. Labrynn holds no session for it — find an open "
+                 "copy, or paste the text yourself.",
+            403: "The publisher refused the request. It may be blocking automated readers; "
+                 "an open-access mirror or the DOI usually resolves to one that is not.",
+            404: "There is nothing at that address. Check it, or search for the title "
+                 "instead of the URL — a moved page keeps its DOI.",
+            429: "You are over that host's rate limit. Wait, then read one page at a time.",
+        }.get(status, "Check the address, and whether the publisher is up.")
+        return _refused(out, f"The server returned {status} for that page.", advice)
+
+    is_pdf = ctype in _PDF_TYPES or body[:5] == b"%PDF-"
+    if is_pdf:
+        return _read_pdf_bytes(body, out)
+
+    if not _reads_as_text(ctype, body):
+        # Found by the test for it: a PNG decoded with `errors="replace"` and
+        # run through an HTML parser comes out as several hundred characters of
+        # NUL and replacement glyphs, which `text` then reports as the page's
+        # content and `ok: True` certifies as a successful read. Bytes are not
+        # characters, and a chart is not a page that says nothing.
+        return _refused(out, (
+            f"That address served {ctype or 'unlabelled binary'}, which is not text — so "
+            "this is NOT a page that says nothing, it is a file nothing could be read off."
+        ), (
+            "If it is an image or a chart there are no characters in it to read. Look for "
+            "the publisher's data file or a text version; read_document reads a scan once "
+            "the file is in the workspace."
+        ))
+
+    html = body.decode(
+        # The charset the server declared, when it declared one. `errors` is
+        # "replace" rather than "strict" because a mis-declared charset is a
+        # publisher's mistake and must not cost the whole page.
+        _charset_of(headers) or "utf-8", errors="replace",
+    )
+    title, text = _html_text(html)
+
+    # A JS application serves a shell: a few hundred characters of markup and an
+    # empty root div. `browser` already knows how to tell and already knows how
+    # to render it, so escalate there rather than reporting an empty article.
+    if browser._looks_like_shell(html, len(text)):
+        page = browser.fetch_page(url)
+        if page.gated:
+            # FIRST, and without looking at `text`. A Cloudflare interstitial is
+            # a healthy 200 carrying the words "Just a moment... Checking your
+            # browser", so every text-based test says "this page has content"
+            # and hands the challenge screen over as the article. `gated` is the
+            # field `browser` sets for exactly this and it was consulted only
+            # when the text was empty — which is never, for the two commonest
+            # walls on the real web.
+            return _refused(out, f"Not read: {page.gated}.", (
+                "The site served a challenge or block page instead of the content. No "
+                "CAPTCHA was solved or bypassed. Find the same material on a host that "
+                "does not challenge automated readers — an open-access mirror, the DOI, "
+                "or the publisher's API — or paste the text yourself."
+            ))
+        if page.ok and page.html and page.method == RENDER_METHOD:
+            title, text = _html_text(page.html)
+            out["how"] = f"html (rendered: {page.method})"
+            # The fingerprint must describe what was RETURNED. It described the
+            # SHELL, whose bytes are identical every month while the rendered
+            # guidance underneath changes — so change detection on a JS page, the
+            # use case `pipeline_engine.REPLAYABLE` cites for shipping this, was
+            # dead, and the citation printed beside it read as a verified
+            # fingerprint of the quoted text.
+            rendered = page.html.encode("utf-8", errors="ignore")
+            prov.sha256 = out["sha256"] = hashlib.sha256(rendered).hexdigest()
+            prov.sizeBytes = len(rendered)
+            out["provenance"] = prov.to_dict()
+        elif not text:
+            return _refused(
+                out,
+                page.escalation or page.error or "That page arrived empty.",
+                "The page needs a browser to render and one could not read it. "
+                "Try the publisher's printable or AMP version, or an open-access mirror.",
+            )
+        else:
+            # `fetch_page` degrades honestly — ok=True, method "httpx",
+            # `escalation` saying a browser was needed and why there was none —
+            # and this used to write how="html (rendered: httpx)", a render that
+            # did not happen, and throw the escalation away. What is here is the
+            # UNRENDERED shell's text: real, and not the page.
+            out["how"] = "html (NOT rendered)"
+            out["problem"] = (
+                (page.escalation or page.error
+                 or "This page needed a browser and did not get one.")
+                + " — so this text is the page's UNRENDERED shell. Whatever it loads with "
+                "JavaScript is NOT here, and the absence of a figure in this text is not "
+                "evidence the page lacks it."
+            )
+    out["how"] = out["how"] or "html"
+    out["title"] = title
+    out.update(identifiers_in(url, final_url, text[:4000]))
+
+    if not text:
+        return _refused(out, (
+            f"That address answered {status} with {len(body)} bytes of "
+            f"{ctype or 'unlabelled content'}, and none of it is text — so this is NOT "
+            "a page that says nothing, it is a page nothing could be read off."
+        ), (
+            "If it is a scan or a chart, there is no text layer to read. Look for the "
+            "publisher's data file or a text version; read_document reads a scan once "
+            "the file is in the workspace."
+        ))
+    return _kept_text(out, text)
+
+
+#: Types whose bytes are characters, beyond the `text/*` family. Everything not
+#: named here and not `text/*` is binary until it says otherwise.
+_TEXT_TYPES = (
+    "application/xhtml+xml", "application/xml", "application/json",
+    "application/ld+json", "application/rss+xml", "application/atom+xml",
+)
+
+
+def _reads_as_text(ctype: str, body: bytes) -> bool:
+    """True when these bytes are characters. Binary is not "a page with no text"."""
+    if ctype.startswith("text/") or ctype in _TEXT_TYPES:
+        return True
+    if ctype:
+        return False
+    # No content type at all — the publisher said nothing, so sniff. A NUL byte
+    # in the first few kilobytes is the cheapest reliable sign of bytes that
+    # were never meant to be read as characters.
+    return b"\x00" not in body[:4096]
+
+
+def _charset_of(headers: Any) -> str:
+    """The charset the response declared, or "" when it declared none."""
+    try:
+        value = headers.get("content-type") or ""
+    except Exception:  # pragma: no cover - defensive
+        return ""
+    for part in value.split(";")[1:]:
+        name, _, val = part.strip().partition("=")
+        if name.strip().lower() == "charset":
+            return val.strip().strip("\"'")
+    return ""
+
+
+def _kept_text(out: dict[str, Any], text: str) -> dict[str, Any]:
+    """Attach the text, saying so when it was cut. Truncation is a fact, not a detail."""
+    if len(text) > MAX_PAGE_TEXT_CHARS:
+        out["truncated"] = True
+        out["problem"] = (
+            f"Read {len(text)} characters and kept the first {MAX_PAGE_TEXT_CHARS}. "
+            "The rest was not read by anything — do not treat the end of this text as "
+            "the end of the document."
+        )
+        text = text[:MAX_PAGE_TEXT_CHARS]
+    out["text"] = text
+    out["charCount"] = len(text)
+    out["ok"] = True
+    return out
+
+
+def _read_pdf_bytes(body: bytes, out: dict[str, Any]) -> dict[str, Any]:
+    """Read PDF bytes through `extract.py` — the one PDF reader in this codebase.
+
+    The bytes go to a temporary file because `extract.extract` takes a path and
+    owns the whole ladder underneath it: text layer, rasterise, OCR, per-page
+    confidence, blank-page detection, the ceilings. Writing a second PDF reader
+    here to avoid one temp file would be the two-copies defect in the one place
+    it costs the most — OCR confidence is the difference between a figure that
+    was READ and one that was GUESSED.
+    """
+    import tempfile
+    from pathlib import Path as _Path
+
+    from app.engines import extract as _extract
+
+    tmp = _Path(tempfile.mkdtemp(prefix="labrynn-read-")) / "page.pdf"
+    try:
+        tmp.write_bytes(body)
+        doc = _extract.extract(str(tmp))
+        text = doc.text
+        out["how"] = f"pdf {doc.method}"
+        out["confidence"] = doc.confidence if text else None
+        # The document's OPENING LINE, which is usually the title and sometimes
+        # is not: arXiv stamps a licence banner above it, so this comes back as
+        # "Providedproperattributionisprovided..." on a paper whose title is one
+        # line lower. Reported as what it is rather than asserted to be the
+        # title — PDF metadata is no better, being routinely the LaTeX job name,
+        # and the real title is in `text` where a reader can see it in context.
+        #
+        # Under the key `firstLine`, and `title` stays EMPTY. The comment above
+        # has always said this value is routinely not the title; assigning it to
+        # a key called `title` asserted it was one to every consumer that reads
+        # that key, which is a guess rendered as a record. No title was read off
+        # this document, and that is what empty means.
+        first = next((ln for ln in text.splitlines() if len(ln.strip()) > 8), "")
+        out["firstLine"] = first.strip()[:200]
+        out.update(identifiers_in(out["url"], out["finalUrl"], text[:8000]))
+        if not doc.ok:
+            return _refused(out, f"That PDF could not be read: {doc.error}",
+                            "Try the publisher's HTML version, or the arXiv abstract page.")
+        if not text.strip():
+            # The distinction the whole feature turns on: a scan with no OCR
+            # available is not a document with nothing in it.
+            available, why = _extract.ocr_available()
+            return _refused(out, (
+                f"That PDF has {doc.pageCount} page(s) and no readable text: "
+                + ("it carries no text layer and OCR is unavailable — " + why
+                   if not available else
+                   "neither its text layer nor OCR produced any characters")
+                + ". This is NOT a document that says nothing."
+            ), (
+                "Install the OCR extra to read scans, or find the publisher's HTML "
+                "version — a paper on arXiv always has an abstract page in HTML."
+                if not available else
+                "It may be a page of figures. Look for the figure data, or the HTML version."
+            ))
+        return _kept_text(out, text)
+    finally:
+        # Nothing downstream may hold a path into a temp directory: this
+        # capability returns TEXT, and a path that stops existing is how a
+        # later step comes to read a file that is not there.
+        try:
+            tmp.unlink(missing_ok=True)
+            tmp.parent.rmdir()
+        except OSError:  # pragma: no cover - a stray temp file is not a failure
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Searching
+# ---------------------------------------------------------------------------
+#: The scholarly index searched when nothing else is configured. Free, keyless,
+#: `robots.txt` is `Allow: /`, and it indexes 250M works with their DOIs — which
+#: is the half of "search the web" that matters most here, because a paper is
+#: the thing whose identity must survive the URL.
+OPENALEX_WORKS = "https://api.openalex.org/works"
+
+#: A general web engine, when the operator has one. Any endpoint that answers
+#: `?q=<query>&format=json` with `{"results": [{title, url, content}]}` — the
+#: SearXNG response shape. Absent, general web search is UNAVAILABLE and says
+#: so; it does not quietly become a model recalling websites, which is a guess
+#: wearing a search engine's clothes.
+#:
+#: IT MUST BE https ON A PUBLICLY ROUTABLE HOST, and that is not a detail. Every
+#: request in this module goes through `_check_url` — one address predicate, no
+#: exceptions, because a second one is how `100.64.0.0/10` came to be fetchable
+#: — and `_check_url` refuses http:// and anything resolving inside this
+#: machine's network. So a SearXNG on `localhost:8888`, which is how most
+#: self-hosted ones run, CANNOT be used here: put it behind an https reverse
+#: proxy on a public name. This used to be documented as "a self-hosted SearXNG
+#: is the shape this was written against", which read as permission to point it
+#: at localhost and then refused every search with advice to try again.
+#: `web_search` checks the configured value up front and says all of this.
+SEARCH_ENDPOINT_ENV = "LABRYNN_SEARCH_ENDPOINT"
+
+MAX_SEARCH_RESULTS = 8
+
+#: Said on every search result, in the result itself. A snippet is the text an
+#: engine's ranker chose to show for a query — it is not a quotation anybody
+#: checked, not a summary anybody wrote, and not evidence. The only way to find
+#: out what a result says is to `read_page` it.
+SNIPPET_NOTE = (
+    "These are SEARCH RESULTS, not findings. A snippet is the text the engine chose to "
+    "show for this query; nobody has read the page, verified the snippet, or judged the "
+    "source. Nothing here may be cited, counted, or reported as a fact — open a result "
+    "with read_page if you need what it actually says."
+)
+
+
+def _openalex_abstract(inverted: Any) -> str:
+    """OpenAlex stores abstracts inverted (word -> positions). Put it back.
+
+    Returns "" when the record has none, and "" means the index holds no
+    abstract for this work — never that the work has none.
+    """
+    if not isinstance(inverted, dict) or not inverted:
+        return ""
+    placed: list[tuple[int, str]] = []
+    for word, positions in inverted.items():
+        if isinstance(positions, list):
+            placed.extend((p, str(word)) for p in positions if isinstance(p, int))
+    return " ".join(w for _, w in sorted(placed))
+
+
+def _openalex_results(query: str, limit: int) -> list[dict[str, Any]]:
+    """Search OpenAlex. Raises AcquisitionError with a plain reason."""
+    import json
+    from urllib.parse import urlencode
+
+    url = OPENALEX_WORKS + "?" + urlencode(
+        {"search": query, "per-page": str(limit), "select":
+         "id,doi,display_name,publication_date,abstract_inverted_index,"
+         "primary_location,best_oa_location"}
+    )
+    body, _final, status, _headers = _fetch_bytes(url, ceiling=8 * 1024 * 1024)
+    if status >= 400:
+        raise AcquisitionError(f"The index returned {status} for that search.")
+    try:
+        payload = json.loads(body.decode("utf-8", errors="replace"))
+    except ValueError as e:
+        raise AcquisitionError(f"The index answered with something that is not JSON: {e}")
+
+    out: list[dict[str, Any]] = []
+    for work in (payload.get("results") or [])[:limit]:
+        primary = work.get("primary_location") or {}
+        oa = work.get("best_oa_location") or {}
+        doi = str(work.get("doi") or "")
+        landing = str(primary.get("landing_page_url") or "") or doi or str(work.get("id") or "")
+        snippet = _openalex_abstract(work.get("abstract_inverted_index"))
+        ids = identifiers_in(doi, landing, str(oa.get("pdf_url") or ""))
+        out.append({
+            "title": str(work.get("display_name") or ""),
+            "url": landing,
+            # The direct PDF when the index knows an open-access copy, "" when
+            # it does not. Empty is "no open copy is indexed", never "this is
+            # paywalled" — those are different and only one of them is known.
+            "pdfUrl": str(oa.get("pdf_url") or ""),
+            "snippet": snippet[:800],
+            "snippetFrom": "openalex",
+            "publishedAt": str(work.get("publication_date") or ""),
+            "doi": ids["doi"] or doi,
+            "arxivId": ids["arxivId"],
+            # Said per result, not only once at the top: a caller that pulls one
+            # result out of the list must carry this with it.
+            "verified": False,
+        })
+    return out
+
+
+def _endpoint_results(endpoint: str, query: str, limit: int) -> list[dict[str, Any]]:
+    """Search the operator's own engine. Raises AcquisitionError with a reason."""
+    import json
+    from urllib.parse import urlencode
+
+    url = endpoint + ("&" if "?" in endpoint else "?") + urlencode(
+        {"q": query, "format": "json"}
+    )
+    body, _final, status, _headers = _fetch_bytes(url, ceiling=8 * 1024 * 1024)
+    if status >= 400:
+        raise AcquisitionError(f"The search endpoint returned {status}.")
+    try:
+        payload = json.loads(body.decode("utf-8", errors="replace"))
+    except ValueError as e:
+        raise AcquisitionError(f"The search endpoint answered with something that is not JSON: {e}")
+    out: list[dict[str, Any]] = []
+    for item in (payload.get("results") or [])[:limit]:
+        if not isinstance(item, dict):
+            continue
+        link = str(item.get("url") or item.get("link") or "")
+        snippet = str(item.get("content") or item.get("snippet") or "")
+        ids = identifiers_in(link, snippet)
+        out.append({
+            "title": str(item.get("title") or ""),
+            "url": link,
+            "pdfUrl": "",
+            "snippet": snippet[:800],
+            # WHICH engine chose this snippet, from the result itself — a
+            # SearXNG result carries `engine` ("google", "bing", "wikipedia")
+            # and this hardcoded the word "endpoint", which names our
+            # integration and not the ranker. "endpoint" survives only as the
+            # honest fallback for a result that named none.
+            "snippetFrom": str(item.get("engine") or "") or "endpoint",
+            "publishedAt": str(item.get("publishedDate") or ""),
+            "doi": ids["doi"],
+            "arxivId": ids["arxivId"],
+            "verified": False,
+        })
+    return out
+
+
+def web_search(query: str, max_results: int = MAX_SEARCH_RESULTS) -> dict[str, Any]:
+    """Search the web for an ANSWER, not for a file.
+
+    Returns {ok, query, engine, note, results, problem, remediation}. Each
+    result is {title, url, pdfUrl, snippet, snippetFrom, publishedAt, doi,
+    arxivId, verified:False}. `verified` is False on every result and always
+    will be: this function asks an engine what it has and repeats the answer. It
+    does not read the pages, does not check the snippets, and does not rank by
+    anything it measured.
+
+    `results: []` with `ok: True` means the engine ANSWERED and had nothing —
+    a real finding about the query. `ok: False` means the search did not
+    happen, and `problem` says which. Those two are never allowed to look alike.
+
+    BLOCKING. `await asyncio.to_thread(web_search, q)`.
+    """
+    query = str(query or "").strip()
+    limit = max(1, min(int(max_results or MAX_SEARCH_RESULTS), MAX_SEARCH_RESULTS))
+    # `note` BEFORE `results`, and the order is load-bearing rather than taste.
+    # A stored pipeline run keeps `_summarise`'s first 2000 characters of this
+    # dict as JSON, and with the note after the results it was cut off entirely
+    # along with most of the per-result `verified: False` flags — so the record
+    # a user reads back for a scheduled search was a bare list of titles, which
+    # reads exactly like a list of findings. The loop observation puts the note
+    # first for the same reason; this makes the pipeline path do it too.
+    out: dict[str, Any] = {
+        "ok": False, "query": query, "engine": "", "note": SNIPPET_NOTE,
+        "results": [], "problem": "", "remediation": "",
+    }
+    if not query:
+        return _refused(out, "A search needs a query.",
+                        "Ask for the thing you want to know, in words.")
+
+    endpoint = (os.environ.get(SEARCH_ENDPOINT_ENV) or "").strip()
+    if endpoint:
+        try:
+            _check_url(endpoint)
+        except AcquisitionError as e:
+            # Checked BEFORE the request, so the refusal can name the real fault
+            # — an operator's configuration — instead of arriving as "the index
+            # is down, try again", which was advice to retry something that can
+            # never succeed. A refusal must say what to do (and what not to).
+            out["engine"] = "endpoint"
+            return _refused(out, f"{SEARCH_ENDPOINT_ENV} cannot be used: {e}", (
+                f"{SEARCH_ENDPOINT_ENV} must be an https address on a PUBLICLY ROUTABLE "
+                "host. This reader refuses http:// and every address that resolves inside "
+                "this machine's network, so a SearXNG on localhost or a LAN address cannot "
+                "be reached from here — put it behind an https reverse proxy on a public "
+                f"name. Or unset {SEARCH_ENDPOINT_ENV} and searches fall back to the "
+                "scholarly index, which needs no configuration. Retrying the same query "
+                "will not fix this."
+            ))
+    engine, run = (
+        ("endpoint", lambda: _endpoint_results(endpoint, query, limit)) if endpoint
+        else ("openalex", lambda: _openalex_results(query, limit))
+    )
+    out["engine"] = engine
+    try:
+        results = run()
+    except AcquisitionError as e:
+        return _refused(out, str(e), (
+            "Try again; if it keeps failing the index is down and nothing here can "
+            "substitute for it — do not answer from memory instead."
+            if engine == "openalex" else
+            f"The endpoint {SEARCH_ENDPOINT_ENV} names answered, but not with results this "
+            "reader can use. Check the service is up and that it answers "
+            "?q=<query>&format=json; unset the variable to fall back to the scholarly "
+            "index. Do not answer from memory instead."
+        ))
+    except Exception as e:
+        return _refused(out, f"The search could not be run: {type(e).__name__}.",
+                        "Check this machine can reach the network, then try again.")
+
+    out["ok"] = True
+    out["results"] = results
+    if not results:
+        # Not a failure, and it must not read as one. But it must also not read
+        # as "there is nothing on the web about this", which is what a bare
+        # empty list would mean to a reader who does not know what was searched.
+        out["problem"] = (
+            f"The {engine} index returned no results for that query. That is an answer "
+            "about the INDEX, not about the world"
+            + ("; it indexes scholarly works, so an everyday question will legitimately "
+               "find nothing there." if engine == "openalex" else ".")
+        )
+        out["remediation"] = (
+            "Re-word the query, or set " + SEARCH_ENDPOINT_ENV + " to a general web search "
+            "endpoint (any SearXNG-compatible ?q=&format=json address, https on a publicly "
+            "routable host) to search beyond the scholarly index."
+            if engine == "openalex" else "Re-word the query."
+        )
+    return out

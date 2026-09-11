@@ -47,16 +47,22 @@ def surface():
     }
 
 
+_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
+
+
+def _num(word: str) -> int:
+    word = word.lower()
+    return _WORDS.get(word, int(word) if word.isdigit() else -1)
+
+
 def _stated(pattern: str) -> int:
     head = README.read_text(encoding="utf-8")[:1200]
     found = re.search(pattern, head, re.I)
     assert found, f"the README no longer states {pattern!r} in its opening"
-    word = found.group(1).lower()
-    words = {
-        "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
-        "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
-    }
-    return words.get(word, int(word) if word.isdigit() else -1)
+    return _num(found.group(1))
 
 
 def test_the_router_count_is_the_one_the_readme_states(surface):
@@ -94,6 +100,10 @@ def test_the_readme_count_is_not_the_only_copy_of_it():
     doc = (API_DIR / "router.py").read_text(encoding="utf-8")[:1500]
     found = re.search(r"(\w+) routers", doc, re.I)
     assert found, "router.py's docstring no longer states a router count"
-    assert found.group(1).lower() in ("ten",), (
-        f"router.py says {found.group(1)!r} routers and the README says ten"
+    # Read off the README rather than written here. A literal in this line was
+    # a THIRD copy of the same number, so mounting a router meant editing three
+    # files and the test was the one you found last.
+    stated = _stated(r"(\w+) routers under `/api`")
+    assert _num(found.group(1)) == stated, (
+        f"router.py says {found.group(1)!r} routers and the README says {stated}"
     )

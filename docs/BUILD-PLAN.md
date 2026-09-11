@@ -289,9 +289,14 @@ accepts a chat POST mid-run quite happily. So:
 
 ## Block 4 — the visual editor
 
-- [ ] **4.1 An HTTP surface for the graph.** `pipeline_graph` and
+- [x] **4.1 An HTTP surface for the graph.** `pipeline_graph` and
       `pipeline_config` have none; both are reachable only by talking. Read and
       write, with `validate()`'s findings as first-class output.
+      DONE: `app/api/graph.py`, eight operations — read, patch the graph,
+      create/patch/delete a node, create/delete an edge, put the config.
+      `ready` is only true if the RUN will accept it: `_runtime_problems` joins
+      what `validate()` cannot see (bindings the runtime refuses) to what it
+      can, so the editor cannot show a green graph that fails on click.
 - [ ] **4.2 The canvas.** No graph library is installed, and the six runtime
       dependencies are `clsx`, `lucide-react`, `next`, `react`, `react-dom`,
       `tailwind-merge`. Built on CSS transforms plus inline SVG against the
@@ -307,22 +312,39 @@ accepts a chat POST mid-run quite happily. So:
 
 ## Block 5 — source nodes that reach a platform
 
-- [ ] **5.1 An HTTP route for the vault.** There is currently no way for a user
+- [x] **5.1 An HTTP route for the vault.** There is currently no way for a user
       to put a key in it through the product.
-- [ ] **5.2 Inject credentials at call time.** `resolve_references` exists and is
+      DONE: `app/api/credentials.py`, and `test_credentials_route.py` drives
+      the REAL app — an earlier version of that file ran 13 green tests against
+      a router `router.py` never included.
+- [x] **5.2 Inject credentials at call time.** `resolve_references` exists and is
       called by nothing. Names travel through the graph; values resolve on the
       way into the request and are never stored in a step.
-- [ ] **5.3 `external_api_fetch` as a real capability**, with all six name sets,
+      DONE. And narrowed while doing it: `CREDENTIAL_ARGS` is `{headers,
+      params}` only. `resolve_references` walks a step's WHOLE args dict by
+      design, so a `${NAME}` pasted into `url` became the real key and was then
+      written into the step output, into `provenance.url` on disk and into the
+      run row served forever. Measured on all three before the fix.
+- [x] **5.3 `external_api_fetch` as a real capability**, with all six name sets,
       and its `PLANNED_REASONS` entry removed in the same edit — the tripwire at
       `test_pipeline_graph.py:392-421` fails on a stale reason, which is the
       point of it.
-- [ ] **5.4 `signal_publish`**, closing the `relate`/`signal` dead-kind list —
+- [x] **5.4 `signal_publish`**, closing the `relate`/`signal` dead-kind list —
       and updating the tripwire that pins it, deliberately.
 
 ## Block 6 — the two live faults
 
-- [ ] **6.1** `_CLIENT_STEP_FIELDS` ↔ `redact.ts KEEP` disagree on `peakRamMb`,
+- [x] **6.1** `_CLIENT_STEP_FIELDS` ↔ `redact.ts KEEP` disagree on `peakRamMb`,
       `groundingKind`, `status`, `seq`. Four dead renders.
+      DONE, in both directions. `peakRamMb` joined `_INVESTIGATION_STEP_FIELDS`
+      (it is measured by psutil and rendered, and was visible after a reload but
+      not during the run that measured it); `status` and `seq` were DELETED
+      rather than added — no producer ever set either, so they were allow-list
+      entries for keys that do not exist, which reads as a contract and is not
+      one. `groundingKind` stays off deliberately, with the reason recorded in
+      `workflows.py`. The last hole closed with it: `projects.redact_step` was
+      the one step path with no allow-list at all, and now scrubs THEN
+      allow-lists.
 - [ ] **6.2** `StreamEvent` versus the emitter — folded into 2.6.
 
 ---
@@ -390,13 +412,135 @@ the weakness is the honesty:
 - **A paper is a stronger identity than a URL.** Where a DOI or arXiv id is
   detectable, record it: a URL rots and a DOI does not.
 
-- [ ] **7.1 A general `web_search`** — not dataset-shaped. `discover()` stays what
+- [x] **7.1 A general `web_search`** — not dataset-shaped. `discover()` stays what
       it is; this answers a question rather than hunting a file.
-- [ ] **7.2 `read_page`** — fetched text WITH provenance, through the existing
+- [x] **7.2 `read_page`** — fetched text WITH provenance, through the existing
       `acquire._check_url` SSRF guard. Returns text and never a verdict.
-- [ ] **7.3 The claim store** — quote, source, sha256, verdict, checked_at.
-- [ ] **7.4 Re-checking** — does the source still say it; do others agree.
-- [ ] **7.5 Context injection** — corroborated claims only, labelled with source
+- [x] **7.3 The claim store** — quote, source, sha256, verdict, checked_at.
+- [x] **7.4 Re-checking** — does the source still say it; do others agree.
+- [x] **7.5 Context injection** — corroborated claims only, labelled with source
       count and age. An unchecked claim must not reach a prompt as fact.
-- [ ] **7.6 Research papers** — `extract.py` already turns a PDF into pages;
+- [x] **7.6 Research papers** — `extract.py` already turns a PDF into pages;
       give a paper its identity (DOI / arXiv) so a citation survives a dead link.
+- [x] **7.7 A door and a screen.** `knowledge.py` shipped complete and reachable
+      only through the `knowledge_context` capability — the EIGHTH
+      complete-but-unwired mechanism in this codebase. `GET /api/knowledge` and
+      a Knowledge tab on `/analysis` now show both halves: the claims fit to
+      use, and the ones being withheld with the reason and BOTH quotes of a
+      disagreement. The route re-derives nothing; it is `for_context` and
+      `withheld` as they stand, asserted by value, so the screen and the model
+      cannot come to disagree about one store.
+      Two duplicate-number defects fell out on the way and were removed rather
+      than updated: `test_api_surface_counts.py` held a THIRD copy of the router
+      count as a literal (now read off the README), and `/analysis` held
+      `grid-cols-3` one line above `--tab-count: RIGHT_TABS.length`.
+      NOT built: a recheck button. Rechecking re-fetches the page, and the
+      fetch lives behind `acquire`'s robots/render/SSRF decisions — a route
+      doing it would be a thinner second copy of that path, and the thin copy
+      is the one that skips robots. The agent rechecks.
+
+---
+
+## Block 8 — what the Claude Code harness research says to build
+
+Grounded in a survey of Anthropic's published harness writing and the independent
+literature (report: the evidence-graded assessment produced 11 Sept 2026). Each
+item below names the failure it prevents, per that corpus's own rule: **"every
+component in a harness encodes an assumption about what the model can't do on
+its own."**
+
+**The finding that reframes the rest.** Independent measurement puts
+harness-induced variance at roughly **8× model-induced variance**, with ranking
+reversals in most pairwise comparisons. The harness IS the product — and
+Labrynn currently has ~3,000 tests of CORRECTNESS and zero measurements of
+AGENT BEHAVIOUR.
+
+**What Labrynn is already ahead on, and must not trade away:**
+`_GROUNDING_TOOLS` (per-tool provenance deciding what may ground a claim — Claude
+Code has no equivalent); `planner.PLANNABLE` as pre-registration of what will be
+MEASURED, which is already a goal-drift anchor; the replay path with no LLM in
+it; and the knowledge base's corroboration verdicts. Labrynn is ahead on
+epistemics and behind on orchestration.
+
+- [x] **8.1 The finish gate — highest leverage.** The loop ends when the agent
+      calls `finish`. `fact_checker_engine.certify_run` exists and does not gate
+      it. *"Claude stops when the work looks done. Without a check it can run,
+      'looks done' is the only signal available, and you become the verification
+      loop."* Make `finish` REFUSABLE: an uncertifiable run does not get to stop,
+      and is told what is unsupported. Counters **agentic laziness**.
+      DONE. `finish` is refusable: the gate runs BEFORE the answer is accepted,
+      and a blocked answer comes back as an observation naming every offending
+      span, its verdict, the tools that could ground it (read from
+      `_GROUNDING_TOOLS`, not retyped), the delete option and the "I could not
+      determine this" exit. Keyed on `gate.blocking`, NOT on `certifiable` — a
+      modest or vacuous answer is uncertifiable by construction, so a
+      certification-keyed gate would refuse the honest answer forever. The
+      mutation that made that swap failed 2 tests, which is the whole reason
+      they exist. Bounded at `MAX_GATE_REFUSALS = 3` against `MAX_STEPS = 24`;
+      past it the run stops `uncertified`, reports `run_status="failed"`,
+      carries the answer AND its verdicts out, and is never promoted.
+- [x] **8.2 Subagents, for three jobs only.** Justified by CONTEXT ISOLATION and
+      UNBIASED GRADING, never by specialisation.
+      - *Literature* — now urgent: `web_read_page` landed, and reading five
+        papers in the main context destroys it. Returns checked claims, never
+        transcripts.
+      - *Adversarial finding-checker* — fresh context, prompted to REFUTE.
+        Counters **self-preferential bias**, which is documented and
+        reproducible: agents "confidently praise the work — even when the
+        quality is obviously mediocre."
+      - *Leakage screening* — context-hungry, and its output is a verdict.
+      Carry both caveats into the code: multi-agent runs cost 3–10× the tokens,
+      and "a reviewer prompted to find gaps will usually report some, even when
+      the work is sound."
+      DONE: `subagent.py`, three specs (`literature`, `adversary`, `screen`),
+      one loop tool `delegate`. A subagent gets the parent's `_execute`, llm,
+      budget and registry and STRUCTURALLY no transcript — `run()` has no
+      parameter that could carry one. Its tool set is an allow-list checked at
+      dispatch, which is also what stops it reaching `delegate` itself.
+      `delegate` is deliberately NOT in `_GROUNDING_TOOLS`: a subagent's
+      summary is prose, not a measurement, and letting it ground a claim is the
+      collapse the whole provenance system prevents. Proven end to end by a
+      test where a figure existing only in a subagent's prose is refused by the
+      finish gate.
+- [x] **8.3 Context resets with a structured handoff.** The surprising finding:
+      for long-running work, clearing the window entirely and handing off
+      through an artifact BEATS summarising it, and SDK compaction alone was
+      "not sufficient". This is what makes "runs for hours without human
+      interference" real rather than merely long. Counters **goal drift**.
+      DONE, and WIRED — the half that would otherwise have made it the ninth
+      complete-but-unwired engine. `handoff.py` derives the artifact from the
+      store (no second source of truth); `agent_loop._next_action` emits it the
+      moment the history window starts DROPPING turns, and stops restating the
+      plan and the untested pre-registrations that the handoff already carries.
+      `_HISTORY_KEEP` is now one number doing both jobs: the slice and the
+      trigger. The `live={"preRegistration": ...}` argument is required, not
+      optional — steps persist as they happen but the pre-registration ledger is
+      written only when the run ENDS, so a mid-run handoff without it shows no
+      pre-registered hypotheses at all and a fresh context quietly abandons
+      claims the run already committed to.
+      NOT built: `GET /api/workflows/{id}/handoff`. It was offered and no
+      frontend calls it; a route with no caller is the exact shape this
+      codebase keeps finding as "complete and unwired".
+- [x] **8.4 Measure the harness.** Behavioural evals, not correctness tests:
+      does the agent stop early, does it drift from its pre-registered plan,
+      does it finish without grounding. Grade OUTCOMES not steps — "agents might
+      take completely different valid paths."
+      DONE: `backend/evals/` — scenarios as DATA, run offline against a
+      scripted LLM, graded on OUTCOMES not step sequences. Measures laziness
+      (finished with a pre-registered plan step unexecuted), grounding, and
+      drift. A scenario that cannot be measured reports NOT MEASURED — never 0,
+      never a made-up threshold. The module docstring says plainly that a
+      scripted LLM measures the HARNESS and not the model, so nobody reads
+      these numbers as model quality.
+- [ ] **8.5 Tool results with a shape.** `MAX_OBSERVATION_CHARS` truncates at a
+      byte count regardless of what is in the tail. The published rule is
+      pagination, filtering and high-signal returns — and the effort allocation
+      is stated outright: "we actually spent more time optimizing our tools than
+      the overall prompt."
+
+**Deliberately NOT copied**, applying "what can I stop doing?" before adding:
+hooks (Labrynn is not an extensible dev tool; guards belong in code where tests
+reach them); deferred tool schemas (that solves 55K tokens of MCP definitions —
+Labrynn has 11 capabilities); permission modes (build/execute plus the standing
+permissions pane already covers it); MCP (no third-party ecosystem to attach).
+Each encodes an assumption untrue of Labrynn and would be dead weight on arrival.

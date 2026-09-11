@@ -1,0 +1,8 @@
+# Reports, not source. `python -m evals --out evals/history.jsonl` is the
+# documented way to keep a trend, and it APPENDS a full ~40KB report per run
+# into this package directory. Without this rule `git add -A` commits the
+# growing history file alongside the code that produced it -- the same defect
+# backend/.gitignore records having already paid for once with the live
+# database. Here rather than in backend/.gitignore so the rule sits next to
+# the thing that writes the file.
+*.jsonl

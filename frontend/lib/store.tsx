@@ -37,6 +37,7 @@ export type CanvasTab =
   | 'activity'
   | 'brief'
   | 'code'
+  | 'knowledge'
   | 'data'
   | 'evidence'
   | 'models'

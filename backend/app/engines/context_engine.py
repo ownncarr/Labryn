@@ -18,7 +18,8 @@ accounting, no truncation, no report. Rebuilt around three non-negotiable rules.
    are the measured record and the narrative is not.
 
 Ordering follows the position-bias evidence (Chroma "Context Rot", 18 models):
-critical context at both ends, filler in the middle -- objective and dataset
+critical context at both ends, filler in the middle -- objective, the handoff
+(when the previous context was cleared rather than compacted) and the dataset
 first, findings / compacted history / ruled-out hypotheses in the middle, then
 the active hypothesis, the latest observation, and the instruction last.
 """
@@ -210,6 +211,17 @@ class DroppedItem:
             "tokens_removed": self.tokens_removed,
             "detail": self.detail,
         }
+
+
+#: What stands in for a handoff that could not be reduced and did not fit. Short
+#: on purpose -- it goes in a window that was already too small -- and it says
+#: ABSENT rather than showing nothing, because a prompt with no handoff block
+#: reads exactly like a run with nothing to hand over.
+_HANDOFF_DROPPED = (
+    "HANDOFF: DROPPED -- the record of this run did not fit this window, so it is ABSENT, "
+    "not empty. What is below is a fraction of what is known; do not report on this run, or "
+    "rule anything in or out, from it alone."
+)
 
 
 @dataclass
@@ -937,16 +949,35 @@ class ContextEngine:
         recent_observation: Optional[str] = None,
         *,
         instruction: Optional[str] = None,
+        handoff: Any = None,
         history: Optional[list[dict[str, Any]]] = None,
         observation_path: Optional[str] = None,
         budget: Optional[ContextBudget] = None,
         llm: Any = None,
         token_counter: Optional[Callable[[str], int]] = None,
     ) -> AssembledContext:
-        """Assemble the prompt context and report every eviction it had to make."""
+        """Assemble the prompt context and report every eviction it had to make.
+
+        `handoff` is how work survives a context that was CLEARED rather than
+        compacted: an `engines.handoff.Handoff` (or its rendered text) standing
+        in for the transcript that no longer exists. Passing the object is
+        better than passing its text, because then the eviction pass can ask it
+        to re-render smaller instead of cutting it off mid-block.
+        """
         budget = budget or ContextBudget.detect(llm=llm)
         counter = token_counter or detect_token_counter(llm)
         available = budget.available
+
+        # Capability detection, not an import: `handoff` imports THIS module for
+        # its token estimate and its objective renderer, so importing it here
+        # would be a cycle. Asking the object what it can do is how
+        # `detect_window` treats an llm two hundred lines up.
+        renderer = getattr(handoff, "render", None)
+        handoff_text = (
+            handoff if isinstance(handoff, str)
+            else renderer() if callable(renderer)
+            else ""
+        )
 
         def cand(name, text, priority, position, order, shrink=None, pointer=""):
             if not text:
@@ -963,16 +994,40 @@ class ContextEngine:
             )
 
         # Eviction priority (higher goes first): observation tail > ruled-out >
-        # history > older findings > dataset columns. Objective and instruction
-        # are priority 0 and are never dropped.
+        # history > older findings > dataset columns > the handoff, which goes
+        # last because it is the only memory a cleared context has. Objective
+        # and instruction are priority 0 and are never dropped.
         candidates = [
             cand("objective", render_objective(objective, constraints), 0, "head", 0),
+            cand(
+                # Evicted LAST of everything evictable (priority 5), and second
+                # in the prompt. When a handoff is present it is not one source
+                # among several — it is the only memory of the run, and the
+                # blocks it would lose (the constraints, the ruled-out set) are
+                # the ones a fresh agent cannot rediscover. It is capped at
+                # render time rather than made priority 0 for the reason
+                # `memory.default_block_budget` records: an unevictable block
+                # that outgrows the window refuses every call in the workspace.
+                # Capped, and then kept: the eviction loop below re-renders it
+                # against the space that is left and never zeroes it -- see the
+                # `c.name == "handoff"` arms there for what happens when even
+                # its floor does not fit.
+                "handoff",
+                handoff_text,
+                5,
+                "head",
+                1,
+                shrink=(lambda t: renderer(budget_tokens=t)) if callable(renderer) else None,
+                pointer=(
+                    "the handoff is the whole record of this run; what it dropped, it named"
+                ),
+            ),
             cand(
                 "dataset",
                 render_dataset(dataset_profile),
                 30,
                 "head",
-                1,
+                2,
                 shrink=lambda t: _shrink_by_steps(
                     lambda n: render_dataset(dataset_profile, n), (10, 5, 0), t, counter
                 ),
@@ -983,7 +1038,7 @@ class ContextEngine:
                 render_findings(findings),
                 40,
                 "middle",
-                2,
+                3,
                 shrink=lambda t: _shrink_by_steps(
                     lambda n: render_findings(findings, n), (4, 2, 1), t, counter
                 ),
@@ -994,7 +1049,7 @@ class ContextEngine:
                 compact_history(history, keep_recent=3, llm=llm) if history else "",
                 50,
                 "middle",
-                3,
+                4,
                 shrink=lambda t: _shrink_by_steps(
                     lambda n: compact_history(history, keep_recent=n, llm=None), (1, 0), t, counter
                 ),
@@ -1005,19 +1060,19 @@ class ContextEngine:
                 render_ruled_out(hypotheses),
                 60,
                 "middle",
-                4,
+                5,
                 shrink=lambda t: _shrink_by_steps(
                     lambda n: render_ruled_out(hypotheses, n), (3, 1), t, counter
                 ),
                 pointer="tested hypotheses retained in the store",
             ),
-            cand("active_hypothesis", render_active_hypothesis(active_hypothesis), 20, "tail", 5),
+            cand("active_hypothesis", render_active_hypothesis(active_hypothesis), 20, "tail", 6),
             cand(
                 "observation",
                 render_observation(recent_observation, observation_path),
                 70,
                 "tail",
-                6,
+                7,
                 shrink=lambda t: _shrink_by_steps(
                     lambda n: render_observation(
                         recent_observation, observation_path, n, max(1, n // 2)
@@ -1032,7 +1087,7 @@ class ContextEngine:
                     else "full output NOT persisted to an artifact path"
                 ),
             ),
-            cand("instruction", render_instruction(instruction), 0, "tail", 7),
+            cand("instruction", render_instruction(instruction), 0, "tail", 8),
         ]
         sections = [c for c in candidates if c is not None]
 
@@ -1056,14 +1111,33 @@ class ContextEngine:
                 dropped.append(DroppedItem(c.name, "trimmed", original - new_tokens, c.pointer))
                 if total <= available:
                     continue
-                # Still over even at the smallest useful render: cut the rest.
-                dropped.append(DroppedItem(c.name, "dropped", c.tokens, c.pointer))
-                total -= c.tokens
-                c.text, c.tokens = "", 0
-            else:
-                dropped.append(DroppedItem(c.name, "dropped", original, c.pointer))
-                total -= original
-                c.text, c.tokens = "", 0
+            # Still over, even at the smallest render this section can produce.
+            if c.name == "handoff" and c.shrink is not None:
+                # The handoff is the only memory a cleared context has, so it is
+                # never deleted quietly. It has already re-rendered as small as
+                # it goes (its floor is ~350 tokens), and `Handoff.render` says
+                # what happens then: the smallest render is returned anyway and
+                # THE CONSUMER REPORTS THE OVERRUN. That consumer is this loop,
+                # and it used to do the opposite -- zero the text, so the section
+                # vanished with no marker, and `over_budget` (computed after the
+                # cut) came out False. What the model got instead was
+                # `render_objective`'s default bounds -- "RAM <= 1024 MB | Time
+                # <= 10 min" -- reading as the user's own, with their real
+                # standing constraint and the ruled-out set gone without trace.
+                # Leaving it in overruns the window loudly, which the caller can
+                # see and act on; cutting it drifts silently, which it cannot.
+                continue
+            dropped.append(DroppedItem(c.name, "dropped", c.tokens, c.pointer))
+            total -= c.tokens
+            c.text, c.tokens = "", 0
+            if c.name == "handoff":
+                # A handoff passed as a plain string has no renderer, so it
+                # cannot be reduced and can only go whole. It still does not go
+                # SILENTLY: `.dropped` is structured output the model never
+                # reads, so the prompt itself says the record is missing.
+                c.text = _HANDOFF_DROPPED
+                c.tokens = estimate_tokens(c.text, counter)
+                total += c.tokens
 
         kept = [c for c in sorted(sections, key=lambda s: s.order) if c.text]
 

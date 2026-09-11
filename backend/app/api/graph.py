@@ -134,7 +134,15 @@ _ADD_NODE_FIELDS = frozenset({
     "kind", "title", "capability", "args", "needs", "credentials", "nodeId",
     "first", "ownInput", "note",
 })
-_PATCH_NODE_FIELDS = frozenset({"args", "ownInput"})
+#: `title`, `capability`, `credentials` and `note` joined `args`/`ownInput`
+#: because a node could be CREATED with all of them and then never edited:
+#: the only way to correct a typo in a title, or to point a node at a
+#: different capability, was to delete it and rebuild every edge into it.
+#: `note` is the one the user asked for by name — it is where the
+#: instruction, the intent and the model a node should use get written.
+_PATCH_NODE_FIELDS = frozenset({
+    "args", "ownInput", "title", "capability", "credentials", "note",
+})
 _EDGE_FIELDS = frozenset({"source", "target"})
 _GRAPH_FIELDS = frozenset({"name", "objective"})
 
@@ -687,11 +695,18 @@ async def patch_node(
     project_id: str, node_id: str, request: Request,
     if_revision: Optional[str] = _REVISION,
 ) -> dict[str, Any]:
-    """Set a node's arguments and/or its own-input flag.
+    """Edit one node: its arguments, its own-input flag, or what it IS.
 
     `args` REPLACES the node's arguments rather than merging into them: a merge
     cannot express removing one, and a designer clearing a field they set by
-    mistake is the commonest edit there is.
+    mistake is the commonest edit there is. `credentials` replaces for the same
+    reason.
+
+    `kind` is deliberately NOT editable. It decides which capabilities a node
+    may run, which arguments are required and whether the node may be first —
+    changing it in place would silently invalidate the capability and the args
+    already on the node, and re-validating hard enough to catch that is the
+    same work as adding the node again. Delete and re-add.
     """
     _require_project(project_id)
     body = await _body(request, _PATCH_NODE_FIELDS)
@@ -699,28 +714,45 @@ async def patch_node(
     _check_revision(if_revision, revision)
     node = _require_node(graph, _name("node_id", node_id, required=True))
     own_input = _flag(body, "ownInput")
-    if "args" not in body and own_input is None:
+    if not body:
         raise HTTPException(
             status_code=400,
             detail=(
-                "nothing to change. Send `args` to set this node's arguments, or "
-                "`ownInput` to say whether it reads its own file per run instead of "
-                "the one file the run was given."
+                "nothing to change. Send `args` to set this node's arguments, "
+                "`note` to say what it should do, `title` to rename it, "
+                "`capability` to change what it runs, `credentials` to name the "
+                "keys it needs, or `ownInput` to say whether it reads its own "
+                "file per run instead of the one file the run was given."
             ),
         )
     if "args" in body:
         node.args = _args(body)
     if own_input is not None:
         node.own_input = own_input
+    if "title" in body:
+        node.title = _text(body, "title", limit=200)
+    if "capability" in body:
+        node.capability = _text(body, "capability", limit=80)
+    if "credentials" in body:
+        node.credentials = _name_list(body, "credentials", limit=_MAX_CREDENTIALS)
+    if "note" in body:
+        node.note = _text(body, "note", limit=2000)
     # Nothing restores the node on the refusal path and nothing needs to: the
     # graph was loaded for this request and is only ever written on the line
-    # below, so a refused edit is discarded with the request. `node.validate()`
-    # is NOT called here -- it checks id, kind, title, capability and credential
-    # names, none of which this route can change, so on this route it is a call
-    # no input can make fail. What the new args ARE checked against is the
-    # capability's own schema and the run's refusals, in `_runtime_problems`,
-    # which is where a wrong type belongs: a designer typing into a properties
-    # panel has to be allowed to pass through a half-corrected value.
+    # below, so a refused edit is discarded with the request.
+    #
+    # `node.validate()` IS called now, and was not before. It used to be a call
+    # no input could make fail, because this route could only change `args` and
+    # `ownInput` -- and the comment saying so was true right up until the route
+    # learned to set `title`, `capability` and `credentials`, which are three of
+    # the five things `validate` checks. An empty title, or a `capability` the
+    # node's KIND may not run, now refuses with the engine's own sentence
+    # instead of being saved into a graph that cannot run.
+    _mutate(node.validate)
+    # What the new ARGS are checked against is the capability's own schema and
+    # the run's refusals, in `_runtime_problems`, which is where a wrong type
+    # belongs: a designer typing into a properties panel has to be allowed to
+    # pass through a half-corrected value.
     save_draft(project_id, graph, config=cfg)
     return _envelope(project_id, graph, cfg)
 

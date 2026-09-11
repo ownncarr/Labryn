@@ -23,7 +23,7 @@ from app import store
 from app.api import workflows
 from app.api.router import api_router
 from app.config import settings
-from app.engines.agent_loop import AgentLoop, Step
+from app.engines.agent_loop import MAX_GATE_REFUSALS, AgentLoop, Step
 from app.engines.planner import Plan, PlanStep
 
 
@@ -105,16 +105,22 @@ def test_agent_run_persists_steps_and_gates_its_answer(client, db, no_llm, monke
     pid = _project(client)
     _csv(pid)
 
-    scripted = _ScriptedLLM([
-        {"thought": "look at the file first", "tool": "list_files", "pattern": "*.csv"},
+    # A blocked answer no longer lets the run END. The model is told exactly
+    # what is unsupported and asked again; this one insists every time, so the
+    # run exhausts the bound and stops UNCERTIFIED — carrying both the answer
+    # and its verdicts out, and never reported as complete.
+    scripted = _ScriptedLLM(
+        [{"thought": "look at the file first", "tool": "list_files", "pattern": "*.csv"}]
         # A causal claim with an invented figure. Correlational evidence can
         # never ground it, so the gate must block and mark it.
-        {"thought": "answer", "tool": "finish",
-         "answer": "Support tickets cause churn, raising it by 91%."},
-    ])
+        + [{"thought": "answer", "tool": "finish",
+            "answer": "Support tickets cause churn, raising it by 91%."}]
+        * (MAX_GATE_REFUSALS + 1)
+    )
     monkeypatch.setattr("app.engines.agent_loop.LabrynnLLM", scripted)
 
-    started = client.post(f"/api/workflows/{pid}/agent", json={"maxSteps": 4, "plan": False})
+    # Each refused finish consumes a step, so the budget has to cover them.
+    started = client.post(f"/api/workflows/{pid}/agent", json={"maxSteps": 8, "plan": False})
     assert started.status_code == 200, started.text
 
     steps = store.project_steps(pid)
@@ -134,6 +140,10 @@ def test_agent_run_persists_steps_and_gates_its_answer(client, db, no_llm, monke
     terminal = workflows.active_workflows[pid]["terminal_event"]
     assert terminal["event"] == "workflow_completed"
     assert terminal["data"]["engine"] == "agent_loop"
+    # The point of the finish gate: an answer the harness cannot certify ends
+    # the run as UNCERTIFIED and FAILED, never as complete.
+    assert terminal["data"]["stoppedReason"] == "uncertified"
+    assert terminal["data"]["runStatus"] == "failed"
 
 
 def test_agent_run_files_its_plan_before_executing_it(client, db, no_llm, monkeypatch):

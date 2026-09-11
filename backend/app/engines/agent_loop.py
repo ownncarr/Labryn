@@ -50,6 +50,7 @@ import logging
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -60,6 +61,8 @@ from app.engines.capabilities import (
     register_builtins,
 )
 from app.engines.llm import LEDGER, Budget, LabrynnLLM, PromptPlan
+from app.engines import subagent as _subagent
+from app.engines.handoff import build as build_handoff
 from app.engines import workspace_tools as wt
 
 logger = logging.getLogger("labrynn.agent_loop")
@@ -68,6 +71,19 @@ logger = logging.getLogger("labrynn.agent_loop")
 # the loop normally ends because the model called finish().
 MAX_STEPS = 24
 MAX_OBSERVATION_CHARS = 6_000
+
+#: How many times `finish` may be refused by the gate before the run stops and
+#: is reported UNCERTIFIED.
+#:
+#: Three, not eight. Each refusal costs a full step out of `MAX_STEPS` (24) and
+#: the refusal names the exact spans and the exact tools that would support
+#: them, so the fix is one action: measure it, or drop the sentence. A model
+#: that has had three of those and still cannot produce a supportable answer is
+#: not converging, and every further attempt is spending the same budget the
+#: run needs to actually go and measure something. The bound exists because an
+#: agent that cannot satisfy a gate must not loop forever — it must stop and
+#: SAY SO, which is what "uncertified" is.
+MAX_GATE_REFUSALS = 3
 
 #: Statistical procedures the model can reach through `run_python`, which runs
 #: OUTSIDE `test_hypothesis` and therefore outside the multiplicity denominator.
@@ -151,6 +167,33 @@ if _EXTERNAL_SOURCE_KIND is not None:  # pragma: no cover - lights up when added
         "read_document": _EXTERNAL_SOURCE_KIND,
     })
 
+#: `web_search` and `read_page` are ABSENT from the map above, deliberately, and
+#: this comment is the justification the decision was owed.
+#:
+#: `web_search` is the easy half: a snippet is the text a ranker chose to show
+#: for a query. Nobody read the page, nobody checked the snippet, and the engine
+#: is optimising for relevance and not for truth. Letting that ground a claim
+#: would certify "the web says so", which is the cheapest sentence in the world
+#: to obtain and the least worth anything.
+#:
+#: `read_page` is the half worth arguing about, because its siblings
+#: `fetch_source`, `open_page` and `read_document` ARE here as EXTERNAL_SOURCE.
+#: The difference is who chose the material and what it is. Those three bring
+#: back a FILE — a table of rows, a document the user put in the workspace —
+#: which the harness then measures with `profile_dataset` or `rank_signals`, and
+#: the grounding hangs on the measurement rather than on the prose. `read_page`
+#: brings back PROSE off an address the model itself proposed. Grounding on it
+#: means a page reading "support tickets track churn at pearson r = 0.94" would
+#: certify the sentence "support tickets track churn at pearson r = 0.94" with
+#: nothing whatsoever having measured anything — the identical circularity this
+#: module's docstring records for run_python, with a stranger holding the pen
+#: instead of the model. A page is a LEAD. It tells the harness what to go and
+#: measure over the user's own rows, and the measurement is what grounds.
+#:
+#: This is also the seam with the knowledge layer: `read_page` produces what a
+#: page SAYS. Whether that is TRUE is not this half's question, and a tool that
+#: grounded a claim would be answering it.
+
 #: What each lead-lag verdict MEANS for a report. Every one of these is a
 #: finding. REFLECTS especially: "the attention follows the price" is the answer
 #: the flagship demo's fourth hypothesis has, and a tool that presented it as a
@@ -211,7 +254,12 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "screen_leakage",
                 "transform_data", "train_model",
                 "fetch_source", "open_page", "read_document", "fetch_api",
+                "web_search", "read_page",                "knowledge_context", "read_page",
                 "design_pipeline", "publish_signal",
+                # Deliberately NOT in `_GROUNDING_TOOLS` — and its MEASUREMENTS
+                # are not in this run's ledger either. `_detached_evidence` is
+                # where that is enforced, and where the reason is written down.
+                "delegate",
                 "summarise", "finish",
             ],
             "description": "The tool to invoke, or 'finish' when the objective is answered.",
@@ -295,7 +343,19 @@ ACTION_SCHEMA: dict[str, Any] = {
         },
         "objective": {
             "type": "string",
-            "description": "The question a pipeline answers, for set_objective.",
+            "description": (
+                "The question a pipeline answers, for design_pipeline set_objective. For "
+                "delegate: the whole task the subagent is being given, in words — it sees "
+                "nothing of this conversation, so state it in full."
+            ),
+        },
+        # Enum READ from the subagent registry, so the model can never be
+        # offered a subagent that does not exist, and a new one is offered the
+        # moment it is defined rather than when somebody remembers this list.
+        "subagent": {
+            "type": "string",
+            "enum": list(_subagent.SPECS),
+            "description": "For delegate: which subagent to run.",
         },
         "first": {
             "type": "boolean",
@@ -378,7 +438,20 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "cross-correlation over. Default 12."
             ),
         },
-        "url": {"type": "string", "description": "For fetch_source / open_page / fetch_api."},
+        "url": {
+            "type": "string",
+            "description": "For fetch_source / open_page / fetch_api / read_page.",
+        },
+        # Declared because `_execute` READS it. An undeclared key is dropped by
+        # a provider validating against this schema, and web_search would then
+        # run with an empty query while the model believed it sent one — the
+        # same defect the `args` and `name` comments below record.
+        "query": {
+            "type": "string",
+            "description": (
+                "For web_search: the question, in words. Not a URL and not a filename."
+            ),
+        },
         # Declared because `_execute` READS them. An undeclared key is dropped
         # by a provider validating against this schema, and the tool then runs
         # with the argument missing while the model believes it sent one -- the
@@ -450,6 +523,10 @@ ACTION_SCHEMA: dict[str, Any] = {
 }
 
 from app.engines import identity as _identity
+#: Read from `acquire`, the module that emits it on every search result, so the
+#: system prompt and the observation cannot come to say different things about
+#: what a snippet is.
+from app.engines.acquire import SNIPPET_NOTE as _SNIPPET_NOTE
 
 SYSTEM_RULES = [
     # From `identity.py`, the single definition. This is the loop that DOES the
@@ -573,6 +650,25 @@ SYSTEM_RULES = [
     "anything. A URL you remembered rather than were given is a guess: ask for it. An "
     "authenticated endpoint belongs in a pipeline SOURCE NODE, where the key is a "
     "${NAME} reference the run resolves — you never see a key",
+    # The warning is `acquire.SNIPPET_NOTE` itself, not a paraphrase of it. The
+    # observation this loop builds already reads the constant, so a hand-copied
+    # third wording here is the version that goes stale — and the one the model
+    # is trained on by the system prompt.
+    "  web_search(query)             — ask a search engine a QUESTION (a method, a "
+    "definition, a paper, a regulator's guidance) and get back titles, urls and snippets. "
+    + _SNIPPET_NOTE +
+    " An empty result list means the index had nothing, which is a fact "
+    "about the index and not about the world",
+    "  read_page(url)                — read one https page or PDF and get its TEXT, its "
+    "provenance (url, fetch time, sha256, the licence the publisher declared) and its DOI "
+    "or arXiv id when it carries one. A PDF is read by its text layer where it has one and "
+    "by OCR where it does not, and the confidence comes back with it. A page that could "
+    "not be read says WHICH — a 404, a login wall, a CHALLENGE SCREEN, a scan with no OCR "
+    "and an empty body are five different facts and none of them is 'the page says "
+    "nothing'; and text off a JS page that no browser rendered says so in `how` and in "
+    "`problem`, so treat it as the shell it is. What comes back is "
+    "what the page SAYS; that is not the same as what is TRUE, and a page is not evidence "
+    "for a number. Use it to learn a method, then MEASURE over the user's own rows",
     "  publish_signal(slug, value_key, path)  — publish a figure from a file you produced "
     "as the next VERSION of a signal the user already declared. Never invent a slug: if "
     "the workspace has none, say so and let the user declare one",
@@ -595,6 +691,18 @@ SYSTEM_RULES = [
     "impute/encode/scale/outliers/filter/select/drop/rename/astype/sort",
     "  train_model(path, target)     — cross-validated tournament vs a dummy baseline; "
     "persists the winner so it can score new data",
+    # The catalogue is `subagent.SPECS` read out loud. A hand-written second
+    # description here is the one that goes stale, and it is the one the model
+    # is trained on.
+    "  delegate(subagent, objective)  — hand a self-contained job to a subagent that runs "
+    "in its OWN context and returns a SUMMARY. Use it when the work would otherwise flood "
+    "this conversation with material you do not need to keep (papers, every column of a "
+    "wide file), or when the job is to grade something you produced — you are not a "
+    "reliable judge of your own finding, which is why the adversary never sees your "
+    "reasoning. It costs several times what a tool call costs, so delegate a JOB, not a "
+    "question. The subagent sees none of this conversation: state the whole task. Its "
+    "summary is NOT a measurement and grounds nothing — to cite a number, measure it here.",
+    _subagent.catalogue(),
     "  finish(answer)",
     "",
     "USE transform_data FOR CLEANING AND RESHAPING, not hand-written pandas. It records "
@@ -671,6 +779,15 @@ STOP_REASONS: dict[str, str] = {
                       "every strategy. Try a different model.",
     "model_unavailable": "The model layer stopped answering partway through the run. The "
                          "steps already executed are real; the run is incomplete.",
+    # NOT a synonym for "finished with warnings". The agent produced an answer
+    # and the gate could not trace part of it to anything the harness measured,
+    # after every revision it was allowed. The measurements stand; the answer is
+    # not certified, and `run_status` reports it as failed for the same reason
+    # `max_steps` does — a run recorded as a success is one nobody goes back to.
+    "uncertified": "The agent's answer made claims nothing in the run supports, and it could "
+                   "not revise them away within its attempts. The steps and measurements "
+                   "stand; the conclusion is NOT certified. Re-run, or ask a narrower "
+                   "question the data can answer.",
 }
 
 
@@ -781,6 +898,11 @@ class LoopResult:
     #: Tests performed outside `test_hypothesis`, which are therefore absent
     #: from the Benjamini-Hochberg denominator.
     uncounted_tests: list[dict[str, Any]] = field(default_factory=list)
+    #: How many times the finish gate sent the answer back. Carried out of the
+    #: process because nothing else could: a refusal is handled inside the loop
+    #: (`continue`), so it builds no Step, and a reader of the persisted run
+    #: could not tell an answer accepted first time from one sent back twice.
+    gate_refusals: int = 0
 
     @property
     def completed(self) -> bool:
@@ -819,7 +941,15 @@ class LoopResult:
             "preRegistration": self.pre_registration,
             "divergence": self.divergence,
             "uncountedTests": self.uncounted_tests,
+            "gateRefusals": self.gate_refusals,
         }
+
+
+#: How many recent turns stay in the prompt verbatim. Past this the window
+#: drops turns, which is why it is also the point the handoff is derived at:
+#: one number, one meaning, rather than a slice in one place and a threshold
+#: in another that can drift apart.
+_HISTORY_KEEP = 8
 
 
 class AgentLoop:
@@ -884,6 +1014,16 @@ class AgentLoop:
         # `finish` is refused ONCE when a pre-registered hypothesis stands
         # refuted. A second refusal would be a trap, not a guard.
         self._finish_bounced = False
+        # How many times the anti-hallucination gate has sent `finish` back.
+        # Bounded by MAX_GATE_REFUSALS: the run then stops as UNCERTIFIED.
+        self._gate_refusals = 0
+        # The last answer the gate refused, with its verdicts. Kept because a
+        # run can end BEFORE the model gets to revise it — the provider drops,
+        # the budget runs out, the step ceiling arrives — and the refused answer
+        # was then reported as no answer at all: zero findings, zero gate rows,
+        # for the one case the gate exists to surface. Absence is a real value,
+        # and "blocked" is not the same fact as "nothing to show".
+        self._refused_finish: Optional[tuple[str, Any]] = None
         # The last walk-forward report this run produced, and the target it was
         # measured on. `adjudicate(robustness=...)` downgrades SUPPORTED to
         # SUPPORTED_IN_SAMPLE_ONLY when it says NOT_ROBUST — a verdict written
@@ -978,16 +1118,45 @@ class AgentLoop:
                         f"[step {i}] finish\nthought: {thought}\nresult (REFUSED):\n{observation}"
                     )
                     continue
+
+                # THE FINISH GATE. The model's own words are checked against
+                # what was observed BEFORE the loop is allowed to end, because
+                # "looks done" is the only other signal available and it is the
+                # one that makes the user the verification loop. This check
+                # already existed and ran one line too late: the answer was
+                # accepted, stamped "finished", and the verdicts travelled
+                # beside it for a human to read. Nothing acted on them.
+                gate = AntiHallucinationEngine.check(answer, self.ledger)
+                unsupported = self._unsupported_claims(gate)
+                if unsupported:
+                    if self._gate_refusals < MAX_GATE_REFUSALS:
+                        self._gate_refusals += 1
+                        self._refused_finish = (answer, gate)
+                        observation = self._gate_refusal(unsupported)
+                        history.append(
+                            f"[step {i}] finish\nthought: {thought}\n"
+                            f"result (REFUSED):\n{observation}"
+                        )
+                        continue
+                    # The bound. Same shape as max_steps: the work stands, the
+                    # conclusion does not, and it is reported as UNCERTIFIED
+                    # rather than complete. `finished` is the only reason that
+                    # means the question was answered, so this cannot be
+                    # mistaken for one by any reader of `run_status`.
+                    result.answer = answer
+                    result.gate = gate.to_dict()
+                    result.stopped_reason = "uncertified"
+                    result.stopped_detail = self._unsupported_detail(unsupported)
+                    break
+
                 result.answer = answer
                 result.stopped_reason = "finished"
                 self._mark_plan_step("summarise", i)
-                # The model's own words are checked against what was observed.
-                gate = AntiHallucinationEngine.check(answer, self.ledger)
                 result.gate = gate.to_dict()
-                if not gate.safe:
-                    # Do not silently accept it and do not silently discard it:
-                    # the user sees the answer with its unsupported spans marked.
-                    result.answer = gate.annotated()
+                # No `if not gate.safe` branch here any more: `safe` is exactly
+                # "no blocking verdict", the gate above refuses on precisely
+                # those, and `annotated()` returns the text unchanged anyway.
+                # A finished run is one that got past the gate.
                 if blocking:
                     # Written by the harness, appended after the model's words,
                     # and not removable by anything the model can say.
@@ -1052,6 +1221,19 @@ class AgentLoop:
         # no snapshot(); a hasattr guard here would have silently reported {}.
         # `stopped_detail` is a separate field precisely so this line cannot
         # destroy it, which is what happened when the note lived in `usage`.
+        result.gate_refusals = self._gate_refusals
+        if result.answer is None and self._refused_finish is not None:
+            # The run died before the model could revise a refused answer. Report
+            # it FLAGGED — gate.safe False, blocking verdicts attached, confidence
+            # 0.0 — rather than dropping it: the API persists `result.answer` as
+            # the run's finding, so returning None here deleted the blocked answer
+            # and the gate row that explained why it was blocked. `stopped_reason`
+            # is untouched, so this can never be mistaken for a finished run and
+            # `completed` still refuses to promote it to a pipeline.
+            refused_answer, refused_gate = self._refused_finish
+            result.answer = refused_answer
+            result.gate = refused_gate.to_dict()
+
         result.usage = LEDGER.totals(self.scope).as_dict()
         if result.stopped_detail:
             # The API reads `usage["note"]` for its error frame's `detail`. The
@@ -1385,6 +1567,80 @@ class AgentLoop:
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
+    # The finish gate
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _unsupported_claims(gate: Any) -> list[Any]:
+        """The verdicts that may NOT leave the loop as a finished answer.
+
+        Exactly `gate.blocking` — UNGROUNDED and CONTRADICTED. Written as a
+        named function rather than inlined because what is NOT here is the
+        decision:
+
+        * UNVERIFIABLE does not refuse. It is a claim this engine cannot check,
+          and refusing it would demand the model prove something the harness
+          has no procedure for.
+        * `unresolved` does not refuse. It denies CERTIFICATION, which is a
+          different and weaker statement, and it fires on ordinary declarative
+          prose that names a column.
+        * `vacuous` does not refuse, and this is the one that decides whether
+          the product works at all. "I could not determine this from the
+          available data" extracts no checkable claim, so it is vacuous, so a
+          gate keyed on `certifiable` would refuse the honest answer forever
+          and finish only a confident one. This gate refuses UNSUPPORTED
+          claims, never modest ones.
+        """
+        return list(getattr(gate, "blocking", []) or [])
+
+    @staticmethod
+    def _unsupported_detail(unsupported: list[Any]) -> str:
+        """One line naming what was not supported — for the stop explanation."""
+        return "unsupported: " + "; ".join(
+            f"{v.claim.text!r} ({v.verdict.value})" for v in unsupported
+        )
+
+    def _gate_refusal(self, unsupported: list[Any]) -> str:
+        """What the model is told when `finish` is refused, and what to do.
+
+        A refusal that does not say what to do is a dead end, and this is the
+        one refusal nobody is watching — it arrives mid-run, unattended, and the
+        agent has to act on it alone. So it names each span, why it failed, and
+        the three moves that resolve it, one of which is always available.
+
+        The tool list is READ from `_GROUNDING_TOOLS`, never typed out. A
+        hand-copied second list is how the model comes to be told about a tool
+        that stopped grounding, or not told about one that started.
+        """
+        lines = [
+            "FINISH REFUSED by the evidence gate (the harness, not you). Your answer "
+            f"contains {len(unsupported)} claim(s) that nothing this run measured supports:",
+        ]
+        for v in unsupported:
+            lines.append(f"  • {v.claim.text!r} — {v.verdict.value}: {v.reason}")
+        lines.append(
+            "WHAT TO DO — pick one per claim, then call finish again:\n"
+            "  1. MEASURE it. Run one of: "
+            + ", ".join(sorted(_GROUNDING_TOOLS))
+            + " — and cite the figure it returns, exactly as it returned it. A number you "
+            "printed from your own script is your word, not a measurement, unless you emit "
+            "a <<<LABRYNN_RESULT>>> block the harness re-derives.\n"
+            "  2. DELETE the claim. If nothing here measured it, it is not a result of "
+            "this run and the answer is better without it.\n"
+            "  3. SAY SO. 'I could not determine X from the available data' is a correct, "
+            "complete answer and this gate does not refuse it — it refuses unsupported "
+            "claims, not modest ones."
+        )
+        # The count is stated because the bound is real: an answer that cannot
+        # get past this gate is reported to the user as UNCERTIFIED, never as
+        # complete, and the model should spend its remaining attempts knowing
+        # how many there are.
+        lines.append(
+            f"Revisions left before this run is reported UNCERTIFIED: "
+            f"{max(0, MAX_GATE_REFUSALS - self._gate_refusals)}."
+        )
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------
     def _save_trained_models(self, out: dict[str, Any]) -> None:
         """Persist the tournament's rows so a trained model outlives the run.
 
@@ -1644,7 +1900,41 @@ class AgentLoop:
         volatile = [f"OBJECTIVE: {objective}"]
         if dataset_path:
             volatile.append(f"DATASET: {dataset_path}")
-        if self.plan_steps:
+
+        # Past `_HISTORY_KEEP` turns the window starts DROPPING turns, and what
+        # they established leaves the prompt with no record that it existed.
+        # That is goal drift with a mechanism: the constraint the user gave at
+        # turn 2, and the avenue ruled out at turn 5, are simply gone by turn
+        # 14, so the run re-opens a dead end or answers a question nobody asked.
+        #
+        # The turns are not summarised -- summarising is what loses the specific
+        # instruction. They are RE-DERIVED from the store as a structured
+        # handoff: objective, plan with per-step status, what was ruled out and
+        # why, and the open question. One source of truth, so this can never
+        # disagree with the ledger.
+        #
+        # The trigger is the truncation point ITSELF rather than a step count or
+        # a token threshold, because the truncation point is already where
+        # information leaves; anything else would be a second, drifting
+        # definition of "the context is full".
+        handing_off = len(history) > _HISTORY_KEEP
+        if handing_off:
+            volatile.append(build_handoff(
+                self.project_id, self.run_id,
+                # REQUIRED, not optional. Steps are persisted as they happen but
+                # the pre-registration ledger is written only when the run ENDS,
+                # so a mid-run handoff without this shows no pre-registered
+                # hypotheses at all, and a fresh context quietly abandons -- or
+                # re-registers -- claims this run already committed to. Same key
+                # and shape `save_run_state` persists, so there is one spelling.
+                live={"preRegistration": self.pre_registration_report()},
+            ).render())
+
+        # Skipped once the handoff is in: it already carries the plan with
+        # per-step status and the untested pre-registrations, from the same
+        # call. Three restatements of one fact cannot disagree, but they make
+        # the prompt noisiest at exactly the point it is under most pressure.
+        if self.plan_steps and not handing_off:
             # The plan is the spine: without it in the prompt, step 9 drifts off
             # the question step 1 was asked, and the pre-registered hypotheses
             # stop being the ones actually tested.
@@ -1657,7 +1947,7 @@ class AgentLoop:
                 "skipping silently gains you nothing and costs the reader the reason.",
             ]))
         registered = [r for r in self.registered.values() if not r.get("tested")]
-        if registered:
+        if registered and not handing_off:
             volatile.append("\n".join(
                 ["PRE-REGISTERED AND NOT YET TESTED:"]
                 + [f"  • {r['hypothesis']}\n    falsified if: {r['falsifier']}" for r in registered]
@@ -1665,7 +1955,13 @@ class AgentLoop:
         volatile.append("WORKSPACE:\n" + wt.workspace_tree(self.project_id))
         if history:
             # Most recent last: the tail is what the next decision depends on.
-            volatile.append("HISTORY:\n" + "\n\n".join(history[-8:]))
+            older = (
+                f" (the last {_HISTORY_KEEP} turns; everything older is in the "
+                "handoff above)" if handing_off else ""
+            )
+            volatile.append(
+                f"HISTORY{older}:\n" + "\n\n".join(history[-_HISTORY_KEEP:])
+            )
         volatile.append("Emit the next single action as JSON.")
 
         res = self.llm.complete(
@@ -1678,6 +1974,76 @@ class AgentLoop:
             logger.info("Agent loop halted: %s", res.reason)
             return None
         return res.data
+
+    # ------------------------------------------------------------------
+    @contextmanager
+    def _detached_evidence(self):
+        """Run tools whose results may NOT become this run's evidence.
+
+        A subagent holds the parent's `_execute`, and `_execute` writes the
+        parent's run state directly (`self.ledger.add_profile(...)`,
+        `add_test(...)`, `tests_run.append(...)`). Shared, a subagent's
+        `profile_dataset` certified the parent's answer at confidence 1.0 for a
+        figure that appears in no step of this run — a summary grounding the
+        claim it was written to support, which is the exact collapse the
+        provenance system exists to prevent. This swap is the ONLY thing that
+        makes that sentence true; before it the sentence was written in five
+        places and enforced in none.
+
+        Six more fields ride along because they are the same defect in different
+        clothes: `tests_run` is the Benjamini-Hochberg denominator;
+        `first_test_step` froze at the subagent's step, so a hypothesis
+        registered before every parent test was reported as NOT pre-registered;
+        and `registered` / `adjudications` / `_walk_forward` let an adversary
+        re-measuring a finding supersede the parent's own verdict as "attempt 2".
+
+        Yields the detached state, because dropping it silently is the other way
+        to be wrong: see `_declare_subagent_tests`.
+        """
+        fields = ("ledger", "tests_run", "first_test_step", "uncounted_tests",
+                  "registered", "adjudications", "_walk_forward")
+        saved = {f: getattr(self, f) for f in fields}
+        detached: dict[str, Any] = {
+            "ledger": EvidenceLedger(), "tests_run": [], "first_test_step": {},
+            "uncounted_tests": [], "registered": {}, "adjudications": {},
+            "_walk_forward": {},
+        }
+        for f in fields:
+            setattr(self, f, detached[f])
+        try:
+            yield detached
+        finally:
+            for f in fields:
+                setattr(self, f, saved[f])
+
+    def _declare_subagent_tests(
+        self, name: str, step_index: int, detached: dict[str, Any]
+    ) -> None:
+        """Declare false-discovery budget a subagent spent that this run cannot count.
+
+        Its p-values do not belong in this run's denominator — they were measured
+        against evidence this run never saw — but they were still spent, and an
+        FDR figure that quietly ignores them is understated, which is the one
+        direction it must never be wrong in. Declared, never counted: "outside
+        the denominator" and "did not happen" are different facts.
+        """
+        sites = len(detached["tests_run"]) + sum(
+            int(u.get("detected_call_sites") or 0) for u in detached["uncounted_tests"]
+        )
+        if not sites:
+            return
+        self.uncounted_tests.append({
+            "source": f"subagent:{name}",
+            "step": step_index,
+            "detected_call_sites": sites,
+            "counted_in_denominator": False,
+            "detail": (
+                f"The {name} subagent ran {sites} statistical test(s)/call site(s) in its own "
+                "context. None entered this run's Benjamini-Hochberg denominator — they were "
+                "measured against evidence this run never saw — so the correction reported "
+                "here is a floor, not a count."
+            ),
+        })
 
     # ------------------------------------------------------------------
     def _execute(
@@ -2437,6 +2803,135 @@ class AgentLoop:
                     + "\nProfile it with profile_dataset before citing any figure from it.",
                     True, None,
                 )
+
+            if tool == "delegate":
+                name = str(action.get("subagent") or "").strip()
+                sub_objective = str(action.get("objective") or "").strip()
+                if name not in _subagent.SPECS:
+                    # Nothing ran, so the step must not say a tool succeeded.
+                    # This used to return ok=True carrying the refusal as its
+                    # observation, and `_mark_plan_step` then ticked a planned
+                    # step off on the strength of a delegation that never began.
+                    return (
+                        f"No subagent named {name!r}. Available: "
+                        + ", ".join(_subagent.SPECS)
+                        + " — each is for a different job; read what they are for in the "
+                        "tool list, and pass the name in 'subagent'.",
+                        False, "InvalidArguments",
+                    )
+                if not sub_objective:
+                    # The objective is the ONE input a subagent has: it is denied
+                    # this conversation by construction, so an empty objective is
+                    # a worker with no task spending the run's budget — and an
+                    # adversary run that way came back 'stands', i.e. an empty
+                    # grader clearing a finding. `record_hypothesis` refuses a
+                    # missing falsifier for exactly this reason.
+                    return (
+                        f"delegate needs 'objective' — the whole task for the {name} "
+                        "subagent, in words. It sees nothing of this conversation, so name "
+                        "the file, the column and what you want decided.",
+                        False, "InvalidArguments",
+                    )
+                # The subagent gets the PARENT'S llm and budget — its cost lands
+                # in this run's scope, because a subagent's tokens are the run's
+                # tokens and a separate bucket would hide a 3-10x multiple from
+                # the only accounting that can stop it.
+                #
+                # `context` is built HERE, from facts, and carries no history:
+                # there is no parameter on `subagent.run` that could take the
+                # transcript, which is what makes the isolation structural
+                # rather than a rule someone has to keep.
+                #
+                # `_detached_evidence` is the other half of that isolation, and
+                # the half that was missing: the subagent holds `self._execute`,
+                # which writes this run's ledger.
+                with self._detached_evidence() as detached:
+                    sub_result = _subagent.run(
+                        name, sub_objective,
+                        project_id=pid,
+                        execute=self._execute,
+                        llm=self.llm,
+                        budget=self.budget,
+                        registry=self.registry,
+                        # The REAL step index. A hardcoded 0 stamped every
+                        # subagent measurement `step-0:...` and froze
+                        # `first_test_step` at 0 for that feature.
+                        step_index=step_index,
+                        context="\n".join(p for p in (
+                            f"DATASET: {self.dataset_path}" if self.dataset_path else "",
+                            "WORKSPACE:\n" + wt.workspace_tree(pid),
+                        ) if p),
+                    )
+                self._declare_subagent_tests(name, step_index, detached)
+                # ok=False is a real answer, not a broken tool: an adversary that
+                # could not report says REFUTED, and that verdict counts. The two
+                # ways a delegation runs NOTHING are refused above, as arguments.
+                return sub_result.observation(), True, None
+
+            if tool == "knowledge_context":
+                # Deliberately NOT in _GROUNDING_TOOLS, and this comment is here
+                # so nobody "fixes" the omission: a CORROBORATED scraped claim is
+                # still not a measurement. Six independent sources saying a thing
+                # is evidence about what is written down, not about the world, and
+                # letting it ground a finding is exactly the collapse
+                # `knowledge.py` was built to prevent.
+                out = self.registry.invoke("knowledge_context", project_id=pid)
+                return json.dumps(out, indent=2, default=str), True, None
+
+            if tool == "web_search":
+                query = str(action.get("query") or "").strip()
+                if not query:
+                    return (
+                        "web_search needs 'query' — the question in words. It searches for "
+                        "an ANSWER, not for a file: fetch_source is what finds a dataset.",
+                        False, "InvalidArguments",
+                    )
+                out = self.registry.invoke("web_search", query=query)
+                results = out.get("results") or []
+                # The note leads, and it is not decoration. A list of titles and
+                # snippets reads exactly like a list of findings, and the one
+                # sentence saying it is not has to arrive BEFORE them.
+                body = [f"SEARCH RESULTS — NOT FINDINGS. {out.get('note')}"]
+                if not results:
+                    # Two different facts, and a bare empty list conflates them.
+                    body.append(str(out.get("problem") or "") or
+                                "The engine answered and had nothing for that query.")
+                    body.append(str(out.get("remediation") or ""))
+                body.append(json.dumps(results, indent=2, default=str))
+                return "\n".join(p for p in body if p)[:MAX_OBSERVATION_CHARS], True, None
+
+            if tool == "read_page":
+                url = str(action.get("url") or "").strip()
+                if not url:
+                    return "read_page needs 'url'.", False, "InvalidArguments"
+                out = self.registry.invoke("web_read_page", url=url)
+                # `how` and `confidence` travel WITH the text, not beside it: a
+                # figure lifted off a PDF's text layer and one OCR guessed at
+                # 0.55 are different evidence, and the distinction only survives
+                # if it is in front of the model rather than in a return value.
+                head = (
+                    f"READ {out.get('finalUrl') or url} ({out.get('how')}"
+                    + (f", confidence {out.get('confidence')}"
+                       if out.get("confidence") is not None else "")
+                    + f"), {out.get('charCount')} characters."
+                )
+                ident = " ".join(
+                    f"{label}: {out.get(key)}" for label, key in
+                    (("DOI", "doi"), ("arXiv", "arxivId")) if out.get(key)
+                )
+                notes = [
+                    head,
+                    f"Identifiers — {ident} (a URL rots; these do not)." if ident else "",
+                    f"CITATION: {out.get('citation')}",
+                    str(out.get("problem") or ""),
+                    "",
+                    "WHAT THIS IS: the text of a page someone else wrote. It is not a "
+                    "measurement and it does not ground a number. Use it to learn a method "
+                    "or find a source, then measure over the rows in this workspace.",
+                    "",
+                    str(out.get("text") or ""),
+                ]
+                return "\n".join(p for p in notes if p)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "publish_signal":
                 slug = str(action.get("slug") or "").strip()

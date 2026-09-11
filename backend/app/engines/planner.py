@@ -46,8 +46,14 @@ logger = logging.getLogger("labrynn.planner")
 #: models were reported as cross-validated modelling.
 #:
 #: The reverse is deliberate, and it is why acquisition and publication are
-#: absent: `fetch_source`, `open_page`, `fetch_api` and `publish_signal` are all
-#: loop tools and none of them belongs in a PLAN. A plan is a PRE-REGISTRATION
+#: absent: `fetch_source`, `open_page`, `fetch_api`, `web_search`, `read_page`
+#: and `publish_signal` are all loop tools and none of them belongs in a PLAN.
+#: `web_search` and `read_page` are the newest and the clearest case for it: a
+#: plan step is something the harness MEASURES, and a search returns snippets a
+#: ranker chose while a page returns prose a stranger wrote. Pre-registering
+#: "read three pages" commits the user to nothing falsifiable and would let a
+#: run report its plan as executed having measured nothing at all.
+#: A plan is a PRE-REGISTRATION
 #: of what will be MEASURED over the data the workspace has; acquisition happens
 #: in the chat turn before the loop starts (see `acquire.py`'s note on why the
 #: loop cannot go and find material mid-investigation), and publishing a

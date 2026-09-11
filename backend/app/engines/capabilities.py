@@ -268,6 +268,13 @@ class Requires:
     dataset: bool = False
     vision: bool = False
     structured_output: bool = False
+    #: Reaches a host outside this machine. Only the web capabilities declare
+    #: it, and it is not a fiction: on a box with no http client installed they
+    #: cannot run at all, and an environment that has not been probed for it is
+    #: not the same as one known to have it. Declaring nothing put them in
+    #: `available()` for every environment — including the one `probe` reports
+    #: when the workspace is unusable and no dataset is attached.
+    network: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return {
@@ -276,6 +283,7 @@ class Requires:
             "dataset": self.dataset,
             "vision": self.vision,
             "structured_output": self.structured_output,
+            "network": self.network,
         }
 
 
@@ -288,6 +296,12 @@ class Environment:
     sandbox_reason: str
     dataset_ok: bool
     dataset_reason: str
+    #: Defaults to NOT PROBED, which is refusal rather than permission: an
+    #: environment built by hand (a test fixture, a caller constructing one for
+    #: a gating decision) has said nothing about the network, and "said nothing"
+    #: must not read as "yes". `probe_environment` fills both fields in.
+    network_ok: bool = False
+    network_reason: str = "outbound network was not probed for this environment"
 
     def unmet(self, requires: Requires) -> Optional[tuple[str, str]]:
         """Return (requirement, reason) for the first unmet requirement, else None."""
@@ -302,6 +316,8 @@ class Environment:
             return ("sandbox", self.sandbox_reason)
         if requires.dataset and not self.dataset_ok:
             return ("dataset", self.dataset_reason)
+        if requires.network and not self.network_ok:
+            return ("network", self.network_reason)
         return None
 
     def to_dict(self) -> dict[str, Any]:
@@ -311,6 +327,8 @@ class Environment:
             "sandbox_reason": self.sandbox_reason,
             "dataset_ok": self.dataset_ok,
             "dataset_reason": self.dataset_reason,
+            "network_ok": self.network_ok,
+            "network_reason": self.network_reason,
         }
 
 
@@ -337,12 +355,31 @@ def probe_environment(dataset_path: Optional[str] = None) -> Environment:
     else:
         dataset_ok, dataset_reason = True, ""
 
+    # What is actually checkable here without spending a request: whether this
+    # process HAS an http client. It is the honest half of "can we reach the
+    # web" — a box with no httpx cannot fetch anything, full stop — and the
+    # reason says plainly that reachability itself is only known from the
+    # request, so nothing downstream can read this as a promise that a host
+    # will answer. A probe that opened a connection would make every capability
+    # lookup pay for a round trip.
+    try:
+        import httpx  # noqa: F401
+
+        network_ok, network_reason = True, (
+            "an http client is installed; whether a host answers is known only from the "
+            "request itself"
+        )
+    except Exception as e:  # pragma: no cover - httpx is a hard dependency here
+        network_ok, network_reason = False, f"no usable http client in this process: {e}"
+
     return Environment(
         model=probe_model_capabilities(),
         sandbox_ok=sandbox_ok,
         sandbox_reason=sandbox_reason or "ok",
         dataset_ok=dataset_ok,
         dataset_reason=dataset_reason or "ok",
+        network_ok=network_ok,
+        network_reason=network_reason,
     )
 
 
@@ -672,6 +709,9 @@ _REMEDIATION = {
     "structured_output": "Configure a model that supports structured output.",
     "sandbox": "Make the workspace directory writable and ensure a python interpreter exists.",
     "dataset": "Attach a dataset file to the run and pass its path.",
+    "network": "This capability reaches a host outside this machine and the environment "
+               "has no usable http client. Install the backend's dependencies (httpx); "
+               "nothing here can answer from memory instead.",
 }
 
 _DATASET_ARG_NAMES = ("dataset_path", "file_path")
@@ -1297,6 +1337,71 @@ def _in_workspace(project_id: str, path: Path) -> str:
         return f"data/{path.name}"
 
 
+
+# ======================================================================
+# THE OPEN WEB — search for an answer, read what you find
+# ======================================================================
+# `external_api_fetch` above fetches ONE pasted URL and stores the bytes
+# unparsed. These two are the other half of the same machinery and share all of
+# it: `acquire._check_url` decides every address, `acquire.Provenance` records
+# every origin, `extract.py` reads every PDF. The single difference is that
+# these RETURN TEXT instead of writing a file — which is why they exist at all,
+# because a regulator's methodology note, a vendor's changelog and a paper
+# describing an estimator are none of them datasets and all of them decide
+# whether an analysis is right.
+#
+# Neither produces a verdict. A snippet is what a search engine's ranker chose
+# to show; a page's text is what a stranger wrote. Whether either is TRUE is
+# not answered here and must not be answered by a fetcher.
+def _web_search(query: str, max_results: int = 0) -> dict[str, Any]:
+    """Search for an answer to a question. Results are leads, never findings.
+
+    `max_results` defaults to 0 meaning UNSET, not to a number: the cap lives in
+    `acquire.MAX_SEARCH_RESULTS` and a second literal here is a second copy that
+    drifts — the registered bounds, the schema description and this default were
+    four copies of the figure 8 with nothing to fail when they disagreed.
+    """
+    from app.engines import acquire
+
+    out = acquire.web_search(query, max_results=max_results or acquire.MAX_SEARCH_RESULTS)
+    if not out.get("ok"):
+        problem = str(out.get("problem") or "the search did not run")
+        remediation = str(out.get("remediation") or "")
+        if not str(query or "").strip():
+            raise InvalidArguments(problem, capability_id="web_search",
+                                   remediation=remediation)
+        # Terminal rather than transient: the index answered and said no, or the
+        # endpoint is misconfigured. Repeating the identical query fixes neither.
+        raise ExecutionFailed(problem, capability_id="web_search",
+                              remediation=remediation, details={"engine": out.get("engine")})
+    return out
+
+
+def _web_read_page(url: str) -> dict[str, Any]:
+    """Read one https page or PDF and return its text, with its provenance."""
+    from app.engines import acquire
+
+    out = acquire.read_page(url)
+    if out.get("ok"):
+        return out
+    problem = str(out.get("problem") or "that page could not be read")
+    remediation = str(out.get("remediation") or "")
+    if not out.get("statusCode"):
+        # Nothing was ever fetched: a refused scheme, a private address, a
+        # robots disallow, an unreachable host. A CORRECTED url is the retry
+        # that works, which is exactly what RETRYABLE_MODIFIED means.
+        raise InvalidArguments(problem, capability_id="web_read_page",
+                               remediation=remediation)
+    # It answered and there is no text. NOT an empty result object: a step that
+    # "succeeded" with `text: ""` is a page that says nothing, and this whole
+    # capability exists to keep those two apart.
+    raise ExecutionFailed(
+        problem, capability_id="web_read_page", remediation=remediation,
+        details={k: out.get(k) for k in
+                 ("finalUrl", "statusCode", "contentType", "how", "provenance")},
+    )
+
+
 # ======================================================================
 # PUBLISHING A SIGNAL FROM A PIPELINE STEP
 # ======================================================================
@@ -1462,6 +1567,27 @@ def _project_models_dir(project_id: str) -> Path:
     return directory
 
 
+
+def _knowledge_context(project_id: str) -> dict[str, Any]:
+    """External claims fit to use as context, and the ones being withheld.
+
+    BOTH halves, always. Returning only the usable claims would be the silent
+    drop `knowledge.py` exists to prevent: a caller that cannot see what was
+    withheld cannot tell "nothing was found" from "everything found is
+    unchecked or contradicted", and those send a researcher somewhere
+    completely different.
+
+    `for_context` is the only admissible entry point. `list_claims` returns the
+    unchecked and the contradicted too and must never be what feeds a prompt.
+    """
+    from app.engines import knowledge as kb
+
+    return {
+        "claims": kb.for_context(project_id),
+        "withheld": kb.withheld(project_id),
+    }
+
+
 def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     """Register the capabilities Labrynn actually has today.
 
@@ -1469,6 +1595,13 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     genuinely runs with no model configured. That is the moat, stated as data
     a test can assert on rather than as a claim in a README.
     """
+    # READ, not restated. The search cap and the snippet warning are decided in
+    # `acquire` — it is the module that enforces one and emits the other — and
+    # the registered bounds, the schema description and the capability text
+    # below are three more places the same two facts used to be typed out by
+    # hand. Raising `MAX_SEARCH_RESULTS` to 20 left `invoke(max_results=20)`
+    # still refused with "must be <= 8" and every prose copy still saying 8.
+    from app.engines.acquire import MAX_SEARCH_RESULTS, SNIPPET_NOTE
     registry.register(Capability(
         id="dataset_profile",
         name="Profile dataset",
@@ -1759,6 +1892,94 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     ))
 
     registry.register(Capability(
+        id="web_search",
+        name="Search the web",
+        summary="Ask a search engine a question and get back titles, urls and snippets.",
+        description=(
+            "Searches for an ANSWER, not for a file — a method, a definition, a paper, a "
+            "regulator's guidance. Returns {ok, query, engine, note, results}: each result "
+            "is {title, url, pdfUrl, snippet, snippetFrom, publishedAt, doi, arxivId, "
+            "verified} and `verified` is False on every one of them, permanently. "
+            + SNIPPET_NOTE +
+            " `snippetFrom` names the engine that chose it. Where a result carries a DOI "
+            "or an arXiv id it is surfaced, because a URL rots and a DOI does not. "
+            "`results: []` with ok True means the engine answered and had nothing, which "
+            "is a fact about the INDEX and not about the world. With no general endpoint "
+            "configured the engine is a scholarly index, and the result says so rather "
+            "than pretending to be the web."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string",
+                          "description": "The question, in words. Not a URL and not a filename."},
+                "max_results": {"type": "integer",
+                                "description": "How many results to return, up to "
+                                               f"{MAX_SEARCH_RESULTS}."},
+            },
+            "required": ["query"],
+        },
+        output_type="SearchResults",
+        fn=_web_search,
+        # `network`, and nothing else: no model, no sandbox, no dataset. This
+        # declared NOTHING, on the reasoning that no requirement described
+        # reaching the network — so `available()` offered it in an environment
+        # with no workspace and no http client, which is the one environment
+        # where it certainly cannot run. `Requires.network` is the honest gate.
+        requires=Requires(network=True),
+        # Reads nothing of the user's and writes nothing. NOT idempotent: an
+        # index that returned the same results next month would be a stale one.
+        read_only=True, destructive=False, idempotent=False, tier="L2",
+        bounds={"max_results": (1, MAX_SEARCH_RESULTS)},
+    ))
+
+    registry.register(Capability(
+        id="web_read_page",
+        name="Read a web page",
+        summary="Fetch one https page or PDF and return its readable text and provenance.",
+        description=(
+            "Fetches the URL and returns {ok, url, finalUrl, title, firstLine, fetchedAt, "
+            "sha256, text, contentType, statusCode, robots} plus `how` it was read, "
+            "`confidence`, `truncated`, `charCount`, a `doi`/`arxivId` when the address or "
+            "the text carries one, and the `provenance` record every download here writes "
+            "— url, fetch time, byte count, sha256, the licence the publisher declared "
+            "VERBATIM (empty means they stated none, which is UNKNOWN, not permissive) and "
+            "Last-Modified — with its `citation`. HTML becomes text; a PDF goes through the "
+            "document reader, so a paper is read by its text layer where it has one and by "
+            "OCR where it does not, and the per-page confidence comes back with it. `title` "
+            "is the page's own <title> and is EMPTY for a PDF, which has none: a PDF's "
+            "opening line comes back as `firstLine` because it is routinely a licence "
+            "banner and not the title. `robots` repeats what robots.txt said, including "
+            "that it could not be read. https only and every address the host resolves to "
+            "must be publicly routable; robots.txt is honoured. A page that cannot be read "
+            "SAYS WHICH — a 404, a login wall, a challenge screen, a scan with no OCR and "
+            "an empty body are five different facts and none of them is 'the page says "
+            "nothing'. A JS page a browser rendered says so in `how`; one that needed a "
+            "browser and did not get one says 'html (NOT rendered)' and `problem` says the "
+            "text is the unrendered shell, with a `remediation` naming what to do about "
+            "it. It returns what the page SAYS; whether that is true is not answered here."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string",
+                        "description": "The exact https URL of the page or PDF to read."},
+            },
+            "required": ["url"],
+        },
+        output_type="ReadPage",
+        fn=_web_read_page,
+        # As `web_search`: reaches the network, writes nothing, needs no model.
+        # Deliberately NOT `sandbox` — unlike `external_api_fetch` there is no
+        # file written into the workspace, so a workspace that cannot be
+        # written to is no reason to refuse a read.
+        requires=Requires(network=True),
+        # Not idempotent: a page re-read next month is meant to show next
+        # month's page, and claiming otherwise would licence caching it.
+        read_only=True, destructive=False, idempotent=False, tier="L2",
+    ))
+
+    registry.register(Capability(
         id="signal_publish",
         name="Publish a signal value",
         summary="Publish a figure from a produced file as the next version of a signal.",
@@ -1815,6 +2036,38 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         # supersedes, it does not delete — and never idempotent: each call is a
         # new version, which is exactly what a signal's history is for.
         read_only=False, destructive=False, idempotent=False, tier="L2",
+    ))
+
+    registry.register(Capability(
+        id="knowledge_context",
+        name="Recall checked knowledge",
+        summary="External claims fit to use as context, with their source count and age.",
+        description=(
+            "Returns claims read from the world that have survived checking, each "
+            "labelled with how many INDEPENDENT sources carry it and when that was "
+            "last verified, plus the claims being withheld and why. A claim here is "
+            "NOT a measurement: it is something sources say, and the source count is "
+            "part of the fact."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "project_id": {
+                    "type": "string",
+                    "description": "The workspace whose knowledge base to read.",
+                },
+            },
+            "required": ["project_id"],
+        },
+        output_type="KnowledgeContext",
+        fn=_knowledge_context,
+        # It reads rows and judges nothing, so it needs no model — which is also
+        # what lets the execute-mode bench use it.
+        requires=Requires(),
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        tier="L1",
     ))
 
     return registry
