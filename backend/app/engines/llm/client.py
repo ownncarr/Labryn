@@ -197,10 +197,21 @@ def unavailable(reason: str, **kw: Any) -> CompletionResult:
 # Provider adapters. The ONLY place a provider name appears.
 # ---------------------------------------------------------------------------
 def _openai_native(wire: dict[str, Any]) -> dict[str, Any]:
+    """OpenAI strict mode, and it does its OWN strict shaping.
+
+    `strict: true` requires a closed object with every key in `required`. That
+    shaping used to happen in `to_wire_schema` for every provider, which cost
+    every other provider 41 empty fields per call (2,547 output tokens against
+    48, measured). It belongs here, in the adapter, which this file's own
+    header calls the only place a provider name appears.
+    """
+    from app.engines.llm.schema import to_wire_schema
+
+    strict_wire, _ = to_wire_schema(wire, strict=True)
     return {
         "response_format": {
             "type": "json_schema",
-            "json_schema": {"name": TOOL_NAME, "schema": wire, "strict": True},
+            "json_schema": {"name": TOOL_NAME, "schema": strict_wire, "strict": True},
         }
     }
 
@@ -211,10 +222,31 @@ def _anthropic_native(wire: dict[str, Any]) -> dict[str, Any]:
     return {"output_config": {"format": {"type": "json_schema", "schema": wire}}}
 
 
+def _google_native(wire: dict[str, Any]) -> dict[str, Any]:
+    """Gemini's own structured output: a mime type plus the schema.
+
+    google was simply MISSING from the table below, and the table is what
+    `_strategy_ladder` tests with `provider in _NATIVE_SCHEMA` -- so
+    `native_schema` never entered the ladder for it whatever its capabilities
+    said, and every call fell to `forced_tool` and then `prompt_extract`.
+    Measured: 4 provider calls and ~30k input tokens for ONE decision.
+
+    No strict flag: Gemini accepts a real `required` list and omits what it does
+    not need, which is the whole saving (48 output tokens against 2,547).
+    """
+    return {"response_mime_type": "application/json", "response_schema": wire}
+
+
 _NATIVE_SCHEMA: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "openai": _openai_native,
     "anthropic": _anthropic_native,
+    "google": _google_native,
 }
+
+#: Providers whose native schema mode demands OpenAI-style strict shaping.
+#: Everything else gets its `required` list left alone -- see `to_wire_schema`
+#: for what that is worth in output tokens.
+_STRICT_NATIVE = frozenset({"openai"})
 
 _JSON_MODE: dict[str, dict[str, Any]] = {
     "openai": {"response_format": {"type": "json_object"}},
@@ -616,7 +648,9 @@ class _CallError:
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
-def _prepare_schema(schema: Any) -> tuple[Optional[dict], Optional[dict], list[str]]:
+def _prepare_schema(
+    schema: Any, *, strict: bool = False,
+) -> tuple[Optional[dict], Optional[dict], list[str]]:
     if schema is None:
         return None, None, []
     if isinstance(schema, dict):
@@ -625,7 +659,7 @@ def _prepare_schema(schema: Any) -> tuple[Optional[dict], Optional[dict], list[s
         full = schema.model_json_schema()
     else:
         raise TypeError("schema must be a JSON Schema dict or a pydantic model class")
-    wire, stripped = to_wire_schema(full)
+    wire, stripped = to_wire_schema(full, strict=strict)
     return full, wire, stripped
 
 

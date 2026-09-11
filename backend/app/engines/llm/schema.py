@@ -65,11 +65,26 @@ def _inline_refs(node: Any, defs: dict[str, Any], seen: tuple[str, ...] = ()) ->
     return {k: _inline_refs(v, defs, seen) for k, v in node.items()}
 
 
-def to_wire_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+def to_wire_schema(
+    schema: dict[str, Any], *, strict: bool = False,
+) -> tuple[dict[str, Any], list[str]]:
     """Compile a JSON Schema to the cross-provider intersection profile.
 
     Returns (wire_schema, stripped) where `stripped` names every constraint the
     provider will not see and the local validator must therefore enforce.
+
+    `strict` is OpenAI's structured-output mode: a CLOSED object with every key
+    required, optionality expressed as a nullable union. It is off by default
+    because it used to be on for everyone, and it is not free. Measured on the
+    real provider with the real 44-property ACTION_SCHEMA:
+
+        strict=True   44 keys returned, 2,547 output tokens, 12.5s
+        strict=False   3 keys returned,     48 output tokens,  3.1s
+
+    Same schema, same model, same prompt. Obliging a model to emit every key of
+    a wide union means paying for 41 empty fields on every single call, and the
+    cost lands in output tokens, which are the expensive ones. Turn it on where
+    the provider demands it and nowhere else.
     """
     defs = schema.get("$defs") or schema.get("definitions") or {}
     resolved = _inline_refs(
@@ -105,14 +120,23 @@ def to_wire_schema(schema: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
             out.setdefault("type", "object")
             props = out.get("properties") or {}
             out["properties"] = props
-            # OpenAI strict: closed object, every key required. Optionality is a
-            # nullable union, which Anthropic also accepts.
-            if out.get("additionalProperties") is not False:
-                if "additionalProperties" in out:
-                    stripped.append(path + ".additionalProperties")
-                out["additionalProperties"] = False
-            required = list(props.keys())
-            if props and set(node.get("required") or []) != set(required):
+            # OpenAI strict mode demands a CLOSED object with every key
+            # required; optionality becomes a nullable union. That is one
+            # provider's rule and it used to be applied to every provider's wire
+            # schema, which is expensive in the one place cost is measured in
+            # output tokens: obliged to emit all 44 ACTION_SCHEMA keys, the model
+            # produced 2,547 output tokens where the same schema with `required`
+            # left alone produced 48, and took 12.5s instead of 3.1s.
+            #
+            # So it is opt-in now. `strict` is a property of the STRATEGY that
+            # needs it, not of JSON Schema.
+            if strict:
+                if out.get("additionalProperties") is not False:
+                    if "additionalProperties" in out:
+                        stripped.append(path + ".additionalProperties")
+                    out["additionalProperties"] = False
+            required = list(props.keys()) if strict else list(node.get("required") or [])
+            if strict and props and set(node.get("required") or []) != set(required):
                 stripped.append(
                     path + ".required(widened to all keys; optionality enforced locally)"
                 )

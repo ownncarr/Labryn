@@ -290,6 +290,61 @@ CREATE TABLE IF NOT EXISTS knowledge_claims (
     last_checked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_knowledge_project ON knowledge_claims(project_id, first_seen_at DESC);
+
+-- Human judgements about individual rows: the path from an unlabelled anomaly
+-- problem to a supervised one. ~50 of these and precision/recall stop being
+-- unavailable and the supervised tournament can rank detectors honestly.
+--
+-- KEYED ON THE FILE'S CONTENT, NOT ITS PATH. `data.csv` re-uploaded with
+-- different contents would otherwise inherit the previous file's labels — the
+-- same class of bug `dataset_nature` uses a content hash to avoid, except here
+-- the consequence is a precision number computed against judgements that were
+-- made about other rows entirely.
+--
+-- WHY `row_index` IS ENOUGH TO NAME A ROW. A positional index is unstable
+-- under re-sorting or filtering, which is normally fatal. It is not fatal here
+-- for exactly one reason: the label is filed under the file's sha256, and the
+-- same bytes always read back in the same order. A re-sorted file IS different
+-- bytes, so it has a different sha256, so it matches no sample and inherits no
+-- labels — the instability turns into a miss instead of a mislabel. A stored
+-- per-row digest would be a second identity for the same row that could
+-- disagree with the first, and it cannot name a duplicated row uniquely anyway.
+--
+-- The sample is its own row because HOW IT WAS DRAWN is a property of the
+-- sample, not of any one judgement, and it is the fact that decides what the
+-- labels can be used for (see SAMPLING_METHODS). Two samples over one file are
+-- the normal case — a flagged batch and a random batch — and they must stay
+-- separable, because merging them produces a precision number whose sampling
+-- frame nobody can state.
+--
+-- `file_row_count` is NULLABLE and NULL means "the denominator was never
+-- stated", which is not 0 and not "fully labelled". A coverage figure computed
+-- against a guessed denominator is the whole failure this feature exists to
+-- avoid.
+CREATE TABLE IF NOT EXISTS label_samples (
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    file_sha256     TEXT NOT NULL,
+    file_name       TEXT NOT NULL DEFAULT '',
+    method          TEXT NOT NULL,
+    method_note     TEXT NOT NULL DEFAULT '',
+    file_row_count  INTEGER,
+    labelled_by     TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_label_samples_file
+    ON label_samples(project_id, file_sha256, created_at DESC);
+
+-- One judgement about one row. A row NOBODY judged has NO ROW HERE, and that
+-- absence is the answer: it is unlabelled, never negative. Storing an implicit
+-- "normal" for the unexamined rows is the single most common way this feature
+-- goes wrong, and it manufactures a precision number out of nothing.
+CREATE TABLE IF NOT EXISTS labels (
+    sample_id   TEXT NOT NULL REFERENCES label_samples(id) ON DELETE CASCADE,
+    row_index   INTEGER NOT NULL,
+    verdict     TEXT NOT NULL,
+    PRIMARY KEY (sample_id, row_index)
+);
 """
 
 
@@ -1464,3 +1519,343 @@ def pipeline_runs(pipeline_id: str, limit: int = 50) -> list[dict[str, Any]]:
             (pipeline_id, limit),
         ).fetchall()
     return [_loads(r["payload"]) for r in rows if r["payload"]]
+
+
+# ---------------------------------------------------------------------------
+# Labels — human judgements about rows (see the two tables in SCHEMA)
+# ---------------------------------------------------------------------------
+class LabelError(ValueError):
+    """A label batch that cannot be stored, with a message that says what to send.
+
+    Every message raised below names the field AND the accepted values, because
+    the caller is a person filling in a form or an agent composing a call, and a
+    refusal that does not say what would have worked costs the whole turn.
+    """
+
+
+#: What a person can say about a row. `unsure` is a THIRD state and not a polite
+#: `normal`: it records that somebody looked and could not tell, which is
+#: different evidence from nobody looking (no row at all) and must not be counted
+#: into either class. Collapsing it into `normal` would inflate the negatives
+#: that precision is measured against.
+VERDICTS: tuple[str, ...] = ("anomaly", "normal", "unsure")
+
+#: The classes a supervised score is actually computed over. Derived from
+#: VERDICTS rather than restated, so a fourth verdict cannot silently become a
+#: positive by being typed into a second list.
+SCORABLE_VERDICTS: tuple[str, ...] = tuple(v for v in VERDICTS if v != "unsure")
+
+#: HOW THE SAMPLE WAS DRAWN, and what that permits. This is the load-bearing
+#: fact of this whole area: the same 50 judgements support a precision estimate,
+#: both scores, or nothing that generalises at all — depending only on which rows
+#: were put in front of the person. Stored per sample, published to every caller,
+#: never inferred.
+#:
+#: `supportsRecall` is the one that gets assumed. Recall needs information about
+#: rows the detector did NOT flag; a sample drawn from the flagged rows contains
+#: none of that, at any sample size, and no amount of further labelling of
+#: flagged rows fixes it.
+SAMPLING_METHODS: dict[str, dict[str, Any]] = {
+    "random": {
+        "supportsPrecision": True,
+        "supportsRecall": True,
+        "meaning": (
+            "rows drawn uniformly at random from the whole file, so the labelled "
+            "rows stand in for the unlabelled ones"
+        ),
+        "caveat": (
+            "on a low base rate a random draw holds almost no positives — 50 rows "
+            "at a 1% rate is about 0.5 expected anomalies — so recall computed from "
+            "it rests on a handful of rows or on none, and its true interval is far "
+            "wider than the point estimate looks"
+        ),
+    },
+    "flagged_by_detector": {
+        "supportsPrecision": True,
+        "supportsRecall": False,
+        "meaning": (
+            "only rows a detector had already flagged were shown to the labeller, "
+            "so every judgement here is about a prediction that was made"
+        ),
+        "caveat": (
+            "this sample CANNOT SUPPORT RECALL. It holds no information about the "
+            "rows the detector passed over, so its misses are unobserved and no "
+            "recall figure — not even a bad one — can be computed from it. Use it "
+            "for precision on the flagged set; for recall, add a random or "
+            "exhaustive_slice sample."
+        ),
+    },
+    "exhaustive_slice": {
+        "supportsPrecision": True,
+        "supportsRecall": True,
+        "meaning": (
+            "every row of a stated slice (one day, one branch, one file segment) "
+            "was reviewed, so within that slice nothing is unobserved"
+        ),
+        "caveat": (
+            "precision and recall hold FOR THAT SLICE and say nothing about the "
+            "rest of the file; name the slice in the note, or the next reader "
+            "cannot tell what the numbers are about"
+        ),
+    },
+    "analyst_selected": {
+        "supportsPrecision": False,
+        "supportsRecall": False,
+        "meaning": (
+            "rows a person chose to look at — the interesting ones, the ones a "
+            "colleague mentioned, the ones that looked wrong"
+        ),
+        "caveat": (
+            "this is NOT A GENERAL-PURPOSE EVALUATION SET. The selection depends on "
+            "what the analyst already suspected, so neither precision nor recall "
+            "computed from it generalises to the file. It is worked examples and a "
+            "smoke test; it is not a benchmark."
+        ),
+    },
+}
+
+
+def _labelled_rows(conn: sqlite3.Connection, sample_id: str) -> dict[int, str]:
+    return {
+        int(r["row_index"]): r["verdict"]
+        for r in conn.execute(
+            "SELECT row_index, verdict FROM labels WHERE sample_id = ? "
+            "ORDER BY row_index",
+            (sample_id,),
+        )
+    }
+
+
+def _sample_row_to_dict(row: sqlite3.Row, labels: dict[int, str]) -> dict[str, Any]:
+    """One sample, its judgements, and the denominator they are a fraction of.
+
+    An explicit allow-list like `_project_row_to_dict`, and for the same reason:
+    a column added by migration is invisible until it is named here, which is how
+    a write lands and the read drops it.
+    """
+    method = SAMPLING_METHODS.get(row["method"], {})
+    total = row["file_row_count"]
+    counts = {v: sum(1 for x in labels.values() if x == v) for v in VERDICTS}
+    return {
+        "id": row["id"],
+        "fileSha256": row["file_sha256"],
+        "fileName": row["file_name"],
+        "method": row["method"],
+        "methodNote": row["method_note"],
+        # Carried WITH the sample rather than looked up by whoever renders it, so
+        # there is no way to show a flagged-rows sample without the sentence
+        # saying it cannot give recall.
+        "supportsPrecision": bool(method.get("supportsPrecision")),
+        "supportsRecall": bool(method.get("supportsRecall")),
+        "meaning": method.get("meaning", ""),
+        "caveat": method.get("caveat", ""),
+        "labelledBy": row["labelled_by"],
+        "labelledAt": row["created_at"],
+        # Only rows a person actually judged. A missing index is an ABSENT
+        # judgement, not a negative one.
+        "labels": labels,
+        "labelledCount": len(labels),
+        "counts": counts,
+        # None, never 0: "the file's size was never stated" is not "the file has
+        # no rows", and the second one makes partial coverage read as complete.
+        "rowCount": total,
+        "unlabelledCount": (total - len(labels)) if total is not None else None,
+        "coverage": (len(labels) / total) if total else None,
+    }
+
+
+def save_label_sample(
+    project_id: str,
+    *,
+    file_sha256: str,
+    labels: dict[Any, Any],
+    method: str,
+    sample_id: Optional[str] = None,
+    file_name: str = "",
+    method_note: str = "",
+    file_row_count: Optional[int] = None,
+    labelled_by: str = "",
+) -> dict[str, Any]:
+    """Record one batch of human judgements about rows of one file.
+
+    Validation lives HERE and not in the route, because the route is not the only
+    caller worth protecting — the strategies agent and any future importer come
+    through this function too, and a second copy of the accepted-method list is
+    the duplicate-fact defect this codebase keeps paying for.
+    """
+    import uuid as _uuid
+
+    sample_id = sample_id or f"lbl-{_uuid.uuid4().hex[:12]}"
+    sha = (file_sha256 or "").strip().lower()
+    if not sha:
+        raise LabelError(
+            "fileSha256 is required: labels are filed under the file's CONTENT and "
+            "not its path, so that a re-uploaded file cannot inherit judgements "
+            "that were made about different rows"
+        )
+    if method not in SAMPLING_METHODS:
+        raise LabelError(
+            "method must say how these rows were chosen — "
+            + "; ".join(
+                f"{name} ({m['meaning']})" for name, m in SAMPLING_METHODS.items()
+            )
+        )
+    if not labels:
+        raise LabelError(
+            "labels is empty: send at least one {rowIndex: verdict} pair, verdicts "
+            f"being one of {', '.join(VERDICTS)}. An empty batch would record a "
+            "sample that says nothing, which then reads as 'looked, found nothing'."
+        )
+
+    clean: dict[int, str] = {}
+    for key, verdict in labels.items():
+        try:
+            index = int(key)
+        except (TypeError, ValueError):
+            raise LabelError(
+                f"row index {key!r} is not an integer; a row is named by its 0-based "
+                "position in the file whose sha256 you sent"
+            )
+        if index < 0:
+            raise LabelError(f"row index {index} is negative; rows are 0-based")
+        if file_row_count is not None and index >= file_row_count:
+            raise LabelError(
+                f"row index {index} is past the end of a {file_row_count}-row file; "
+                "either the rowCount or the indices are about a different file"
+            )
+        if verdict not in VERDICTS:
+            raise LabelError(
+                f"verdict {verdict!r} on row {index} is not one of "
+                f"{', '.join(VERDICTS)}. There is deliberately no verdict meaning "
+                "'not looked at' — leave that row out and it stays unlabelled."
+            )
+        clean[index] = verdict
+
+    with connect() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM projects WHERE id = ?", (project_id,)
+        ).fetchone():
+            # Checked before the write rather than left to the foreign key,
+            # because labels die with their project: a batch filed under an id
+            # that does not exist would be evidence nothing ever deletes.
+            raise LabelError(
+                f"no project {project_id!r}; labels are stored inside a workspace "
+                "and are destroyed with it"
+            )
+        if file_row_count is not None:
+            # The same bytes always hold the same number of rows, so two samples
+            # over one sha256 that disagree about the denominator cannot both be
+            # right — and the wrong one would silently move every coverage figure
+            # computed afterwards. Refuse rather than pick a winner.
+            prior = conn.execute(
+                "SELECT file_row_count FROM label_samples WHERE project_id = ? "
+                "AND file_sha256 = ? AND file_row_count IS NOT NULL LIMIT 1",
+                (project_id, sha),
+            ).fetchone()
+            if prior and prior[0] != file_row_count:
+                raise LabelError(
+                    f"an earlier sample over this file said it has {prior[0]} rows "
+                    f"and this one says {file_row_count}; the sha256 says they are "
+                    "the same bytes, so one of the two counts is about another file"
+                )
+        conn.execute(
+            "INSERT INTO label_samples (id, project_id, file_sha256, file_name, "
+            "method, method_note, file_row_count, labelled_by) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (sample_id, project_id, sha, file_name, method, method_note,
+             file_row_count, labelled_by),
+        )
+        conn.executemany(
+            "INSERT INTO labels (sample_id, row_index, verdict) VALUES (?, ?, ?)",
+            [(sample_id, i, v) for i, v in sorted(clean.items())],
+        )
+        row = conn.execute(
+            "SELECT * FROM label_samples WHERE id = ?", (sample_id,)
+        ).fetchone()
+        return _sample_row_to_dict(row, _labelled_rows(conn, sample_id))
+
+
+def list_label_samples(
+    project_id: str, file_sha256: Optional[str] = None
+) -> list[dict[str, Any]]:
+    """Every label sample in a workspace, newest first; one file's if asked."""
+    sql = "SELECT * FROM label_samples WHERE project_id = ?"
+    params: list[Any] = [project_id]
+    if file_sha256:
+        sql += " AND file_sha256 = ?"
+        params.append(file_sha256.strip().lower())
+    sql += " ORDER BY created_at DESC, rowid DESC"
+    with connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+        return [_sample_row_to_dict(r, _labelled_rows(conn, r["id"])) for r in rows]
+
+
+def labels_for_file(project_id: str, file_sha256: str) -> dict[str, Any]:
+    """Every judgement made about one file's rows, and what they are worth.
+
+    THE interface for anything that wants to score a detector against human
+    truth. It returns the samples separately AND a merged view, and the merged
+    view carries its sampling frame rather than hiding it, because the merge is
+    where the honesty is usually lost: a flagged batch and a random batch added
+    together give a precision number over a frame nobody can state.
+
+    Three things a caller must not have to remember, so they are returned:
+      * `rowCount` is None when nobody said how big the file is. Not 0. "50 of ?"
+        is the truth; "50 of 50" is a lie the caller cannot detect.
+      * `unlabelled` is a COUNT of rows nobody judged, and they are not
+        negatives. `labels` holds only judged rows, so a missing index is an
+        absent judgement — `labels.get(i, "normal")` is the bug this area exists
+        to prevent.
+      * `supportsRecall` is False as soon as ONE contributing sample cannot
+        support it, and `recallBlockedBy` names which. A merged set is only as
+        general as its narrowest frame.
+    """
+    samples = list_label_samples(project_id, file_sha256)
+
+    merged: dict[int, str] = {}
+    conflicts: list[int] = []
+    for sample in samples:
+        for index, verdict in sample["labels"].items():
+            if index in merged and merged[index] != verdict:
+                # Two people — or one person twice — judged the same row
+                # differently. Last-writer-wins would invent an agreement that
+                # does not exist, so the row is reported as disputed and drops
+                # out of the merge entirely.
+                conflicts.append(index)
+            merged.setdefault(index, verdict)
+    for index in conflicts:
+        merged.pop(index, None)
+
+    stated = [s["rowCount"] for s in samples if s["rowCount"] is not None]
+    row_count = stated[0] if stated else None
+    counts = {v: sum(1 for x in merged.values() if x == v) for v in VERDICTS}
+
+    return {
+        "fileSha256": (file_sha256 or "").strip().lower(),
+        "samples": samples,
+        "labels": merged,
+        "labelledCount": len(merged),
+        "disputedRows": sorted(set(conflicts)),
+        "counts": counts,
+        "rowCount": row_count,
+        "unlabelled": (row_count - len(merged)) if row_count is not None else None,
+        "coverage": (len(merged) / row_count) if row_count else None,
+        # False for a file with no samples too, which is the right answer: no
+        # judgements support no supervised score at all, and that has to look
+        # different from "supported, and the score came out zero".
+        "supportsPrecision": any(s["supportsPrecision"] for s in samples),
+        "supportsRecall": bool(samples) and all(s["supportsRecall"] for s in samples),
+        "recallBlockedBy": sorted({s["method"] for s in samples if not s["supportsRecall"]}),
+        "methods": sorted({s["method"] for s in samples}),
+        "caveats": [f"{s['method']}: {s['caveat']}" for s in samples if s["caveat"]],
+    }
+
+
+def delete_label_sample(project_id: str, sample_id: str) -> bool:
+    """Forget one sample and its judgements. Scoped to the project on purpose."""
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM label_samples WHERE id = ? AND project_id = ?",
+            (sample_id, project_id),
+        )
+    return cur.rowcount > 0
