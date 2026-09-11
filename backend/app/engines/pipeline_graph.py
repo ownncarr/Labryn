@@ -130,15 +130,15 @@ def _planned_capabilities() -> frozenset[str]:
 
 #: Why each one is not runnable, so the refusal can say something useful rather
 #: than "not supported".
+#: `external_api_fetch` and `signal_publish` were both here and are gone,
+#: because both are now registered, replayable capabilities. A reason left
+#: behind refuses a node that would have run — which is what
+#: `test_node_kinds_match_the_runtime`'s stale-entry half exists to catch, and
+#: why removing the entry belongs in the same change as registering the
+#: capability rather than in a follow-up.
 PLANNED_REASONS: dict[str, str] = {
-    "external_api_fetch": (
-        "calling an arbitrary external platform is not implemented as a pipeline "
-        "capability yet. Use acquire_fetch_source for a URL you can name, or bring "
-        "the data in as a workspace dataset"
-    ),
     "acquire_fetch_source": "downloading inside a replay is not wired as a capability yet",
     "acquire_open_page": "reading a page inside a replay is not wired as a capability yet",
-    "signal_publish": "publishing a signal from a pipeline step is not wired yet",
     "test_precedence": (
         "lead-lag testing exists as an agent tool but is not registered as a "
         "replayable capability, so it cannot yet run unattended inside a pipeline"
@@ -763,6 +763,13 @@ class PipelineGraph:
                 # graph the user designed rather than a flat list they never saw.
                 "nodeId": node.id,
                 "nodeKind": node.kind,
+                # The EDGE, not just the order. Flattening threw the dataflow
+                # away: the engine knew that `pub` runs after `spot` and not
+                # that it works on what `spot` wrote, so a source -> signal
+                # graph published the run's seed dataset (or died asking for an
+                # input nothing supplies). `PipelineEngine.run` binds an
+                # upstream's own output from this.
+                "needs": list(node.needs),
                 "credentials": list(node.credentials),
             })
         return steps

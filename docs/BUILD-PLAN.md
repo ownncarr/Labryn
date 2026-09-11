@@ -344,3 +344,59 @@ they fail. This codebase has had guards that cited a nonexistent test, keyed off
 a class the markup does not use, fired on their own documentation, and searched
 zero files while reporting a pass. A guard that has not been seen to fail is not
 yet a guard.
+
+---
+
+## Block 7 — knowledge: read the world, and keep it honest
+
+Search and scraping today serve ONE purpose: finding a dataset. `acquire.discover`
+is documented as "find candidate datasets", and `external_api_fetch` returns
+"stored, not parsed". Labrynn can fetch a file and cannot read a page.
+
+What is wanted is different in kind: read the web and the literature, build a
+knowledge base, and **keep fact-checking it so it does not fill with false
+things scraped from irrelevant sites.**
+
+### The one idea this rests on
+
+**A scraped claim is not a measurement, and must never be stored as one.**
+
+The existing `FactCheckerEngine` grounds a claim in the run's OWN measurements —
+numbers in the claim against numbers in the evidence pool. That cannot work
+here: there is no measurement behind "transformers scale sub-quadratically with
+X". So external knowledge gets a different and weaker verdict vocabulary, and
+the weakness is the honesty:
+
+| verdict | means |
+|---|---|
+| `unchecked` | fetched, never verified. **Never enters the agent's context as fact.** |
+| `corroborated` | N INDEPENDENT sources carry it, N recorded |
+| `uncorroborated` | one source only, and it says so |
+| `contradicted` | another source says the opposite; both quotes kept |
+| `stale` | the source no longer contains the quote it rested on |
+
+### Rules
+
+- **A claim with no QUOTE is not a claim.** "The page said so" cannot be
+  re-checked. Every claim stores the exact span it rests on plus the page's
+  sha256, so staleness is detectable rather than assumed.
+- **Independence is by registrable domain, not URL.** Three pages on one site
+  are ONE source. Otherwise a content farm corroborates itself, which is
+  precisely how a knowledge base fills with confident nonsense.
+- **A contradiction is recorded, never voted away.** "Two sources against one"
+  is not truth, and resolving it by count is how a majority of bad sources wins.
+- **Nothing is ever "true".** The store holds "N independent sources, last
+  checked <date>", and the interface says that rather than asserting the claim.
+- **A paper is a stronger identity than a URL.** Where a DOI or arXiv id is
+  detectable, record it: a URL rots and a DOI does not.
+
+- [ ] **7.1 A general `web_search`** — not dataset-shaped. `discover()` stays what
+      it is; this answers a question rather than hunting a file.
+- [ ] **7.2 `read_page`** — fetched text WITH provenance, through the existing
+      `acquire._check_url` SSRF guard. Returns text and never a verdict.
+- [ ] **7.3 The claim store** — quote, source, sha256, verdict, checked_at.
+- [ ] **7.4 Re-checking** — does the source still say it; do others agree.
+- [ ] **7.5 Context injection** — corroborated claims only, labelled with source
+      count and age. An unchecked claim must not reach a prompt as fact.
+- [ ] **7.6 Research papers** — `extract.py` already turns a PDF into pages;
+      give a paper its identity (DOI / arXiv) so a citation survives a dead link.

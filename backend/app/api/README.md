@@ -1,7 +1,14 @@
 # `app/api` — the HTTP surface
 
-Six routers under `/api`, one under `/v1`, and two routes hanging off the app
-itself. 52 operations on `/api`, 4 on `/v1`, plus `/health` and `/`.
+Ten routers under `/api`, one under `/v1`, and two routes hanging off the app
+itself. 66 operations on `/api`, 4 on `/v1`, plus `/health` and `/`.
+
+These four numbers are PINNED by
+`tests/test_api_surface_counts.py`, which reads them off the live app. They
+said "six routers, 52 operations" while the tree served nine and 58 — a count
+in prose that nothing checks is the same defect as any other fact stated twice,
+and a stale orientation number sends a reader looking for a router that is no
+longer the last one.
 
 Nothing here is authenticated. The server binds loopback and that is the only
 reason this is safe.

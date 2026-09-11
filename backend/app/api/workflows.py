@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
 
+from app.schemas.events import STREAM_EVENTS
 from app.schemas.workflow import ExecuteActionRequest, StartWorkflowRequest
 from app.engines.orchestrator import orchestrator
 from app.engines.artifact_engine import ArtifactEngine
@@ -56,13 +57,73 @@ NEW_STATE_EVENTS: dict[str, tuple[str, str]] = {
 #: the persistence layer use, and the raw agent `Step.to_dict()` that
 #: `save_run_state` parks in the runs table. Both are covered here, because
 #: covering only the first is how `/state` served the raw one untouched.
-_CLIENT_STEP_FIELDS = (
-    # InvestigationStep
-    "id", "timestamp", "type", "title", "description", "stdout", "groundingKind",
-    "durationSec", "chart", "gate", "status", "seq",
-    # agent Step
+#:
+#: The two shapes are listed SEPARATELY because only the first one has a client
+#: that reads it: `frontend/lib/redact.ts`'s `KEEP` is the browser's own copy of
+#: the same allow-list, typed as `InvestigationStep`, and
+#: `tests/test_stream_contract.py` asserts it equals `_INVESTIGATION_STEP_FIELDS`
+#: exactly. Before that test the two lists had silently diverged on four fields,
+#: and every disagreement is a DEAD PATH in one direction or the other: a field
+#: the server strips can never render however well the component handles it, and
+#: a field `KEEP` drops is bandwidth spent on nobody.
+_INVESTIGATION_STEP_FIELDS = (
+    "id", "timestamp", "type", "title", "description", "stdout",
+    # MEASURED, and rendered. `sandbox.py` samples RSS with psutil while the
+    # subprocess runs (`test_peak_ram_is_measured_not_fabricated` pins that it
+    # is not the old hardcoded 45.2), and `AgentActivity` has a render for it in
+    # the step's timing line beside the duration. It was missing here, so that
+    # render could not fire on the paths this list serves — live SSE, backlog
+    # replay and `/state`. Not on NO path: GET /api/projects serialises steps
+    # through `projects.redact_step` -> `scrub()`, a shape-based DENY-list with
+    # no allow-list, so a PERSISTED sandbox step already arrived with
+    # `peakRamMb` and rendered on workspace open. The figure was visible after a
+    # reload and invisible during the run that measured it. Nothing about a peak
+    # RSS figure describes the generated source, so it goes out here too.
+    "peakRamMb",
+    "durationSec", "chart", "gate",
+)
+
+# `groundingKind` is deliberately NOT above, and `status`/`seq` are gone.
+#
+# groundingKind — a SERVER-side provenance ruling. Every consumer reads it
+# straight out of the steps table (`projects._project_ledger` and
+# `_has_measured_evidence` both call `store.project_steps`), never off a
+# client payload, so streaming it grounds nothing. On the browser side there
+# is no `InvestigationStep.groundingKind` in `types/labryn.ts` and no render
+# for it, so whitelisting it in `KEEP` would just move the dead path rather
+# than remove it. Marking which stdout may be cited is a UI FEATURE and needs
+# three coordinated edits (type, `KEEP`, component); it is not this contract.
+# Removing it here does NOT get it off the wire: GET /api/projects — the UI's
+# first call — serialises steps through `projects.redact_step` -> `scrub()`,
+# which has no allow-list, so every persisted step still ships `groundingKind`
+# to a browser that drops it. Closing that needs `projects._to_schema` to route
+# through `client_step` (one owner, one filter), which is a change in
+# `api/projects.py`; until then
+# `tests/test_stream_contract.py::test_every_investigation_step_field_is_allow_listed_or_named_dead`
+# is what stops a NEW schema field joining it unnoticed.
+#
+# status, seq — no producer ever set either on a step. `seq` is a COLUMN of the
+# steps table (`append_step(run_id, project_id, seq, step)`) and the ordering
+# is done in SQL; `status` belongs to a project and to a hypothesis, not to a
+# step. Both were allow-list entries for keys that do not exist, which reads as
+# a contract and is not one.
+#
+# These six are kept even though NO browser code reads them: `grep -rn "/state"
+# frontend/` finds no call site for GET /api/workflows/{id}/state at all (the
+# only state fetch is /api/projects/{id}/research-state). They are not deleted
+# with `status`/`seq` because they differ in kind — `Step.to_dict()` really does
+# produce every one of them (pinned below), so they are a live-shape allow-list
+# for a route whose only callers today are tests and manual debugging, not
+# entries for keys nothing sets. If /state is ever declared dead, the route goes
+# and these go with it; whitelisting them in `KEEP` is the one thing that must
+# not happen, because that is the agent shape entering the browser contract.
+_AGENT_STEP_FIELDS = (
     "index", "thought", "tool", "ok", "errorClass", "observation",
 )
+
+#: Both shapes, which is what `client_step` filters against — it is handed
+#: either one. Concatenated rather than re-typed: see the note above.
+_CLIENT_STEP_FIELDS = _INVESTIGATION_STEP_FIELDS + _AGENT_STEP_FIELDS
 
 #: Argument keys that ARE the pipeline. Anything else about an action (which
 #: tool, which column, which file) is legitimate telemetry.
@@ -506,6 +567,35 @@ def _finalise_project(project_id: str, status: str) -> bool:
     return True
 
 
+def sse_frame(event_type: str, data: dict[str, Any]) -> str:
+    """The JSON body of one SSE frame, with its NAME checked. Both producers.
+
+    There are two frame producers, not one. `emit()` broadcasts to every queue
+    attached to a project; `stream_workflow` hand-builds the reconnect BACKLOG
+    for a single client. The backlog used to `json.dumps` its own frames with
+    its own literal names, which put it outside BOTH halves of this contract:
+    emit()'s check never saw those names, and the AST scan in
+    `tests/test_stream_contract.py` scans emit call sites, so a backlog-only
+    name could drift from `StreamEvent` with all tests green (false negative) —
+    and deleting the live emitter of a name the backlog still yields made that
+    same test demand the DECLARATION be deleted for an event clients still
+    receive (false positive, which is worse: it instructs a wrong edit).
+
+    One checkpoint both producers pass through, so "declared" and "on the wire"
+    cannot disagree in either direction.
+
+    default=str: a subsystem may park a dataclass or numpy scalar in state, and
+    a TypeError here would abort a whole run over a telemetry frame.
+    """
+    if event_type not in STREAM_EVENTS:
+        raise ValueError(
+            f"{event_type!r} is not a declared stream event. Add it to the "
+            "Literal in app/schemas/events.py (with a note on what emits it), "
+            "or emit one of: " + ", ".join(sorted(STREAM_EVENTS))
+        )
+    return json.dumps({"event": event_type, "data": data}, default=str)
+
+
 async def emit(project_id: str, event_type: str, data: dict[str, Any]) -> None:
     """Push one SSE frame to every client attached to this project.
 
@@ -513,16 +603,27 @@ async def emit(project_id: str, event_type: str, data: dict[str, Any]) -> None:
     graph path and the agent-loop path both emit through here, so a browser
     subscribed to /workflows/{id}/stream sees either without knowing which
     engine produced a frame.
+
+    The NAME is checked, in `sse_frame` above, which the backlog replay shares.
+    `event_type` was a bare `str` that nothing validated, which is what let
+    `schemas.events.StreamEvent` drift from the wire in both directions — it
+    declared two names no emitter produces and omitted most of the ones that
+    reach a browser. Raising is deliberate rather than log-and-continue: every
+    call site in this app passes a literal, so an unknown name is a typo or an
+    undeclared event, and both must be found in development, not by a reader
+    wondering why one frame never arrives. A run is never at risk from it —
+    `tests/test_stream_contract.py` fails on a name that is emitted but not
+    declared, so an unknown name cannot ship.
     """
+    # Before the state write: an undeclared name must not leave half a frame's
+    # worth of data merged into the live state.
+    payload = sse_frame(event_type, data)
     state = active_workflows.setdefault(project_id, {})
     state.update(data)
     if event_type in ("workflow_completed", "error"):
         # Kept so `stream_workflow` can replay it to a client that connected
         # after the run had already finished or failed.
         state["terminal_event"] = {"event": event_type, "data": data}
-    # default=str: a subsystem may park a dataclass or numpy scalar in state,
-    # and a TypeError here would abort the whole run over a telemetry frame.
-    payload = json.dumps({"event": event_type, "data": data}, default=str)
     for q in list(active_event_queues.get(project_id) or []):
         await q.put(payload)
 
@@ -543,6 +644,43 @@ async def emit_tasks(project_id: str, run_id: Optional[str]) -> None:
         logger.warning("Could not build task ledger for %s: %s", project_id, e)
         return
     await emit(project_id, "tasks_updated", {"tasks": ledger})
+
+
+def _log_undelivered_progress(future: "asyncio.Future[Any]") -> None:
+    """Report a progress frame that never made it onto the wire.
+
+    `run_coroutine_threadsafe` returns a Future nobody awaits — telemetry must
+    not make a training thread wait on the event loop — and an unretrieved
+    Future swallows its exception. So the frames would go missing with no log
+    line anywhere, and a stream that silently drops frames is worse than one
+    that was never wired: the panel shows a fit that appears never to progress.
+    """
+    try:
+        future.result()
+    except Exception as exc:  # pragma: no cover - a closed loop mid-shutdown
+        logger.warning(
+            "training progress frame not delivered: %s: %s", type(exc).__name__, exc)
+
+
+def _training_progress_sink(project_id: str, loop: asyncio.AbstractEventLoop):
+    """A SYNC callback the (off-thread) model engine can call, bridged to this loop.
+
+    Same bridge, and the same reason, as `on_step` below: `emit` is a coroutine
+    that puts frames on asyncio queues, so calling it from the worker thread
+    would touch them from the wrong thread and lose frames. The engine gets a
+    plain function it can call from wherever it is; the crossing happens here.
+
+    The frame is nested under ONE key rather than spread over the payload,
+    because `emit` merges `data` into the live workflow state — a flat payload
+    would scatter `iteration`, `status` and `score` across a dict that other
+    subsystems read.
+    """
+    def sink(frame: dict[str, Any]) -> None:
+        future = asyncio.run_coroutine_threadsafe(
+            emit(project_id, "training_progress", {"trainingProgress": frame}), loop)
+        future.add_done_callback(_log_undelivered_progress)
+
+    return sink
 
 
 async def run_graph_execution(project_id: str, state: dict[str, Any]):
@@ -754,11 +892,26 @@ async def run_agent_execution(
     run_coroutine_threadsafe. Emitting directly from the worker thread would
     touch the asyncio queues from the wrong thread and lose frames silently.
     """
+    from app.engines import model_engine
     from app.engines.agent_loop import AgentLoop
     from app.engines.planner import Plan
     from app.engines.planner import plan as build_plan
 
     loop = asyncio.get_running_loop()
+    # Training reported nothing while it ran: the whole tournament is one
+    # `asyncio.to_thread(agent.run, ...)` five frames down the call chain
+    # (AgentLoop -> capabilities.invoke -> _train_model -> train_and_persist ->
+    # run_tournament), and only one `step_created` came out, after it finished.
+    # `asyncio.to_thread` copies THIS context into the worker thread, so a sink
+    # set here arrives in `model_engine` without any of those four files having
+    # to forward a callback each of them could drop. Set before the thread
+    # starts, because a context is copied once, at the crossing.
+    #
+    # Not done for `run_graph_execution`: that path drives `orchestrator.app
+    # .stream()`, a sync generator, ON the loop thread. Nothing it emitted could
+    # be delivered until the blocking node returned, so every frame would land
+    # at once, after the fact — a progress stream whose timing is a lie.
+    model_engine.PROGRESS_SINK.set(_training_progress_sink(project_id, loop))
     await emit(project_id, "connected", {
         "status": "Agent loop starting", "projectId": project_id, "engine": "agent_loop",
     })
@@ -1070,26 +1223,33 @@ async def stream_workflow(project_id: str):
     active_event_queues.setdefault(project_id, []).append(queue)
 
     async def event_generator():
-        # First send current backlog
+        # First send current backlog.
+        #
+        # Every frame below goes through `sse_frame`, the same name check the
+        # live emitters pass. These are the app's OTHER frame producer, and
+        # while they built their own `json.dumps` payloads they were invisible
+        # to that check and to the AST scan that pins the declared names to the
+        # emitted ones — so a backlog-only name (or a rename of one of these)
+        # reached a browser undeclared with every test green.
         current_state = active_workflows.get(project_id, {})
         for step in current_state.get("steps", []):
             # Through the SAME redactor the live emitters use. This replay was
             # the leak: a reloaded page replayed the whole backlog unredacted,
             # so steps 0-4 of a captured stream carried `codeSnippet` and only
             # the live step 5 did not.
-            yield f"data: {json.dumps({'event': 'step_created', 'data': {'step': client_step(step)}}, default=str)}\n\n"
+            yield f"data: {sse_frame('step_created', {'step': client_step(step)})}\n\n"
         for finding in current_state.get("findings", []):
-            yield f"data: {json.dumps({'event': 'finding_added', 'data': {'finding': finding}})}\n\n"
+            yield f"data: {sse_frame('finding_added', {'finding': finding})}\n\n"
         if current_state.get("next_actions"):
-            yield f"data: {json.dumps({'event': 'action_options_ready', 'data': {'actionOptions': current_state['next_actions'], 'models': current_state.get('models', [])}})}\n\n"
+            yield f"data: {sse_frame('action_options_ready', {'actionOptions': current_state['next_actions'], 'models': current_state.get('models', [])})}\n\n"
         if current_state.get("research_synthesis"):
-            yield f"data: {json.dumps({'event': 'synthesis_ready', 'data': {'synthesis': current_state['research_synthesis']}})}\n\n"
+            yield f"data: {sse_frame('synthesis_ready', {'synthesis': current_state['research_synthesis']})}\n\n"
         if current_state.get("research_program_state"):
-            yield f"data: {json.dumps({'event': 'research_state_updated', 'data': {'researchProgramState': current_state['research_program_state']}})}\n\n"
+            yield f"data: {sse_frame('research_state_updated', {'researchProgramState': current_state['research_program_state']})}\n\n"
         # Same defensive guard as the live emitters: replay only what exists.
         for key, (event_name, field) in NEW_STATE_EVENTS.items():
             if current_state.get(key):
-                yield f"data: {json.dumps({'event': event_name, 'data': {field: current_state[key]}}, default=str)}\n\n"
+                yield f"data: {sse_frame(event_name, {field: current_state[key]})}\n\n"
 
         # A run that finished before the browser opened this stream used to be
         # invisible: the backlog replayed steps and findings but never the
@@ -1097,7 +1257,11 @@ async def stream_workflow(project_id: str):
         # composer and no way to tell whether it had crashed.
         terminal = current_state.get("terminal_event")
         if terminal:
-            yield f"data: {json.dumps(terminal, default=str)}\n\n"
+            # Re-checked rather than re-dumped as-is: this dict was built by
+            # `emit`, so its name is already declared, but replaying it through
+            # the one checkpoint means there is no path to the wire that skips
+            # the check — including a future writer of `terminal_event`.
+            yield f"data: {sse_frame(terminal['event'], terminal.get('data', {}))}\n\n"
 
         try:
             while True:

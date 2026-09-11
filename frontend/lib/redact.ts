@@ -125,7 +125,29 @@ export function isStatement(text: string): boolean {
   return false;
 }
 
-/** Fields a component is allowed to see. Anything else is dropped, by name. */
+/** Fields a component is allowed to see. Anything else is dropped, by name.
+ *
+ * The SAME list as `_INVESTIGATION_STEP_FIELDS` in `backend/app/api/workflows.py`,
+ * and `backend/tests/test_stream_contract.py` fails when the two disagree. Two
+ * allow-lists is not duplication for its own sake — the server's is the security
+ * boundary and this one is the "even if the server regresses" backstop, so both
+ * have to exist — but a SILENT disagreement between them is a dead path: the
+ * server stripped `peakRamMb` on the SSE and `/state` paths while this list and
+ * `AgentActivity` both handled it, so a figure the sandbox had MEASURED was
+ * invisible during the run that measured it and appeared only after a reload
+ * (GET /api/projects filters steps with a deny-list, not an allow-list, so the
+ * persisted copy came through) — and the server sent `groundingKind`, `status`
+ * and `seq`, which this list dropped on every frame.
+ *
+ * Deliberately absent: `groundingKind`. It is the server's provenance ruling,
+ * read by the evidence ledger out of the steps table; there is no
+ * `InvestigationStep.groundingKind` in `types/labryn.ts` and no component reads
+ * it, so keeping it here would whitelist a field nothing can consume. GET
+ * /api/projects still sends it (that deny-list again) and this list is what
+ * drops it — the backstop doing its job, not a reason to keep it. Also absent:
+ * `factCheck`, which both type copies declare and no component reads yet, and
+ * `codeSnippet`/`agentAction`, which are the whole point of the allow-list.
+ */
 const KEEP = [
   'id',
   'timestamp',

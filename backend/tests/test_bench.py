@@ -67,13 +67,31 @@ def test_without_a_workspace_it_says_so_rather_than_listing_nothing(bench):
     assert "Pipelines" not in bench["none"]
 
 
-def test_the_unwired_schedule_is_stated_not_hidden(bench):
-    """`PipelineConfig.schedule` is stored, validated and fires nothing — its
-    own `NOT_YET_REASONS` entry says so. A missing button would read as an
-    oversight; the screen says what is not wired and why."""
-    assert "Autorun and schedules" in bench["execute"]
-    assert "not wired yet" in bench["execute"]
-    assert "nothing fires from it" in bench["execute"]
+def test_the_schedule_panel_does_not_deny_that_schedules_work(bench):
+    """This test used to PIN A FALSEHOOD, and that is the point of rewriting it
+    rather than deleting it.
+
+    It asserted the literal strings "not wired yet" and "nothing fires from
+    it" — accurate when the bench was built, and false the moment
+    `POST /api/projects/{id}/pipelines/{id}/schedule` landed. A test enforcing
+    stale copy is worse than no test: the copy cannot be corrected without
+    someone noticing the test, and the reader in between believes the screen.
+
+    So it now asserts the PROPERTY instead of the sentence: the panel must not
+    tell the user a working mechanism is missing. What it may still say is that
+    the CONTROL is not built — a form needing a name, a cadence and which
+    figure to watch must not guess any of the three.
+    """
+    markup = bench["execute"]
+    assert "Autorun and schedules" in markup
+    for denial in ("not wired yet", "nothing fires from it", "next thing to build here"):
+        assert denial not in markup, (
+            f"the bench still tells the user schedules do not work ({denial!r}), "
+            f"and they do — a pipeline can be put on the signals scheduler"
+        )
+    # And it still has to say what a schedule IS, or "put it on autorun" means
+    # nothing: it watches ONE measured figure rather than merely firing.
+    assert "one measured" in markup or "one figure" in markup
 
 
 def test_the_bench_shows_no_generated_code(bench):
@@ -125,8 +143,18 @@ def test_scoring_reports_rows_and_never_an_accuracy():
 
     src = code_text((FRONTEND / "app/bench/page.tsx").read_text(encoding="utf-8"))
     assert "rowsScored" in src
-    for invented in ("accuracy", "aucScore", "correct"):
-        assert invented not in src, f"the bench reports {invented!r} on unlabelled data"
+    # WORD BOUNDARIES. `"correct" in src` also matches "corrected" and
+    # "correctness", which is how this fired on a comment about rewriting a
+    # different test. A guard loose enough to match unrelated English is a
+    # guard that will be silenced rather than understood.
+    import re
+
+    for invented in ("accuracy", "aucScore", "correct", "isRight"):
+        hit = re.search(rf"{invented}", src)
+        assert not hit, (
+            f"the bench reports {invented!r} on unlabelled data: {hit.group(0)!r} "
+            f"at offset {hit.start()}"
+        )
 
 
 def test_the_score_endpoint_now_has_a_caller():

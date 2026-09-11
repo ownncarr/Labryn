@@ -23,11 +23,25 @@ router = APIRouter(prefix="/models", tags=["Models"])
 #: A new key in the payload is now not-sent by default rather than sent by
 #: default, which is the only version of this that survives the next field
 #: somebody adds.
+#:
+#: THE CONTRACT CROSSES; THE HOST PATH DOES NOT. `featureOrder`,
+#: `numericFeatures`, `categoricalFeatures`, `classEncoding` and `outputShape`
+#: are what the model takes and what it gives back — without them a row is a
+#: model you cannot call, because `featuresUsed` is a count and names nothing.
+#: They are the user's own column names and their own labels: facts they gave
+#: us, not facts about our disk.
+#:
+#: `artifactPath` stays server-side and stays unnamed for the reason the comment
+#: above gives and `frontend/lib/api.ts` repeats: it is an absolute path on the
+#: host, of no use to a client that cannot open it, and the id in the row is
+#: already everything the scoring route needs to find the file itself.
 _MODEL_FIELDS = (
     "id", "name", "algorithm", "featuresUsed", "actualRamMb", "actualTimeSec",
     "metricName", "metricScore", "isFeasible", "rejectionReason", "status",
     "scoreable", "targetColumn", "seed", "splitter", "sklearnVersion",
     "estimatedRamMb", "estimatedTimeSec", "projectId", "projectName",
+    "featureOrder", "numericFeatures", "categoricalFeatures", "classEncoding",
+    "outputShape",
 )
 
 

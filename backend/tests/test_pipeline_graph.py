@@ -427,23 +427,72 @@ def test_every_kind_has_at_least_one_runnable_capability():
     from app.engines.pipeline_graph import KIND_CAPABILITIES
 
     dead = sorted(k for k, caps in KIND_CAPABILITIES.items() if not (caps & set(REPLAYABLE)))
-    assert dead == ["relate", "signal"], (
-        f"kinds with nothing runnable: {dead}. 'relate' and 'signal' are KNOWN gaps "
-        f"(test_precedence and signal_publish are not registered as replayable "
-        f"capabilities yet) and are pinned here so closing them is visible and "
-        f"opening a NEW one fails. A pipeline needs a source, so 'source' being in "
-        f"this list means no pipeline can run at all."
+    # 'signal' CLOSED: `signal_publish` is now a registered, replayable
+    # capability, so a signal node can execute. Updated here deliberately and
+    # in the same change, which is the entire purpose of pinning the list — a
+    # closed gap must be VISIBLE, and this test failing is what made it so.
+    #
+    # 'relate' remains the one known gap: `test_precedence` and
+    # `test_hypothesis` are real agent-loop tools and are not registered as
+    # replayable capabilities, so a relate node still cannot run.
+    assert dead == ["relate"], (
+        f"kinds with nothing runnable: {dead}. 'relate' is the one KNOWN gap "
+        f"(test_precedence and test_hypothesis are agent-loop tools, not "
+        f"replayable capabilities) and is pinned here so closing it is visible "
+        f"and opening a NEW one fails. A pipeline needs a source, so 'source' "
+        f"appearing in this list means no pipeline can run at all."
     )
 
 
 def test_an_unrunnable_capability_is_refused_at_design_time():
+    """Said while the user is still designing, rather than when the schedule
+    fires unattended.
+
+    The example USED to be `external_api_fetch`, which is now registered and
+    replayable — so the refusal it produces changed from "cannot execute inside
+    a pipeline" to "needs url, not set on this node", and this test correctly
+    failed. The capability under test is now read from
+    `_planned_capabilities()` rather than named, so the next gap to close does
+    not silently leave this test asserting nothing: if that set ever empties,
+    the skip below says so out loud.
+    """
+    from app.engines.pipeline_graph import _planned_capabilities
+
+    still_planned = sorted(_planned_capabilities())
+    if not still_planned:
+        pytest.skip(
+            "every offered capability is now replayable — there is no "
+            "design-time refusal left to test, which is a good problem and "
+            "means this test should be deleted rather than left green"
+        )
+    # A `relate` capability, so the node kind accepts it and the refusal is
+    # about runnability rather than about the kind contract.
+    from app.engines.pipeline_graph import KIND_CAPABILITIES, KIND_RELATE
+
+    candidates = [c for c in still_planned if c in KIND_CAPABILITIES[KIND_RELATE]]
+    assert candidates, f"no planned-only capability is offered by a relate node: {still_planned}"
+
     g = PipelineGraph()
-    g.add_node(KIND_SOURCE, "Live API", capability="external_api_fetch",
-               node_id="api", first=True)
+    g.add_node(KIND_SOURCE, "Read the file", capability="dataset_profile",
+               node_id="src", first=True)
+    g.add_node(KIND_RELATE, "Lead-lag", capability=candidates[0],
+               node_id="api", needs=["src"])
     problems = g.validate()
     assert any("cannot execute inside a pipeline" in p for p in problems), problems
-    assert any("not implemented" in p or "not wired" in p for p in problems), (
-        "the refusal must say WHY, not just that it is unsupported"
+    # The refusal must carry the capability's OWN stated reason, read from
+    # `PLANNED_REASONS` rather than matched against a word list. The previous
+    # version looked for "not implemented" or "not wired" — phrases that
+    # happened to be in `external_api_fetch`'s reason and are not in
+    # `test_precedence`'s, so the assertion was pinned to one entry's wording
+    # rather than to the property. Deriving it means every present and future
+    # entry is covered, and an entry with an EMPTY reason now fails.
+    from app.engines.pipeline_graph import PLANNED_REASONS
+
+    reason = PLANNED_REASONS.get(candidates[0], "")
+    assert reason, f"{candidates[0]} is refused with no stated reason"
+    assert any(reason in p for p in problems), (
+        f"the refusal must say WHY, not just that it is unsupported. Expected "
+        f"{candidates[0]}'s own reason and got: {problems}"
     )
     assert not g.ready()
 

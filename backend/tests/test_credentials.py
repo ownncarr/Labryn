@@ -214,7 +214,15 @@ def test_only_the_runtime_resolves_values():
         rel = str(path.relative_to(root)).replace("\\", "/")
         if rel.startswith("engines/credentials"):
             continue
-        text = path.read_text(encoding="utf-8", errors="replace")
+        # COMMENTS STRIPPED. This guard is about CALLERS — its own docstring
+        # says so — and a comment naming the function is not a call. It fired
+        # on `api/router.py`, whose comment explains that these two had zero
+        # callers before the route existed: the sixth guard in this codebase to
+        # fire on the note describing the defect it catches. `code_text` is in
+        # conftest for precisely that reason.
+        from tests.conftest import code_text
+
+        text = code_text(path.read_text(encoding="utf-8", errors="replace"))
         if not re.search(r"credentials\.(get|resolve_references)\b", text):
             continue
         # An API module, a chat/composer path or the ledger must never resolve a

@@ -1223,6 +1223,30 @@ export interface SavedModel {
   targetColumn?: string | null;
   /** Whether the persisted artefact can score new data. */
   scoreable?: boolean | null;
+
+  /** WHAT THE MODEL TAKES AND WHAT IT GIVES BACK — the contract.
+   *
+   *  Optional for the same reason the five reproducibility facts above are:
+   *  only a row with a persisted artefact carries them, and absent means "this
+   *  run did not record it", which the page renders differently from "the
+   *  harness does not know it".
+   *
+   *  Declared here because they were ALREADY crossing the API and being
+   *  dropped at this boundary — the identical defect the comment above
+   *  describes fixing for `seed`/`splitter`/`sklearnVersion`/`targetColumn`/
+   *  `scoreable`: five fields the server sent and the client discarded because
+   *  nothing here named them. It then happened again, immediately, to the next
+   *  five. `test_model_contract.py` pins the two lists against each other so
+   *  there cannot be a third time. */
+  featureOrder?: string[] | null;
+  numericFeatures?: string[] | null;
+  categoricalFeatures?: string[] | null;
+  /** Label -> encoded value, for a classifier. Absent for a regressor. */
+  classEncoding?: Record<string, unknown> | null;
+  /** What a prediction IS: dtype, label order, and whether probabilities are
+   *  available. `task` plus `classEncoding` was the ENTIRE output contract
+   *  before this, which is not enough to call a model with. */
+  outputShape?: Record<string, unknown> | null;
   //
   // DELIBERATELY NOT DECLARED, though `GET /api/models` has been seen sending
   // them: `code`, `trainingScript`, `note`, `trace`, `artifactPath`. They are

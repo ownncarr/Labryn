@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 from .dataset import DatasetProfile
 from .experiment import DynamicActionOption, Finding, ModelExperiment, StepChart, FactCheckAudit
@@ -41,6 +41,20 @@ class InvestigationStep(BaseModel):
     durationSec: float | None = None
     chart: StepChart | None = None
     factCheck: FactCheckAudit | None = None
+    #: The gate's verdict on this step, when one was computed.
+    #:
+    #: DECLARED because `response_model` strips what is not — the same bug
+    #: `Finding.gate` in `schemas/experiment.py` already carries a comment
+    #: about. `_CLIENT_STEP_FIELDS` in `api/workflows.py` sends `gate`, and
+    #: `frontend/types/labryn.ts` declares it, so the live SSE stream carried
+    #: it and `GET /api/projects` dropped it silently at validation: the same
+    #: step showed a verdict during the run and none after a reload.
+    #:
+    #: `dict` rather than a typed model, matching `Finding.gate`: the gate's
+    #: own shape is owned by `engines/` and a second declaration of it here is
+    #: the drift this codebase keeps paying for. The frontend's `GateResult`
+    #: is the one place its fields are named for a reader.
+    gate: dict[str, Any] | None = None
 
 
 class StartWorkflowRequest(BaseModel):

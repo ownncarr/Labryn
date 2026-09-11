@@ -492,9 +492,23 @@ export default function ModelsPage() {
                   <div className="t-sm text-[var(--text-primary)]">
                     Columns offered to the harness
                   </div>
+                  {/* This said "Not carried. No column name, type or exclusion
+                      reaches this endpoint" — true when it was written and FALSE
+                      now: `_MODEL_FIELDS` carries featureOrder,
+                      numericFeatures, categoricalFeatures, classEncoding and
+                      outputShape. A panel asserting the absence of something
+                      the response contains is worse than an empty panel,
+                      because a researcher believes it and stops looking.
+
+                      Still hedged per row, because only a row with a persisted
+                      artefact carries them: 45 of 50 live rows record no RAM
+                      figure and the same shape applies here. Absent means "this
+                      run did not record it", never "there were none". */}
                   <p className="t-2xs mt-1 text-[var(--text-muted)]">
-                    Not carried. No column name, type or exclusion reaches this endpoint — only
-                    how many features each fit used, which is a count and not a list.
+                    Carried, per row, for every model whose fit was kept: the columns it was
+                    given <span className="font-mono">in order</span>, split into numeric and
+                    categorical, and for a classifier the labels it predicts. A row that kept
+                    no artefact records none of it — that is unrecorded, not empty.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {featureSpread.map((f) => (

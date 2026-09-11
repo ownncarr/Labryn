@@ -38,6 +38,21 @@ logger = logging.getLogger("labrynn.planner")
 
 #: Steps a plan may propose. Constrained to what the harness can actually do:
 #: a plan naming a capability that does not exist is a promise it cannot keep.
+#:
+#: The invariant that matters is PLANNABLE ⊆ the loop's tool enum, and it is
+#: one-directional. `test_tool_contract.py`'s docstring records why: a name in
+#: here that the loop cannot execute is a step silently marked "skipped" —
+#: `train_model` was plannable, was not a loop tool, and three hand-written
+#: models were reported as cross-validated modelling.
+#:
+#: The reverse is deliberate, and it is why acquisition and publication are
+#: absent: `fetch_source`, `open_page`, `fetch_api` and `publish_signal` are all
+#: loop tools and none of them belongs in a PLAN. A plan is a PRE-REGISTRATION
+#: of what will be MEASURED over the data the workspace has; acquisition happens
+#: in the chat turn before the loop starts (see `acquire.py`'s note on why the
+#: loop cannot go and find material mid-investigation), and publishing a
+#: standing signal is an act on the world the user authorises, not an analysis
+#: step the planner may commit them to.
 PLANNABLE = (
     "profile_dataset",     # measure schema, nulls, cardinality
     "screen_leakage",      # quarantine target proxies before believing anything

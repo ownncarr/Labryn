@@ -80,7 +80,37 @@ _RESERVED = frozenset({
     "LABRYNN_SECRET",
 })
 
+#: A platform label. Free text until now, and free text was wrong: `platform`
+#: is rendered verbatim into the agent-facing readback in `pipeline_design`
+#: ("- FRED [openweather] set, fingerprint ..."), so it reaches a model prompt
+#: and the transcript on every design turn. Unbounded free text there is a place
+#: to park a megabyte, a pasted key, or an instruction with a newline in it that
+#: forges a line of the readback.
+#:
+#: What this buys, stated honestly: the label is SINGLE-LINE and SHORT. It
+#: cannot forge a readback line and it cannot bloat a prompt. It does NOT detect
+#: a pasted secret -- "sk-live-9f3c" is letters, digits and dashes like any
+#: other label, and a content heuristic that guessed at secrets would refuse
+#: real labels while still missing short tokens. 24 characters holds every real
+#: label ("fred", "openweather", "alpha vantage") and is shorter than the keys
+#: platforms actually issue, so a mis-paste is usually refused by LENGTH; that
+#: is a bound, not a detector, and is not relied on as one.
+_SAFE_PLATFORM = re.compile(r"^[A-Za-z0-9 ._+-]{0,24}$")
+
 MAX_VALUE_BYTES = 8192
+
+#: A note is the user's own reminder ("prices, expires in March"). It shares the
+#: vault entry with the value, so the ceiling that bounds the value has to bound
+#: this too -- without it a 2 MB note is accepted beside a refused 8 KB value,
+#: and every listing then carries 2 MB.
+MAX_NOTE_BYTES = 500
+
+#: A `${NAME}` reference inside a node's stored arguments. Built FROM
+#: `_SAFE_NAME` rather than restated beside it: the two spellings of "what a
+#: credential may be called" drifting apart is how a name `put` accepts becomes
+#: a reference `resolve_references` silently leaves as literal text, which the
+#: platform then rejects as a bad key.
+_REFERENCE = re.compile(r"\$\{(" + _SAFE_NAME.pattern.strip("^$") + r")\}")
 
 
 class CredentialError(ValueError):
@@ -153,7 +183,32 @@ def _keystream(nonce: bytes, length: int) -> bytes:
     return bytes(out[:length])
 
 
-def _seal(value: str) -> dict[str, str]:
+def _fingerprint(project_id: str, raw: bytes) -> str:
+    """A stable, non-reversing id so a UI can say "this is the same key you set
+    last week" without ever showing or comparing the value.
+
+    KEYED, not a bare digest. This used to be `sha256(b"labrynn-cred-fp" + raw)`
+    with a constant that lives in the repo, which is not an opaque id at all:
+    it is a guess-confirmation oracle. Anyone holding a listing could confirm a
+    candidate key offline from a guess list -- fatal for a low-entropy
+    "credential" like a PIN, a shared sandbox token or a reused password -- and
+    the same value produced the same 48 bits on every machine and in every
+    workspace, so it was also an equality oracle across users. It matters more
+    than it looks: `pipeline_design`'s credentials readback ships this string to
+    the model provider on every design turn, so a bare digest is a stable hash
+    of the secret leaving the machine, inside the module whose rule 4 is that
+    the key never reaches a model.
+
+    Keyed on the machine secret AND the project, so it is comparable exactly
+    where a UI needs it (the same name in the same workspace over time) and
+    meaningless anywhere else.
+    """
+    return hmac.new(
+        _machine_secret(), b"fp:" + project_id.encode("utf-8") + b":" + raw, hashlib.sha256
+    ).hexdigest()[:12]
+
+
+def _seal(value: str, project_id: str) -> dict[str, str]:
     raw = value.encode("utf-8")
     nonce = secrets.token_bytes(16)
     cipher = bytes(a ^ b for a, b in zip(raw, _keystream(nonce, len(raw))))
@@ -162,9 +217,7 @@ def _seal(value: str) -> dict[str, str]:
         "nonce": base64.b64encode(nonce).decode(),
         "cipher": base64.b64encode(cipher).decode(),
         "tag": tag,
-        #: A stable, non-reversing fingerprint so a UI can say "this is the same
-        #: key you set last week" without ever showing or comparing the value.
-        "fingerprint": hashlib.sha256(b"labrynn-cred-fp" + raw).hexdigest()[:12],
+        "fingerprint": _fingerprint(project_id, raw),
     }
 
 
@@ -214,17 +267,30 @@ def put(project_id: str, name: str, value: str, *, platform: str = "",
         note: str = "") -> dict[str, Any]:
     """Store a credential. Returns its DESCRIPTION, never its value."""
     if not _SAFE_NAME.match(name or ""):
+        # The offending name is NOT quoted back. A credentials panel is two
+        # adjacent text inputs, so the commonest malformed name is a key pasted
+        # into the wrong box -- and this message travels into a 400 body, and on
+        # the delete path into a URL every access log records. Naming the FIELD
+        # and the shape says everything the user needs; echoing what they typed
+        # would make the refusal itself the leak.
         raise CredentialError(
-            f"{name!r} is not a usable credential name. Use letters, digits and "
-            "underscores, starting with a letter -- the name is what a pipeline node "
-            "references, so it has to be a plain identifier."
+            '"name" must be letters, digits and underscores, starting with a letter '
+            "(e.g. FRED_API_KEY) -- the name is what a pipeline node references, so it "
+            "has to be a plain identifier. Nothing was stored. If you pasted the key "
+            'here by mistake, it belongs in "value".'
         )
     if name.upper() in _RESERVED:
+        suggestion = f"{(platform or 'PLATFORM').upper().replace(' ', '_')}_API_KEY"
+        if suggestion in _RESERVED or suggestion == name.upper():
+            # The obvious suggestion IS the refused name -- platform "gemini"
+            # under the name GEMINI_API_KEY reaches here. Offering it back is a
+            # refusal that tells the user to do the thing just refused, which
+            # is the same dead end as no guidance at all.
+            suggestion = f"MY_{suggestion}"
         raise CredentialError(
             f"{name} is one of the harness's own settings. Storing a pipeline credential "
             "under that name would either be ignored or silently redirect Labrynn's own "
-            "inference. Pick a name specific to the platform, e.g. "
-            f"{(platform or 'PLATFORM').upper().replace(' ', '_')}_API_KEY."
+            f"inference. Pick a name specific to the platform, e.g. {suggestion}."
         )
     if not str(value or "").strip():
         raise CredentialError(
@@ -234,9 +300,28 @@ def put(project_id: str, name: str, value: str, *, platform: str = "",
         )
     if len(value.encode("utf-8")) > MAX_VALUE_BYTES:
         raise CredentialError(f"{name} is larger than {MAX_VALUE_BYTES} bytes")
+    # The two fields that ride ALONGSIDE the value were unchecked, which made
+    # the value ceiling above decorative: an 8 KB value was refused while a 2 MB
+    # note beside it was stored, and `platform` -- which the design readback
+    # renders into a model prompt -- accepted anything at all, newlines
+    # included. Checked here rather than at the HTTP door because `put` is the
+    # only writer of either field and a door-side check would be a second copy.
+    if not _SAFE_PLATFORM.match(platform or ""):
+        raise CredentialError(
+            f'"platform" is a short label for the service this key belongs to (e.g. '
+            f'"fred", "openweather"): letters, digits, spaces and . _ + - only, on one '
+            f"line, up to 24 characters. Nothing was stored for {name}. If you pasted "
+            'the key here by mistake, it belongs in "value".'
+        )
+    if len(str(note or "").encode("utf-8")) > MAX_NOTE_BYTES:
+        raise CredentialError(
+            f'"note" is longer than {MAX_NOTE_BYTES} bytes. It is your own reminder and '
+            f"it is returned in every listing, so it is bounded. Nothing was stored "
+            f"for {name}."
+        )
 
     vault = _read_vault(project_id)
-    sealed = _seal(value)
+    sealed = _seal(value, project_id)
     vault[name] = {
         **sealed,
         "platform": platform,
@@ -298,17 +383,53 @@ def get(project_id: str, name: str) -> str:
     return _open(entry)
 
 
-def resolve_references(project_id: str, text: str) -> str:
+def resolve_references(project_id: str, target: Any) -> Any:
     """Substitute ${NAME} references with values. Runtime only.
 
     A node's stored args hold `${SILICON_API_KEY}`; this is the only place that
     becomes a key, and it happens on the way into an HTTP call, not on the way
     into storage.
-    """
-    def _sub(match: "re.Match[str]") -> str:
-        return get(project_id, match.group(1))
 
-    return re.sub(r"\$\{([A-Za-z][A-Za-z0-9_]{0,63})\}", _sub, str(text or ""))
+    Walks lists and dicts as well as a bare string, because the runtime's unit
+    is a step's WHOLE `args` dict -- `pipeline_engine` has one dict at the
+    moment of the call, not one field of it, and a caller that had to walk it
+    itself would be a second implementation of "where a reference may hide".
+
+    Deliberately the same function rather than a new `resolve_args`:
+    `test_credentials.py::test_only_the_runtime_resolves_values` greps `app/`
+    for `credentials.get` and `credentials.resolve_references` BY NAME, so a
+    third value-returning entry point would be a value-returning entry point
+    that no tripwire watches.
+    """
+    if isinstance(target, str):
+        return _REFERENCE.sub(lambda m: get(project_id, m.group(1)), target)
+    if isinstance(target, list):
+        return [resolve_references(project_id, item) for item in target]
+    if isinstance(target, dict):
+        return {key: resolve_references(project_id, value) for key, value in target.items()}
+    # An int, a bool, a None: nothing to substitute. Returned AS IT IS rather
+    # than str()-ed, because this runs over arguments on their way into a
+    # capability whose schema declares their types.
+    return target
+
+
+def constraints() -> dict[str, Any]:
+    """What `put` will refuse, so a form can refuse it first.
+
+    Rule: a control that will refuse must not offer itself. The credentials
+    panel needs the reserved list, the name shape and the byte ceiling to say
+    no before the user pastes a key -- and a UI that restated any of the three
+    would drift from the refusals actually made below, which presents as a form
+    that accepts a name and then 400s on it. So these are read from the very
+    objects `put` raises on.
+    """
+    return {
+        "namePattern": _SAFE_NAME.pattern,
+        "platformPattern": _SAFE_PLATFORM.pattern,
+        "reservedNames": sorted(_RESERVED),
+        "maxValueBytes": MAX_VALUE_BYTES,
+        "maxNoteBytes": MAX_NOTE_BYTES,
+    }
 
 
 def missing_for(project_id: str, required: list[str]) -> list[str]:

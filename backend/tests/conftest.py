@@ -93,9 +93,29 @@ def code_lines(src: str) -> list[str]:
     whose whole value is that someone understood it.
     """
     out: list[str] = []
+    # BLOCK STATE, not just a line prefix. The first version tested each line's
+    # prefix independently, so a multi-line `/* ... */` or `{/* ... */}` comment
+    # leaked every line after its opener — and a guard promptly matched the word
+    # "corrected" inside the note explaining why it had been rewritten. That is
+    # the seventh time a guard here has fired on its own documentation, and the
+    # sixth was what created this helper, so line-prefix matching was not
+    # actually enough.
+    in_block = False
     for line in src.splitlines():
         stripped = line.strip()
+        if in_block:
+            if "*/" in stripped:
+                in_block = False
+                # Anything after the closer on the same line is code again.
+                tail = stripped.split("*/", 1)[1].strip()
+                if tail:
+                    out.append(tail)
+            continue
         if stripped.startswith(COMMENT_STARTS):
+            # A single-line block comment opens and closes here; a multi-line
+            # one does not, and only that second case starts a span.
+            if stripped.startswith(("/*", "{/*")) and "*/" not in stripped:
+                in_block = True
             continue
         out.append(line)
     return out

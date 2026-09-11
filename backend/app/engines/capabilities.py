@@ -26,6 +26,7 @@ number because it never produces one.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -1030,6 +1031,428 @@ def _score_model(artifact_path: str, dataset_path: str) -> dict[str, Any]:
             remediation="Retrain the model, or score a file with the columns it was trained on.",
         )
 
+# ======================================================================
+# EXTERNAL PLATFORMS — a URL the user pasted, and nothing wider
+# ======================================================================
+# The standing permission this implements is worded, verbatim, on the
+# workspace's own permissions card: "Reach the network only for a URL you
+# paste, and it shows you what came back." So the argument surface is ONE url
+# plus headers — no host list, no query builder, no path template, no method
+# choice. A general HTTP client the model can aim anywhere is a different
+# product with a different permission, and `boundaries.py`'s lesson is that a
+# rule enforced only at the last mile is one the agent routes around.
+#
+# Every address decision is `acquire`'s, not a second copy: `_check_url` is the
+# https-only, resolve-every-address predicate whose comment records why the
+# hand-written private-range union leaked `100.64.0.0/10`, and `Provenance` /
+# `record_provenance` are the citation record the download path already writes.
+# A second SSRF predicate here would be the two-copies defect this codebase
+# keeps paying for, and the outbound call is the one place it must not happen.
+def _external_api_fetch(
+    url: str,
+    project_id: str,
+    headers: Optional[dict] = None,
+    params: Optional[dict] = None,
+) -> dict[str, Any]:
+    """Fetch ONE pasted URL into the project, with a citable provenance record.
+
+    `headers` and `params` may hold `${NAME}` credential references in a STORED
+    pipeline node; they are already values by the time they arrive here, because
+    `PipelineEngine.run` resolves them immediately before the invoke and
+    nowhere earlier. Those two arguments are the ONLY place a reference may sit
+    — `PipelineStep.validate` refuses one anywhere else — and they are the two
+    this function promises never to echo: not in the return value, not in the
+    provenance record, not in any refusal sentence. A key that reaches a run
+    record, an observation or a signal's evidence is a key in every download of
+    that workspace.
+
+    `params` exists because that promise has to be keepable. `resolve_references`
+    walks a step's WHOLE args dict, so a `${NAME}` pasted into the `url` became
+    the real key and was then written verbatim into the returned `url`, into
+    `provenance.url` on disk and into the run summary that
+    GET /api/pipelines/{id}/runs serves forever — and query-string auth is not
+    an edge case, it is how FRED (the example this whole feature is built round)
+    authenticates. So query-string credentials get an argument of their own, the
+    request is built from it at the last moment, and `url` — the address the
+    user actually pasted — is what gets recorded.
+
+    Nothing is parsed: the bytes land in the workspace and `dataset_profile`
+    measures them. That separation is deliberate — this capability must not be
+    able to report a figure, only to record where one could be read from.
+    """
+    import datetime
+    import hashlib
+
+    import httpx
+
+    from app.engines import acquire
+    from app.engines import workspace_tools as wt
+
+    url = str(url or "").strip()
+    try:
+        acquire._check_url(url)
+    except acquire.AcquisitionError as e:
+        # The address was refused, and the sentence says which rule refused it.
+        # RETRYABLE_MODIFIED: a corrected URL is exactly the retry that works.
+        raise InvalidArguments(
+            str(e), capability_id="external_api_fetch",
+            remediation=(
+                "Paste an https URL on a publicly routable host. localhost, a private or "
+                "link-local address (169.254.169.254 included), and the file:// and http:// "
+                "schemes are refused: a fetcher that reaches those is a way to read the "
+                "machine Labrynn runs on."
+            ),
+        ) from None
+
+    try:
+        data_dir = wt.project_root(project_id) / "data"
+    except wt.WorkspacePathError as e:
+        raise InvalidArguments(
+            str(e), capability_id="external_api_fetch",
+            remediation="project_id must be a single alphanumeric path segment.",
+        ) from None
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    sent = dict(acquire._HEADERS)
+    for key, value in (headers or {}).items():
+        sent[str(key)] = str(value)
+
+    # The address that goes on the wire, and the ONLY variable holding a
+    # query-string credential. `url` stays as the user pasted it and is what
+    # every record and every refusal below quotes; this one is never stored,
+    # never returned and never put in a message. `_check_url` already ran
+    # against `url`, and appending a query string changes neither the scheme
+    # nor the host it resolved, so the address decision is still `acquire`'s.
+    request_url = url
+    if params:
+        from urllib.parse import urlencode, urlsplit
+
+        request_url = url + ("&" if urlsplit(url).query else "?") + urlencode(
+            {str(k): str(v) for k, v in params.items()}
+        )
+
+    try:
+        with httpx.Client(follow_redirects=False, timeout=acquire.TIMEOUT_SEC) as client:
+            with client.stream("GET", request_url, headers=sent) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    # NOT followed, and that is the security half rather than
+                    # laziness: this request carries the user's key and the
+                    # redirect target is chosen by the far end.
+                    # `acquire.download` re-checks every hop because it sends no
+                    # credentials; replaying an Authorization header to a host
+                    # the publisher picked is how a key lands in someone else's
+                    # access log.
+                    host = _redirect_host(request_url, response.headers.get("location") or "")
+                    raise ExecutionFailed(
+                        f"that endpoint redirected to {host or 'another host'}, and this "
+                        "capability does not follow a redirect while sending your credentials.",
+                        capability_id="external_api_fetch",
+                        remediation=(
+                            "Open the URL yourself and paste the address it settles on"
+                            + (f" (it points at {host})" if host else "")
+                            + ", so the key is sent only to the host you chose."
+                        ),
+                    )
+                if response.status_code >= 400:
+                    # The body is NOT quoted back: an auth error page is the one
+                    # response most likely to echo the credential it rejected.
+                    raise ExecutionFailed(
+                        f"the platform returned {response.status_code} for that URL.",
+                        capability_id="external_api_fetch",
+                        remediation=(
+                            "401/403: the credential this node references is missing, wrong or "
+                            "out of scope — check it in the workspace's credentials panel. "
+                            "404: the path is wrong. 429: you are over the platform's rate limit."
+                        ),
+                    )
+                ctype = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+                try:
+                    name = acquire._safe_name(url, ctype)
+                except acquire.AcquisitionError as e:
+                    raise ExecutionFailed(
+                        str(e), capability_id="external_api_fetch",
+                        remediation=(
+                            "This stores a data response, not a web page: the platform served "
+                            f"{ctype or 'no content type'}. Ask the endpoint for JSON or CSV "
+                            "(most take a format= parameter)."
+                        ),
+                    ) from None
+                ceiling = acquire._ceiling_for(name)
+                target_path = Path(acquire._claim_path(data_dir, name, url))
+                digest = hashlib.sha256()
+                written = 0
+                try:
+                    with open(target_path, "wb") as handle:
+                        for chunk in response.iter_bytes(1 << 16):
+                            written += len(chunk)
+                            # Enforced WHILE streaming: a platform that lies in
+                            # content-length still cannot fill the disk.
+                            if written > ceiling:
+                                raise ExecutionFailed(
+                                    f"that response passed the {ceiling // (1024 * 1024)} MB "
+                                    f"ceiling for {name.rsplit('.', 1)[-1]} files and was "
+                                    "abandoned.",
+                                    capability_id="external_api_fetch",
+                                    remediation=(
+                                        "Ask the endpoint for a narrower window — most APIs "
+                                        "take a date range or a page size."
+                                    ),
+                                )
+                            digest.update(chunk)
+                            handle.write(chunk)
+                except BaseException:
+                    # A partial file left in `data/` is a file the user never
+                    # chose, and the profiler would read it as a dataset.
+                    target_path.unlink(missing_ok=True)
+                    raise
+                if written == 0:
+                    target_path.unlink(missing_ok=True)
+                    raise ExecutionFailed(
+                        "that URL returned an empty response, so there is nothing to store.",
+                        capability_id="external_api_fetch",
+                        remediation=(
+                            "An empty body under a 200 usually means the query matched nothing. "
+                            "Check the parameters, then fetch again."
+                        ),
+                    )
+                prov = acquire.Provenance(
+                    url=url,
+                    fetchedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    sizeBytes=written,
+                    sha256=digest.hexdigest(),
+                    contentType=ctype,
+                    # Verbatim or empty, and empty means UNKNOWN — never
+                    # inferred from the host. A licence is a legal measurement.
+                    licence=acquire._licence_of(response.headers),
+                    lastModified=(response.headers.get("last-modified") or "").strip(),
+                    etag=(response.headers.get("etag") or "").strip(),
+                )
+    except httpx.TimeoutException as e:
+        raise Timeout(
+            f"the platform did not respond within {acquire.TIMEOUT_SEC:.0f}s.",
+            capability_id="external_api_fetch",
+            remediation="Try again; if it keeps timing out, ask for a smaller window.",
+        ) from e
+    except httpx.HTTPError as e:
+        raise ExecutionFailed(
+            f"could not reach that URL: {type(e).__name__}.",
+            capability_id="external_api_fetch",
+            remediation="Check the host is reachable and the URL is exactly as published.",
+        ) from e
+
+    acquire.record_provenance(project_id, str(target_path), prov)
+    return {
+        "ok": True,
+        "url": url,
+        # Workspace-relative. The absolute form is this host's directory layout,
+        # and a step's output is stored in the run record and served to a client.
+        "path": _in_workspace(project_id, target_path),
+        "name": target_path.name,
+        "sizeBytes": prov.sizeBytes,
+        "contentType": prov.contentType,
+        "provenance": prov.to_dict(),
+        "citation": prov.cite(),
+        # Fetched is not verified. `acquire.fetch_source` calls something a
+        # source only once it has parsed into rows; this stores a response, so
+        # the distinction has to be said rather than implied by a success.
+        "verified": False,
+        "note": (
+            "Stored, not parsed: nothing here has read these bytes as data. Profile the file "
+            "before citing any figure from it. The licence is whatever the platform declared "
+            "— empty means the publisher stated none, which is UNKNOWN, not permissive."
+        ),
+    }
+
+
+def _redirect_host(url: str, location: str) -> str:
+    """The host a Location header points at, or "" when it cannot be read.
+
+    Only the HOST is reported, never the whole target: a redirect URL can carry
+    a token in its query string, and this string travels into a run record.
+    """
+    from urllib.parse import urlparse
+
+    import httpx
+
+    try:
+        return urlparse(str(httpx.URL(url).join(location))).hostname or ""
+    except Exception:  # pragma: no cover - a malformed Location is not a crash
+        return ""
+
+
+def _in_workspace(project_id: str, path: Path) -> str:
+    from app.engines import workspace_tools as wt
+
+    # BOTH sides resolved. On Windows the workspace root arrives through a
+    # symlinked temp directory in tests and through `%LOCALAPPDATA%` in
+    # deployment, so comparing a resolved path against an unresolved root
+    # raises and the caller falls back to a bare file name — which
+    # `resolve_in_project` then reads as `<project>/series.json`, a file that
+    # is not there.
+    try:
+        return str(
+            path.resolve().relative_to(Path(wt.project_root(project_id)).resolve())
+        ).replace("\\", "/")
+    except (ValueError, OSError):  # pragma: no cover - defensive
+        return f"data/{path.name}"
+
+
+# ======================================================================
+# PUBLISHING A SIGNAL FROM A PIPELINE STEP
+# ======================================================================
+# `signals.py` owns slugs, versions, retraction, confidence and the due clock.
+# This wrapper adds none of it: it reads the figure out of the file the upstream
+# node produced and hands it to the same writer `refresh()` uses, so a value
+# published by a step and one published by the clock are the same row written by
+# the same code.
+#
+# ponytail: reaches `signals._insert_value` / `_signal_row`, which are private,
+# because that module has no public single-value publish — every value today
+# arrives through `refresh()`, which RUNS a pipeline and therefore cannot be the
+# path a pipeline STEP takes. The upgrade is a public `signals.publish_value()`
+# wrapping the same body (see sharedEdits). Re-deriving the versioning, the NaN
+# refusal and the consumed-input lineage here instead would be the two-copies
+# defect this codebase is organised against.
+def _signal_publish(
+    slug: str,
+    value_key: str,
+    dataset_path: str,
+    project_id: str,
+    kind: str = "number",
+    run_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Publish the figure at `value_key` in `dataset_path` as the next version of `slug`.
+
+    The FILE is the dataflow: a pipeline's nodes hand work to each other as
+    files, so the value published here is the one an upstream node WROTE —
+    either a JSON object holding the key, or captured output containing the
+    `<<<LABRYNN_RESULT>>>` block that is already this codebase's named-output
+    convention. Extraction is `pipeline_engine._extract_output`, the same
+    function a standing signal's `output_spec` goes through, so the numeric
+    check, the NaN refusal and the "absent is not weak" rule have exactly one
+    implementation.
+    """
+    from app import store
+    from app.engines import acquire, signals
+    from app.engines import workspace_tools as wt
+    from app.engines.pipeline_engine import _extract_output
+
+    slug = str(slug or "").strip().lower()
+    # Scoped to the project, and read through the public listing, so a step can
+    # only publish to a signal its OWN workspace declared. A pipeline that could
+    # name any slug on the machine would be a cross-workspace write.
+    mine = {row["slug"]: row for row in signals.list_signals(project_id)}
+    envelope = mine.get(slug)
+    if envelope is None:
+        raise InvalidArguments(
+            f"this workspace has no signal {slug!r}.",
+            capability_id="signal_publish",
+            remediation=(
+                "Declare the signal first (POST /api/signals with its slug, this pipeline's id "
+                "and the output spec), then point this node at it. Declared here: "
+                + (", ".join(sorted(mine)) or "(none)") + "."
+            ),
+        )
+    if envelope["state"] == "retracted" and not envelope["refresh"]["enabled"]:
+        # The rule `signals.refresh` enforces, for the reason `signals.retract`
+        # records: a withdrawal the next run silently undoes is not a
+        # withdrawal, which is why retracting stops the schedule. A pipeline
+        # step is exactly the unattended republish that defeated it on stage.
+        retraction = envelope.get("retraction") or {}
+        raise ExecutionFailed(
+            f"{slug!r} v{retraction.get('version')} was retracted"
+            + (f" on {retraction['retractedAt']}" if retraction.get("retractedAt") else "")
+            + f": {retraction.get('reason') or 'no reason recorded'}. Nothing was published.",
+            capability_id="signal_publish",
+            remediation=(
+                f"Re-enable it deliberately (PATCH /api/signals/{slug} with enabled=true) if "
+                "the withdrawal no longer stands, or publish the new definition under a new "
+                "slug. The retraction record survives either way."
+            ),
+        )
+
+    # RESOLVED IN THE PROJECT, not against the process's cwd. `Path(dataset_path)`
+    # was a bare relative path away from reading a file outside the workspace:
+    # a promoted investigation stores `data/result.json` with no binding, so
+    # `resolved_args` leaves the literal, and the engine process's working
+    # directory decided which `data/result.json` got published. Measured: a
+    # decoy in the cwd published 999.0 as `complete` while the run's own file
+    # held 0.7 — and with no decoy the run died with "no file at
+    # data/result.json" naming a file that IS in the workspace. The agent-loop
+    # branch already resolved it this way; this was the missing half of one fact.
+    try:
+        path = wt.resolve_in_project(project_id, dataset_path)
+    except wt.WorkspacePathError as e:
+        raise InvalidArguments(
+            str(e), capability_id="signal_publish",
+            remediation=(
+                "Point this node at a file inside the workspace — the file the step "
+                "before it writes, named relative to the workspace root."
+            ),
+        ) from None
+    if not path.exists():
+        raise EnvironmentUnavailable(
+            f"no file at {dataset_path}", capability_id="signal_publish",
+            remediation="Point this node at the file the step before it writes.",
+        )
+    text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        block: Any = json.loads(text)
+    except ValueError:
+        # Not JSON: treat the file as captured output and let the extractor look
+        # for the result block, which is the other shape this codebase produces.
+        block = {"stdout": text}
+    if not isinstance(block, dict):
+        block = {"stdout": text}
+
+    spec = signals.validate_output_spec({"step": 0, "key": value_key, "kind": kind})
+    extracted = _extract_output(block, spec)
+    if not extracted.get("ok"):
+        raise ExecutionFailed(
+            f"{path.name} carries no publishable value at {value_key!r}: "
+            + str(extracted.get("reason") or "the key is not there"),
+            capability_id="signal_publish",
+            remediation=(
+                "Have the step before this one write a JSON object with that key, or print a "
+                "<<<LABRYNN_RESULT>>> block containing it. Nothing is guessed and no "
+                "placeholder is published."
+            ),
+            details={k: v for k, v in extracted.items() if k != "ok"},
+        )
+
+    summary = {
+        "outputValue": extracted,
+        # None, never "". `signals._insert_value` writes this straight into
+        # `signal_values.pipeline_run_id`, and the agent-loop branch passes no
+        # run id at all — so `or ""` made `producedByRun` an empty STRING: a
+        # third state that reads to a consumer as "a run was recorded". An
+        # unrecorded run and a recorded one must not look the same.
+        "runId": run_id or None,
+        # WHICH bytes the figure was read from, so a published value ties back
+        # to the content that produced it rather than to a filename.
+        "datasetSha256": acquire._sha256_file(str(path)),
+    }
+    with store.connect() as conn:
+        row = signals._signal_row(conn, slug)
+        if row is None:  # deleted between the listing and this write
+            raise ExecutionFailed(
+                f"signal {slug!r} was deleted while this step ran; nothing was published.",
+                capability_id="signal_publish",
+                remediation="Declare it again, or remove this node from the pipeline.",
+            )
+        signals._insert_value(conn, row["id"], summary, spec)
+
+    published = signals.get_signal(slug) or {}
+    return {
+        "ok": True,
+        "slug": slug,
+        "version": published.get("version"),
+        "value": published.get("value"),
+        # The signal's own envelope, unedited: there is no read in which a value
+        # arrives without its state, and re-describing it here would be a second
+        # vocabulary for the same facts.
+        "signal": published,
+    }
 
 def _project_models_dir(project_id: str) -> Path:
     from app.engines import workspace_tools as _wt
@@ -1269,6 +1692,129 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         fn=_score_model,
         requires=Requires(dataset=True),
         read_only=True, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    registry.register(Capability(
+        id="external_api_fetch",
+        name="Fetch from an external platform",
+        summary="Fetch one pasted https URL into the workspace and record its provenance.",
+        description=(
+            "GETs the URL the user supplied — with optional headers and query params, "
+            "which in a stored pipeline node hold ${NAME} credential references resolved "
+            "only at the moment of the call, and which are the only two arguments a "
+            "reference may sit in because they are the only two never recorded — streams "
+            "the response into the project's data directory under a "
+            "name Labrynn chooses, and records provenance: the url, the fetch time, the "
+            "byte count, a sha256, the licence the platform declared VERBATIM (empty means "
+            "the publisher stated none, which is UNKNOWN, not permissive) and its "
+            "Last-Modified, so a figure read out of the file afterwards can be cited. "
+            "https only, and every address the host resolves to must be publicly routable: "
+            "localhost, private, link-local and reserved addresses and the file:// scheme "
+            "are refused with the reason. A redirect is NOT followed, because the request "
+            "carries the user's credential and the destination is chosen by the far end. "
+            "Nothing is parsed and nothing is verified here — profile the file to measure it."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string",
+                        "description": "The exact https URL to fetch, as the user gave it."},
+                "headers": {"type": "object",
+                            "description": (
+                                "Request headers, e.g. {\"Authorization\": \"Bearer "
+                                "${FRED_API_KEY}\"}. A ${NAME} is the NAME of a credential "
+                                "this workspace stores; never paste the value itself."
+                            )},
+                "params": {"type": "object",
+                           "description": (
+                               "Query parameters appended to the url at the moment of the "
+                               "call, e.g. {\"api_key\": \"${FRED_API_KEY}\"} — the shape "
+                               "FRED and most public data APIs authenticate with. This is "
+                               "where a query-string credential belongs: `headers` and "
+                               "`params` are the only two arguments a ${NAME} may sit in, "
+                               "and the only two never echoed into the run record, the "
+                               "provenance sidecar or a refusal. Ordinary parameters "
+                               "(series_id, dates) belong in the url, which IS recorded."
+                           )},
+                "project_id": {"type": "string",
+                               "description": "Project whose data/ directory receives the "
+                                              "response. Supplied by the run."},
+            },
+            "required": ["url", "project_id"],
+        },
+        output_type="FetchedResponse",
+        fn=_external_api_fetch,
+        # `sandbox` is declared for the WRITABLE-WORKSPACE half of it (see
+        # `probe_environment`): the response is streamed into
+        # `<project>/data`, so an unusable workspace is a truthful
+        # EnvironmentUnavailable rather than an OSError discovered after a
+        # credentialed request has already been spent. Not `dataset`: this
+        # capability EXISTS to bring the data in, and requiring one first would
+        # make a source node unavailable in exactly the workspace that needs it.
+        requires=Requires(sandbox=True),
+        # Writes a file into the workspace, so not read_only. Not idempotent
+        # either: fetching the same URL tomorrow is meant to return tomorrow's
+        # numbers, and claiming otherwise would licence caching a live series.
+        read_only=False, destructive=False, idempotent=False, tier="L2",
+    ))
+
+    registry.register(Capability(
+        id="signal_publish",
+        name="Publish a signal value",
+        summary="Publish a figure from a produced file as the next version of a signal.",
+        description=(
+            "Reads the value at `value_key` out of the file this node was pointed at — a "
+            "JSON object holding the key, or captured output containing a "
+            "<<<LABRYNN_RESULT>>> block — and writes it as the next VERSION of a signal "
+            "this workspace has already declared, through signals.py itself: same version "
+            "numbering, same confidence bases (`agreement` / `interval` / `not_computed`, "
+            "with null a real answer), same consumed-input lineage, same refusal to store a "
+            "non-finite number. A signal in another workspace cannot be named. A signal "
+            "whose current version was RETRACTED and whose schedule was stopped is refused: "
+            "a withdrawal an unattended run undoes is not a withdrawal, so re-enabling it "
+            "has to be a deliberate act."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "slug": {"type": "string",
+                         "description": "Slug of a signal this workspace has declared."},
+                "value_key": {"type": "string",
+                              "description": "Key holding the answer in the file this node "
+                                             "reads, e.g. 'r'."},
+                "kind": {"type": "string",
+                         "description": "'number' (default) or 'text'. A numeric signal "
+                                        "refuses a non-number rather than stringifying it."},
+                "dataset_path": {"type": "string",
+                                 "description": "File the value is read from. Supplied by "
+                                                "the run — ${DATASET} or this node's own input."},
+                "project_id": {"type": "string",
+                               "description": "Workspace that owns the signal. Supplied by the run."},
+                "run_id": {"type": "string",
+                           "description": "Run this publish belongs to; recorded on the "
+                                          "value as producedByRun. Supplied by the run."},
+            },
+            "required": ["slug", "value_key", "dataset_path", "project_id"],
+        },
+        output_type="PublishedSignal",
+        fn=_signal_publish,
+        # NOT `dataset`. `probe_environment` tests the dataset argument with a
+        # bare `Path(...).exists()`, which cannot resolve a workspace-relative
+        # path — and a workspace-relative path is exactly what a promoted step
+        # stores (`data/result.json`, no binding). So the gate reported "dataset
+        # path does not exist: data/result.json" for a file that IS in the
+        # workspace, and where a same-named file happened to sit in the engine
+        # process's cwd it reported the WRONG one as present. The file this
+        # capability reads is not the run's attached dataset anyway: it is what
+        # the node upstream produced, and `_signal_publish` checks for it itself
+        # after resolving it inside the project. One check, in the one place
+        # that can resolve the path. `sandbox` is the honest requirement: it
+        # needs a usable workspace to read out of.
+        requires=Requires(sandbox=True),
+        # Writes into the knowledge layer. Never destructive — a new version
+        # supersedes, it does not delete — and never idempotent: each call is a
+        # new version, which is exactly what a signal's history is for.
+        read_only=False, destructive=False, idempotent=False, tier="L2",
     ))
 
     return registry

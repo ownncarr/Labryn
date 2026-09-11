@@ -69,8 +69,14 @@ NOT_YET_REASONS: dict[str, str] = {
         "nothing, which is why continuing is not a small change"
     ),
     "schedule": (
-        "pipelines are run on request; the scheduler drives signals, not pipelines, "
-        "so a schedule here is recorded intent and nothing fires from it yet"
+        "this STRING is recorded intent and nothing fires from it yet -- but a schedule "
+        "that fires does now exist, and refusing it would be the worse lie. Put the "
+        "pipeline on a schedule with POST /api/projects/{project_id}/pipelines/"
+        "{pipeline_id}/schedule: that declares a SIGNAL over the pipeline, and the signal "
+        "owns the cadence, the due clock, the interval floor and the one measured figure "
+        "the schedule tracks. Deliberately not read from here -- a cadence stored in two "
+        "places is a cadence that drifts, and a run whose result nobody records tells you "
+        "it happened and nothing else"
     ),
     "on_schema_drift": (
         "a replay does not yet compare the new file's columns against the ones "

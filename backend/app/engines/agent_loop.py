@@ -142,6 +142,12 @@ if _EXTERNAL_SOURCE_KIND is not None:  # pragma: no cover - lights up when added
     _GROUNDING_TOOLS.update({
         "fetch_source": _EXTERNAL_SOURCE_KIND,
         "open_page": _EXTERNAL_SOURCE_KIND,
+        # Same class, same reason: `fetch_api` brings back material the harness
+        # FETCHED, which is evidence of a different kind from a statistic it
+        # computed. `publish_signal` is deliberately absent from this map --
+        # publishing a number is not measuring one, and letting an act of
+        # publication ground a claim would let the harness cite itself.
+        "fetch_api": _EXTERNAL_SOURCE_KIND,
         "read_document": _EXTERNAL_SOURCE_KIND,
     })
 
@@ -204,8 +210,8 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "record_hypothesis", "test_hypothesis", "test_precedence",
                 "screen_leakage",
                 "transform_data", "train_model",
-                "fetch_source", "open_page", "read_document",
-                "design_pipeline",
+                "fetch_source", "open_page", "read_document", "fetch_api",
+                "design_pipeline", "publish_signal",
                 "summarise", "finish",
             ],
             "description": "The tool to invoke, or 'finish' when the objective is answered.",
@@ -372,7 +378,22 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "cross-correlation over. Default 12."
             ),
         },
-        "url": {"type": "string", "description": "For fetch_source / open_page."},
+        "url": {"type": "string", "description": "For fetch_source / open_page / fetch_api."},
+        # Declared because `_execute` READS them. An undeclared key is dropped
+        # by a provider validating against this schema, and the tool then runs
+        # with the argument missing while the model believes it sent one -- the
+        # defect the `args` and `name` comments below record twice already.
+        "slug": {
+            "type": "string",
+            "description": "For publish_signal: slug of a signal this workspace declared.",
+        },
+        "value_key": {
+            "type": "string",
+            "description": (
+                "For publish_signal: the key holding the answer in the file being "
+                "published from, e.g. 'r'."
+            ),
+        },
         "hypothesis": {
             "type": "string",
             "description": "For record_hypothesis: the falsifiable claim, stated before testing.",
@@ -546,6 +567,15 @@ SYSTEM_RULES = [
     "it parses into rows, attach it with its citation",
     "  open_page(url)                — see what data is on a page you know the publisher "
     "of; downloads nothing except the page's own HTML table",
+    "  fetch_api(url)                — GET one https URL the USER gave you and store the "
+    "response with its provenance (url, fetch time, sha256, the licence the platform "
+    "declared). It stores bytes; it does not parse them, so profile the file before citing "
+    "anything. A URL you remembered rather than were given is a guess: ask for it. An "
+    "authenticated endpoint belongs in a pipeline SOURCE NODE, where the key is a "
+    "${NAME} reference the run resolves — you never see a key",
+    "  publish_signal(slug, value_key, path)  — publish a figure from a file you produced "
+    "as the next VERSION of a signal the user already declared. Never invent a slug: if "
+    "the workspace has none, say so and let the user declare one",
     "  design_pipeline(action, ...)  — build a pipeline WITH the user, one node at a "
     "time: action=add_node(kind, title, capability, first, needs, credentials) | connect | "
     "relate | record_verdict | remove_node | set_objective | promote | show | credentials. "
@@ -2360,6 +2390,84 @@ class AgentLoop:
                     + json.dumps(out.get("candidates") or [], indent=2, default=str)
                 )
                 return observation[:MAX_OBSERVATION_CHARS], True, None
+
+            if tool == "fetch_api":
+                url = str(action.get("url") or "").strip()
+                if not url:
+                    return (
+                        "fetch_api needs 'url' — the exact address the user gave you. Do not "
+                        "reconstruct one from memory; ask for it.",
+                        False, "InvalidArguments",
+                    )
+                # A credential REFERENCE is refused here rather than resolved.
+                # `${NAME}` becomes a value in exactly one place —
+                # `PipelineEngine.run`, immediately before the invoke — and the
+                # agent is not that place: `credentials.py` rule 4 is that a
+                # value is never handed to a model, and a loop that resolved one
+                # would put the key in the observation, the transcript and the
+                # next prompt. So the refusal SAYS where authentication belongs.
+                if "${" in url:
+                    # The reference must move OUT of the url, not just out of
+                    # this tool. `PipelineEngine.run` resolves a step's whole
+                    # args dict, and the resolved url is then returned by the
+                    # capability, written to the provenance sidecar and stored
+                    # in the run record — so this sentence used to point the
+                    # user at the one shape that leaks the key, using FRED as
+                    # the example, which authenticates by query string.
+                    # `headers` and `params` are the two slots nothing echoes,
+                    # and `PipelineStep.validate` refuses a reference anywhere
+                    # else.
+                    return (
+                        "That URL holds a ${NAME} credential reference, and this tool cannot "
+                        "resolve one: a key must never pass through the transcript. Build a "
+                        "pipeline SOURCE node instead — design_pipeline(action=add_node, "
+                        "kind=source, capability=external_api_fetch, credentials=[\"NAME\"]) "
+                        "— and keep the reference OUT of the url, which is recorded: put it "
+                        "in args={\"params\": {\"api_key\": \"${NAME}\"}} for query-string "
+                        "auth, or args={\"headers\": {\"Authorization\": \"Bearer "
+                        "${NAME}\"}} for a bearer token. Those two are the only arguments "
+                        "the run resolves at the moment of the call and never records. "
+                        "Public endpoints work here as they are.",
+                        False, "InvalidArguments",
+                    )
+                out = self.registry.invoke("external_api_fetch", url=url, project_id=pid)
+                return (
+                    "STORED (not parsed): "
+                    + json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    + "\nProfile it with profile_dataset before citing any figure from it.",
+                    True, None,
+                )
+
+            if tool == "publish_signal":
+                slug = str(action.get("slug") or "").strip()
+                key = str(action.get("value_key") or "").strip()
+                path = str(action.get("path") or "").strip()
+                missing = [
+                    n for n, v in (("slug", slug), ("value_key", key), ("path", path)) if not v
+                ]
+                if missing:
+                    return (
+                        f"publish_signal needs {', '.join(missing)}. It publishes a figure out "
+                        "of a file this run produced as the next version of a signal the USER "
+                        "declared; it cannot create the signal and it cannot guess the file.",
+                        False, "InvalidArguments",
+                    )
+                # `path` goes through UNRESOLVED: `_signal_publish` resolves it
+                # in the project itself now, which is what closed the hole on
+                # the pipeline side (a bare `Path()` there read the engine
+                # process's cwd). Resolving it a second time here would be the
+                # same fact in two places, and the two-copies defect is how the
+                # pipeline half came to be missing in the first place.
+                out = self.registry.invoke(
+                    "signal_publish", slug=slug, value_key=key,
+                    dataset_path=path, project_id=pid,
+                )
+                return (
+                    "PUBLISHED: " + json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    + "\nThe version and its state are the signal's own; do not restate them "
+                    "as a fresher measurement than they are.",
+                    True, None,
+                )
 
             if tool == "read_document":
                 from app.engines import extract as _extract

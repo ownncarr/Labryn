@@ -52,6 +52,7 @@ import math
 import threading
 import time
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
@@ -98,6 +99,270 @@ _DEFAULT_ROW_CAP = 100_000
 
 # Pilot fit size used for the pre-flight feasibility estimate.
 _PILOT_ROWS = 2_000
+
+
+# ---------------------------------------------------------------------------
+# Progress reporting
+# ---------------------------------------------------------------------------
+# The tournament used to report NOTHING while it ran: `cross_validate` is one
+# blocking call per candidate, `_refit_champion` is one `pipe.fit`, and the
+# whole thing sits inside a single `asyncio.to_thread`, so the panel got one
+# frame after it had finished. What follows makes it say where it is — and,
+# where it cannot, say THAT instead.
+#
+# MOST OF WHAT THIS TRAINS HAS NO EPOCHS. Two of the four candidates in either
+# ladder (`DummyRegressor`/`DummyClassifier` and `Ridge`) are closed-form: they
+# have no iterations, so a percentage over them would be a number nobody
+# measured, on the one screen whose entire claim is that its figures were
+# measured. Hence a KIND on every frame instead of a denominator on every frame.
+
+#: How the progress in one frame was measured. Exactly the three values
+#: `_progress_shape` can return, and no more: there is deliberately no
+#: "per_fold" kind, because `cross_validate` hands back every fold at once and
+#: nothing here can honestly report fold position. Declaring a fourth kind that
+#: nothing emits is the drift `schemas/events.py` documents at length.
+PROGRESS_KINDS = ("per_iteration", "iterative_not_observable", "one_shot")
+
+#: The callback progress frames are handed to, or None for "nobody is listening"
+#: — which is the case for every caller that is not a live run (the graph path,
+#: the API, every test that does not set it), and which must stay a silent
+#: no-op.
+#:
+#: A ContextVar rather than a parameter because the chain from the route to here
+#: is `run_agent_execution -> AgentLoop.run -> capabilities.invoke ->
+#: _train_model -> train_and_persist -> run_tournament`, and those middle files
+#: belong to other subsystems: threading one callback through five signatures is
+#: five places it can be dropped. `asyncio.to_thread` COPIES the caller's
+#: context (`contextvars.copy_context`), so a sink set on the event loop before
+#: `agent.run` goes off-thread is visible in here — and that `to_thread` is the
+#: only thread boundary on the path. `boundaries._THREAD_PROJECT` and
+#: `program._RETRACTING` are the same pattern for the same reason.
+#:
+#: A bare `threading.Thread` inherits NO context, so the iteration watcher below
+#: is HANDED the sink its parent captured instead of reading this. Reading it
+#: from the watcher would find the default `None` and every per-iteration frame
+#: would vanish silently.
+PROGRESS_SINK: "ContextVar[Optional[Callable[[dict[str, Any]], None]]]" = ContextVar(
+    "labrynn_training_progress", default=None
+)
+
+#: Poll interval for the iteration watcher. Same technique and the same reason
+#: as `_measured`'s RSS sampler: the fit is one blocking call, so the only place
+#: to read it from is another thread.
+_PROGRESS_POLL_SEC = 0.1
+
+
+def _send(sink: Optional[Callable[[dict[str, Any]], None]], **frame: Any) -> None:
+    """Hand one frame to the sink, if there is one.
+
+    Swallowing-and-logging rather than raising: a telemetry frame must never
+    kill a training run. It is LOGGED rather than ignored because a callback
+    that silently drops frames is worse than no callback at all — the panel
+    would sit there looking like a fit that never progressed.
+    """
+    if sink is None:
+        return
+    try:
+        sink(frame)
+    except Exception as exc:  # a closed loop, a gone client
+        logger.warning("training progress frame dropped: %s: %s", type(exc).__name__, exc)
+
+
+#: The one hardcoded attribute name in this section: the list an estimator
+#: APPENDS TO once per iteration while it fits. scikit-learn has no public
+#: fit-progress callback, so watching the object the fit is writing into is the
+#: only way to read its position WITHOUT driving the fit ourselves — and driving
+#: it (`warm_start` plus a growing `max_iter`, stepped from out here) would
+#: change the model, which is unacceptable for the refit whose artefact gets
+#: persisted and reported against a CV score measured on the undriven fit.
+#:
+#: Private on purpose, and load-bearing: if scikit-learn renames it, no reading
+#: is ever taken and the kind degrades to `iterative_not_observable`, which
+#: `test_training_progress.py` fails on mechanically rather than shipping a
+#: progress bar that never moves.
+_ITER_TRACE_ATTRS = ("_predictors",)  # HistGradientBoosting{Classifier,Regressor}
+
+#: Parameters that CAP the iteration count, i.e. the only honest denominator.
+_ITER_BUDGET_PARAMS = ("max_iter", "n_estimators")
+
+
+def _iteration_trace(estimator: Any) -> Optional[str]:
+    """Name of the growing per-iteration list on this estimator, or None."""
+    for attr in _ITER_TRACE_ATTRS:
+        if isinstance(getattr(estimator, attr, None), list):
+            return attr
+    return None
+
+
+def _iteration_budget(estimator: Any) -> Optional[int]:
+    """The iteration ceiling this estimator was configured with, or None.
+
+    Read off `get_params()`, not off a table beside `_candidates`: the fact that
+    would drift is which learners are iterative and how many rounds they were
+    given, and it is already written once, in the ladder.
+    """
+    try:
+        params = estimator.get_params()
+    except Exception:  # pragma: no cover - not a scikit-learn estimator
+        return None
+    for name in _ITER_BUDGET_PARAMS:
+        value = params.get(name)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+    return None
+
+
+def _iterations_done(estimator: Any) -> Optional[int]:
+    """Iterations this fit ACTUALLY ran, measured off the fitted estimator.
+
+    None is not zero. It means this estimator publishes no count — the honest
+    answer for a closed-form fit, and for a forest that reports none — and a
+    caller that renders it as 0 is reporting a measurement nobody took.
+    """
+    trace = _iteration_trace(estimator)
+    if trace is not None:
+        return int(len(getattr(estimator, trace)))
+    n_iter = getattr(estimator, "n_iter_", None)
+    if isinstance(n_iter, bool):
+        return None
+    if isinstance(n_iter, (int, np.integer)):
+        return int(n_iter)
+    if isinstance(n_iter, np.ndarray) and n_iter.size:
+        # LogisticRegression reports one count per class/target.
+        return int(np.max(n_iter))
+    return None
+
+
+def _progress_shape(estimator: Any, *, watchable: bool) -> dict[str, Any]:
+    """How progress can honestly be reported for this FITTED estimator.
+
+    Returns ``{"kind", "iterationTotal", "note"}``. The CURRENT position is not
+    in here on purpose — it belongs to a moment, not to an estimator, so every
+    call site supplies it (and supplies ``None`` when there is nothing to
+    supply).
+
+    ``watchable=False`` is the cross-validation phase. `cross_validate` fits
+    CLONES of the pipeline inside one blocking call, so the fitting objects are
+    unreachable from here and nothing can be watched — for a boosting learner
+    just as much as for a forest. The kind degrades to
+    `iterative_not_observable`, which is the truth about that phase; claiming
+    `per_iteration` because the learner would allow it on a fit we owned would
+    promise the panel a curve that cannot arrive.
+    """
+    trace = _iteration_trace(estimator)
+    budget = _iteration_budget(estimator)
+    name = type(estimator).__name__
+    if trace is not None and watchable:
+        return {
+            "kind": "per_iteration",
+            "iterationTotal": budget,
+            "note": (
+                f"{name} appends one entry to `{trace}` per iteration, so its position is read "
+                "off the fit while it runs — the fit itself is untouched"
+            ),
+        }
+    if budget is not None or trace is not None:
+        return {
+            "kind": "iterative_not_observable",
+            "iterationTotal": budget,
+            "note": (
+                f"{name} is iterative but publishes nothing mid-fit here"
+                + (
+                    "; cross_validate fits clones inside one blocking call, so there is no "
+                    "object to read a position off"
+                    if trace is not None and not watchable
+                    else ", so the only count is the one it finishes on"
+                )
+            ),
+        }
+    return {
+        "kind": "one_shot",
+        # BOTH None. A one-shot fit has no numerator and no denominator, and a
+        # zero in either would be a fabricated measurement of a fit that has no
+        # iterations to measure.
+        "iterationTotal": None,
+        "note": (
+            f"{name} fits in one shot and has no iterations at all — there is no denominator "
+            "here, so no count and no fraction is reported"
+        ),
+    }
+
+
+def _fit_with_progress(
+    pipe: Pipeline, X: pd.DataFrame, y: pd.Series, *, candidate: str, phase: str
+) -> dict[str, Any]:
+    """``pipe.fit(X, y)`` — unchanged — with the estimator's own counter read as it runs.
+
+    Nothing here drives the fit: the watcher reads a list length and no more, so
+    the model left behind is the same object the single `fit` call always
+    produced. That matters because this is the fit that gets PERSISTED, next to
+    a CV score measured on undriven fits of the same estimator.
+
+    Returns the measured shape of this fit.
+    """
+    estimator = pipe.steps[-1][1]
+    # Captured HERE, on the fitting thread: `_watch` runs in a bare
+    # threading.Thread, which inherits no contextvars, so reading PROGRESS_SINK
+    # inside it would find the default None and drop every frame in silence.
+    sink = PROGRESS_SINK.get()
+    stop = threading.Event()
+    seen = [0]
+
+    def _watch() -> None:
+        while not stop.wait(_PROGRESS_POLL_SEC):
+            trace = _iteration_trace(estimator)
+            if trace is None:
+                # Nothing published (yet, or ever). Say nothing — an unobserved
+                # position is not iteration 0.
+                continue
+            done = len(getattr(estimator, trace, ()))
+            if done > seen[0]:
+                seen[0] = done
+                # kind AND denominator READ off `_progress_shape`, never restated
+                # here. A literal `kind="per_iteration"` on this frame was a
+                # second copy of the kind vocabulary that no test could see, so
+                # renaming a kind in `PROGRESS_KINDS` left the live frames
+                # shipping a name no client vocabulary contained while the
+                # closing frame shipped the new one, suite green.
+                shape = _progress_shape(estimator, watchable=True)
+                _send(
+                    sink, phase=phase, candidate=candidate, iteration=done,
+                    kind=shape["kind"], iterationTotal=shape["iterationTotal"],
+                )
+
+    watcher = threading.Thread(target=_watch, daemon=True)
+    watcher.start()
+    failure: Optional[BaseException] = None
+    try:
+        pipe.fit(X, y)
+    except BaseException as exc:  # re-raised below, untouched
+        failure = exc
+        raise
+    finally:
+        stop.set()
+        watcher.join(timeout=1.0)
+        # IN THE `finally`, so a phase this function opened cannot stay open.
+        # A raising fit used to emit live `refit` frames and no closing frame at
+        # all — the phantom-live-row failure `_run_candidate` guards against
+        # ("a 'starting' frame with no finish renders as live work that never
+        # ends"), and reachable for the documented reason: CV fits 4/5 of the
+        # rows while THIS fit takes all of them, so it is the fit most likely to
+        # die on the RAM ceiling the pilot extrapolated.
+        #
+        # The closing frame carries the EXACT count read after the fit returned,
+        # not the watcher's last sample: a fit shorter than one poll interval
+        # would otherwise finish having reported nothing, and "no frames" reads
+        # as a stalled fit rather than a fast one. After a failure it is the
+        # PARTIAL count, which is the truth about how far the fit got.
+        shape = _progress_shape(estimator, watchable=True)
+        _send(sink, phase=f"{phase}_finished", candidate=candidate,
+              iteration=_iterations_done(estimator),
+              # The type name only. The message can carry a host path (an
+              # OSError does), and no frame that reaches a browser may.
+              **({"status": "failed",
+                  "reason": f"the fit raised {type(failure).__name__}"} if failure else {}),
+              **shape)
+    return shape
 
 
 class _Unsupported(Exception):
@@ -606,8 +871,17 @@ class ModelEngine:
                 # Only the selected model has a fitted artifact — the others were
                 # cross-validated and discarded, which is what they are for.
                 row["artifactPath"] = artifact.get("path")
-                row["featureOrder"] = artifact.get("featureOrder")
-                row["classEncoding"] = artifact.get("classEncoding")
+                # The CONTRACT, copied off the artefact rather than recomputed
+                # from `report`: the row and the bundle must not be able to
+                # disagree about what the model takes and returns, and the
+                # bundle is the thing that will actually be loaded.
+                #
+                # `featuresUsed` is a COUNT, so a row was previously a model you
+                # could not call: nothing said which columns, in which order, of
+                # which type, or what came back.
+                for key in ("featureOrder", "numericFeatures", "categoricalFeatures",
+                            "classEncoding", "outputShape"):
+                    row[key] = artifact.get(key)
                 row["scoreable"] = True
             else:
                 row["scoreable"] = False
@@ -834,8 +1108,11 @@ class ModelEngine:
 
         # sklearn's temporary chunk allocations get a fraction of the ceiling.
         working_memory = max(64, int(max_ram_mb // 4))
+        # Bound once: the ladder is the progress DENOMINATOR the panel gets, and
+        # `_candidates(task)` called twice is two chances for them to disagree.
+        ladder = _candidates(task)
         with sklearn.config_context(working_memory=working_memory):
-            for cand in _candidates(task):
+            for position, cand in enumerate(ladder, start=1):
                 entry = cls._run_candidate(
                     cand=cand,
                     X=X,
@@ -850,9 +1127,23 @@ class ModelEngine:
                     max_ram_mb=max_ram_mb,
                     remaining_budget=max(0.0, min(per_candidate_budget, time_budget - spent)),
                     time_budget=time_budget,
+                    candidate_index=position,
+                    candidate_count=len(ladder),
                 )
                 spent += entry["measured_seconds"]
                 report["candidates"].append(entry)
+                if entry.get("trained"):
+                    # Only for a candidate that actually trained — see the note
+                    # beside `base["trained"]`. The closing frame carries the
+                    # measured score (or None, which is what a crashed fold
+                    # leaves behind and must not be rendered as a zero score).
+                    _send(
+                        PROGRESS_SINK.get(), phase="candidate_finished",
+                        candidate=entry["name"], candidateIndex=position,
+                        candidateCount=len(ladder), status=entry["status"],
+                        metric=headline, score=entry["mean"], iteration=None,
+                        **entry["progress"],
+                    )
 
             cls._select(report, headline)
             cls._permutation_gate(report, X, y, preprocessor, split, headline, scoring, spent, time_budget)
@@ -892,6 +1183,7 @@ class ModelEngine:
                         report["artifact"] = save_model_artifact(
                             champion, report, Path(artifact_dir),
                             f"{report['model_id_prefix']}-champion",
+                            X_sample=X,
                         )
                     except Exception as exc:  # disk full, permissions
                         report["artifact_note"] = f"could not write the model artifact: {exc}"
@@ -966,6 +1258,8 @@ class ModelEngine:
         max_ram_mb: float,
         remaining_budget: float,
         time_budget: float,
+        candidate_index: int,
+        candidate_count: int,
     ) -> dict[str, Any]:
         base = {
             "name": cand["name"],
@@ -989,8 +1283,13 @@ class ModelEngine:
 
         # --- pilot fit: a real, measured fit on a subsample -----------------
         pilot_stats: dict[str, float] = {}
+        # The pipeline is KEPT rather than discarded inside the lambda: the
+        # fitted estimator is what `_progress_shape` reads to say whether this
+        # learner has iterations at all. Asking the unfitted one is not the same
+        # question — `_predictors` does not exist until a fit creates it.
+        pilot_pipe = _pipeline()
         try:
-            _measured(lambda: _pipeline().fit(X.head(pilot_n), y.head(pilot_n)), pilot_stats)
+            _measured(lambda: pilot_pipe.fit(X.head(pilot_n), y.head(pilot_n)), pilot_stats)
         except MemoryError:
             base.update(
                 status="exceeded_ram",
@@ -1046,6 +1345,23 @@ class ModelEngine:
             return base
 
         # --- full cross-validation, measured --------------------------------
+        # ANNOUNCED HERE, below both refusals, deliberately: a candidate the
+        # ceilings turned away was never trained, so it must not appear in the
+        # progress stream at all. A "starting" frame with no finish renders as
+        # live work that never ends — the phantom-row failure `lib/api.ts`
+        # documents for a malformed step frame. `trained` is the flag
+        # `run_tournament` keys the closing frame on, so the two frames cannot
+        # disagree about whether this candidate ran.
+        base["trained"] = True
+        base["progress"] = _progress_shape(pilot_pipe.steps[-1][1], watchable=False)
+        _send(
+            PROGRESS_SINK.get(), phase="candidate_started", candidate=cand["name"],
+            algorithm=cand["algorithm"], candidateIndex=candidate_index,
+            candidateCount=candidate_count, folds=n_splits,
+            # None, not 0: the clones cross_validate is about to fit are
+            # unreachable from here, so this fit's position is NOT MEASURED.
+            iteration=None, **base["progress"],
+        )
         cv_stats: dict[str, float] = {}
         try:
             cv = _measured(
@@ -1339,6 +1655,15 @@ class ModelEngine:
 
 #: Bumped when the recorded shape changes, so a stale artifact is refused rather
 #: than silently loaded into code that expects different keys.
+#:
+#: NOT bumped when `outputShape` was added. The key is ADDITIVE and every reader
+#: in this build takes it with `.get`, so a bundle written before it loads and
+#: simply has no output record — which is the honest answer for a fit that never
+#: measured one. A bump would have made every artefact already on disk
+#: unloadable (`load_model_artifact` refuses a mismatch outright, by design) in
+#: exchange for nothing. Bump it when an EXISTING key changes meaning or goes
+#: away, because that is when a `.get` returns something wrong rather than
+#: nothing.
 MODEL_ARTIFACT_VERSION = 1
 
 
@@ -1372,8 +1697,81 @@ def _refit_champion(
     if cand is None:
         return None
     pipe = Pipeline([("prep", preprocessor), ("model", cand["make"]())])
-    pipe.fit(X, y)
+    # The ONE fit in this module whose estimator we hold while it runs, and the
+    # longest single one (all rows, no folds) — so it is the only place a real
+    # per-iteration count can be read. The measured shape is NOT copied onto the
+    # report: `report["refit_progress"]` had no reader in the backend, the tests
+    # or the frontend, and a field kept for a caller that does not exist is a
+    # claim the next reader believes.
+    _fit_with_progress(pipe, X, y, candidate=str(name), phase="refit")
     return pipe
+
+
+#: Rows fed through the fitted pipeline to measure what it returns. Small
+#: because this is a dtype/width probe, not a scoring run.
+_OUTPUT_PROBE_ROWS = 5
+
+
+def _output_shape(
+    pipe: Pipeline,
+    report: dict[str, Any],
+    X_sample: Optional[pd.DataFrame] = None,
+) -> dict[str, Any]:
+    """What a prediction FROM this model looks like, measured on the fitted object.
+
+    `task` plus `classEncoding` was the ENTIRE output contract, and it says what
+    kind of problem was solved rather than what values come back: no dtype, no
+    column order for the probability matrix, no statement of whether
+    probabilities exist at all. So callers guessed by algorithm name, and that
+    guess is wrong in both directions — an SGD classifier fitted with a hinge
+    loss exposes no `predict_proba` at all, and an estimator can expose the
+    method and still raise when handed real columns (`score_with_artifact`
+    already swallows exactly that case). Hence: read off the fitted pipeline,
+    and where "read" means CALL it, call it.
+
+    `None` here means NOT MEASURED, which is a different fact from `False` or
+    an empty list and must not be rendered as one.
+    """
+    encoding = report.get("class_encoding") or {}
+    estimator = pipe.steps[-1][1] if isinstance(pipe, Pipeline) else pipe
+    classes = getattr(estimator, "classes_", None)
+    shape: dict[str, Any] = {
+        "task": report.get("task"),
+        "predictionDtype": None,
+        "labelOrder": None,
+        "probabilities": None,
+        "probabilityColumns": None,
+    }
+    if classes is not None:
+        # The fit saw ENCODED integers (`y` is mapped so the positive-class
+        # metrics can run at all), so `classes_` is [0, 1, ...]. The ORDER is
+        # the fact worth keeping — it is the column order of `predict_proba` —
+        # and the names come back through the encoding so a caller reads its own
+        # labels instead of our integers.
+        inverse = {idx: label for label, idx in encoding.items()}
+        shape["labelOrder"] = [inverse.get(_py(c), _py(c)) for c in classes]
+    if X_sample is None or len(X_sample) == 0:
+        # No rows to probe: dtype and probability availability stay unmeasured
+        # rather than being filled in from the algorithm's name.
+        return shape
+    head = X_sample.head(_OUTPUT_PROBE_ROWS)
+    try:
+        shape["predictionDtype"] = str(np.asarray(pipe.predict(head)).dtype)
+    except Exception as exc:  # pragma: no cover - a pipeline that cannot predict its own X
+        logger.warning("output shape not probed: %s: %s", type(exc).__name__, exc)
+        return shape
+    if not hasattr(pipe, "predict_proba"):
+        shape["probabilities"] = False
+        return shape
+    try:
+        proba = np.asarray(pipe.predict_proba(head))
+        shape["probabilities"] = True
+        shape["probabilityColumns"] = int(proba.shape[1])
+    except Exception:
+        # Exposed and unusable. Recording False is the point: it is what stops a
+        # caller promising a probability column it will never be given.
+        shape["probabilities"] = False
+    return shape
 
 
 def save_model_artifact(
@@ -1381,8 +1779,14 @@ def save_model_artifact(
     report: dict[str, Any],
     directory: Path,
     model_id: str,
+    X_sample: Optional[pd.DataFrame] = None,
 ) -> dict[str, Any]:
-    """Write the fitted pipeline plus everything needed to reuse it."""
+    """Write the fitted pipeline plus everything needed to reuse it.
+
+    `X_sample` is the training frame, used only to probe what the fit RETURNS.
+    Optional so a caller that has no frame to hand still writes an artefact —
+    with the output record marked unmeasured rather than invented.
+    """
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{model_id}.joblib"
     bundle = {
@@ -1398,6 +1802,9 @@ def save_model_artifact(
         "categoricalFeatures": list(report.get("categorical_features", [])),
         "task": report.get("task"),
         "classEncoding": report.get("class_encoding"),
+        # The OUTPUT half of the contract. Measured on `pipe` here, at the only
+        # moment the fitted object and its training frame are both in scope.
+        "outputShape": _output_shape(pipe, report, X_sample),
         "seed": _SEED,
         "metricName": report.get("metric_name"),
         "metricKey": report.get("metric_key"),
@@ -1498,7 +1905,19 @@ def score_with_artifact(artifact_path: str | Path, dataset_path: str | Path) -> 
         inverse = {v: k for k, v in encoding.items()}
         out["labels"] = [inverse.get(int(v), _py(v)) for v in preds[:50]]
         out["classEncoding"] = encoding
-    if hasattr(pipe, "predict_proba"):
+    # THE RECORDED SHAPE IS WHAT DECIDES. `outputShape["probabilities"]` was
+    # written, stored and shipped and READ BY NOTHING -- this repo's named
+    # unwired-export failure -- while this path re-discovered the same fact by
+    # `hasattr` on every file. It is the WEAKER answer of the two: `hasattr`
+    # says yes for an estimator that exposes `predict_proba` and raises when
+    # handed real columns, which is the case the `except` below exists for. The
+    # save-time record measured that by CALLING it, so a recorded `False` means
+    # "do not ask again". `None` (not measured) and an artefact written before
+    # `outputShape` existed both fall back to the probe, which is what this code
+    # has always done -- absent is not `False`.
+    if (bundle.get("outputShape") or {}).get("probabilities") is not False and hasattr(
+        pipe, "predict_proba"
+    ):
         try:
             proba = pipe.predict_proba(X)
             out["probabilities"] = [[round(float(p), 6) for p in row] for row in proba[:50]]

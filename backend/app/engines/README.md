@@ -415,9 +415,9 @@ Everything described above is built and running unless it appears here.
 
 | Not built | State |
 |---|---|
-| `external_api_fetch` | Offered by the `source` node kind in `pipeline_graph.KIND_CAPABILITIES`; **no capability implements it**. Refused at design time with the reason in `PLANNED_REASONS`. |
-| `signal_publish` | Same: the only capability the `signal` node kind offers, and it is not in `REPLAYABLE`. Publishing a signal from a pipeline step is not wired. |
-| `pipeline_config.schedule` | Accepted, stored, and reported by `unenforced()`. "The scheduler drives signals, not pipelines, so a schedule here is recorded intent and nothing fires from it yet." |
+| ~~`external_api_fetch`~~ | **BUILT.** A registered, replayable capability. A node's headers may hold a `${NAME}` reference, resolved from the vault at call time by `PipelineEngine.run` and never stored. |
+| ~~`signal_publish`~~ | **BUILT.** A pipeline step can publish to the signals store, through `engines/signals.py` — which still owns slugs, versions, retraction and the due clock. |
+| ~~`pipeline_config.schedule`~~ | **BUILT, elsewhere.** A scheduled pipeline IS a signal: `POST /api/projects/{id}/pipelines/{id}/schedule` reuses the existing due clock, interval floor and single refresh slot. A cadence stored in two places drifts, so it is not a field on the pipeline's own config. |
 | Other `pipeline_config` fields | `write_findings`, `on_failure`, `on_schema_drift`, `keep_run_history`, `verdict_feedback`, `refuse_on_stale_upstream`, `notify_on_failure` — each with a `NOT_YET_REASONS` entry saying why. Only `mode` and `register_models` are in `ENFORCED`. |
 | `ask_user` | `clarify.py` exists; the tool does not. See §5. |
 | `pipeline_fragments` | Written (352 lines) and **not wired** into `PipelineEngine.from_agent_steps`, so `sandbox_execute_python` steps are still stored as self-sufficient scripts. It also has **no tests**: `pipeline_fragments`, `decompose` and `Fragment` appear nowhere in the repository outside the module itself. Treat it as a design, not a guarantee. |

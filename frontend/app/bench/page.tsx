@@ -409,16 +409,35 @@ export default function BenchPage() {
           <header className="pane-header">
             <div className="section-head">
               <span className="label">Autorun and schedules</span>
-              <span className="qualifier">not wired yet</span>
+              <span className="qualifier">one figure, watched</span>
             </div>
           </header>
           <div className="p-3">
+            {/* This said "not wired yet" and "nothing fires from it", which was
+                true when it was written and is FALSE now:
+                `POST /api/projects/{id}/pipelines/{id}/schedule` puts a saved
+                pipeline on the signals scheduler. A panel telling the user
+                something is unbuilt when it works is rule 6 exactly inverted,
+                and `test_bench.py` was mechanically pinning the false sentence
+                — so the copy could not be corrected without the test, and the
+                two land together.
+
+                No control here yet, deliberately: scheduling needs a slug, an
+                interval and WHICH measured figure to watch, and a form that
+                guesses any of those would schedule the wrong thing quietly.
+                That is the next increment, and saying so is not the same as
+                claiming the mechanism is missing. */}
             <p className="t-sm max-w-[68ch] text-[var(--text-muted)]">
-              A pipeline can record a schedule and nothing fires from it. The scheduler this
-              machine runs drives <Link href="/pipelines" className="underline">signals</Link> — a
-              pipeline plus one measured figure it keeps watching — so putting a pipeline on
-              autorun means naming which figure the schedule tracks. That is a deliberate choice
-              rather than a missing button, and it is the next thing to build here.
+              A pipeline can be put on a schedule, and a schedule <em>watches one measured
+              figure</em> rather than merely firing: that is what makes it a monitor you can
+              act on instead of a run nobody reads. It reuses the scheduler this machine
+              already has — a due clock, a floor on how often a pipeline may re-run, and one
+              refresh at a time so a train step cannot saturate the box.
+            </p>
+            <p className="t-sm mt-2 max-w-[68ch] text-[var(--text-muted)]">
+              Setting one up needs three things a form must not guess: a permanent name, a
+              cadence, and which figure of which step the schedule tracks. Until that form
+              exists, ask Labrynn to schedule a pipeline in build mode.
             </p>
           </div>
         </section>

@@ -4,7 +4,7 @@
 45 operations were served with no redaction of any kind — including
 `GET /api/models`, which returned a field named `code`, and
 `GET /api/projects/{id}/pipelines`, a URL under `/api/projects/` that is defined
-on the pipelines router. Six routers, six chances to forget.
+on the pipelines router. Ten routers now, ten chances to forget.
 
 So it is applied HERE, to the whole tree, after everything is included: a new
 route on any of these routers — or a seventh router — is covered because it is
@@ -20,6 +20,8 @@ from app.api.workspace import router as workspace_router
 from app.api.pipelines import router as pipelines_router
 from app.api.signals import router as signals_router
 from app.api.resources import router as resources_router
+from app.api.credentials import router as credentials_router
+from app.api.graph import router as graph_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -44,6 +46,19 @@ api_router.include_router(signals_router)
 # questions in three shapes, so anything wanting "everything Labrynn has made"
 # had to ask three endpoints and reconcile them.
 api_router.include_router(resources_router)
+
+# The credential vault's HTTP surface. The vault module itself was finished and
+# guarded — outside WORKSPACE_ROOT, obfuscated at rest, reserved names blocked,
+# deleted with the project — and had NO route, so no user could put a key in
+# through the product at all. `credentials.get` and `resolve_references` had
+# zero callers, and `identity.py` said so in the product's own
+# self-description.
+api_router.include_router(credentials_router)
+
+# The node designer over HTTP. `pipeline_graph` and `pipeline_config` were
+# complete engines reachable ONLY by talking to the agent, which is why no
+# visual editor could exist: there was nothing for one to read or write.
+api_router.include_router(graph_router)
 
 #: The choke point. Must stay last in this module.
 GUARDED_ROUTES = harden(api_router)

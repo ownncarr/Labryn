@@ -156,6 +156,12 @@ const EVENTS = [
   'plan_divergence',
   'tasks_updated',
   'chat_progress',
+  // Training progress. Added because the backend guard
+  // `test_stream_contract.py::test_the_browser_check_exercises_every_declared_event`
+  // requires this array to cover every declared event — the array's own comment
+  // claims to be "every event name emitted by app/api/workflows.py" and was
+  // tied to nothing, so it had already drifted once.
+  'training_progress',
   'connected',
   'error',
   'an_event_nobody_has_added_yet',

@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Optional
 
+from app.engines import credentials
 from app import store
 from app.engines.capabilities import (
     CapabilityError,
@@ -67,6 +68,14 @@ REPLAYABLE = frozenset({
     "data_transform",
     "model_train",
     "model_score",
+    # A source node that reaches a platform, and a signal node that publishes
+    # the answer. Both are vetted for UNATTENDED repeat execution, which is what
+    # membership here means: the fetch takes one pasted URL and refuses a
+    # redirect rather than following one with the user's key attached, and the
+    # publish refuses a retracted signal rather than republishing over a
+    # withdrawal nobody re-authorised.
+    "external_api_fetch",
+    "signal_publish",
 })
 
 #: The token a pipeline's dataset argument is stored as. A pipeline exists to
@@ -154,6 +163,26 @@ def resolve_reference(name: str, value: str) -> str:
 #: A stored step containing one is, by definition, pinned to a machine and a
 #: moment — it cannot be re-pointed and must not be replayed.
 _ABSOLUTE_PATH_RE = re.compile(r"(?:[A-Za-z]:[\\/])|(?:(?<![\w.])/[A-Za-z0-9_.\-]+/)")
+
+#: An https URL a user pasted. Removed BEFORE the path scans below, because
+#: `https://api.stlouisfed.org/fred/series` contains `/fred/` and the POSIX
+#: half of `_ABSOLUTE_PATH_RE` matched it — so `external_api_fetch`'s only
+#: argument read as "a step pinned to one machine" and every source node built
+#: on it was refused at save time. `_mentioned_paths` had the same fault from
+#: the other side: a URL ending `.json` counted as a stale data file.
+#:
+#: Deliberately `https://` only, not `://`. `file:///etc/passwd` and
+#: `C:\Users\...` must still be seen as what they are, and a scheme-agnostic
+#: strip would have hidden exactly those. A URL inside GENERATED CODE is
+#: untouched by this: `_stale_data_paths` unions `_code_read_paths`, which
+#: reads the syntax tree, so `pd.read_csv('https://…/old.csv')` is still
+#: refused as a read of something this run did not produce.
+_URL_RE = re.compile(r"https://[^\s\"'<>|\\]+")
+
+
+def _without_urls(text: str) -> str:
+    """`text` with pasted https URLs blanked out, so a URL is not read as a path."""
+    return _URL_RE.sub(" ", text)
 
 
 class PipelineError(RuntimeError):
@@ -416,7 +445,10 @@ def _mentioned_paths(args: dict[str, Any]) -> set[str]:
     dropped here because the same path is resolved properly by :func:`_scan_code`
     when it can be, and refused as an unresolvable read when it cannot.
     """
-    text = json.dumps(args, default=str)
+    # URLs out first. A pasted `…/series.json` is not a workspace file that
+    # could be left over from last month, and reporting it as a stale read
+    # refused every source node that names an endpoint.
+    text = _without_urls(json.dumps(args, default=str))
     out = set()
     for match in _DATA_PATH_RE.finditer(text):
         value = _norm_path(match.group(0))
@@ -982,14 +1014,58 @@ def _written_paths(args: dict[str, Any]) -> set[str]:
     return _write_targets(args) - _read_targets(args)
 
 
+#: Argument slots a `${NAME}` credential reference may sit in, and nothing
+#: wider. Both are arguments `_external_api_fetch` promises never to echo — not
+#: into its return value, not into the provenance sidecar it writes to disk,
+#: not into a refusal sentence.
+#:
+#: This is a rule about STORAGE, so it is enforced where a step is stored and
+#: replayed rather than at the call: `credentials.resolve_references` walks a
+#: step's WHOLE args dict by design (the runtime's unit is the dict, not one
+#: field of it), so a `${NAME}` pasted into `url` became the real key and was
+#: then written verbatim into the step's output, into `provenance.url` on disk,
+#: and into the run summary that GET /api/pipelines/{id}/runs serves forever.
+#: Measured: KEY IN RUN RECORD True, KEY IN SIDECAR True, KEY IN DB RUN ROW
+#: True. The same hazard applies to `code` — a reference resolved into
+#: generated source reaches the sandbox's stdout and stderr.
+CREDENTIAL_ARGS = frozenset({"headers", "params"})
+
+#: Arguments the RUNTIME owns. A stored node must not name them: `project_id`
+#: is the workspace boundary (for `signal_publish` it is the ONLY cross-
+#: workspace guard) and `run_id` is the link from a published figure back to
+#: the run that computed it. `run()` assigns both unconditionally; this refusal
+#: exists so an agent that writes one is told, rather than having its value
+#: silently discarded — or, before the assignment was made unconditional,
+#: silently honoured: a proj-a node with `project_id: 'proj-b'` published v1
+#: into proj-b's signal and wrote files into proj-b's `data/`.
+RUNTIME_ARGS = frozenset({"project_id", "run_id"})
+
+
+def _credential_reference_outside_the_vault_slots(args: dict[str, Any]) -> Optional[str]:
+    """The first argument holding a `${NAME}` it is not allowed to hold.
+
+    `${DATASET}` matches `credentials._REFERENCE` too and is the runtime's own
+    token, so it is excluded by name rather than by a second pattern. An
+    `${INPUT:<node>}` token carries a colon and cannot match.
+    """
+    for key, value in args.items():
+        if key in CREDENTIAL_ARGS:
+            continue
+        text = value if isinstance(value, str) else json.dumps(value, default=str)
+        for match in credentials._REFERENCE.finditer(text):
+            if match.group(1) != "DATASET":
+                return f"{key} holds {match.group(0)}"
+    return None
+
+
 def _unbound_absolute(args: dict[str, Any]) -> Optional[str]:
     """The first argument still carrying an absolute path, if any."""
     for key, value in args.items():
-        if isinstance(value, str) and _ABSOLUTE_PATH_RE.search(value):
+        if isinstance(value, str) and _ABSOLUTE_PATH_RE.search(_without_urls(value)):
             return f"{key}={value[:160]}"
         if isinstance(value, (list, dict)):
             text = json.dumps(value, default=str)
-            if _ABSOLUTE_PATH_RE.search(text):
+            if _ABSOLUTE_PATH_RE.search(_without_urls(text)):
                 return f"{key}={text[:160]}"
     return None
 
@@ -1010,6 +1086,15 @@ class PipelineStep:
     #: pipeline promoted from an investigation, which has no graph.
     node_id: str = ""
     node_kind: str = ""
+    #: The nodes this one takes its data FROM, straight off the designed graph.
+    #: Carried because the dataflow lived only in the graph: `to_steps` flattens
+    #: to an ordered list, and the engine then had no way to know that `pub`
+    #: works on what `spot` produced — so every step that was not given its own
+    #: file was handed the run's SEED dataset. A graph `fetch -> publish` then
+    #: published a figure read out of the caller's csv, `complete`, with nothing
+    #: to do with the response it had just fetched. Empty for a pipeline
+    #: promoted from an investigation, which has no graph.
+    needs: list[str] = field(default_factory=list)
     #: Credential NAMES this node needs. Names only, never values — the vault
     #: is the only thing that holds a value. Carried so a run can report what
     #: it would have needed; nothing injects them yet, and
@@ -1022,6 +1107,44 @@ class PipelineStep:
                 f"'{self.capability}' is not replayable in a pipeline. "
                 f"Allowed: {sorted(REPLAYABLE)}"
             )
+        runtime_owned = sorted(RUNTIME_ARGS & set(self.args))
+        if runtime_owned:
+            raise PipelineError(
+                f"step '{self.label or self.capability}' names {runtime_owned[0]!r}, which "
+                "the RUN supplies and a stored node may not set. project_id is the "
+                "workspace boundary — a node that could name another workspace could "
+                "publish into its signals and write into its data directory — and run_id "
+                "is a published figure's only link back to the run that computed it. "
+                f"Remove {runtime_owned[0]!r} from this step's arguments."
+            )
+        held = _credential_reference_outside_the_vault_slots(self.args)
+        if held:
+            raise PipelineError(
+                f"step '{self.label or self.capability}' {held}: a credential reference is "
+                "only allowed in " + " or ".join(sorted(CREDENTIAL_ARGS)) + ", because "
+                "those are the only arguments never written into the run record, the "
+                "provenance sidecar or an error message. Resolved anywhere else the real "
+                "key lands in the payload GET /api/pipelines/{id}/runs serves. Move it: "
+                "headers={\"Authorization\": \"Bearer ${NAME}\"} for a bearer token, or "
+                "params={\"api_key\": \"${NAME}\"} for query-string auth, which is how "
+                "FRED authenticates. Ordinary query parameters stay in the url."
+            )
+        # `_ABSOLUTE_PATH_RE`'s POSIX half matches the `/fred/` inside an http
+        # URL, because `_URL_RE` strips https only — deliberately, so
+        # `file:///etc/passwd` is still seen as what it is. Without this the
+        # refusal for a pasted http address was "pinned to one machine", which
+        # names the wrong rule and so tells the user nothing they can act on.
+        for key, value in self.args.items():
+            if key != "url" or not isinstance(value, str) or not value.strip():
+                continue
+            if not value.strip().lower().startswith("https://"):
+                raise PipelineError(
+                    f"step '{self.label or self.capability}' fetches a url that is not "
+                    "https. Only https is accepted: this request carries the node's "
+                    "credentials, and file:// and http:// would read the machine Labrynn "
+                    "runs on or send the key in clear text. Paste the https address the "
+                    "platform publishes."
+                )
         # A step whose dataset could not be turned into a token is pinned to one
         # file on one machine. Replaying it against "this month's data" would
         # read LAST month's and report success — a silent wrong answer, which is
@@ -1206,6 +1329,8 @@ class PipelineStep:
             out["nodeId"] = self.node_id
         if self.node_kind:
             out["nodeKind"] = self.node_kind
+        if self.needs:
+            out["needs"] = list(self.needs)
         if self.credentials:
             out["credentials"] = list(self.credentials)
         return out
@@ -1222,6 +1347,7 @@ class PipelineStep:
             # from the run.
             node_id=str(raw.get("nodeId") or ""),
             node_kind=str(raw.get("nodeKind") or ""),
+            needs=list(raw.get("needs") or []),
             credentials=list(raw.get("credentials") or []),
         )
 
@@ -1439,6 +1565,12 @@ class PipelineEngine:
             declared |= _written_paths(dict(raw.get("args") or {}))
         before = {p: _fingerprint(project_id, p) for p in declared}
         produced: set[str] = set()
+        #: node id -> the file that node's step reported writing, and node id ->
+        #: the file each step actually READ. The second is what goes in the run
+        #: record: "which file did this node read" has to be answerable per node
+        #: once a node can read something other than the run's dataset.
+        node_files: dict[str, str] = {}
+        read_by_node: dict[str, str] = dict(inputs or {})
 
         for i, raw in enumerate(record["steps"]):
             step = PipelineStep.from_dict(raw)
@@ -1456,9 +1588,61 @@ class PipelineEngine:
                 # The whole point of a pipeline is new data through a fixed
                 # shape. Substitution is by token, everywhere the token appears
                 # — including inside a generated script's source text.
-                args = step.resolved_args(dataset_path, inputs)
+                # DATAFLOW. A node works on what its upstream produced; until
+                # this existed nothing carried that from the graph into the run,
+                # so a `fetch -> publish` graph either died ("reads its own
+                # input and none was given for node 'pub'", because nothing
+                # populates `inputs` and the browser sends none) or completed
+                # while publishing the caller's seed dataset instead of the
+                # response it had just fetched. Both were reported as a
+                # successful design: `validate()` returned [] either way.
+                #
+                # A caller-supplied file still wins — that is the user choosing
+                # this node's input by hand. Otherwise the upstream's own output
+                # is bound, and when the upstream wrote nothing the step reads
+                # the run's dataset exactly as it did before, which is why this
+                # cannot change what an existing pipeline does.
+                step_inputs = dict(inputs or {})
+                step_dataset = dataset_path
+                upstream_file = _upstream_file(step, node_files, project_id)
+                own = input_binding(step.node_id) if step.node_id else ""
+                if upstream_file and own in step.bindings and not step_inputs.get(
+                        step.node_id):
+                    step_inputs[step.node_id] = upstream_file
+                    read_by_node[step.node_id] = upstream_file
+                elif upstream_file and "DATASET" in step.bindings:
+                    step_dataset = upstream_file
+                    read_by_node[step.node_id] = upstream_file
+                # A node that PINNED its own file by hand has no binding to
+                # fill, and recording the upstream's output as what it read
+                # would put a file it never opened in the run record.
+                args = step.resolved_args(step_dataset, step_inputs)
+                # The vault's way OUT, and the ONLY place a `${NAME}` becomes a
+                # key. `resolve_references` was written for exactly this call
+                # and had zero callers in `app/` — the vault was complete,
+                # hardened, and unreachable in both directions.
+                #
+                # AFTER `resolved_args`, deliberately. That is where the dataset
+                # and per-node inputs are substituted and where `model_id`
+                # becomes an artefact path, so this is the one moment the step
+                # is fully concrete and about to be invoked. A secret resolved
+                # any earlier would exist for longer than the call that needs
+                # it, and could be written into a stored row by anything that
+                # touched `args` in between.
+                args = credentials.resolve_references(record["project_id"], args)
+                # ASSIGNED, not defaulted. Node args are agent-authored, and
+                # `setdefault` let a node override the very key that scopes it:
+                # a proj-a pipeline with `{"project_id": "proj-b", "slug":
+                # <b's slug>}` published version 1 into proj-b's signal, and a
+                # fetch node wrote its response into proj-b's `data/` — with
+                # proj-a's credentials, since resolution uses the RECORD's
+                # project. `PipelineStep.validate` refuses such a node at save
+                # time; this is the half that also holds for the rows already
+                # in the database.
                 if step.capability in _NEEDS_PROJECT:
-                    args.setdefault("project_id", record["project_id"])
+                    args["project_id"] = record["project_id"]
+                if step.capability in _NEEDS_RUN_ID:
+                    args["run_id"] = run_id
                 output = reg.invoke(step.capability, **args)
                 # A crashed script comes back as a PAYLOAD, not an exception:
                 # `sandbox_execute_python` returns `success: False` with the
@@ -1488,6 +1672,10 @@ class PipelineEngine:
                         # Said, not silent: the artefact IS on disk, and a user
                         # who later cannot score it deserves to know why.
                         unregistered.append(step.label or step.capability)
+                # What this step wrote, for the nodes downstream of it. `path`
+                # is the one key a capability uses to name a file it produced.
+                if step.node_id and isinstance(output, dict) and output.get("path"):
+                    node_files[step.node_id] = str(output["path"])
                 if output_spec is not None and i == output_spec.get("step"):
                     extracted = _extract_output(output, output_spec)
                 results.append({
@@ -1529,7 +1717,7 @@ class PipelineEngine:
             # only record of the other three.
             "inputs": {
                 node: _workspace_relative(record["project_id"], path)
-                for node, path in (inputs or {}).items()
+                for node, path in read_by_node.items()
             },
             # Provenance, so "the same data" and "a file that changed underneath
             # us" are distinguishable after the fact. Two runs used to be
@@ -1696,11 +1884,63 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
     "transform_data": ("data_transform", {"path": "dataset_path", "ops": "ops",
                                           "output_path": "output_path"}),
     "train_model": ("model_train", {"path": "dataset_path", "target": "target"}),
+    "fetch_api": ("external_api_fetch", {"url": "url"}),
+    "publish_signal": ("signal_publish", {"slug": "slug", "value_key": "value_key",
+                                          "path": "dataset_path"}),
 }
 
 #: Capabilities whose work must happen inside the pipeline's own project, not
 #: the shared workspace root. The id is supplied by the runtime at replay time.
-_NEEDS_PROJECT = frozenset({"sandbox_execute_python", "model_train"})
+#:
+#: `external_api_fetch` writes the response into `<project>/data`, and
+#: `signal_publish` may only name a signal THIS workspace declared — without
+#: the id, the second one would be a cross-workspace write.
+_NEEDS_PROJECT = frozenset({
+    "sandbox_execute_python", "model_train", "external_api_fetch", "signal_publish",
+})
+
+#: Capabilities that record WHICH run produced their result. Deliberately the
+#: same shape as `_NEEDS_PROJECT` rather than a clever derivation from the
+#: schema: `model_train` also declares `run_id`, and filling it there would
+#: silently re-prefix every replay's model ids, which is a behaviour change
+#: nobody asked for. A published signal value with no run recorded is the only
+#: link back to the run that computed it, and it was missing.
+_NEEDS_RUN_ID = frozenset({"signal_publish"})
+
+
+def _upstream_file(
+    step: "PipelineStep", produced: dict[str, str], project_id: str
+) -> Optional[str]:
+    """The file this step's upstream node WROTE, resolved in the project.
+
+    `produced` is keyed by node id and holds what each finished step reported
+    as `path` — the shape a capability uses to say "here is the file I wrote".
+    Only `external_api_fetch` reports one today; a capability that starts
+    writing files must report it the same way or its downstream nodes go on
+    reading the run's seed dataset.
+
+    Ambiguity is a refusal, not a pick: a node fed by two nodes that each wrote
+    a file has no single input, and choosing one of them silently is how a
+    pipeline comes to measure the wrong file and report `complete`.
+    """
+    from app.engines import workspace_tools as wt
+
+    upstream = sorted(n for n in step.needs if produced.get(n))
+    if not upstream:
+        return None
+    if len(upstream) > 1:
+        raise PipelineError(
+            f"step '{step.label or step.capability}' is fed by {upstream}, and each of "
+            "them wrote a file, so which one this step reads is undecided. Connect it to "
+            "one of them, or give the node its own input and choose the file per run."
+        )
+    try:
+        return str(wt.resolve_in_project(project_id, produced[upstream[0]]))
+    except (ValueError, OSError, wt.WorkspacePathError) as e:
+        raise PipelineError(
+            f"step '{step.label or step.capability}' reads what {upstream[0]!r} wrote, and "
+            f"that path does not resolve inside this workspace: {e}"
+        ) from None
 
 
 def _fingerprint(project_id: str, relative_path: str) -> Optional[tuple]:

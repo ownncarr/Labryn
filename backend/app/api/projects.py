@@ -815,8 +815,30 @@ def redact_step(step: dict[str, Any]) -> dict[str, Any]:
     and calls this — but it is now the same recursive scrub the whole router
     uses, so a step's nested `agentAction.args.code` is covered too. Previously
     it removed one top-level key and the same source went out one level down.
+
+    SCRUB, THEN ALLOW-LIST. `scrub` is a DENY-list — it removes shapes it
+    recognises as dangerous — and a deny-list cannot answer "should this field
+    be here at all". So this was the one step path with no allow-list: SSE and
+    `/state` both filter through `workflows.client_step`, and `GET
+    /api/projects` filtered through this alone. The consequence was live and
+    two-directional: `peakRamMb` was stripped from every frame of the run that
+    measured it and then appeared after a reload, and every step of every
+    project shipped `groundingKind` to a browser whose own allow-list drops it.
+
+    The allow-list is the INVESTIGATION set, not `client_step`'s.
+    `_CLIENT_STEP_FIELDS` is the investigation fields PLUS the agent-only ones,
+    and those must not reach the browser's step list at all — they were being
+    dropped only because `_to_schema` returns a typed `ProjectSchema`, which
+    `projects.py`'s own header comment already calls "safe only by accident".
+    Now it is safe on purpose, and the accident is a second line of defence
+    rather than the first.
     """
-    return scrub(step)
+    from app.api.workflows import _INVESTIGATION_STEP_FIELDS
+
+    scrubbed = scrub(step)
+    if not isinstance(scrubbed, dict):
+        return scrubbed
+    return {k: v for k, v in scrubbed.items() if k in _INVESTIGATION_STEP_FIELDS}
 
 
 def _require_project(project_id: str) -> dict[str, Any]:
