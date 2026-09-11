@@ -1,0 +1,469 @@
+"""The static preamble is the run's largest single expense, and it is bounded.
+
+MEASURED on an alpha run of 28 professional tasks driven against the live
+backend. Every run died the same way: `stoppedReason=budget_exhausted`,
+`runStatus=failed`, `answer=None`, zero findings, after 5-6 steps.
+
+Where the tokens went, measured:
+
+  * SYSTEM_RULES              17,741 chars  ~4,435 tokens
+  * ACTION_SCHEMA (wire form)  8,234 chars  ~2,058 tokens
+  * -----------------------------------------------------
+  * static preamble                         ~6,493 tokens, re-sent on EVERY call
+
+Eighteen calls x 6,493 = ~117,000 tokens, 57% of the 200,000-token ceiling. Of
+SYSTEM_RULES, 46.9% was the full specification of tools the agent had called
+ZERO times across 183 recorded steps. HISTORY, by contrast, was 9,360 chars for
+six steps: the context was never the problem.
+
+These tests pin the reduction and the mechanism. They are deliberately numeric:
+a ceiling nobody can regress past is the only form of this that survives the
+next paragraph somebody adds to the prompt.
+"""
+import json
+import pathlib
+
+import pytest
+
+from app.engines import agent_loop
+from app.engines.llm.budget import estimate_tokens
+from app.engines.llm.client import _prepare_schema
+from tests.conftest import code_text
+
+TOOL_ENUM = agent_loop.ACTION_SCHEMA["properties"]["tool"]["enum"]
+
+#: The preamble as it was BEFORE compression, measured from this repo rather
+#: than quoted from the brief: rules plus the wire schema, nothing derived, no
+#: tool dropped. Recomputed here so the "before" figure cannot drift away from
+#: the code it was taken from.
+def _uncompressed_tokens() -> int:
+    _, wire, _ = _prepare_schema(agent_loop.ACTION_SCHEMA)
+    return (
+        estimate_tokens("\n\n".join(agent_loop.SYSTEM_RULES))
+        + estimate_tokens(json.dumps(wire, sort_keys=True))
+    )
+
+
+#: The per-call ceiling for the alpha run's own situation: one CSV loaded and
+#: nothing else (no stored credential, no fitted model, no ordered column, no
+#: unread document). An absolute number, pinned, because a ratio alone slides
+#: whenever the uncompressed side grows; `_uncompressed_tokens()` above computes
+#: the "before" from this repo, so the ratio assertion below is measured rather
+#: than a second copy of it written here.
+#:
+#: MEASURED at 4,056 against an uncompressed 6,609 — a 38.6% cut. NOT the 40.8%
+#: this file used to claim: that figure came from measuring `reachable_tools`
+#: with NO affordance block, which is a state `AgentLoop._next_action` never
+#: produces. It always passes the block, and on this scenario the block names
+#: `test_precedence`, so the real per-call preamble specifies 11 tools, not 10.
+#: A ceiling stated for a call nobody makes is the exact failure
+#: `preamble_tokens` exists to avoid.
+ALPHA_RUN_CEILING = 4_200
+
+
+@pytest.fixture()
+def alpha_reachable(temp_workspace) -> set[str]:
+    """The alpha run's reachable set, in the state the LOOP puts it in.
+
+    Built through `affordances.build` on a real workspace holding one CSV,
+    because that is what `_next_action` passes to `reachable_tools` — a helper
+    here that omitted the block would be measuring a different prompt from the
+    one the run pays for, and pinning a ceiling on it.
+    """
+    import numpy as np
+    import pandas as pd
+
+    from app.engines import affordances
+    from app.engines import workspace_tools as wt
+
+    rng = np.random.default_rng(7)
+    pd.DataFrame({
+        "tickets": rng.poisson(3, 200), "churn": rng.normal(0, 1, 200),
+    }).to_csv(wt.project_root("proj-alpha") / "churn.csv", index=False)
+
+    block = affordances.build("proj-alpha", tools=TOOL_ENUM, dataset_path="churn.csv")
+    assert block, (
+        "the alpha workspace offers nothing at all, so this fixture is measuring the "
+        "no-block state the loop never produces"
+    )
+    return agent_loop.reachable_tools(
+        TOOL_ENUM, dataset_path="churn.csv", affordance_block=block,
+    )
+
+
+def test_the_preamble_is_at_least_a_third_smaller_and_stays_that_way(alpha_reachable):
+    """The target, measured on the prompt the loop actually sends.
+
+    Fails if anybody adds prose to SYSTEM_RULES or a description to
+    ACTION_SCHEMA that pushes the alpha run's per-call preamble back over the
+    line. That is the point: the last version of this file had no such bound
+    and grew to 57% of the budget without anyone noticing.
+
+    The cut is 38.6%, not the 40.8% first claimed. The difference is the
+    affordance block: measured without one the alpha scenario reaches 10 tools;
+    measured as the loop measures it, 11.
+    """
+    before = _uncompressed_tokens()
+    after = agent_loop.preamble_tokens(alpha_reachable)
+
+    assert after <= ALPHA_RUN_CEILING, (
+        f"the per-call preamble is {after} tokens against a ceiling of "
+        f"{ALPHA_RUN_CEILING}; it was {before} before compression"
+    )
+    # Stated as a ratio too, so the claim is still "a third smaller" if the
+    # uncompressed side ever changes rather than silently becoming "under 4200".
+    assert after <= 0.65 * before, (
+        f"{after} tokens is only a {100 * (1 - after / before):.1f}% cut of {before}"
+    )
+
+
+def test_an_empty_workspace_pays_even_less(alpha_reachable):
+    """Nothing loaded, so only the four unconditional tools are specified.
+
+    Turn 1 of an empty workspace is where the old prompt was most wasteful: 26
+    tool specifications, of which four could be acted on.
+    """
+    empty = agent_loop.reachable_tools(TOOL_ENUM)
+    assert empty == {"run_python", "read_file", "write_file", "finish"}
+    assert empty == agent_loop._ALWAYS_REACHABLE
+    assert agent_loop.preamble_tokens(empty) < agent_loop.preamble_tokens(alpha_reachable)
+
+
+def test_a_tool_this_workspace_cannot_use_is_not_fully_documented(alpha_reachable):
+    """The mechanism, not just the total.
+
+    `fetch_api` costs 619 chars of specification and is worth every one of them
+    the moment a credential is stored — and nothing at all before that. Its
+    one-line form must still be present: a tool the model cannot see is a tool
+    it will not call, and the enum still offers it.
+    """
+    reachable = alpha_reachable
+    assert "fetch_api" not in reachable
+
+    rules = "\n".join(agent_loop.compressed_rules(reachable))
+    full_line = next(
+        block[0] for name, block in agent_loop.TOOL_CATALOGUE if name == "fetch_api"
+    )
+    assert full_line not in rules, "fetch_api is fully specified with no credential stored"
+    assert "fetch_api(url)" in rules, "fetch_api vanished from the prompt entirely"
+    assert agent_loop._ONE_LINE_NOTE in rules, (
+        "the prompt compressed some tools to one line and never said so, which reads "
+        "as those tools not existing"
+    )
+
+
+def test_an_affordance_buys_a_tool_its_full_specification_back(alpha_reachable):
+    """Reachability is READ from `affordances.build`, not decided again here.
+
+    The join is mechanical: put a tool's name in the affordance block and its
+    full specification appears in the prompt. Nothing else in this file can
+    make that happen, so a second reachability rule growing somewhere would
+    fail this.
+    """
+    plain = agent_loop.compressed_rules(alpha_reachable)
+    offered = agent_loop.compressed_rules(
+        agent_loop.reachable_tools(
+            TOOL_ENUM,
+            dataset_path="data/churn.csv",
+            affordance_block=(
+                "  • A CREDENTIAL IS STORED for stripe, so fetch_api can reach it now."
+            ),
+        )
+    )
+    full_line = next(
+        block[0] for name, block in agent_loop.TOOL_CATALOGUE if name == "fetch_api"
+    )
+    assert full_line not in "\n".join(plain)
+    assert full_line in "\n".join(offered)
+
+
+def test_the_short_form_is_derived_from_the_long_one_and_never_written_twice():
+    """A hand-written one-liner is the copy that goes stale.
+
+    Every headline must be a prefix of its own full line once whitespace is
+    normalised, so it cannot come to say something the specification does not.
+    """
+    for name, block in agent_loop.TOOL_CATALOGUE:
+        headline = agent_loop._headline(block[0]).strip().rstrip("…").strip()
+        full = " ".join(block[0].split())
+        assert full.startswith(headline), (
+            f"{name}: the one-line form is not a truncation of its full line"
+        )
+
+
+def test_a_one_line_tool_still_says_what_it_is_for():
+    """`startswith` alone is satisfied by a headline that says NOTHING.
+
+    Every possible truncation is a prefix, including the degenerate one — and
+    `transform_data` was the degenerate one: its first sentence is its signature
+    followed by a single space-free 100-char token
+    (join/pivot/resample/aggregate/...), so `_clip`'s word-boundary cut backed
+    all the way up to `transform_data(path, ops, output_path) -`. One character
+    of description, against 37-103 for every other one-lined tool. It is in
+    neither reachable set and no affordance names it, so that is what EVERY run
+    sent — while SYSTEM_RULES, which compression never touches, orders the agent
+    to "USE transform_data FOR CLEANING AND RESHAPING, not hand-written pandas".
+
+    A truncated headline therefore has to use its allowance: at most a
+    quarter-line may be sacrificed to land on a word boundary.
+    """
+    floor = agent_loop._ONE_LINE_CHARS - agent_loop._MIN_DESCRIPTION_CHARS
+    truncated = []
+    for name, block in agent_loop.TOOL_CATALOGUE:
+        headline = agent_loop._headline(block[0]).strip()
+        if not headline.endswith("…"):
+            continue  # the whole first sentence fitted; nothing was thrown away
+        truncated.append(name)
+        core = headline.rstrip("…").strip()
+        assert len(core) >= floor, (
+            f"{name}: the one-line form was cut back to {len(core)} chars of the "
+            f"{agent_loop._ONE_LINE_CHARS} available — "
+            f"{core!r} — so the prompt offers it with no argument information"
+        )
+    assert "transform_data" in truncated, (
+        "transform_data is no longer one-lined, so this guard no longer watches the "
+        "tool it was written for"
+    )
+
+
+def test_every_schema_property_survives_compression(alpha_reachable):
+    """Nothing is REMOVED from the wire schema, only described more briefly.
+
+    Four separate comments in ACTION_SCHEMA record what a dropped key costs:
+    `args`, `name`, `query`, `slug` and `value_key` each reached `_execute`
+    empty while the model believed it had sent them, because a validating
+    provider drops an undeclared key. Compression must not reintroduce that.
+    """
+    compressed = agent_loop.compressed_action_schema(alpha_reachable)
+    assert set(compressed["properties"]) == set(agent_loop.ACTION_SCHEMA["properties"])
+    assert compressed["required"] == agent_loop.ACTION_SCHEMA["required"]
+    for prop, spec in agent_loop.ACTION_SCHEMA["properties"].items():
+        if "enum" in spec:
+            assert compressed["properties"][prop]["enum"] == spec["enum"], (
+                f"{prop}: an enum is a machine constraint, not prose — dropping one "
+                "changes what the model is allowed to emit"
+            )
+        assert compressed["properties"][prop]["type"] == spec["type"]
+
+
+def test_the_tool_enum_is_untouched_by_compression(alpha_reachable):
+    """Compression changes what is DESCRIBED, never what may be called.
+
+    `test_tool_contract` holds the six name sets in lockstep against this enum;
+    a compression pass that narrowed it would defeat that check silently.
+    """
+    for reachable in ({"finish"}, alpha_reachable, set(TOOL_ENUM)):
+        compressed = agent_loop.compressed_action_schema(reachable)
+        assert compressed["properties"]["tool"]["enum"] == TOOL_ENUM
+
+
+def test_the_catalogue_covers_every_tool_the_enum_offers():
+    """Parsed from SYSTEM_RULES, so a tool with no line would silently vanish.
+
+    `subagent.tool_prompt` reads the same block and reports an undescribed tool
+    by name; here the failure would be worse — the compressed prompt is built
+    FROM the catalogue, so a tool missing from it is a tool the parent never
+    mentions at all.
+    """
+    catalogued = [name for name, _ in agent_loop.TOOL_CATALOGUE]
+    # `catalogued == sorted(catalogued, key=catalogued.index)` used to stand
+    # here: `sorted(x, key=x.index)` differs from `x` only when x has a
+    # duplicate, and a duplicate already fails the next line. A dead assertion
+    # whose comment described the line below it.
+    assert len(catalogued) == len(set(catalogued))
+    assert set(catalogued) == set(TOOL_ENUM)
+
+
+def test_the_subagent_catalogue_travels_with_delegate(alpha_reachable):
+    """`_subagent.catalogue()` is 607 chars of subagent descriptions.
+
+    It has no signature of its own, so it attaches to the line above it. A
+    prompt that does not offer `delegate` in full must not carry it.
+    """
+    delegate_block = next(
+        block for name, block in agent_loop.TOOL_CATALOGUE if name == "delegate"
+    )
+    assert len(delegate_block) > 1, "the subagent catalogue is no longer attached to delegate"
+    catalogue = delegate_block[1]
+    assert catalogue not in "\n".join(agent_loop.compressed_rules(alpha_reachable))
+    assert catalogue in "\n".join(agent_loop.compressed_rules(set(TOOL_ENUM)))
+
+
+def test_the_rules_outside_the_tools_block_are_passed_through_untouched(alpha_reachable):
+    """HOW TO THINK and the HARD CONSTRAINTS apply whatever the workspace holds.
+
+    Trimming those would be trading correctness for tokens, which is a
+    different and much worse trade than dropping a spec for a tool that has
+    nothing to run on.
+    """
+    compressed = agent_loop.compressed_rules(alpha_reachable)
+    head = agent_loop.SYSTEM_RULES[: agent_loop._TOOLS_START]
+    tail = agent_loop.SYSTEM_RULES[agent_loop._TOOLS_END :]
+    assert compressed[: len(head)] == head
+    assert compressed[-len(tail) :] == tail
+
+
+def test_the_agent_is_told_to_be_lazy(alpha_reachable):
+    """`ponytail` as research behaviour: the cheapest test that answers it.
+
+    Compressed on purpose — a rule about not spending more than you need must
+    not itself be an expensive part of the prompt — and present in the rules
+    that are always sent, not in a tool line that compression can drop.
+    """
+    head = "\n".join(agent_loop.SYSTEM_RULES[: agent_loop._TOOLS_START])
+    assert "BE DELIBERATELY LAZY" in head
+    lazy = [r for r in agent_loop.SYSTEM_RULES if "LAZY" in r or "cheapest test" in r]
+    assert lazy, "the laziness rule is not in SYSTEM_RULES"
+    assert sum(len(r) for r in lazy) < 600, (
+        "the rule telling the agent to spend less is itself expensive"
+    )
+    # It must be in the part of the prompt no compression pass can drop.
+    for reachable in ({"finish"}, alpha_reachable, set(TOOL_ENUM)):
+        rendered = "\n".join(agent_loop.compressed_rules(reachable))
+        assert "BE DELIBERATELY LAZY" in rendered
+
+
+def test_property_owners_are_read_from_the_tools_block_not_tabulated():
+    """The property -> tool map is the signatures in SYSTEM_RULES, read back.
+
+    A hand-written second table would be the one that drifts. Checked
+    mechanically: `controls` belongs to the tools whose own signature lists it,
+    and to nothing else.
+    """
+    assert agent_loop.PROPERTY_OWNERS["controls"] == {
+        "record_hypothesis", "test_hypothesis", "test_precedence",
+    }
+    assert agent_loop.PROPERTY_OWNERS["code"] == {"run_python"}
+    # `design_pipeline(action, ...)` is the one signature written with an
+    # ellipsis, so it owns what no other signature claims — which is what the
+    # ellipsis stands for.
+    assert "design_pipeline" in agent_loop.PROPERTY_OWNERS["node_id"]
+
+
+def test_a_property_loses_its_description_only_when_its_tool_is_a_one_liner(alpha_reachable):
+    """The rule, stated as a pair rather than as a total.
+
+    `code` keeps its description because `run_python` is always specified in
+    full; `slug` loses it because `publish_signal` is one line unless this
+    workspace has a declared signal, and explaining an argument for a tool
+    whose specification is not in the prompt is the same fact twice in the most
+    expensive possible place.
+    """
+    props = agent_loop.compressed_action_schema(alpha_reachable)["properties"]
+    assert props["code"].get("description")
+    assert not props["slug"].get("description")
+    # And it comes back with the tool.
+    with_signal = agent_loop.compressed_action_schema(
+        agent_loop.reachable_tools(
+            TOOL_ENUM,
+            dataset_path="data/churn.csv",
+            affordance_block="  • a signal is declared; publish_signal can version it.",
+        )
+    )["properties"]
+    assert with_signal["slug"].get("description")
+
+
+def test_the_measurement_helper_is_the_one_the_loop_uses():
+    """`preamble_tokens` is what the loop reserves against and what this file
+    measures. Two measurements of one number is how a ceiling comes to bound
+    something nobody sends.
+
+    The two assertions are about two different links, which the two here before
+    were not: `"preamble_tokens(reachable)"` and
+    `"self._last_prompt_tokens = preamble_tokens("` were satisfied by the SAME
+    line of `_next_action`, so the first added nothing.
+    """
+    src = code_text(pathlib.Path(agent_loop.__file__).read_text(encoding="utf-8"))
+    # Link 1: the prompt the loop SENDS is measured with this helper.
+    assert "self._last_prompt_tokens = preamble_tokens(" in src
+    # Link 2: the reserve the loop STOPS on is that same measurement, not a
+    # second estimate of the same prompt taken somewhere else.
+    assert "prompt = self._last_prompt_tokens or preamble_tokens(" in src
+    assert "return remaining, prompt + _OBSERVATION_GROWTH_TOKENS + answer" in src
+
+
+def test_the_measurement_state_is_the_one_the_loop_puts_it_in():
+    """The ceiling above is stated for a call the loop actually makes.
+
+    `_next_action` passes the affordance block to `reachable_tools` on every
+    turn, and the fixture here builds a real one. A helper that omitted it
+    measured 10 reachable tools where the run pays for 11 — 3,864 tokens against
+    a real 4,056 — so the pinned ceiling bounded a prompt nobody sends, and a
+    regression that only appears with a live block (any new offer text naming
+    one more tool) went past it unseen.
+    """
+    import inspect
+
+    src = code_text(inspect.getsource(agent_loop.AgentLoop._next_action))
+    assert "affordance_block=affordances" in src, (
+        "the loop no longer passes the affordance block; the fixture in this file is "
+        "measuring a different prompt from the one the run pays for"
+    )
+    fixture_src = code_text(inspect.getsource(alpha_reachable.__wrapped__))
+    assert "affordance_block=block" in fixture_src
+    assert "affordances.build(" in fixture_src
+
+
+def test_reachability_and_the_affordance_module_do_not_decide_the_same_tool_twice():
+    """Two modules answer "what can this workspace act on". They must not overlap
+    silently.
+
+    `affordances.Offer.tools` is the module that decides it, and
+    `reachable_tools` claims to merely read its answer — "re-deriving
+    reachability here would be a second opinion about the same workspace, which
+    is the defect pattern this codebase keeps paying for". But
+    `_DATASET_REACHABLE` hand-lists tools beside it, and nothing failed when the
+    two disagreed: `train_model` is unconditionally dataset-reachable here while
+    affordances gates it on a fitted artefact, and three tools in the list
+    appear in no Offer at all.
+
+    The offered set is READ out of affordances.py, so this fails mechanically
+    when either side moves.
+    """
+    import ast
+    import inspect
+
+    from app.engines import affordances
+
+    offered: set[str] = set()
+    for node in ast.walk(ast.parse(inspect.getsource(affordances))):
+        if not isinstance(node, ast.keyword) or node.arg not in ("tools", "extra_tools"):
+            continue
+        for element in getattr(node.value, "elts", []):
+            if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                offered.add(element.value)
+    assert "fetch_api" in offered and "train_model" in offered, (
+        "no Offer tuples were read out of affordances.py, so this guard scanned nothing"
+    )
+
+    #: Tools `_DATASET_REACHABLE` decides ALONE: measurement plumbing that a
+    #: dataset makes actionable and that no reading of the workspace turns on,
+    #: so no Offer names them.
+    decided_only_in_the_loop = {"rank_signals", "record_hypothesis", "screen_leakage"}
+    assert agent_loop._DATASET_REACHABLE - offered == decided_only_in_the_loop, (
+        "agent_loop's dataset list gained or lost a tool affordances says nothing "
+        f"about: {sorted(agent_loop._DATASET_REACHABLE - offered)}"
+    )
+
+    #: And the tools BOTH modules have an opinion about — the drift surface. Each
+    #: is here on purpose and each is a fact stated twice:
+    #:   profile_dataset  — offered when no profile is stored, reachable whenever
+    #:                      there are rows. The two agree in practice.
+    #:   test_hypothesis  — offered when an ordering column is known, reachable on
+    #:                      any dataset.
+    #:   train_model      — the KNOWN DISAGREEMENT: unconditionally reachable
+    #:                      here, gated on a fitted artefact or an acquisition
+    #:                      door there. Left as it is rather than quietly changed,
+    #:                      because narrowing it drops train_model's full
+    #:                      specification out of every first-turn prompt.
+    #: A fourth name appearing in this set is a new copy of one decision, which is
+    #: the pattern this codebase keeps paying for.
+    assert agent_loop._DATASET_REACHABLE & offered == {
+        "profile_dataset", "test_hypothesis", "train_model",
+    }, (
+        "a tool's reachability is now decided in both agent_loop and affordances: "
+        f"{sorted(agent_loop._DATASET_REACHABLE & offered)}"
+    )
+    # And the unconditional four are nobody's affordance: an offer for a tool
+    # that is always fully specified would be a line that is never news.
+    assert not (agent_loop._ALWAYS_REACHABLE & offered)

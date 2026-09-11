@@ -27,7 +27,19 @@ PID = "proj-temporal"
 @pytest.fixture()
 def loop(temp_workspace):
     (temp_workspace / PID).mkdir(parents=True, exist_ok=True)
-    return AgentLoop(PID, save_pipeline=False)
+    # A turn that ASKED for a model. `train_model` is now gated on
+    # `consent.gate(KIND_MODEL, ...)` because a trained model persists, and a
+    # loop built with no Understanding reads as UNREADABLE and offers instead
+    # of training. These tests are about the walk-forward record, not about
+    # consent, so the fixture supplies the turn that makes training reachable.
+    from app.engines.understanding import Intent, Understanding
+
+    asked = Understanding(
+        restatement="train a model on this", user_goal="a model", reasoning="",
+        intents=[Intent(kind="operate", ask="train a model on this")],
+        method="model", asks_to_create="model",
+    )
+    return AgentLoop(PID, save_pipeline=False, understanding=asked)
 
 
 def _write(frame: pd.DataFrame, name: str = "d.csv") -> str:

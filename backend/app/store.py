@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator, Optional
 
 from app.config import settings
+from app.schemas import model as model_schema
 
 logger = logging.getLogger("labrynn.store")
 
@@ -1167,6 +1168,32 @@ def scoped_model_id(project_id: str, model_id: str) -> str:
     return model_id if model_id.startswith(prefix) else prefix + model_id
 
 
+def _model_row(payload: Any) -> dict[str, Any]:
+    """One stored model payload, read honestly.
+
+    THE WRITE LANDING IS NOT THE SAME AS THE READ RETURNING IT. The payload is
+    one JSON blob, so a new contract field written by `train_and_persist` is
+    stored whatever it is — but every row already on disk was written before the
+    contract existed, and 69 of the 84 in the live store carry no `featureOrder`
+    at all. Read raw, those rows present as models with some fields missing,
+    which reads as "usable, sparsely documented". They are not usable: the
+    artifact cannot be called without the ordered feature list.
+
+    `schemas.model.backfill` is therefore applied on the way OUT, at the three
+    read paths rather than at each of their callers — it fills each missing
+    contract field with an UNKNOWN carrying the reason, and RE-DERIVES
+    `scoreable` instead of trusting what was stored.
+
+    What the re-derivation is worth, measured rather than claimed: no legacy row
+    stores `scoreable: True`, so it changes nothing about how the 69 read today.
+    What it catches is the stored `True` whose joblib is GONE — `scoreability`
+    stats the file — which is every persisted champion once its workspace is
+    cleaned up, and which the /models page renders as "the fitted artifact was
+    KEPT and still exists on disk".
+    """
+    return model_schema.backfill(payload) if isinstance(payload, dict) else payload
+
+
 def save_models(run_id: str, project_id: str, models: list[dict[str, Any]]) -> None:
     rows = []
     for m in models:
@@ -1178,8 +1205,16 @@ def save_models(run_id: str, project_id: str, models: list[dict[str, Any]]) -> N
         m["id"] = scoped_model_id(project_id, str(m["id"]))
         rows.append((m["id"], run_id, project_id, _dumps(m)))
     with connect() as conn:
+        # UPSERT, not INSERT OR REPLACE: a REPLACE deletes the row and inserts a
+        # new one, which resets `created_at` to now. That column is the ONLY
+        # record of when a model was made (no `trainedAt` is carried on the
+        # payload — see `schemas.model.CONTRACT_FIELDS`), and `resources.py`
+        # reports it to the user, so re-saving a row must not silently restate
+        # its age.
         conn.executemany(
-            "INSERT OR REPLACE INTO models (id, run_id, project_id, payload) VALUES (?, ?, ?, ?)",
+            "INSERT INTO models (id, run_id, project_id, payload) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET run_id = excluded.run_id, "
+            "project_id = excluded.project_id, payload = excluded.payload",
             rows,
         )
 
@@ -1196,7 +1231,7 @@ def get_model(model_id: str) -> Optional[dict[str, Any]]:
         ).fetchone()
     if not row:
         return None
-    payload = _loads(row["payload"]) or {}
+    payload = _model_row(_loads(row["payload"]) or {})
     return {**payload, "projectId": row["project_id"], "runId": row["run_id"]}
 
 
@@ -1205,7 +1240,7 @@ def project_models(project_id: str) -> list[dict[str, Any]]:
         rows = conn.execute(
             "SELECT payload FROM models WHERE project_id = ?", (project_id,)
         ).fetchall()
-    return [_loads(r["payload"]) for r in rows if r["payload"]]
+    return [_model_row(_loads(r["payload"])) for r in rows if r["payload"]]
 
 
 # ---------------------------------------------------------------------------
@@ -1373,7 +1408,7 @@ def all_models(limit: int = 50) -> list[dict[str, Any]]:
     for r in rows:
         payload = _loads(r["payload"])
         if isinstance(payload, dict):
-            out.append({**payload, "projectId": r["project_id"],
+            out.append({**_model_row(payload), "projectId": r["project_id"],
                         "projectName": r["project_name"]})
     return out
 

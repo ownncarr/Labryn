@@ -235,6 +235,53 @@ export default function SettingsPage() {
         </Card>
 
         <Card
+          icon={<Server className="w-4 h-4" />}
+          title="Where execution runs"
+          hint="Every script, model fit and pipeline step runs here. Nothing leaves this machine."
+        >
+          {/* DISABLED, AND IT SAYS WHY.
+
+              This page has no other dropdowns on purpose — see the module
+              docstring: the ones it used to have wrote to localStorage and
+              nothing read them back, so it displayed a configuration the
+              harness was not using. This control writes nothing and reads
+              nothing. It reports what is in force and names what is not
+              available yet, which is the same thing every other row here does.
+
+              When cloud execution arrives: remove `disabled`, drop the note
+              below, and give the selection somewhere real to be stored and
+              read — a value recorded here that no runner consults would be the
+              exact defect this comment exists to prevent. */}
+          <label className="flex items-baseline justify-between gap-3 py-2">
+            <span className="t-xs shrink-0" style={{ color: 'var(--text-muted)' }}>
+              Execution target
+            </span>
+            <select
+              value="local"
+              disabled
+              aria-label="Execution target"
+              title="Cloud execution is not available in this build."
+              className="inset-well t-sm px-2 py-1 font-mono disabled:opacity-70"
+              style={{ color: 'var(--text-primary)' }}
+              onChange={() => {
+                /* unreachable while disabled; here so the control is a real
+                   select rather than a label dressed as one. */
+              }}
+            >
+              <option value="local">local — this machine</option>
+              <option value="cloud" disabled>
+                cloud — not in this build
+              </option>
+            </select>
+          </label>
+          <p className="t-xs pt-1" style={{ color: 'var(--text-muted)' }}>
+            Cloud execution is a placeholder. Training and heavy computation run on this
+            machine today, bounded by the limits below; when cloud runners exist this
+            becomes a real choice and the limits stop being local ones.
+          </p>
+        </Card>
+
+        <Card
           icon={<Shield className="w-4 h-4" />}
           title="Sandbox limits"
           hint="Enforced on every executed script. A run exceeding these is terminated, not truncated."

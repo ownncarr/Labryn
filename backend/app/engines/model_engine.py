@@ -84,6 +84,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from app.engines.data_engine import order_column, order_key, order_kind
+from app.schemas import model as model_contract
 from app.schemas.experiment import ModelExperiment
 
 logger = logging.getLogger("labrynn.model_engine")
@@ -411,12 +412,22 @@ def _scale(n_from: int, n_to: int, kind: str) -> float:
     """Cost ratio for growing a fit from ``n_from`` to ``n_to`` rows.
 
     The only guessed numbers in this module. Sourced from sklearn's complexity
-    notes: linear models are ~O(n) per iteration, tree ensembles ~O(n log n).
-    Used ONLY to decide whether to attempt a run — never reported as a result.
+    notes: linear models are ~O(n) per iteration, tree ensembles ~O(n log n),
+    and the pairwise learners (kernel SVM, LocalOutlierFactor, Ward linkage) are
+    ~O(n^2) in both time and memory. Used ONLY to decide whether to attempt a
+    run — never reported as a result.
+
+    "quadratic" exists because `engines.unsupervised` fits three of those
+    pairwise learners. Calling them "nlogn" would not have been a rounding
+    error: at 100k rows the n log n estimate is ~300x under the n^2 one, which
+    is the difference between a candidate the ceiling turns away and a candidate
+    that takes the process out with it.
     """
     if n_from <= 0 or n_to <= n_from:
         return 1.0
     ratio = n_to / n_from
+    if kind == "quadratic":
+        return ratio * ratio
     if kind == "nlogn":
         return ratio * (math.log2(max(n_to, 2)) / math.log2(max(n_from, 2)))
     return ratio
@@ -434,8 +445,60 @@ def _read_frame(path: Path, row_cap: int) -> pd.DataFrame:
     return pd.read_csv(path, nrows=row_cap)
 
 
-def _infer_task(y: pd.Series) -> tuple[str, str]:
-    """Task shape from the target's measured distribution."""
+#: What `_infer_task` answers when the file has no column that can serve as a
+#: target. It is a ROUTING ANSWER, not an error: a file with no target is not a
+#: broken file, it is most files — logs, transactions, sensor streams — and
+#: `engines.unsupervised` fits three families of model on exactly those.
+UNSUPERVISED = "unsupervised"
+
+#: The `task` an `engines.unsupervised` ENCODER run records in its artefact, and
+#: the string `score_with_artifact` dispatches on to call `transform` instead of
+#: `predict`. Defined HERE, where the reader is, and imported by
+#: `unsupervised.ENCODER` rather than typed there a second time: the two copies
+#: drifting would mean a saved decomposition that this build cannot apply while
+#: its row says it can — which is the defect that put this constant here.
+ENCODER_TASK = "encoder"
+
+
+def _unusable_target_reason(y: pd.Series, column: str) -> Optional[str]:
+    """Why this column cannot be a supervised target, or None if it can be one.
+
+    Consulted at the ONE place a target is guessed (`_load`, when the profile
+    declares none) so the guess and the task inference cannot disagree about
+    what a target is. The three shapes below are the ones that silently became
+    "targets" before: an id column made a 50,000-class classification, a
+    timestamp made a regression on the clock, and a constant made a fit with
+    nothing to learn.
+
+    A DECLARED target is never sent through here. If a user names a column, the
+    supervised path says why it will not work in its own words (`_infer_task`
+    below) instead of quietly training something else on a different question.
+    """
+    distinct = int(y.nunique(dropna=True))
+    n = len(y)
+    if distinct < 2:
+        return f"the only candidate column '{column}' has {distinct} distinct non-null value(s)"
+    if _is_time_axis(y):
+        return (f"the only candidate column '{column}' is a time/order axis, which orders rows "
+                "rather than being a thing to predict")
+    numericish = pd.api.types.is_numeric_dtype(y) and not pd.api.types.is_bool_dtype(y)
+    if not numericish and distinct > 20:
+        return (f"the only candidate column '{column}' has {distinct:,} distinct non-numeric "
+                f"values over {n:,} rows — an identifier or free text, not a label")
+    return None
+
+
+def _infer_task(y: Optional[pd.Series], *, no_target_reason: Optional[str] = None) -> tuple[str, str]:
+    """Task shape from the target's measured distribution — or that there is no target.
+
+    ``y is None`` is not a failure and does not raise: it is `_load` reporting
+    that nothing in this file can serve as a target and that it therefore
+    invented none. The supervised tournament cannot run on that, but the file
+    can still be modelled, so the answer is the route rather than a dead end.
+    """
+    if y is None:
+        return UNSUPERVISED, (no_target_reason
+                              or "no column in this file can serve as a target")
     distinct = int(y.nunique(dropna=True))
     if distinct < 2:
         raise _Unsupported(f"target has {distinct} distinct non-null value(s); nothing to learn")
@@ -446,9 +509,18 @@ def _infer_task(y: pd.Series) -> tuple[str, str]:
         return "regression", f"numeric target with {distinct} distinct values"
     if distinct <= 20:
         return "multiclass", f"target has {distinct} distinct classes"
-    raise _Unsupported(
-        f"target has {distinct} distinct non-numeric values — neither a classification "
-        "target (too many classes) nor a regression target (not numeric)"
+    # AN ID COLUMN, A FREE-TEXT FIELD OR A DATE. This used to be a dead end:
+    # "neither a classification target nor a regression target", and nothing
+    # after it. But the column being unusable as a target does not make the FILE
+    # unusable, and the target here is usually not something a user chose -- it
+    # is `dataset_nature`'s candidate, or the last column. So the answer is the
+    # route, not the wall. `_unusable_target_reason` is not consulted for this:
+    # it is asked BEFORE a column is guessed at, this is asked AFTER one was
+    # handed over, and both end in the same place.
+    return UNSUPERVISED, (
+        f"the target column '{y.name}' holds {distinct:,} distinct non-numeric values — an "
+        "identifier, a date or free text, which is neither a classification target (too many "
+        "classes) nor a regression target (not numeric)"
     )
 
 
@@ -753,6 +825,44 @@ def _leakage_findings(
     return findings
 
 
+def _leakage_screen(
+    dataset_profile: dict[str, Any], fitted: pd.DataFrame, target: str
+) -> dict[str, Any]:
+    """``verification_engine.screen_leakage`` on the frame that was actually FITTED.
+
+    `fitted` is the feature matrix plus the target -- NOT the file. The
+    distinction is the whole value of the field: `_split_columns` has already
+    dropped constants, identifiers and datetimes, and those are precisely what
+    the screen quarantines, so screening the file makes every row that happens
+    to sit next to an id column read QUARANTINED while naming two columns the
+    model never saw. A leakage verdict about the file belongs to the dataset;
+    this one is stored ON THE MODEL and has to be about the model.
+
+    A model row that says nothing about leakage lets the most dangerous output
+    this system can emit — a real, reproducible, spectacular, worthless number —
+    reach the user with a confident score beside it. The screen that catches it
+    already exists and, before this call, had no caller on the training path.
+
+    Imported inside the function: `verification_engine` imports a good deal more
+    than this module needs, and `model_engine` is imported by the agent loop at
+    startup. Failures are recorded, not raised — a screen that crashed must not
+    lose a fit that succeeded, and `schemas.model.leakage_record` turns the
+    recorded error into an UNKNOWN with the reason rather than into "clean".
+
+    ponytail: the screen groups by every column, so it is O(columns) passes over
+    the frame. Fine next to four cross-validated fits; if a very wide file ever
+    makes this the visible cost, sample the frame HERE and record the sample
+    size in the screen's own `basis` — do not silently screen fewer columns.
+    """
+    from app.engines import verification_engine
+
+    try:
+        return verification_engine.screen_leakage(dataset_profile, frame=fitted, target=target)
+    except Exception as exc:  # pragma: no cover - the screen is defensive already
+        logger.warning("leakage screen not run: %s: %s", type(exc).__name__, exc)
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 # ---------------------------------------------------------------------------
 # Candidate ladder
 # ---------------------------------------------------------------------------
@@ -870,31 +980,33 @@ class ModelEngine:
             return {"error": report["error"], "models": [], "report": report}
 
         artifact = report.get("artifact") or {}
+        # No timestamp is put on the row: `models.created_at` is written by the
+        # store for every row and is what `engines.resources` already reads. A
+        # second "when was this made", in a second format, on the same row, is
+        # the one-fact-twice defect this whole contract is meant to be against.
         rows: list[dict[str, Any]] = []
         for exp in cls._project_experiments(report):
             row = exp.model_dump()
-            row["targetColumn"] = report.get("target")
-            row["seed"] = report.get("seed")
-            row["splitter"] = report.get("splitter")
-            row["sklearnVersion"] = report.get("sklearn_version")
-            if artifact and exp.status == "BEST_FEASIBLE":
-                # Only the selected model has a fitted artifact — the others were
-                # cross-validated and discarded, which is what they are for.
-                row["artifactPath"] = artifact.get("path")
-                # The CONTRACT, copied off the artefact rather than recomputed
-                # from `report`: the row and the bundle must not be able to
-                # disagree about what the model takes and returns, and the
-                # bundle is the thing that will actually be loaded.
-                #
-                # `featuresUsed` is a COUNT, so a row was previously a model you
-                # could not call: nothing said which columns, in which order, of
-                # which type, or what came back.
-                for key in ("featureOrder", "numericFeatures", "categoricalFeatures",
-                            "classEncoding", "outputShape"):
-                    row[key] = artifact.get(key)
-                row["scoreable"] = True
-            else:
-                row["scoreable"] = False
+            # THE CONTRACT AND THE PROVENANCE, derived in `schemas.model` from
+            # what this run measured. Every field is read from `report` or from
+            # the artefact bundle — the bundle is the thing that will actually
+            # be loaded, so the row and the bundle cannot disagree about what
+            # the model takes and returns.
+            #
+            # `featuresUsed` is a COUNT, so a row used to be a model you could
+            # not call: nothing said which columns, in which order, of which
+            # type, or what came back. And `metricScore` was one bare number
+            # with no statement of which split produced it, which is why
+            # `score` carries its own provenance and `holdout` says, in the
+            # row, when the out-of-sample test did not run.
+            row.update(model_contract.contract(
+                report,
+                # Only the selected model has a fitted artefact — the others
+                # were cross-validated and discarded, which is what they are
+                # for, and `scoreability` turns that into the refusal reason.
+                artifact if (artifact and exp.status == "BEST_FEASIBLE") else None,
+                metric_score=exp.metricScore,
+            ))
             rows.append(row)
         return {
             "error": None,
@@ -990,12 +1102,39 @@ class ModelEngine:
 
         try:
             df, target = cls._load(dataset_profile, row_cap, report)
-            task, task_reason = _infer_task(df[target])
+            task, task_reason = _infer_task(
+                df[target] if target else None,
+                no_target_reason=report.pop("no_target_reason", None),
+            )
         except _Unsupported as exc:
             report["error"] = str(exc)
             return report
         except Exception as exc:  # unreadable file, bad parquet, etc.
             report["error"] = f"could not load the dataset: {exc}"
+            return report
+
+        if task == UNSUPERVISED:
+            # NOT a dead end, and not this function's job either. Fitting a
+            # clustering from here would be a second door into model training,
+            # past the family catalogue and past the consent gate that covers
+            # it (`capabilities._train_model` is deliberately one door for every
+            # family). So the refusal names the route instead — house rule: a
+            # control that will refuse must say what to do instead.
+            from app.engines import unsupervised
+
+            report["task"] = task
+            report["task_reason"] = task_reason
+            report["supports"] = list(unsupervised.FAMILIES)
+            report["error"] = (
+                f"{task_reason}, so there is nothing to predict and the supervised tournament "
+                "cannot run. This file CAN still be modelled without a target — re-run model_train "
+                "with one of: "
+                + "; ".join(
+                    f"family={fam} ({', '.join(unsupervised.ARCHITECTURES[fam])})"
+                    for fam in unsupervised.FAMILIES
+                )
+                + "."
+            )
             return report
 
         y = df[target]
@@ -1084,6 +1223,16 @@ class ModelEngine:
             "metric_key": headline,
             "pipeline_steps": ["ColumnTransformer(impute+scale | impute+onehot)", "estimator"],
             "leakage_findings": _leakage_findings(df, target, task, numeric, split),
+            # The OTHER leakage question, and not this module's to answer.
+            # `_leakage_findings` above is about the SPLIT (is a time axis being
+            # crossed, does a group key straddle folds); whether a FEATURE
+            # restates the target is `verification_engine.screen_leakage`, which
+            # already implements constant / identifier / functional-dependence /
+            # duplicate-row checks. It is called, not reimplemented: a second
+            # opinion on "does this column leak" is two answers that drift.
+            # The FITTED columns plus the target, not `df`: see `_leakage_screen`.
+            "leakage_screen": _leakage_screen(dataset_profile, df[numeric + categorical + [target]],
+                                              target),
         })
         if task == "binary" and class_counts:
             # AP is meaningless without the base rate next to it.
@@ -1211,7 +1360,10 @@ class ModelEngine:
     # Internals
     # ------------------------------------------------------------------
     @staticmethod
-    def _load(dataset_profile: dict[str, Any], row_cap: int, report: dict[str, Any]) -> tuple[pd.DataFrame, str]:
+    def _load(
+        dataset_profile: dict[str, Any], row_cap: int, report: dict[str, Any]
+    ) -> tuple[pd.DataFrame, Optional[str]]:
+        """The frame and its target — or the frame and ``None``, meaning this file has none."""
         raw_path = dataset_profile.get("filePath")
         if not raw_path:
             raise _Unsupported(
@@ -1239,7 +1391,18 @@ class ModelEngine:
         if target not in df.columns:
             if target:
                 raise _Unsupported(f"target column '{target}' is not in {path.name}")
-            target = str(df.columns[-1])
+            last = str(df.columns[-1])
+            # THE GUESS IS CHECKED BEFORE IT IS MADE. "The last column is the
+            # target" is a convention, not a measurement, and on a file that has
+            # no target at all it manufactured one: an id column became a
+            # 50,000-class classification and a timestamp became a regression on
+            # the clock. No target is invented here — `None` travels out and
+            # `_infer_task` turns it into the unsupervised route.
+            unusable = _unusable_target_reason(df[last], last)
+            if unusable:
+                report["no_target_reason"] = f"no target column was declared and {unusable}"
+                return df, None
+            target = last
             report["caveats"].append(
                 f"no target was declared; used the last column '{target}' — verify this is the intended target"
             )
@@ -1765,6 +1928,20 @@ def _output_shape(
         # rather than being filled in from the algorithm's name.
         return shape
     head = X_sample.head(_OUTPUT_PROBE_ROWS)
+    if not hasattr(pipe, "predict") and hasattr(pipe, "transform"):
+        # A DECOMPOSITION (`engines.unsupervised`'s encoder family) returns a
+        # matrix and has no `predict` at all. Probing it with `predict` and
+        # recording the AttributeError as "not measured" would have been a
+        # measurable fact thrown away — and a warning logged on every encoder
+        # run, which is how people learn to ignore the log.
+        try:
+            out = np.asarray(pipe.transform(head))
+            shape["predictionDtype"] = str(out.dtype)
+            shape["outputColumns"] = int(out.shape[1]) if out.ndim > 1 else 1
+            shape["probabilities"] = False
+        except Exception as exc:  # pragma: no cover - estimator dependent
+            logger.warning("output shape not probed: %s: %s", type(exc).__name__, exc)
+        return shape
     try:
         shape["predictionDtype"] = str(np.asarray(pipe.predict(head)).dtype)
     except Exception as exc:  # pragma: no cover - a pipeline that cannot predict its own X
@@ -1888,8 +2065,20 @@ def score_with_artifact(artifact_path: str | Path, dataset_path: str | Path) -> 
         )
 
     pipe = bundle["pipeline"]
+    # AN ENCODER HAS NO predict() AT ALL. `engines.unsupervised`'s encoder family
+    # saves a decomposition: it PROJECTS rows onto components, it does not label
+    # them. Calling `predict` on it raised "this 'Pipeline' has no attribute
+    # 'predict'" wrapped in "the file is not what the model was trained on" —
+    # blaming the user's file for a structural property of the model, on a row
+    # that had already advertised `scoreable: true`. The dispatch is on the
+    # RECORDED SHAPE (`save_model_artifact` measured it by calling `transform`),
+    # not on `hasattr`, for the same reason the probability branch below is.
+    encoder = (
+        (bundle.get("outputShape") or {}).get("task") == ENCODER_TASK
+        and not hasattr(pipe, "predict")
+    )
     try:
-        preds = pipe.predict(X)
+        preds = pipe.transform(X) if encoder else pipe.predict(X)
     except Exception as exc:
         # Everything except the missing-column case used to escape as a raw
         # ValueError, which `capabilities.invoke` classifies as InvalidArguments
@@ -1900,6 +2089,18 @@ def score_with_artifact(artifact_path: str | Path, dataset_path: str | Path) -> 
             "The arguments are fine; the file is not what the model was trained on."
         ) from exc
 
+    if encoder:
+        # One row of the projection per input row, so `predictions[i]` still
+        # means "what this model made of row i" — a list of component values
+        # instead of a single label. `components` says how wide that is without
+        # the caller having to measure the first row and hope the rest match.
+        matrix = np.asarray(preds)
+        if matrix.ndim == 1:
+            matrix = matrix.reshape(-1, 1)
+        values: list[Any] = [[_py(v) for v in row] for row in matrix]
+    else:
+        values = [_py(v) for v in preds]
+
     out: dict[str, Any] = {
         "rowsScored": int(len(X)),
         "coverage": coverage,
@@ -1907,9 +2108,11 @@ def score_with_artifact(artifact_path: str | Path, dataset_path: str | Path) -> 
         "task": bundle.get("task"),
         "featureOrder": order,
         "extraColumnsIgnored": [c for c in df.columns if c not in order][:20],
-        "predictions": [_py(v) for v in preds[:50]],
-        "predictionsTruncated": len(preds) > 50,
+        "predictions": values[:50],
+        "predictionsTruncated": len(values) > 50,
     }
+    if encoder:
+        out["components"] = int(matrix.shape[1])
     encoding = bundle.get("classEncoding")
     if encoding:
         inverse = {v: k for k, v in encoding.items()}
@@ -1933,7 +2136,7 @@ def score_with_artifact(artifact_path: str | Path, dataset_path: str | Path) -> 
             out["probabilities"] = [[round(float(p), 6) for p in row] for row in proba[:50]]
         except Exception:  # some estimators expose it but cannot compute it here
             pass
-    out["allPredictions"] = [_py(v) for v in preds]
+    out["allPredictions"] = values
     if coverage.get("warnings"):
         out["warnings"] = coverage["warnings"]
     if len(X) >= _DEFAULT_ROW_CAP:

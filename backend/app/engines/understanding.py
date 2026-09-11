@@ -89,6 +89,11 @@ EXPORT_TARGETS = ("none", "pipeline", "their_data")
 #: by `converse.reply`, with the measured style block, in one call per turn.
 PROSE_KINDS = frozenset({"converse", "advise", "inspect", "operate", "clarify"})
 
+#: The artifact kinds a turn can ask for, read from the product's own
+#: list rather than typed again here.
+from app.engines.resources import KINDS as _CREATABLE_KINDS
+_CREATABLE = frozenset(_CREATABLE_KINDS)
+
 UNDERSTANDING_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -177,6 +182,21 @@ UNDERSTANDING_SCHEMA: dict[str, Any] = {
                     "description": "2-4 choices. Never name a column the data lacks.",
                 },
             },
+        },
+        "asks_to_create": {
+            "type": "string",
+            "enum": ["", "dataset", "model", "pipeline"],
+            "description": (
+                "Which PERSISTENT artifact, if any, this turn asks Labrynn to "
+                "create and keep. \"model\" when they ask you to train/fit/build "
+                "a model. \"pipeline\" when they ask you to save or schedule "
+                "something re-runnable. \"dataset\" when they ask you to build "
+                "or assemble a dataset that is kept. EMPTY STRING for everything "
+                "else, and that is the common case: asking a QUESTION about the "
+                "data is not asking for an artifact, and neither is asking you to "
+                "test, check, compare or explain something. Answer \"\" unless "
+                "they plainly want something left behind afterwards."
+            ),
         },
         "asks_to_fetch_data": {
             "type": "boolean",
@@ -409,6 +429,11 @@ class Understanding:
     #: Detected, never enforced here. `boundaries` and `ethics` decide what to do
     #: about these — a model asked to police itself is the self-critique failure
     #: this whole codebase is built to avoid.
+    #: Which persistent artifact this turn asked to have created, from
+     #: `resources.KINDS`, or "" for none. The ONE signal `consent.gate` reads:
+     #: before it existed the gate could never grant a model, and granted a
+     #: pipeline on "delete project X" because it was keying on `operate`.
+    asks_to_create: str = ""
     asks_to_fetch_data: bool = False
     #: The harness's enforcement input: True only when the thing asked for is
     #: the METHOD. Derived from `export_target`, kept as a field because it is
@@ -483,6 +508,7 @@ class Understanding:
             "clarifyingQuestion": self.clarifying_question,
             "clarifyQuestion": self.clarify_question,
             "clarifyRefused": self.clarify_refused,
+            "asksToCreate": self.asks_to_create,
             "asksToFetchData": self.asks_to_fetch_data,
             "asksToExportPipeline": self.asks_to_export_pipeline,
             "exportTarget": self.export_target,
@@ -706,6 +732,12 @@ def understand(
         clarifying_question=_prose_form(d, structured),
         clarify_question=structured,
         clarify_refused=refusal,
+        # Narrowed to the kinds the product actually has. A model that
+        # answers with something else is reporting a kind we cannot create, and
+        # the honest reading of that is "no artifact", not a guess at which.
+        asks_to_create=(str(d.get("asks_to_create") or "").strip().lower()
+                        if str(d.get("asks_to_create") or "").strip().lower()
+                        in _CREATABLE else ""),
         asks_to_fetch_data=bool(d.get("asks_to_fetch_data")),
         asks_to_export_pipeline=(target == "pipeline"),
         export_target=target,

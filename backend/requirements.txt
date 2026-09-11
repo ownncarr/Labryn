@@ -45,3 +45,24 @@ protobuf>=5.0.0
 # gets a ModuleNotFoundError they cannot act on - they may not see the code.
 # The ENGINES deliberately do not import it; this is for generated code only.
 statsmodels>=0.14
+
+# Deep learning (app/engines/deep.py). Pinned to the CPU build ON PURPOSE:
+# 118 MB against roughly 2 GB for the CUDA wheels, and training here runs
+# IN-PROCESS on the local machine (measured: 4 threads, 200 matmuls on 4096x64
+# in 0.06s).
+#
+# The index below is a REAL LINE, not a comment. `2.14.0+cpu` is a local version
+# that exists only on PyTorch's own CPU index; PyPI has no wheel for it, so with
+# the index named only in prose `pip install -r requirements.txt` aborted on
+# "Could not find a version that satisfies the requirement torch==2.14.0+cpu"
+# and NOTHING in this file installed. pip does not read comments.
+# `--extra-index-url`, not `--index-url`: this file's other 40 requirements come
+# from PyPI and must go on doing so.
+# Cloud execution for heavy compute is a later, separate decision; when it lands
+# it brings its own image, and this pin should not be what silently drags a
+# 2 GB CUDA dependency onto every desktop install in the meantime.
+# NOT HuggingFace `transformers`: the transformer in deep_catalogue is
+# torch.nn.TransformerEncoder with randomly initialised weights, fitted on the
+# user's own rows. A pretrained LLM is a different product decision.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.0+cpu

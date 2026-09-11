@@ -47,12 +47,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from app.engines.antihallucination import AntiHallucinationEngine, EvidenceLedger, Evidence, EvidenceKind
 from app.engines.capabilities import (
@@ -60,8 +61,9 @@ from app.engines.capabilities import (
     CapabilityRegistry,
     register_builtins,
 )
-from app.engines.llm import LEDGER, Budget, LabrynnLLM, PromptPlan
+from app.engines.llm import LEDGER, Budget, LabrynnLLM, PromptPlan, estimate_tokens
 from app.engines import affordances as _affordances
+from app.engines import consent
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
 from app.engines import workspace_tools as wt
@@ -72,6 +74,112 @@ logger = logging.getLogger("labrynn.agent_loop")
 # the loop normally ends because the model called finish().
 MAX_STEPS = 24
 MAX_OBSERVATION_CHARS = 6_000
+
+#: The default token ceiling for one run. Named rather than written inline in
+#: `AgentLoop.__init__` because `StartAgentRunRequest.maxTokens` is its default
+#: too: the API and the loop must not be able to disagree about what an
+#: unspecified budget is. It used to be a literal in the constructor with no
+#: field anywhere that could raise it, so a user whose run died at
+#: `budget_exhausted` had no action available to them at all.
+DEFAULT_MAX_TOKENS = 200_000
+
+#: MEASURED on an alpha run of 28 professional tasks against the live backend:
+#: 16 model calls bought 5 completed steps — 3.2 calls per step.
+#:
+#: The ceiling was `max_steps + 4`, which assumes ~1 call per step. It is not
+#: one: a structured-output repair, a strategy step-down, a gate refusal and an
+#: adjudication bounce each spend a CALL inside the same step. With that
+#: constant every one of the 28 runs stopped at `budget_exhausted` after 5-6 of
+#: the 10 steps it had been asked for, filed `runStatus=failed`, and threw away
+#: measurements it had already made. Deriving the ceiling from the measurement
+#: is what makes `max_steps` mean what its name says.
+MEASURED_CALLS_PER_STEP = 3.2
+
+#: Calls the finish turn needs on top of the steps: the finish action itself,
+#: and one revision after a gate refusal. Not a safety margin — a margin is a
+#: guess, and a guess is what `+4` was.
+FINISH_CALLS = 2
+
+#: Output tokens to reserve for an answer before this run has measured any of
+#: its own. Used for exactly one call (the first), after which the reserve is
+#: computed from this run's own mean output per call. A floor, never an
+#: estimate presented as a measurement — `_headroom` reports which it used.
+_ANSWER_FLOOR_TOKENS = 1_500
+
+#: How much BIGGER the next prompt is than the one just sent. HISTORY grows by
+#: one observation every turn and an observation is capped at
+#: MAX_OBSERVATION_CHARS, so this is that cap put through the same estimator the
+#: client charges with — derived from the cap, not a second guess at it.
+#:
+#: Measured without it: the reserve ran ~336 tokens short of the next call's
+#: INPUT alone on every turn of a 10-turn run (4,707 reserved vs 5,045 spent,
+#: 5,271 vs 5,607, …), because it reserved the size of the PREVIOUS prompt. That
+#: shortfall is also what let the "last step" notice be stepped over — see the
+#: notice window in `run`.
+_OBSERVATION_GROWTH_TOKENS = estimate_tokens("x" * MAX_OBSERVATION_CHARS)
+
+#: One instruction, one copy. `STOP_REASONS['budget_partial']` and the partial
+#: write-up both have to tell the user how to get the conclusion; two
+#: independently written sentences is how they come to disagree.
+_RERUN_HIGHER_BUDGET = (
+    "re-run with a higher maxTokens to let the agent take these measurements to an answer"
+)
+
+#: How much of the run the harness quotes back when it has to write the answer
+#: itself. The LAST measuring steps, because those are the ones the run was
+#: converging on; the earlier ones are still in `result.steps` and the note
+#: says how many were left out rather than pretending there were none.
+_PARTIAL_STEPS_KEPT = 4
+_PARTIAL_STEP_CHARS = 1_500
+
+
+def _whole_lines(text: str, cap: int) -> str:
+    """`text` truncated to at most `cap` chars, ON A LINE BOUNDARY.
+
+    Never mid-line, because these are quoted MEASUREMENTS: half of `-5.804` is
+    `-5.8`, which is a number the evidence ledger does not contain, and the
+    finish gate would then report the harness's own write-up as an unsupported
+    claim.
+    """
+    text = (text or "").rstrip()
+    if len(text) <= cap:
+        return text
+    kept: list[str] = []
+    used = 0
+    for line in text.splitlines():
+        if used + len(line) + 1 > cap:
+            break
+        kept.append(line)
+        used += len(line) + 1
+    kept.append("  … (truncated; the full observation is on this run's step)")
+    return "\n".join(kept)
+
+
+def _undelimited(observation: str) -> str:
+    """A step's observation as the harness may QUOTE it in its own write-up.
+
+    Most tool observations are `json.dumps(...)`, and a JSON KEY is a
+    double-quoted identifier — which is precisely the shape `extract_claims`
+    reads as "this text claims a column of that name exists". Pasted verbatim,
+    one `profile_dataset` observation produced 100 CONTRADICTED verdicts on the
+    harness's OWN transcript ("no column named 'fileName' exists in the attached
+    dataset", the same for fileSize, rowCount, columnCount, name, …), so the
+    rescue write-up came back safe=False, certifiable=False, confidence=0.0,
+    "100 unsupported claim(s)" — and `_finding_from_loop` filed the run the
+    whole partial path exists to rescue at zero confidence.
+
+    Dropping the delimiters is all that is needed: a transcript asserts nothing,
+    the FIGURES are untouched — they are the ones the ledger recorded — and no
+    word in it is left dressed as an identifier claim.
+
+    ponytail: delimiters only. A prose claim-extractor run over a machine
+    transcript still finds things that are not claims — a sample value reads as
+    an unresolved assertion, so the write-up is `safe` but not `certifiable`,
+    and a superlative word inside an absolute filePath reads as a ranking. The
+    upgrade, if that noise ever matters, is for the gate to be TOLD this text is
+    a quotation rather than for this function to keep filtering characters.
+    """
+    return (observation or "").replace('"', "").replace("'", "")
 
 #: How many times `finish` may be refused by the gate before the run stops and
 #: is reported UNCERTIFIED.
@@ -383,6 +491,15 @@ ACTION_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "Optional glob restricting which files search_files scans.",
         },
+        "family": {
+            "type": "string",
+            "description": (
+                "train_model only, and optional. Which family of model to fit. "
+                "Omitted, the harness picks the one this data qualifies for and "
+                "reports why each other family was declined. The accepted values "
+                "are published on the model_train capability's own input_schema."
+            ),
+        },
         "target": {"type": "string", "description": "Target column."},
         # EVERY array property needs `items`. Google's function-declaration
         # validator rejects the whole tool with
@@ -580,6 +697,18 @@ SYSTEM_RULES = [
     "print() everything you want to observe. Output you do not print does not exist.",
     "You may explore freely with run_python — that is what it is for. Curiosity is cheap; "
     "unfounded conclusions are not.",
+    # The `ponytail` rule set — YAGNI, reuse what exists, the minimum that
+    # works — as research behaviour. Compressed to two blocks on purpose: this
+    # file is 57% of every run's token budget and a rule about not spending
+    # more than you need must not itself be the expensive part of the prompt.
+    # It pays for itself twice, once by ending the run sooner and once by
+    # leaving budget for the conclusion.
+    "BE DELIBERATELY LAZY. Every step spends budget the CONCLUSION needs, and a run that "
+    "measures well and never gets to write an answer has produced nothing.",
+    "So: the cheapest test that answers the question asked is the right one. One test, not "
+    "five. A correlation, not a model, when a model would not change the answer. A number "
+    "already in your observations, re-read, not re-measured. Do not build, save, train or "
+    "generalise anything the objective did not ask for.",
     "",
     "HOW TO REPORT",
     "Write for a scientific reader: state the effect, its magnitude, its uncertainty, the "
@@ -800,6 +929,297 @@ SYSTEM_RULES = [
 ]
 
 
+# ======================================================================
+# PREAMBLE COMPRESSION
+# ======================================================================
+# MEASURED on an alpha run of 28 professional tasks against the live backend:
+# SYSTEM_RULES is 17,741 chars (~4,435 tokens) and the wire form of
+# ACTION_SCHEMA is 8,234 chars (~2,058 tokens). That ~6,493-token preamble is
+# re-sent on every single call — 18 calls x 6,493 = ~117,000 tokens, 57% of the
+# 200k run ceiling — and 46.9% of SYSTEM_RULES is the full specification of
+# tools that had been called ZERO times across 183 recorded steps. History, by
+# contrast, was 9,360 chars for six steps. The context is not the problem; the
+# static preamble is.
+#
+# The fix is NOT a shorter hand-written prompt — that is a second copy of the
+# tool descriptions and it is the one that goes stale (`subagent.tool_prompt`
+# and `test_affordances` both read the block below as the authority). It is to
+# DERIVE what goes in this turn's prompt from the one catalogue: full
+# specification for a tool this workspace can use right now, one line for the
+# rest, and no prose in the wire schema that the specification already carries.
+
+#: Tools with NO precondition. They work on an empty workspace, on turn 1, on
+#: every turn, so their full specification is always worth its tokens.
+_ALWAYS_REACHABLE = frozenset({"run_python", "read_file", "write_file", "finish"})
+
+#: The measurement spine: tools that need rows in front of them, and that a
+#: dataset alone makes actionable. Fully specified only when this run actually
+#: has one — a spec for a tool that would have nothing to run on is the
+#: clearest case of the 46.9% above.
+#:
+#: `test_precedence` is deliberately NOT here even though it takes a dataset:
+#: it needs rows with a CLOCK in them, and `affordances._ordering` measures
+#: exactly that off the stored profile. Granting it a full spec for any dataset
+#: would be this module guessing at a precondition another module measures.
+#: `transform_data` is not here either — every dataset can be reshaped, so
+#: "reachable" is trivially true for it and buys nothing, and its 657-char
+#: specification was in the measured 46.9%. Both keep their one-line form and
+#: both get their full form the moment an affordance says they are the move.
+_DATASET_REACHABLE = frozenset({
+    "profile_dataset", "rank_signals", "record_hypothesis", "test_hypothesis",
+    "screen_leakage", "train_model",
+})
+
+#: Cap for BOTH derived short forms — a tool's one-liner and a schema
+#: property's description. One constant because they are one decision: how much
+#: of a sentence is enough to know what a thing is when you are not being asked
+#: to use it this turn.
+_ONE_LINE_CHARS = 120
+
+#: How much of a one-liner has to be DESCRIPTION rather than signature. A
+#: quarter of the line, derived from the cap above rather than chosen beside
+#: it: below that the short form says only what the signature in the wire
+#: schema already says, and the tool is offered with nothing to go on.
+_MIN_DESCRIPTION_CHARS = _ONE_LINE_CHARS // 4
+
+#: Properties that describe the SHAPE OF A TURN rather than one tool, so no
+#: tool's specification carries them and they keep their description in the
+#: wire schema whatever is reachable.
+_TURN_PROPERTIES = frozenset({"thought", "tool", "answer"})
+
+_TOOLS_START = SYSTEM_RULES.index("TOOLS") + 1
+#: The TOOLS block ends at its first blank line, which is the same boundary
+#: `subagent.tool_prompt` breaks on. One definition, so a line added to the
+#: block cannot be inside it for one reader and outside it for the other.
+_TOOLS_END = next(
+    (i for i in range(_TOOLS_START, len(SYSTEM_RULES)) if not SYSTEM_RULES[i]),
+    len(SYSTEM_RULES),
+)
+
+_SENTENCE_END = re.compile(r"(?<=[.?!;])\s")
+_SIGNATURE = re.compile(r"^\s*([a-z_]+)\(([^)]*)\)")
+
+
+def _tool_catalogue() -> list[tuple[str, list[str]]]:
+    """The TOOLS block parsed into (tool name, the lines describing it).
+
+    PARSED, not kept as a parallel dict. SYSTEM_RULES is the authority — the
+    subagents' prompts are filtered out of it and `test_affordances` joins the
+    acquisition doors to it — and a second structure here would be the copy
+    that drifts, and the one this loop is trained on.
+
+    A line whose first token is not a tool name belongs to the tool above it.
+    That is how `_subagent.catalogue()` stays attached to `delegate` and is
+    dropped with it: 607 chars of subagent descriptions is not something to
+    send to a model that is not being offered `delegate` in full.
+    """
+    names = set(ACTION_SCHEMA["properties"]["tool"]["enum"])
+    out: list[tuple[str, list[str]]] = []
+    for line in SYSTEM_RULES[_TOOLS_START:_TOOLS_END]:
+        head = line.strip().split("(")[0].split(" ")[0].strip()
+        if head in names:
+            out.append((head, [line]))
+        elif out:
+            out[-1][1].append(line)
+    return out
+
+
+TOOL_CATALOGUE: list[tuple[str, list[str]]] = _tool_catalogue()
+
+
+def _clip(text: str) -> str:
+    """First sentence, capped. The ONE way a short form is derived here.
+
+    Truncation, never a rewrite: a hand-written short form is a second copy,
+    and it is the one that goes stale and the one the model is trained on. Cut
+    on a word boundary, because a description ending mid-word reads as a bug
+    and gets acted on as one.
+    """
+    first = _SENTENCE_END.split(" ".join(text.split()), 1)[0]
+    if len(first) <= _ONE_LINE_CHARS:
+        return first
+    clipped = first[:_ONE_LINE_CHARS]
+    word = clipped.rsplit(" ", 1)[0]
+    # …but the word boundary must still leave a DESCRIPTION behind.
+    # `transform_data`'s first sentence is its signature followed by one
+    # space-free 100-char token (join/pivot/resample/…), so the rsplit backed up
+    # to `transform_data(path, ops, output_path) -` — one character of
+    # description — while SYSTEM_RULES, which compression never touches, still
+    # orders the agent to use it for cleaning and reshaping. A tool ordered with
+    # no argument information in the prompt is either ignored (back to
+    # hand-written pandas, the thing that rule exists to stop) or costs a call
+    # to the InvalidArguments example. Cutting mid-token is the lesser evil: the
+    # ellipsis already says the line was cut.
+    signature = _SIGNATURE.match(clipped)
+    described = len(word) - (signature.end() if signature else 0)
+    return (word if described >= _MIN_DESCRIPTION_CHARS else clipped) + " …"
+
+
+def _headline(line: str) -> str:
+    """A tool's one-liner: what it is, without its case law."""
+    return "  " + _clip(line)
+
+
+#: Said once, under the compressed block. Without it a one-line tool reads as a
+#: tool that does not exist, and house rule 6 runs the other way too: a control
+#: that WILL work must not present itself as one that will not.
+_ONE_LINE_NOTE = (
+    "  (Tools on one line are callable but not specified here — this workspace cannot "
+    "use them right now, so their arguments are not worth your context. Call one "
+    "anyway and the harness replies with exactly the arguments it wants.)"
+)
+
+
+def reachable_tools(
+    tools: Iterable[str],
+    *,
+    dataset_path: Optional[str] = None,
+    affordance_block: str = "",
+) -> set[str]:
+    """Which of `tools` this workspace can actually use on THIS turn.
+
+    Three sources and no fourth list: the unconditional ones, the dataset ones
+    when there are rows, and whatever `affordances.build` has just established
+    is true of this workspace (a stored credential, a fitted model, an ordered
+    column, a declared signal, a document sitting there unread).
+
+    The affordance block is SCANNED for tool names rather than recomputed,
+    because that block IS the computation — `Offer.tools` names the tools that
+    make each offer actionable, and `build()` has already dropped every offer
+    whose tools this agent cannot call. Re-deriving reachability here would be
+    a second opinion about the same workspace, which is the defect pattern this
+    codebase keeps paying for.
+    """
+    tools = list(tools)
+    reachable = {t for t in tools if t in _ALWAYS_REACHABLE}
+    if dataset_path:
+        reachable |= {t for t in tools if t in _DATASET_REACHABLE}
+    if affordance_block:
+        reachable |= {
+            t for t in tools
+            if re.search(r"\b" + re.escape(t) + r"\b", affordance_block)
+        }
+    return reachable
+
+
+def compressed_rules(reachable: Iterable[str]) -> list[str]:
+    """SYSTEM_RULES with the TOOLS block reduced to what this turn can act on.
+
+    Everything outside the TOOLS block is passed through untouched: HOW TO
+    THINK, the hard constraints and the reporting rules apply whatever the
+    workspace holds, and trimming those would be trading correctness for
+    tokens. The saving is entirely in tool specifications the model could not
+    act on this turn.
+    """
+    reachable = set(reachable)
+    lines = list(SYSTEM_RULES[:_TOOLS_START])
+    compressed = False
+    for name, block in TOOL_CATALOGUE:
+        if name in reachable:
+            lines.extend(block)
+        else:
+            lines.append(_headline(block[0]))
+            compressed = True
+    if compressed:
+        lines.append(_ONE_LINE_NOTE)
+    lines.extend(SYSTEM_RULES[_TOOLS_END:])
+    return lines
+
+
+def _property_owners() -> dict[str, set[str]]:
+    """Which tools take each ACTION_SCHEMA property, read off the TOOLS block.
+
+    The signatures in that block already list every argument —
+    `test_hypothesis(path, feature, target, controls, stratify_by)` — so this
+    is the existing fact read back, not a second property-to-tool table that
+    would have to be maintained beside it.
+
+    `design_pipeline(action, ...)` is the one signature written with an
+    ellipsis, and it owns every property no other signature claims. That is
+    exactly what the `...` stands for, and it is checked mechanically: if a
+    property stops belonging to design_pipeline, it appears in some other
+    signature and moves there by itself.
+    """
+    owners: dict[str, set[str]] = {}
+    for name, block in TOOL_CATALOGUE:
+        m = _SIGNATURE.match(block[0])
+        if not m:
+            continue
+        for arg in m.group(2).split(","):
+            arg = arg.strip()
+            if arg and arg != "...":
+                owners.setdefault(arg, set()).add(name)
+    for prop in ACTION_SCHEMA["properties"]:
+        if prop not in owners and prop not in _TURN_PROPERTIES:
+            owners.setdefault(prop, set()).add("design_pipeline")
+    return owners
+
+
+PROPERTY_OWNERS: dict[str, set[str]] = _property_owners()
+
+
+def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
+    """ACTION_SCHEMA with prose the system prompt already carries taken out.
+
+    The wire schema costs ~2,058 tokens on EVERY call, and most of it is
+    property descriptions restating at greater length what the TOOLS block
+    says. That is one fact enumerated twice in the most expensive place in the
+    prompt.
+
+    What survives, and why:
+
+      * EVERY property, with its type. Nothing is removed. An undeclared key is
+        dropped by a provider validating against this schema, and four separate
+        comments in ACTION_SCHEMA record what that cost: `args`, `name`,
+        `query`, `slug` and `value_key` each reached `_execute` empty while the
+        model believed it had sent them. A key with no description still gets
+        through; a key that is not there does not.
+      * every `enum`. Those are machine constraints, not prose — dropping one
+        would change what the model is allowed to emit.
+      * the first sentence of the description for a property belonging to a
+        tool whose FULL specification is in this turn's prompt, and for
+        `thought`, `tool` and `answer`, which describe the turn rather than a
+        tool.
+
+    A property whose only tools are one-liners this turn loses its description,
+    because the thing it was explaining is not in the prompt either.
+    """
+    reachable = set(reachable)
+    out = json.loads(json.dumps(ACTION_SCHEMA))
+    for prop, spec in out["properties"].items():
+        description = spec.get("description")
+        if not description:
+            continue
+        keep = prop in _TURN_PROPERTIES or bool(
+            PROPERTY_OWNERS.get(prop, set()) & reachable
+        )
+        if keep:
+            spec["description"] = _clip(description)
+        else:
+            spec.pop("description", None)
+    return out
+
+
+def preamble_tokens(reachable: Iterable[str]) -> int:
+    """The static per-call cost of a prompt for an agent holding `reachable`.
+
+    Rules plus the WIRE form of the schema, which is what the client actually
+    appends to the stable prefix — measuring the raw dict instead would report
+    a number no call ever pays. Exported so the loop and
+    `test_prompt_compression` measure the same thing rather than two things.
+    """
+    # `_prepare_schema` is the client's own portability pass, so measuring its
+    # output measures the bytes a call actually pays for. Measuring the raw
+    # dict instead would report a number no call ever sees.
+    from app.engines.llm.client import _prepare_schema
+
+    _, wire, _ = _prepare_schema(compressed_action_schema(reachable))
+    return (
+        estimate_tokens("\n\n".join(compressed_rules(reachable)))
+        + estimate_tokens(json.dumps(wire, sort_keys=True))
+    )
+
+
 @dataclass
 class Step:
     """One model decision and the real result of executing it."""
@@ -851,6 +1271,20 @@ STOP_REASONS: dict[str, str] = {
                    "backend/.env and restart; no other model will help.",
     "budget_exhausted": "The run's token/call budget was refused before the first step. "
                         "Start a new run, or raise the budget.",
+    # NOT `budget_exhausted`, and NOT `failed`. The alpha run measured a
+    # Simpson's-paradox reversal correctly — crude coefficient -5.804, sign
+    # flipping inside district — and then hit the ceiling and filed
+    # `runStatus=failed`, `answer=None`, zero findings. The analysis was right
+    # and the deliverable was deleted. A run that ran out of room after
+    # measuring something real has produced work, and saying otherwise destroys
+    # it. Same shape as `max_steps`: the work so far stands, the conclusion does
+    # not — except that here the harness writes the work up rather than
+    # discarding it, because there is no budget left to ask the model to.
+    "budget_partial": "The token budget ran out before the agent wrote its conclusion, so "
+                      "the harness reported what had actually been measured, and what is "
+                      "still open. Those measurements stand; the conclusion is NOT the "
+                      "agent's and was never reached. To finish the argument, "
+                      + _RERUN_HIGHER_BUDGET + ".",
     "provider_unreachable": "The configured provider could not be reached (circuit breaker "
                             "open after repeated transport failures). Wait and retry.",
     "schema_failure": "The model returned output that did not satisfy the action schema on "
@@ -867,6 +1301,14 @@ STOP_REASONS: dict[str, str] = {
                    "stand; the conclusion is NOT certified. Re-run, or ask a narrower "
                    "question the data can answer.",
 }
+
+
+#: Stop reasons that leave REAL, USABLE WORK behind: measurements were made and
+#: written up, the objective was simply not concluded. `run_status` reports
+#: these as 'partial' rather than 'failed'. Kept as a set rather than an `or`
+#: chain so that adding a second such reason cannot be done in one place and
+#: forgotten in the other.
+PARTIAL_REASONS = frozenset({"budget_partial"})
 
 
 def classify_stop(reason: Optional[str], first_step: bool = True) -> str:
@@ -994,8 +1436,18 @@ class LoopResult:
         so a run that died halfway was indistinguishable in the database from
         one that answered the question. A failed run recorded as a success is
         worse than a crash, because nobody goes looking for it.
+
+        And a run that DID work, recorded as a failure, is worse still: the
+        alpha run measured a real reversal, filed 'failed', and the user's
+        deliverable was gone. 'partial' is its own value for the same reason
+        'uncertified' is — three outcomes, three words. It is deliberately not
+        'complete': nothing here answered the objective.
         """
-        return "complete" if self.stopped_reason == "finished" else "failed"
+        if self.stopped_reason == "finished":
+            return "complete"
+        if self.stopped_reason in PARTIAL_REASONS:
+            return "partial"
+        return "failed"
 
     @property
     def stopped_explanation(self) -> str:
@@ -1038,12 +1490,33 @@ class AgentLoop:
         project_id: str,
         *,
         max_steps: int = MAX_STEPS,
-        max_tokens: int = 200_000,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
         registry: Optional[CapabilityRegistry] = None,
         on_step: Optional[Callable[[Step], None]] = None,
         plan: Optional[Any] = None,
         run_id: Optional[str] = None,
-        save_pipeline: bool = True,
+        # DEFAULT OFF. Nothing that PERSISTS as an artifact — a dataset, a
+        # model, a pipeline — may be created because a run felt like it.
+        # MEASURED: 30 of the 31 pipelines in the store were auto-created from
+        # run objectives ('profile a large csv') and exactly one was designed
+        # by a user. True here is a CALLER ASSERTING it already holds the
+        # user's ask from a channel this loop cannot see; the normal route to
+        # a saved pipeline is `understanding` below, through `consent.gate`.
+        # Hypotheses, tests and testing stay fully autonomous: those are how
+        # the agent works, not artifacts it leaves behind.
+        save_pipeline: bool = False,
+        # The turn's `Understanding`, when the caller has one. `consent.gate`
+        # reads it to tell "they asked for a pipeline" from "they did not" from
+        # "nothing read this turn" — three answers, and only the first grants.
+        # None is the honest default here and lands on UNREADABLE, which offers
+        # and does not grant — but a default that NOBODY overrides makes the
+        # grant branch unreachable and the offer permanent. `workflows
+        # .gate_objective` already reads every agent run's objective for the
+        # ethics and export boundaries, and hands that reading here; before it
+        # did, `consent.gate(KIND_PIPELINE, None, ...)` answered UNREADABLE on
+        # every run in the product and no agent run could ever produce a
+        # pipeline, however plainly the user asked for one.
+        understanding: Optional[Any] = None,
         dataset_path: Optional[str] = None,
     ) -> None:
         self.project_id = project_id
@@ -1051,6 +1524,7 @@ class AgentLoop:
         self.registry = registry or register_builtins(CapabilityRegistry())
         self.on_step = on_step
         self.save_pipeline = save_pipeline
+        self.understanding = understanding
         # The budget scope is PER RUN, not per project. The ledger accumulates
         # per scope for the life of the process, so "agent_loop/<project_id>"
         # turned max_calls into a lifetime cap: the second run on a project was
@@ -1059,9 +1533,24 @@ class AgentLoop:
         # generated id keeps callers that do not have one honest anyway.
         self.run_id = run_id or f"loop-{uuid.uuid4().hex[:10]}"
         self.scope = f"{project_id}/{self.run_id}"
-        self.budget = Budget(max_total_tokens=max_tokens, max_calls=max_steps + 4, scope=self.scope)
+        # max_calls DERIVED from the measured calls-per-step, not `max_steps + 4`.
+        # See MEASURED_CALLS_PER_STEP: one step is 3.2 calls, so `+4` bought a
+        # maxSteps=10 run five steps and then killed it.
+        self.budget = Budget(
+            max_total_tokens=max_tokens,
+            max_calls=math.ceil(max_steps * MEASURED_CALLS_PER_STEP) + FINISH_CALLS,
+            scope=self.scope,
+        )
         self.llm = LabrynnLLM(scope=self.scope, temperature=0.0)
         self._last_reason: Optional[str] = None
+        # Size of the prompt the last call actually paid for, which is what a
+        # finish turn will cost again. Measured, not modelled: the reserve is
+        # arithmetic on a number this run observed.
+        self._last_prompt_tokens = 0
+        # Whether the model has already been told, in its observations, that it
+        # is on its last step. Told once; a second notice would be a step spent
+        # saying the same thing.
+        self._told_last_step = False
         # The dataset this run was pointed at. Needed at promotion time to know
         # which literal in a generated script is THE dataset and must become a
         # rebindable token (see PipelineEngine.from_agent_steps).
@@ -1157,19 +1646,103 @@ class AgentLoop:
         # check and the call cannot disagree: the FIRST action attempt is the
         # probe, and an unavailable layer stops the loop at step 0 with the
         # layer's own reason.
+        # LATENCY, and what was NOT done about it. MEASURED: 145-170s for 5-6
+        # steps, ~27s a step, nearly all of it model round-trip.
+        #
+        # Nothing in this loop is safe to overlap, and the reason is structural
+        # rather than a matter of effort: every model call here consumes the
+        # observation of the call before it, so there are no two independent
+        # round-trips to run at once. The repair ladder inside `client.complete`,
+        # the adjudication bounce and the gate refusal are all the same shape —
+        # each needs the verdict on the previous attempt. They also share ONE
+        # budget counter, and a race on that counter is worse than the latency:
+        # two calls that both pass `refusal_reason` and then both spend put the
+        # run over a ceiling the whole module exists to hold.
+        #
+        # The three store reads per turn (`build_handoff`, `workspace_tree`,
+        # `affordances.build`) ARE independent, and parallelising them would
+        # save single-digit milliseconds of local SQLite against a 27-second
+        # call. That is not a win, it is a thread-safety liability bought for
+        # nothing.
+        #
+        # What actually moves this number is fewer and smaller calls, which is
+        # what the preamble compression and the laziness rule are for: 38.6%
+        # less input per call on the alpha scenario (measured with the
+        # affordance block the loop actually sends — see
+        # `test_prompt_compression.ALPHA_RUN_CEILING`), and a model told not to
+        # run five tests where one answers the question. NOTE what that is and
+        # is not: input tokens are counted here, wall-clock is not. The 145-170s
+        # above is the only clock reading in evidence and it predates all of
+        # this; nothing re-times the loop, so "fewer tokens" is the claim and
+        # "faster" is an inference from it.
         result = LoopResult(stopped_reason="max_steps")
         history: list[str] = []
         self.dataset_path = dataset_path or self.dataset_path
 
         for i in range(self.max_steps):
+            # HEADROOM. Checked BEFORE the call, for the same reason budget.py
+            # refuses before the call: afterwards the tokens are gone. A run
+            # must never spend its last token on a step and be left with
+            # nothing to write the answer with.
+            remaining, reserve = self._headroom()
+            if remaining is not None:
+                if remaining < reserve:
+                    # Not even one more call fits. Stop, and spend what is left
+                    # writing up what was measured rather than on a step whose
+                    # result nobody would ever read.
+                    detail = (
+                        f"the token budget ran out at step {i}: ~{remaining} tokens left, "
+                        f"below the ~{reserve} a finish turn was measured to need"
+                    )
+                    if not self._finish_partial(result, detail):
+                        # Nothing was measured, so there is nothing to write up
+                        # and no partial result to claim. Absence is a real
+                        # value: this run really did fail.
+                        result.stopped_reason = "budget_exhausted"
+                        result.stopped_detail = detail
+                    break
+                if remaining < 2 * reserve and not self._told_last_step:
+                    # Room for ONE more call. Say so, while there is still a
+                    # call left to say it in — a notice the budget then refuses
+                    # to deliver is the same as no notice at all.
+                    #
+                    # This window is `reserve` wide, so it only works while
+                    # `reserve` is at least what one turn costs. It was not: the
+                    # reserve counted the PREVIOUS prompt with no allowance for
+                    # the observation about to be added to it, and on turn 1 it
+                    # counted no prompt at all — so `remaining` stepped straight
+                    # over the window, the model was never told, and its queued
+                    # finish() was thrown away for the harness write-up
+                    # (reproduced at max_total_tokens=9,136 and 10,915: told-
+                    # last-step False on every call). `_headroom` is where that
+                    # is fixed; `test_the_last_step_notice_cannot_be_stepped_
+                    # over` sweeps a range of ceilings rather than trusting one.
+                    #
+                    # Into the OBSERVATION stream, because that is what the
+                    # model reads and acts on. An agent told "this is your last
+                    # step, conclude" behaves completely differently from one
+                    # cut off mid-thought: it writes the answer it has instead
+                    # of opening a line of enquiry it will never close.
+                    self._told_last_step = True
+                    history.append(self._last_step_notice(remaining, reserve))
+
             action = self._next_action(objective, dataset_path, history)
             if action is None:
                 # Name the ACTUAL cause. "no_model" used to cover a budget
                 # refusal, an open circuit breaker and a schema failure as well
                 # as a genuinely absent provider — four facts needing four
                 # different user actions, reported as one.
-                result.stopped_reason = classify_stop(self._last_reason, first_step=(i == 0))
-                result.stopped_detail = self._last_reason or "the LLM layer gave no reason"
+                reason = classify_stop(self._last_reason, first_step=(i == 0))
+                detail = self._last_reason or "the LLM layer gave no reason"
+                # A budget refusal on a run that MEASURED something is not a
+                # failure, and must not delete what it measured. The headroom
+                # check above normally prevents ever arriving here; this is the
+                # backstop for the cases it cannot see (a repair loop inside one
+                # call, a step whose observation was far larger than the last).
+                if reason == "budget_exhausted" and self._finish_partial(result, detail):
+                    break
+                result.stopped_reason = reason
+                result.stopped_detail = detail
                 break
 
             tool = str(action.get("tool") or "").strip()
@@ -1326,9 +1899,169 @@ class AgentLoop:
         # dict is a slow leak with no reader.
         LEDGER.reset(self.scope)
 
-        if result.completed and self.save_pipeline:
-            self._promote_to_pipeline(result, objective)
+        # CONSENT, not a default. Promotion used to happen to every completed
+        # run; now the run REPORTS that it could be saved and saves nothing
+        # unless the user asked. See `_settle_pipeline`.
+        if result.completed:
+            self._settle_pipeline(result, objective)
         return result
+
+    # ------------------------------------------------------------------
+    # Budget headroom, and finishing with what is already established
+    # ------------------------------------------------------------------
+    def _headroom(self) -> tuple[Optional[int], int]:
+        """``(tokens left, tokens a finish turn needs)``.
+
+        `None` remaining means THERE IS NO CEILING, which is not zero and must
+        never be treated as one.
+
+        The reserve is MEASURED, not guessed, and it has three parts because a
+        finish turn has three costs:
+
+          * `_last_prompt_tokens` — the prompt this loop just built, the figure
+            the client itself charged the budget with;
+          * `_OBSERVATION_GROWTH_TOKENS` — how much BIGGER the next prompt is
+            than that one. The finish turn carries this turn's observation in
+            its history, so reserving the previous prompt's size under-reserves
+            on INPUT alone, every turn, by the size of the new observation;
+          * the answer, which is this run's own mean output per call but NEVER
+            below `_ANSWER_FLOOR_TOKENS`. This is where the constant earns its
+            name: the loop's calls emit a small action JSON (~250 tokens
+            measured), so after call 1 the mean is a fraction of a 1-2k-token
+            answer and an unfloored mean reserved for an answer that cannot fit
+            in it. The client only projects INPUT (`client.py`
+            `estimated_input`), so the answer's output tokens are never refused,
+            only overspent.
+        """
+        spent = LEDGER.totals(self.scope)
+        remaining = self.budget.remaining_tokens(spent)
+        answer = max(
+            spent.output_tokens // spent.calls if spent.calls else 0,
+            _ANSWER_FLOOR_TOKENS,
+        )
+        # Before call 1 there is no measured prompt, and reserving 0 for it made
+        # the turn-1 reserve a third of the real one: at max_total_tokens=9,136
+        # the loop saw room for two turns, took one, and then had neither the
+        # room to finish nor the notice it should have sent. The cheapest prompt
+        # this loop can possibly send is the unconditional tools and nothing
+        # else, which is a real lower bound rather than a guess at the real one.
+        prompt = self._last_prompt_tokens or preamble_tokens(_ALWAYS_REACHABLE)
+        return remaining, prompt + _OBSERVATION_GROWTH_TOKENS + answer
+
+    def _last_step_notice(self, remaining: int, reserve: int) -> str:
+        """Tell the model, in its observation stream, that this is the last one.
+
+        The whole point of the reserve is that this arrives as an instruction
+        the model can act on rather than as a run that stops mid-sentence. It
+        names what to do (house rule 6) and it is explicit that a partial
+        answer is a correct answer here.
+        """
+        return (
+            "[budget] THIS IS YOUR LAST STEP. About "
+            f"{remaining} tokens remain and a finish turn costs about {reserve}, so there "
+            "is room for one more action and it must be finish(answer).\n"
+            "Write the answer from what you have already observed: state what you "
+            "MEASURED with its figures, say plainly which questions are still open, and "
+            "do not open a new line of enquiry. A partial answer that says what is "
+            "settled and what is not is a correct answer; a step whose result nobody "
+            "reads is not."
+        )
+
+    def _finish_partial(self, result: LoopResult, detail: str) -> bool:
+        """End the run with the work it has. Returns False if it has none.
+
+        The alpha run measured a Simpson's-paradox reversal correctly and then
+        filed `runStatus=failed`, `answer=None`, zero findings, because the
+        budget ran out before the model wrote a conclusion. The analysis was
+        right and the deliverable was thrown away.
+
+        There is no budget left to ask the model for a summary, and asking
+        would be the wrong thing anyway: what is written here is the HARNESS
+        speaking, so it quotes the measuring steps rather than paraphrasing
+        them. `stopped_reason` says exactly that, and `run_status` reports
+        'partial' — not 'complete', because nothing answered the objective, and
+        not 'failed', because something was established.
+        """
+        answer = self._partial_answer(result.steps)
+        if not answer:
+            return False
+        result.answer = answer
+        result.gate = AntiHallucinationEngine.check(answer, self.ledger).to_dict()
+        result.stopped_reason = "budget_partial"
+        result.stopped_detail = detail
+        return True
+
+    def _partial_answer(self, steps: list[Step]) -> Optional[str]:
+        """What this run established, written up without a model.
+
+        Only steps in `_GROUNDING_TOOLS` are quoted, and `run_python` is
+        excluded even where its result block was admitted: its observation is
+        stdout from a script the model wrote, and generated material is never
+        shown.
+
+        This write-up still goes through the answer gate, and it is quoted in
+        the form that survives it. Two things are needed for that, and neither
+        is automatic: the truncation is on whole LINES (half of `-5.804` is
+        `-5.8`, a figure the ledger does not contain), and the quote delimiters
+        are stripped (`_undelimited` — a JSON key is a quoted identifier and the
+        gate reads one as a column claim).
+
+        The first line is written to be a TITLE. `workflows._finding_title`
+        takes the answer's first non-markup line, and that title is what
+        cross-run memory carries and the planner reads back as `prior_findings`
+        — so a fixed boilerplate sentence here would make every budget-partial
+        run in the store remember itself as the same run.
+        """
+        measured = [s for s in steps if s.ok and s.tool in _GROUNDING_TOOLS]
+        if not measured:
+            return None
+
+        parts = [
+            f"PARTIAL RESULT — {len(measured)} measuring step(s) "
+            f"({', '.join(sorted({s.tool for s in measured}))}) and no conclusion: "
+            "the token budget ran out first.",
+            "",
+            "Everything below was MEASURED by the harness while the run was executing. It "
+            "is not the agent's interpretation of those measurements, because the agent "
+            "never got to write one.",
+            "",
+            "WHAT WAS MEASURED",
+        ]
+        for s in measured[-_PARTIAL_STEPS_KEPT:]:
+            parts.append(f"[step {s.index}] {s.tool}")
+            parts.append(_whole_lines(_undelimited(s.observation), _PARTIAL_STEP_CHARS))
+            parts.append("")
+        if len(measured) > _PARTIAL_STEPS_KEPT:
+            parts.append(
+                f"({len(measured) - _PARTIAL_STEPS_KEPT} earlier measuring step(s) are in "
+                "the run's steps and are not repeated here.)"
+            )
+            parts.append("")
+
+        verdicts = [
+            f"  • {str(v['verdict']).replace('_', ' ').upper()}: {e.get('hypothesis')}"
+            for e in self.pre_registration_report()
+            for v in [e.get("verdict") or {}]
+            if v.get("verdict")
+        ]
+        if verdicts:
+            parts += ["ADJUDICATED BEFORE THE BUDGET RAN OUT", *verdicts, ""]
+
+        open_claims = [
+            f"  • {r.get('hypothesis')}"
+            for r in self.registered.values() if not r.get("tested")
+        ]
+        parts.append("STILL OPEN")
+        # An empty list and an unmeasured one are different facts, and this is
+        # the empty one: every registered hypothesis was tested.
+        parts += open_claims or [
+            "  • No pre-registered hypothesis was left untested."
+        ]
+        parts.append(
+            "  • No conclusion was drawn from the measurements above. The run ran out of "
+            f"token budget first; {_RERUN_HIGHER_BUDGET}."
+        )
+        return "\n".join(parts)
 
     # ------------------------------------------------------------------
     # Grounding, adjudication
@@ -1747,13 +2480,78 @@ class AgentLoop:
                 )
 
     # ------------------------------------------------------------------
-    def _promote_to_pipeline(self, result: LoopResult, objective: str) -> None:
-        """Turn a finished investigation into something re-runnable.
+    def _replayable_steps(self, result: LoopResult) -> int:
+        """How many steps of this run a pipeline could actually replay.
 
-        This is the product promise: design it once, run it repeatedly. Doing it
-        automatically rather than behind a tool call means it does not depend on
-        the model remembering to ask — the user gets the pipeline because the
-        investigation succeeded, which is the condition that actually matters.
+        Read from `pipeline_engine._TOOL_TO_CAPABILITY`, the table promotion
+        itself walks, so an offer here cannot promise a pipeline that promotion
+        would then refuse to build — and a tool added to that table starts
+        counting here without anybody remembering to come back.
+        """
+        try:
+            from app.engines.pipeline_engine import _TOOL_TO_CAPABILITY
+        except Exception:  # pragma: no cover - defensive; this must not kill a run
+            return 0
+        return sum(1 for s in result.steps if s.ok and s.tool in _TOOL_TO_CAPABILITY)
+
+    def _settle_pipeline(self, result: LoopResult, objective: str) -> None:
+        """Save a pipeline only if the user asked; otherwise SAY it could be.
+
+        Nothing that persists as an artifact — a dataset, a model, a pipeline —
+        may be created because a run felt like it. MEASURED on the live store:
+        30 of the 31 pipelines were auto-promoted from finished runs and
+        exactly ONE was designed by a user; they are named after run objectives
+        ('profile a large csv'), so the shelf meant to deliver "design once, run
+        repeatedly" is full of near-duplicate junk. Hypotheses, tests and
+        testing itself stay fully autonomous — those are how the agent works,
+        not things it leaves behind for someone to find.
+
+        `consent.gate` is the decision, not a second rule written here: it
+        already distinguishes "they did not ask" from "nothing read this turn",
+        and it carries the SENTENCE that offers the artefact, because a refusal
+        the user cannot act on is worse than the artefact it prevented. With no
+        `understanding` in hand it answers UNREADABLE, which offers and does not
+        grant — so the default is not to promote, and it is the module's
+        default rather than a duplicate of it living here.
+
+        `save_pipeline=True` is a caller asserting it already holds the user's
+        ask from a channel this loop cannot see. It is not the normal path and
+        nothing in the API passes it.
+        """
+        from app.engines import consent
+        from app.engines.resources import KIND_PIPELINE
+
+        replayable = self._replayable_steps(result)
+        if not replayable:
+            # Do not offer what cannot be built (house rule 6). This is not a
+            # consent question at all: there is nothing here to keep.
+            result.pipeline_note = (
+                "Nothing in this run is re-runnable unattended: no step of it maps to a "
+                "pipeline capability, so there is no pipeline to save."
+            )
+            return
+
+        decision = consent.gate(
+            KIND_PIPELINE, self.understanding,
+            # Point the offer at something real rather than at a category.
+            subject=(
+                f"the {replayable} re-runnable step(s) of this run are here in the "
+                "conversation"
+            ),
+        )
+        if self.save_pipeline or decision.granted:
+            self._promote_to_pipeline(result, objective)
+            return
+        result.pipeline_note = decision.offer
+
+    def _promote_to_pipeline(self, result: LoopResult, objective: str) -> None:
+        """Turn a finished investigation into something re-runnable, ON REQUEST.
+
+        This is the product promise: design it once, run it repeatedly. It used
+        to happen automatically to every completed run, on the argument that the
+        user should get the pipeline because the investigation succeeded. See
+        `_consent_to_persist` for what that produced and why the caller now has
+        to ask.
         """
         from app.engines.pipeline_engine import PipelineEngine, PipelineError
 
@@ -1974,7 +2772,6 @@ class AgentLoop:
         self, objective: str, dataset_path: Optional[str], history: list[str]
     ) -> Optional[dict[str, Any]]:
         """Ask the model for one action. Returns None if the layer could not answer."""
-        stable = list(SYSTEM_RULES)
         volatile = [f"OBJECTIVE: {objective}"]
         if dataset_path:
             volatile.append(f"DATASET: {dataset_path}")
@@ -2077,11 +2874,36 @@ class AgentLoop:
             )
         volatile.append("Emit the next single action as JSON.")
 
-        res = self.llm.complete(
-            PromptPlan(stable=stable, volatile=volatile),
-            schema=ACTION_SCHEMA,
-            budget=self.budget,
+        # THE STATIC PREAMBLE, derived for THIS turn rather than sent whole.
+        # `affordances` is the input, which is why it is computed above and read
+        # here: it is the module that already knows what this workspace can do,
+        # so reachability is read off its answer instead of being decided a
+        # second time (see `reachable_tools`).
+        #
+        # The reachable set changes only when the WORKSPACE changes — a
+        # credential appears, a model is fitted, a profile records an ordered
+        # column — so the stable prefix is still stable across most turns of a
+        # run and still caches. It is deliberately not keyed on anything
+        # per-turn: a prefix that changes every turn would miss the prompt cache
+        # on every turn, which is a bigger bill than the one being cut.
+        reachable = reachable_tools(
+            ACTION_SCHEMA["properties"]["tool"]["enum"],
+            dataset_path=dataset_path or self.dataset_path,
+            affordance_block=affordances,
         )
+        prompt = PromptPlan(stable=compressed_rules(reachable), volatile=volatile)
+        schema = compressed_action_schema(reachable)
+
+        # What the finish turn will cost, measured on the prompt actually sent.
+        # The client appends the wire schema to the stable prefix and charges
+        # the budget for the whole thing, so the reserve counts both halves or
+        # it under-reserves by ~1,100 tokens and the answer is the thing that
+        # does not fit.
+        self._last_prompt_tokens = preamble_tokens(reachable) + estimate_tokens(
+            prompt.volatile_text()
+        )
+
+        res = self.llm.complete(prompt, schema=schema, budget=self.budget)
         if not res.ok or not isinstance(res.data, dict):
             self._last_reason = res.reason
             logger.info("Agent loop halted: %s", res.reason)
@@ -2382,6 +3204,21 @@ class AgentLoop:
                 return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "train_model":
+                # A TRAINED MODEL PERSISTS, so the user has to have asked for it.
+                # The same rule as pipeline promotion and for the same measured
+                # reason: artifacts nobody requested fill the shelves the product
+                # uses to show what it produced.
+                #
+                # Gated HERE and deliberately NOT inside `capabilities._train_model`
+                # or `pipeline_engine`: a stored pipeline replaying `model_train`
+                # is the user's own consent from the moment they saved it, and
+                # gating the replay would refuse "design once, run repeatedly".
+                _d = consent.gate(
+                    consent.KIND_MODEL, self.understanding,
+                    subject="the cross-validated comparison is in this run's results",
+                )
+                if not _d.granted:
+                    return _d.offer, False, "NotRequested"
                 path = str(action.get("path") or "")
                 out = self.registry.invoke(
                     "model_train",
@@ -2389,6 +3226,11 @@ class AgentLoop:
                     target=str(action.get("target") or "") or None,
                     project_id=pid,
                     run_id=self.run_id,
+                    # Omitted, the capability picks the family the data qualifies
+                    # for. Named, the user gets the family they asked for -- or
+                    # the measured reason it was declined, which is the whole
+                    # point of the catalogue reporting declines.
+                    family=str(action.get("family") or "") or None,
                 )
                 self._save_trained_models(out)
                 # The out-of-sample record, kept for the adjudicator. It is
@@ -2977,11 +3819,20 @@ class AgentLoop:
                     # This used to return ok=True carrying the refusal as its
                     # observation, and `_mark_plan_step` then ticked a planned
                     # step off on the strength of a delegation that never began.
+                    # The catalogue travels WITH the refusal, rather than a
+                    # pointer at the tool list. `delegate` is in no
+                    # `_ALWAYS_REACHABLE`/`_DATASET_REACHABLE` set and no
+                    # affordance names it, so compression reduces it to its
+                    # headline on every turn of every run and drops the 607-char
+                    # subagent catalogue attached to it — "read what they are
+                    # for in the tool list" named a description that is not in
+                    # the model's context and cannot be got into it (house rule
+                    # 6). Same text, from `subagent.catalogue()`, so there is no
+                    # second list here to drift.
                     return (
-                        f"No subagent named {name!r}. Available: "
-                        + ", ".join(_subagent.SPECS)
-                        + " — each is for a different job; read what they are for in the "
-                        "tool list, and pass the name in 'subagent'.",
+                        f"No subagent named {name!r}. Pass one of these in 'subagent' — "
+                        "read what they are for here, not in the tool list, which does "
+                        "not carry them on this turn:\n" + _subagent.catalogue(),
                         False, "InvalidArguments",
                     )
                 if not sub_objective:

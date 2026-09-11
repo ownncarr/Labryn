@@ -118,6 +118,27 @@ class Budget:
                 )
         return None
 
+    def remaining_tokens(self, spent: TokenUsage) -> Optional[int]:
+        """Tokens left before the ceiling. None means THERE IS NO CEILING.
+
+        None is not zero and must never be rendered as one: an uncapped budget
+        and an exhausted one are opposite facts. Callers reserving headroom for
+        a final call branch on `is None` first (see `AgentLoop._headroom`).
+
+        Lives here rather than in the caller because `refusal_reason` already
+        owns the arithmetic that decides "would this fit"; a second subtraction
+        written beside the loop is the copy that drifts when either ceiling
+        changes meaning.
+        """
+        if self.max_total_tokens is None:
+            return None
+        return self.max_total_tokens - spent.total_tokens
+
+    # No `remaining_calls` companion: the call ceiling has no reserve to
+    # compute, and a run that exhausts it is caught by the same backstop as any
+    # other budget refusal (`AgentLoop.run` -> `classify_stop` ->
+    # `_finish_partial`). A second accessor with no caller is the kind of
+    # symmetry that reads as an API and is really dead code.
 
 class TokenLedger:
     """Per-scope running totals. Thread-safe: FastAPI runs sync work in a pool."""

@@ -316,6 +316,35 @@ async def synthesize_dataset_endpoint(req: SynthesizeDatasetRequest):
     This does not generate observations. If the project has no ingestible
     sources the request fails with 422 and returns the derived requirements
     spec so the caller knows what to supply.
+
+    CONSENT COMES FROM THE CALLER, and this route cannot check it. A dataset
+    persists -- it lands in the workspace and on the user's resource list -- so
+    `engines/consent.py` gates it wherever the AGENT decides to make one. There
+    is no `Understanding` here to gate against: an HTTP request is not a turn,
+    so whoever POSTs this is asserting the ask.
+
+    WHO ACTUALLY CALLS IT, measured rather than assumed:
+
+      this route      `frontend/lib/api.ts` exports `synthesizeDatasetAPI` and
+                      `lib/store.tsx` wraps it as a context action -- which NO
+                      component renders. There is no synthesis form today, so
+                      in the running product this route has no caller at all.
+                      An earlier version of this docstring claimed "the only
+                      way to arrive is a user pressing the button"; the button
+                      does not exist, and the claim was load-bearing for the
+                      argument that consent was already given.
+      the gRPC RPC    `grpc_services/dataset_foundry_service.py` reaches the
+                      engine directly on `SynthesizeDataset`, and the server is
+                      on by default (`config.ENABLE_GRPC_SERVER`). NOTHING
+                      about that call carries a user's ask. It is an ungated
+                      way to land a dataset in a workspace, it is recorded as
+                      such in `tests/test_consent.py`, and it is open.
+
+    `tests/test_consent.py::test_nothing_else_can_reach_dataset_synthesis` pins
+    the caller set by SCANNING the source, so a new caller fails the suite and
+    has to say which of the two it is. An engine that ever needs to synthesise
+    consults `consent.gate(consent.KIND_DATASET, u)` first and calls the engine
+    with the answer, rather than reaching through this route.
     """
     try:
         return DatasetSynthesisEngine.synthesize_dataset(

@@ -474,6 +474,16 @@ class Capability:
     destructive: bool = True
     idempotent: bool = False
     tier: str = "L2"
+    #: The `resources` KIND this capability LEAVES BEHIND, or "" for the ones
+    #: that leave nothing. Declared here, next to the function that writes it,
+    #: because the alternative is a hand-kept list in `consent.py` of "which
+    #: capabilities persist" — and that list was already wrong on the day it was
+    #: written (it named `model_train` and not `data_transform`, which writes a
+    #: dataset `resources.py` indexes and shows on the user's resource list).
+    #: `consent.creates()` derives its table from this; `tests/test_consent.py`
+    #: fails if a capability the resource index counts as a dataset writer stops
+    #: declaring it here.
+    persists: str = ""
 
     @property
     def requires_llm(self) -> bool:
@@ -954,6 +964,340 @@ def _data_transform(
         )
 
 
+# ======================================================================
+# THE MODEL CATALOGUE -- which FAMILIES of model this file can carry
+# ======================================================================
+# ONE capability that dispatches, not six that are registered. The reason is
+# arithmetic rather than taste: every capability id has to be added by hand to
+# six other name sets -- `agent_loop.ACTION_SCHEMA`'s tool enum, its `_execute`
+# branch, `_GROUNDING_TOOLS`, `planner.PLANNABLE`, `pipeline_engine.REPLAYABLE`
+# + `_TOOL_TO_CAPABILITY`, and `pipeline_graph.KIND_CAPABILITIES` -- and
+# `tests/test_tool_contract.py` records what missing one costs: `train_model`
+# was plannable and was not a loop tool, so every plan that asked for a model
+# had that step silently marked "skipped", with no error and no log line. Six
+# new ids would be six more chances at that bug, bought for a distinction the
+# CALLER cannot make anyway -- a user asking "build me a model" does not know
+# whether their file wants a gradient booster, a clustering or an autoencoder.
+# The DATA decides, so the choice belongs behind one door.
+#
+# The second reason is the consent gate. A trained model PERSISTS, so
+# `agent_loop._execute` gates `train_model` on
+# `consent.gate(consent.KIND_MODEL, ...)`, and deliberately does NOT gate a
+# saved pipeline replaying the same capability because the user consented when
+# they saved it. Every extra capability id is a second door, ungated until
+# somebody remembers to gate it -- the exact shape of the defect the gate
+# exists to stop. One id, one gate.
+#
+# `family` is therefore an ARGUMENT whose allowed values are read off
+# `_CATALOGUE` below, so the registry enum and the dispatch table cannot drift.
+
+
+#: Below this many rows a torch model is not offered AT ALL -- which is the rule
+#: that stops "build me a model" putting a transformer on 200 rows of tabular
+#: data. It is a threshold, not a law: a deep net has thousands of parameters
+#: and there is no honest held-out split of a few hundred rows to show it did
+#: not simply memorise them.
+#: ponytail: one flat row floor, not a parameters-per-row rule; refine it when a
+#: family actually reports its own parameter count.
+_DEEP_MIN_ROWS = 5_000
+
+#: The built-in tournament's family id. Named once: it is both a `_CATALOGUE`
+#: entry and the one branch `_train_model` dispatches inline.
+_SUPERVISED = "supervised_tabular"
+
+#: What a family module is asked for. This is a CONTRACT BETWEEN FILES --
+#: `unsupervised.py` and `deep.py` are owned elsewhere -- so it is written down
+#: once here and quoted back verbatim by the refusals below when a module does
+#: not match it. A wrong guess must present as "this module does not expose the
+#: agreed entry point", never as a crash inside somebody else's file.
+_FAMILY_ENTRY = "train"
+_FAMILY_SIGNATURE = (
+    "train(dataset_path, *, family, target, profile, nature, artifact_dir, "
+    "run_id, max_ram_mb, max_time_min) -> "
+    "{'error': str|None, 'models': [row, ...], 'report': {...}, 'artifact': {...}|None}"
+)
+#: ...and the mapping each family module publishes so this file never holds a
+#: second list of architecture names beside the one that actually fits them:
+#: `ARCHITECTURES: dict[family_id, tuple[str, ...]]`.
+_FAMILY_ARCHITECTURES = "ARCHITECTURES"
+
+
+@dataclass(frozen=True)
+class _Family:
+    """One family of model, beside the facts the DATA must show to earn it.
+
+    The conditions are deliberately about the file: "has a target", "has a
+    clock", "has enough rows". Whether torch is installed is an environment
+    question, and it is still answered by the import failing and saying so --
+    `_unavailable` asks `module`, never a second availability table here that
+    can itself be wrong -- but it is asked BEFORE the family is offered rather
+    than after it is chosen, because a family that cannot be fitted here must
+    not present itself as available and then refuse.
+    """
+
+    id: str
+    #: One line, carried into the capability's own schema so the model choosing
+    #: a family reads what it would get instead of guessing from the id.
+    produces: str
+    #: The module that owns these fits. Read for its architecture list, and
+    #: imported to run them.
+    module: str
+    needs_target: bool = False
+    needs_clock: bool = False
+    #: 0 means "this family states its own floor". `model_engine` already
+    #: refuses a file with too few rows to cross-validate and says why; a
+    #: second number here would be a second answer to that question.
+    min_rows: int = 0
+
+
+_CATALOGUE: tuple[_Family, ...] = (
+    # ORDER IS THE DEFAULT. With no `family` argument the first family this
+    # file qualifies for is the one trained, so the supervised tournament stays
+    # what "train a model" means on a file with a target, and a torch net is
+    # never reached by accident.
+    _Family(
+        _SUPERVISED,
+        "a cross-validated champion that predicts the target column, measured against a baseline",
+        module="app.engines.model_engine",
+        needs_target=True,
+    ),
+    _Family(
+        "anomaly",
+        "a fitted outlier detector, the rows it flags and the contamination it assumed",
+        module="app.engines.unsupervised",
+    ),
+    _Family(
+        "clustering",
+        "a fitted clustering, its cluster sizes, and its silhouette with the caveat that number carries",
+        module="app.engines.unsupervised",
+    ),
+    _Family(
+        "encoder",
+        "a fitted dimensionality reduction and the share of variance it keeps",
+        module="app.engines.unsupervised",
+    ),
+    _Family(
+        "deep_tabular",
+        "a torch MLP or autoencoder fitted on the rows as they stand",
+        module="app.engines.deep",
+        min_rows=_DEEP_MIN_ROWS,
+    ),
+    _Family(
+        "deep_sequence",
+        "a torch CNN, RNN/LSTM or transformer fitted along the time axis",
+        module="app.engines.deep",
+        needs_target=True,
+        needs_clock=True,
+        min_rows=_DEEP_MIN_ROWS,
+    ),
+)
+
+#: Exactly the ids `_CATALOGUE` declares. The schema enum, the dispatch and
+#: every message below read this; none of them keeps its own copy.
+FAMILY_IDS: tuple[str, ...] = tuple(f.id for f in _CATALOGUE)
+
+
+def _architectures(fam: _Family) -> Optional[list[str]]:
+    """What this family can actually fit, ASKED OF THE MODULE THAT FITS IT.
+
+    None means UNREAD -- the module is not importable here, or publishes no
+    `ARCHITECTURES` mapping -- and that is not the same fact as an empty list,
+    so it must never render as one. A hardcoded fallback list would be the
+    duplicate-fact defect this codebase keeps paying for: the copy here would
+    go on naming an architecture for weeks after it was deleted over there.
+    """
+    import importlib
+
+    try:
+        module = importlib.import_module(fam.module)
+    except Exception:  # noqa: BLE001 -- torch, or the module itself, may be absent
+        return None
+    names = getattr(module, _FAMILY_ARCHITECTURES, None)
+    if not isinstance(names, dict) or fam.id not in names:
+        return None
+    return [str(n) for n in names[fam.id]]
+
+
+def _unavailable(fam: _Family) -> Optional[str]:
+    """Why this family cannot be fitted HERE at all, in one sentence, or None.
+
+    A CONTROL THAT WILL REFUSE MUST NOT OFFER ITSELF. `_train_in_family` has
+    always asked this question, but it asks at call time, and by then the answer
+    is an `EnvironmentUnavailable` whose remediation is addressed to whoever
+    owns `fam.module` -- text that reaches the user verbatim through the loop's
+    observation and through the graph API. `deep_tabular` was offered on any
+    6,000-row file, accepted by `_choose_family`, and then failed with "must
+    expose train(dataset_path, *, family, ...)". So the same question is asked
+    where the catalogue is built, and an unreachable family is DECLINED beside
+    the families that do work, with the ones that do work named in the refusal.
+
+    Asked of the module that owns the fits, never of a second availability table
+    here: the import failing IS the answer to "is torch installed", and a module
+    that does not expose the agreed entry point cannot be dispatched however
+    well the data suits it.
+    """
+    if fam.id == _SUPERVISED:
+        # Dispatched inline by `_train_model` through `ModelEngine`, not through
+        # `_FAMILY_ENTRY`, so the entry-point contract does not apply to it.
+        return None
+    import importlib
+
+    try:
+        module = importlib.import_module(fam.module)
+    except Exception as e:  # noqa: BLE001 -- an absent module IS the answer here
+        return (
+            f"nothing in this installation can fit it: {fam.module} did not import "
+            f"({type(e).__name__}: {e})"
+        )
+    if not callable(getattr(module, _FAMILY_ENTRY, None)):
+        return (
+            f"nothing in this installation can fit it: {fam.module} is present but "
+            f"exposes no {_FAMILY_ENTRY}() to run"
+        )
+    return None
+
+
+def _catalogue_for(nature: Any, rows: int, target: Optional[str]) -> dict[str, Any]:
+    """Which families this file qualifies for, and WHY THE OTHERS DO NOT.
+
+    Nothing here re-derives what the file is. `dataset_nature.describe` has
+    already decided temporal-vs-cross-sectional, the target candidate, the
+    protected attributes and the leakage suspects, cached on the file's sha256
+    and carrying the sentence each verdict came from -- so the declines below
+    quote its reason rather than running a second date detector that would
+    eventually disagree with it.
+
+    UNREAD IS NOT CROSS-SECTIONAL. A file nothing could open holds no verdict
+    about a time axis, so a clock-needing family is declined for "unmeasured"
+    and not for "no clock": the refusal a user can act on is the one that says
+    which of the two happened.
+    """
+    offered: list[dict[str, Any]] = []
+    declined: list[dict[str, Any]] = []
+    for fam in _CATALOGUE:
+        why: list[str] = []
+        # The one condition here that is NOT about the file. A family whose
+        # module cannot be dispatched would otherwise be offered on data that
+        # suits it perfectly and fail afterwards, which is the shape this whole
+        # function exists to prevent -- see `_unavailable`.
+        cannot_fit = _unavailable(fam)
+        if cannot_fit:
+            why.append(cannot_fit)
+        if fam.needs_target and not target:
+            why.append(
+                "no target column was identified in this file, and this family predicts one"
+            )
+        if fam.needs_clock:
+            if not getattr(nature, "was_read", False):
+                why.append(
+                    "whether these rows carry a time axis is UNMEASURED: "
+                    + str(getattr(nature, "order_reason", "the file could not be read"))
+                )
+            elif not nature.is_temporal:
+                why.append(f"these rows carry no time axis ({nature.order_reason})")
+        if rows < fam.min_rows:
+            why.append(
+                f"{rows:,} rows, and this family needs at least {fam.min_rows:,} before a "
+                "held-out split can show it learned anything instead of memorising"
+            )
+        entry = {
+            "family": fam.id,
+            "produces": fam.produces,
+            # Carried on a DECLINE too, so "a transformer was not considered"
+            # is a sentence the user can read with the reason beside it, rather
+            # than an absence they have to notice for themselves.
+            "architectures": _architectures(fam),
+        }
+        if why:
+            declined.append({**entry, "reason": "; ".join(why)})
+        else:
+            offered.append(entry)
+    return {"offered": offered, "declined": declined}
+
+
+def _choose_family(requested: Optional[str], catalogue: dict[str, Any]) -> str:
+    """The family to train, or a refusal that says what to train instead.
+
+    A control that will refuse must not offer itself, and a refusal must name
+    the alternative: every branch below quotes the measured reason and lists
+    the families this file does qualify for.
+    """
+    offered = [f["family"] for f in catalogue["offered"]]
+    if requested:
+        if requested in offered:
+            return requested
+        if requested not in FAMILY_IDS:
+            raise InvalidArguments(
+                f"no model family {requested!r}; the catalogue is {list(FAMILY_IDS)}",
+                capability_id="model_train",
+                remediation=f"Ask for one of {offered or list(FAMILY_IDS)}.",
+            )
+        why = next(d["reason"] for d in catalogue["declined"] if d["family"] == requested)
+        raise InvalidArguments(
+            f"{requested} does not suit this file: {why}",
+            capability_id="model_train",
+            remediation=(
+                (f"Train one of {offered} on this file, "
+                 if offered else "No family in this catalogue suits this file. ")
+                + "or train on a file that carries what this family needs."
+            ),
+        )
+    if not offered:
+        raise EnvironmentUnavailable(
+            "no model family suits this file: "
+            + "; ".join(f"{d['family']} -- {d['reason']}" for d in catalogue["declined"]),
+            capability_id="model_train",
+            remediation=(
+                "Name a target column, or train on a file with a time axis or more rows; "
+                "profile the dataset to see what it actually carries."
+            ),
+        )
+    return offered[0]
+
+
+def _train_in_family(fam: _Family, **kwargs: Any) -> dict[str, Any]:
+    """Run one non-supervised family through the module that owns it.
+
+    The import is where "is torch installed" and "has that module been built
+    yet" are answered together, in the module's own words. Both are
+    EnvironmentUnavailable rather than a crash, because both are fixed by
+    changing the environment and neither is fixed by repeating the call.
+    """
+    import importlib
+
+    try:
+        module = importlib.import_module(fam.module)
+    except Exception as e:  # noqa: BLE001 -- an absent module IS the answer here
+        raise EnvironmentUnavailable(
+            f"the {fam.id} family lives in {fam.module}, which is not available here: "
+            f"{type(e).__name__}: {e}",
+            capability_id="model_train",
+            remediation=(
+                f"Install what {fam.module} needs, or train one of "
+                f"{[f for f in FAMILY_IDS if f != fam.id]} instead."
+            ),
+        )
+    fn = getattr(module, _FAMILY_ENTRY, None)
+    if not callable(fn):
+        raise EnvironmentUnavailable(
+            f"{fam.module} does not expose {_FAMILY_ENTRY}(), so the {fam.id} family "
+            "cannot be reached",
+            capability_id="model_train",
+            remediation=f"{fam.module} must expose {_FAMILY_SIGNATURE}",
+        )
+    try:
+        return fn(family=fam.id, **kwargs)
+    except TypeError as e:
+        # A signature mismatch is a wiring fault BETWEEN TWO FILES, and saying
+        # "the arguments were wrong" would send the caller off to fix their own
+        # call. Name the contract that was broken instead.
+        raise EnvironmentUnavailable(
+            f"{fam.module}.{_FAMILY_ENTRY}() did not accept the agreed arguments: {e}",
+            capability_id="model_train",
+            remediation=f"{fam.module} must expose {_FAMILY_SIGNATURE}",
+        )
+
+
 def _train_model(
     dataset_path: str,
     target: Optional[str] = None,
@@ -961,8 +1305,21 @@ def _train_model(
     run_id: Optional[str] = None,
     max_ram_mb: int = 1024,
     max_time_min: int = 5,
+    family: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Cross-validated model tournament that PERSISTS its champion."""
+    """Fit a model from the catalogue this file qualifies for, and PERSIST it.
+
+    ONE door for every family (see `_CATALOGUE` above for why it is one and not
+    six), so the consent gate in `agent_loop._execute` covers a transformer
+    exactly as it covers the supervised tournament, and a saved pipeline
+    replaying this capability stays ungated exactly as it did before.
+
+    Every call reports its `catalogue`: the families this file qualified for
+    AND the families it did not, each with the measured reason. A user who
+    asked for a model and got a gradient booster can see that the sequence
+    models were not merely absent, they were declined, and why.
+    """
+    from app.engines import dataset_nature
     from app.engines.model_engine import ModelEngine
 
     path = Path(dataset_path)
@@ -982,10 +1339,54 @@ def _train_model(
             )
         profile["targetCandidate"] = target
 
+    # WHAT KIND OF FILE IS THIS -- asked once, of the module that owns the
+    # question. `dataset_nature` decides temporal-vs-cross-sectional, the target
+    # candidate, the protected attributes and the leakage suspects, and caches
+    # the lot on the file's sha256; re-deriving any of it here is how this
+    # codebase ends up with two answers to "does this have a clock".
+    nature = dataset_nature.describe(path)
+    catalogue = _catalogue_for(
+        nature,
+        int(profile.get("rowCount") or 0),
+        target or nature.target,
+    )
+    chosen = _choose_family(family, catalogue)
+
     artifact_dir = (
         _project_models_dir(project_id) if project_id
         else settings.WORKSPACE_ROOT / "models"
     )
+    if chosen != _SUPERVISED:
+        fam = next(f for f in _CATALOGUE if f.id == chosen)
+        result = _train_in_family(
+            fam,
+            dataset_path=str(path),
+            target=target or nature.target,
+            profile=profile,
+            nature=nature,
+            artifact_dir=artifact_dir,
+            run_id=run_id,
+            max_ram_mb=max_ram_mb,
+            max_time_min=max_time_min,
+        )
+        if result.get("error"):
+            raise EnvironmentUnavailable(
+                result["error"], capability_id="model_train",
+                remediation="Fix the data problem named above, then train again.",
+            )
+        return {
+            "family": chosen,
+            "catalogue": catalogue,
+            "models": result.get("models") or [],
+            # The family module's own report, VERBATIM. Nothing is reshaped into
+            # the supervised tournament's keys: a clustering has no baseline and
+            # no walk-forward verdict, and inventing null ones would make a row
+            # that was never measured look like a row that measured nothing.
+            "report": result.get("report"),
+            "artifact": result.get("artifact"),
+            "artifactNote": result.get("artifactNote"),
+        }
+
     result = ModelEngine.train_and_persist(
         profile,
         {"maxRamMb": max_ram_mb, "maxTimeMin": max_time_min},
@@ -1034,6 +1435,8 @@ def _train_model(
     except Exception:  # pragma: no cover - a ledger write must not fail a training run
         logger.warning("program ledger write failed for the champion", exc_info=True)
     return {
+        "family": chosen,
+        "catalogue": catalogue,
         "models": result["models"],
         "selected": report.get("selected"),
         "selectionReason": report.get("selection_reason"),
@@ -1602,6 +2005,11 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     # hand. Raising `MAX_SEARCH_RESULTS` to 20 left `invoke(max_results=20)`
     # still refused with "must be <= 8" and every prose copy still saying 8.
     from app.engines.acquire import MAX_SEARCH_RESULTS, SNIPPET_NOTE
+    # The artefact kinds arrive from the module that defines them, so `persists`
+    # below cannot name a kind `resources` does not have. Imported inside the
+    # function: `resources` reaches the store, and this module is imported from
+    # it at process start.
+    from app.engines.resources import KIND_DATASET, KIND_MODEL
     registry.register(Capability(
         id="dataset_profile",
         name="Profile dataset",
@@ -1762,21 +2170,52 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         output_type="TransformRecord",
         fn=_data_transform,
         requires=Requires(dataset=True),
+        # PERSISTS a dataset: it writes `<source>__transformed.csv` beside the
+        # source and reports it as `outputPath`, which `resources.py` indexes as
+        # kind='dataset', origin='written' and shows on the user's resource list.
+        persists=KIND_DATASET,
         read_only=False, destructive=False, idempotent=True, tier="L1",
     ))
 
+    # PERSISTS a model, and the check is NOT inside `fn`, deliberately: the same
+    # function is reached two ways that differ entirely.
+    #
+    #   a stored pipeline replaying this step -- the user designed and saved that
+    #     pipeline, so the consent was given once and covers every run. Gating a
+    #     replay would refuse "design once, run repeatedly", which is the product.
+    #     `pipeline_engine.REPLAYABLE` lists this id for exactly that reason.
+    #   the AGENT deciding mid-conversation to train one -- nobody asked, and the
+    #     artefact lands in the user's model list anyway. That is the path that
+    #     should be gated, and `fn` cannot tell it from the replay: it sees one
+    #     call with the same arguments either way.
+    #
+    # GATED, and gated THERE: `agent_loop._execute`'s `train_model` branch calls
+    # `consent.gate(consent.KIND_MODEL, self.understanding, ...)` and returns the
+    # offer instead of the model when it refuses. (This comment used to end "it
+    # is owed, not done"; it is done, and a stale comment saying a gate is
+    # missing is how a second unguarded door gets opened by somebody being
+    # helpful.) `persists=KIND_MODEL` below is the declaration `consent.creates()`
+    # reads, and it now covers EVERY family in `_CATALOGUE`, because adding an
+    # architecture added no second capability id to gate.
     registry.register(Capability(
         id="model_train",
         name="Train a model",
-        summary="Cross-validated model tournament against a dummy baseline; persists the winner.",
+        summary="Fit a model from the family the data qualifies for; persists the winner.",
         description=(
-            "Fits a fixed ladder of candidates (dummy baseline, linear, gradient boosting, "
-            "random forest) under real k-fold cross-validation with the splitter chosen from "
-            "the data's own structure, measures wall time and peak RSS for each, and selects "
-            "a champion ONLY if it beats the baseline by more than its corrected standard "
-            "error. The champion is refit on all rows and written to disk with its "
-            "preprocessing, feature order, class encoding and seed, so it can score a new "
-            "file later. Reports the baseline, the selection reason and every caveat."
+            "Picks a model FAMILY from what the file actually is -- its target, its clock, "
+            "its row count, all read from dataset_nature's cached verdict -- then fits it. "
+            "With a target column that is the supervised tournament: a fixed ladder of "
+            "candidates (dummy baseline, linear, gradient boosting, random forest) under real "
+            "k-fold cross-validation with the splitter chosen from the data's own structure, "
+            "wall time and peak RSS measured for each, and a champion selected ONLY if it "
+            "beats the baseline by more than its corrected standard error; the champion is "
+            "refit on all rows and written to disk with its preprocessing, feature order, "
+            "class encoding and seed, so it can score a new file later. Without a target, or "
+            "when a family is named outright, it reaches the wider catalogue -- "
+            + "; ".join(f"{f.id}: {f.produces}" for f in _CATALOGUE if f.id != _SUPERVISED)
+            + ". EVERY call also reports which families were NOT considered and the measured "
+            "reason for each, so a family that was declined cannot be mistaken for one that "
+            "does not exist. Reports the baseline, the selection reason and every caveat."
         ),
         input_schema={
             "type": "object",
@@ -1791,12 +2230,29 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
                            "description": "Run this training belongs to; prefixes the model ids."},
                 "max_ram_mb": {"type": "integer", "description": "RAM ceiling for the fits."},
                 "max_time_min": {"type": "integer", "description": "Wall-clock budget in minutes."},
+                # The enum is READ OFF `_CATALOGUE`, never retyped: the values a
+                # caller may pass and the families the dispatch knows how to run
+                # are one fact, and the drift between two copies of it is the
+                # defect this whole area exists to prevent. `_check_arguments`
+                # enforces the enum, so an unknown family is refused before any
+                # file is opened.
+                "family": {
+                    "type": "string",
+                    "enum": list(FAMILY_IDS),
+                    "description": (
+                        "Which family to fit. Omitted, the first family this file qualifies "
+                        "for is used, which is the supervised tournament whenever there is a "
+                        "target. A family the data does not suit is REFUSED with the measured "
+                        "reason and the families that would work."
+                    ),
+                },
             },
             "required": ["dataset_path"],
         },
         output_type="TournamentResult",
         fn=_train_model,
         requires=Requires(dataset=True),
+        persists=KIND_MODEL,
         bounds={"max_ram_mb": (64, 65536), "max_time_min": (1, 120)},
         read_only=False, destructive=False, idempotent=True, tier="L2",
     ))

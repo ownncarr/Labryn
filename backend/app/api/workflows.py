@@ -208,8 +208,17 @@ def client_state(state: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # The gate every route that RUNS RESEARCH goes through
 # ---------------------------------------------------------------------------
-async def gate_objective(objective: str, dataset_profile: dict[str, Any] | None) -> None:
-    """Read one objective and refuse it if it crosses a line. Raises, or returns.
+async def gate_objective(objective: str, dataset_profile: dict[str, Any] | None) -> Any:
+    """Read one objective and refuse it if it crosses a line. Raises, or returns it.
+
+    RETURNS THE READING. This route already pays for one `understand` call per
+    run, and it used to throw the result away — so `AgentLoop` was constructed
+    with `understanding=None`, `consent.gate(KIND_PIPELINE, None, ...)` answered
+    UNREADABLE on every single run, and the grant branch of `_settle_pipeline`
+    was unreachable from the product: no agent run could ever produce the
+    pipeline the product exists to produce, however plainly the user asked for
+    one. Reading the objective twice would be the other way to fix that, and it
+    would be a second opinion about one sentence (and a second bill).
 
     `grep -c ethics app/api/workflows.py` was 0. The ethics engine was wired into
     the CHAT handler and nowhere else, so the canonical allocative objective —
@@ -319,6 +328,7 @@ async def gate_objective(objective: str, dataset_profile: dict[str, Any] | None)
     )
     if not boundary.allowed:
         raise HTTPException(status_code=403, detail=boundary.message)
+    return reading
 
 
 @router.post("/start")
@@ -815,6 +825,14 @@ class StartAgentRunRequest(BaseModel):
     objective: str | None = None
     datasetPath: str | None = None
     maxSteps: int = Field(default=agent_loop_module.MAX_STEPS, ge=1, le=64)
+    #: The TOKEN ceiling, settable the same way `maxSteps` is. It used to be a
+    #: literal inside `AgentLoop.__init__` with no field anywhere that could
+    #: raise it, so a run that died at `budget_exhausted` left the user with no
+    #: action: raising maxSteps just bought more steps against the same wall.
+    #: The default is the loop's own constant, so the two cannot disagree.
+    maxTokens: int = Field(
+        default=agent_loop_module.DEFAULT_MAX_TOKENS, ge=1_000, le=2_000_000
+    )
     #: Plan first, and pre-register the plan. Off only for a bare tool loop.
     plan: bool = True
     #: Execute an ALREADY-FILED plan (the one chat showed the user). Building a
@@ -884,6 +902,8 @@ async def run_agent_execution(
     max_steps: int,
     make_plan: bool,
     plan_id: str | None = None,
+    max_tokens: int = agent_loop_module.DEFAULT_MAX_TOKENS,
+    understanding: Any = None,
 ):
     """Run AgentLoop for a project, streaming and persisting every step.
 
@@ -960,6 +980,20 @@ async def run_agent_execution(
     try:
         agent = AgentLoop(
             project_id, max_steps=max_steps, on_step=on_step, plan=the_plan,
+            # The caller's ceiling, not a literal buried in the constructor.
+            # `save_pipeline` is deliberately still not passed: a run must not
+            # leave a saved pipeline behind because it succeeded, so the loop's
+            # default (off, and consent-checked even when on) is what this route
+            # wants. The run reports that it COULD be saved instead.
+            max_tokens=max_tokens,
+            # The route's OWN reading of this objective (see `gate_objective`).
+            # Without it `consent.gate` answered UNREADABLE on every run — "no
+            # turn was read, so whether it asked is unknown" — which offers and
+            # never grants, so "save this as a pipeline I can re-run monthly"
+            # produced a note and no pipeline, forever. This is the only thing
+            # that makes the grant branch reachable from the product; it still
+            # grants nothing unless the user's own words asked.
+            understanding=understanding,
             # The CALLER's run id. Without it the loop synthesised its own, so a
             # model trained inside the run was persisted under a run row nobody
             # could find from this one, and the budget scope did not match the
@@ -1024,6 +1058,14 @@ async def run_agent_execution(
             "preRegistration": result.pre_registration,
             "divergence": result.divergence,
             "uncountedTests": result.uncounted_tests,
+            # The pipeline outcome REACHES SOMEBODY. It was written to
+            # `runs.state` and stopped there: the only reader of run state
+            # (`projects.py` `research_program_state`) pulls one other key, so
+            # the sentence explaining why no pipeline was saved and how to get
+            # one was stored where no endpoint serves it. A refusal nobody can
+            # read is the same as no refusal (house rule 6).
+            "pipelineId": result.pipeline_id,
+            "pipelineNote": result.pipeline_note,
         })
     except BaseException as e:
         # Same reason as the graph path above: cancellation is a BaseException,
@@ -1187,7 +1229,7 @@ async def start_agent_run(
     # while an allocative objective naming a protected characteristic still
     # returned 200. Detection is the model's job (a hundred phrasings nobody
     # enumerated), enforcement is not.
-    await gate_objective(objective, row.get("datasetProfile"))
+    reading = await gate_objective(objective, row.get("datasetProfile"))
 
     # The row is opened FIRST, so the id seeded into the live state below is the
     # id the store actually accepted rather than one a collision replaced.
@@ -1204,7 +1246,7 @@ async def start_agent_run(
 
     background_tasks.add_task(
         run_agent_execution, project_id, run_id, objective, dataset_path,
-        req.maxSteps, req.plan, req.planId,
+        req.maxSteps, req.plan, req.planId, req.maxTokens, reading,
     )
     return {
         "status": "started", "projectId": project_id, "runId": run_id,
