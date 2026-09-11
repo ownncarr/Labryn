@@ -8,6 +8,7 @@ from typing import Any, Callable, Optional
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
 
+from app.engines import moonshot
 from app.engines.state import LabrynnState, LabrynState
 from app.engines.data_engine import DataEngine
 from app.engines.context_engine import ContextEngine
@@ -790,6 +791,35 @@ class LabrynnOrchestrator:
             p.to_hypothesis() for p in proposals
         ]
 
+        # THE DEAD END, and the only place the moonshot engine may speak.
+        #
+        # `exhausted` here means discovery proposed nothing AND nothing is
+        # untested: every conventional path has been walked. That is precisely
+        # the condition `moonshot.consider` requires, and consulting it anywhere
+        # else would be the failure its own gate is built to prevent — an engine
+        # that offers something fascinating while an obvious experiment sits
+        # unrun is one the user learns to ignore.
+        #
+        # Its proposals go onto the SAME queue, as untested rows, so they are
+        # planned, tested, adjudicated and gated exactly like any other claim.
+        # If a moonshot is nonsense, this harness says so with a measurement
+        # rather than by declining to think it.
+        shot = None
+        if discovery.exhausted(hypotheses, proposals):
+            pid = str(state.get("project_id") or "")
+            shot = moonshot.consider(
+                pid, objective=objective, open_proposals=proposals,
+            )
+            carried = moonshot.carry_forward(
+                pid, str(state.get("run_id") or ""), shot,
+            )
+            # Carrying re-opens the queue, so `exhausted` below is recomputed
+            # against it and the loop continues into its own moonshots. It
+            # cannot run away: each carried proposal is untested, which silences
+            # the engine until that proposal has been walked to its end, and
+            # MAX_LOOP_ITERATIONS remains the outer guard.
+            hypotheses += carried
+
         # 2. Resource-aware model tournament audited by FactChecker
         candidate_models = [
             m.model_dump()
@@ -886,6 +916,15 @@ class LabrynnOrchestrator:
                 f" Discovery added {len(proposals)} evidence-derived question(s): "
                 + "; ".join(p.question for p in proposals[:3])
             )
+        if shot is not None and shot.engaged and shot.proposals:
+            # Named as speculation in the sentence a human reads, not only in
+            # the field a client might not render.
+            status += (
+                f" Every conventional path closed, so the moonshot engine proposed "
+                f"{len(shot.proposals)} SPECULATIVE direction(s) — nothing has "
+                f"measured these, and they are queued to be tested like any other "
+                f"claim: " + "; ".join(p.idea for p in shot.proposals[:2])
+            )
 
         if budget_summary["n_tests"]:
             status += (
@@ -936,6 +975,12 @@ class LabrynnOrchestrator:
             "iteration_count": curr_iter,
             "is_complete": is_complete,
             "status_message": status,
+            # The reason as a VALUE. `completion_report` has always computed it;
+            # until `LabrynnState` declared the key, LangGraph dropped it and a
+            # reader had to match the prose above to tell "nothing left to ask"
+            # from "the cap fired with questions still open".
+            "completion_reason": reason,
+            "moonshot": shot.as_dict() if shot is not None else None,
         }
 
 

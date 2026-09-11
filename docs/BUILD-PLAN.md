@@ -741,12 +741,30 @@ whether an effect EXISTED and nothing else.
       test would sit in the queue forever, vetoing the engine permanently and
       blocking the loop behind an item that can never close.
 
-- [ ] **10.4 Wire the moonshot into the loop's stop.** `consider()` is complete
+- [x] **10.4 Wire the moonshot into the loop's stop.** `consider()` is complete
       and nothing calls it: `_should_continue_loop` should consult it when
       `exhausted()` is true, instead of ending the run. Until that lands this is
       the TENTH complete-but-unwired mechanism in this codebase — a pattern now
       well enough established to name in advance rather than discover again.
 
+      DONE. `_next_actions_node` consults it at the one moment it is allowed to
+      speak — `discovery.exhausted(hypotheses, proposals)` — and carries what it
+      proposes back onto the same queue, so a moonshot is planned, tested,
+      adjudicated and gated like any other claim.
+      IT ALSO FIXED A DEFECT THAT WAS INVISIBLE BY CONSTRUCTION. LangGraph
+      SILENTLY DROPS a key a node returns that the state TypedDict does not
+      declare — no error, the value is simply gone. `completion_report` had
+      always computed WHY a run stopped, and because `LabrynnState` never
+      declared `completion_reason` that value evaporated on the way out: the
+      difference between "nothing left to ask" and "the cap fired with questions
+      still open" was readable only by matching PROSE in `status_message`. Both
+      keys are declared now, and `test_langgraph_drops_an_undeclared_key` pins
+      the behaviour so the next key of this kind fails loudly.
+      Two of the eight mutations came back vacuous and both were real gaps:
+      every behavioural test called `carry_forward` directly and none touched
+      the line that puts the result on the queue, and the silent-report test
+      used a report with no proposals, so deleting the `engaged` check changed
+      nothing.
 - [ ] **10.5 Surface both.** `magnitude` rides on the analysis dict and no
       frontend reads it yet; a moonshot has nowhere to render at all. The
       quarantine has to survive the trip: a proposal must never be styled like

@@ -52,6 +52,26 @@ class LabrynnState(TypedDict):
     status_message: str
     error: Optional[str]
 
+    #: WHY the run stopped: "exhausted" (nothing left to ask -- the only value
+    #: that means the investigation is complete) or "iteration_cap" (the runaway
+    #: guard fired with questions still open).
+    #:
+    #: This key has to exist HERE or it does not exist at all. LangGraph drops a
+    #: key a node returns that the TypedDict does not declare, silently and
+    #: without an error, so `discover.completion_report` computed this reason
+    #: and could only smuggle it out inside `status_message` -- where the only
+    #: way to read it back is to match prose.
+    completion_reason: Optional[str]
+
+    #: The moonshot engine's report, present only on a run that reached a
+    #: genuine dead end. Carries `engaged`, `because`, and — when it engaged —
+    #: the reframe and the proposals.
+    #:
+    #: A proposal here is a QUESTION and never a finding: no confidence, and
+    #: `speculative: true` on every one. It must never be rendered where a
+    #: measured result would be.
+    moonshot: Optional[dict[str, Any]]
+
 
 # Backward compatibility alias
 LabrynState = LabrynnState
