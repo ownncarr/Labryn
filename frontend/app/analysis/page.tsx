@@ -10,6 +10,7 @@ import { AgentActivity } from '@/components/workspace/AgentActivity';
 import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
 import { KnowledgePanel } from '@/components/workspace/KnowledgePanel';
+import { ContextPanel } from '@/components/workspace/ContextPanel';
 import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
 
 /**
@@ -144,6 +145,16 @@ export default function WorkspacePage() {
           </p>
         )}
       </div>
+
+      {/* WHERE THE WINDOW WENT, under the files it was spent reading.
+          Renders nothing until the first model call, because absent and zero
+          are different facts. The backend has emitted this on every step since
+          the panel was written; until now the client dropped every frame. */}
+      {activeProject?.contextUsage && (
+        <div className="shrink-0 border-t border-[var(--line-faint)] px-3 py-2">
+          <ContextPanel usage={activeProject.contextUsage} />
+        </div>
+      )}
 
       {/* Pinned: the one action this rail exists to offer. A question is what
           creates an investigation, so it goes where questions are asked rather

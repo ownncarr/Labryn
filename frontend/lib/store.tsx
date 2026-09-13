@@ -727,6 +727,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       },
       onSynthesis: (synthesis) => patch((p) => ({ ...p, synthesis })),
       onResearchState: (researchProgramState) => patch((p) => ({ ...p, researchProgramState })),
+      onContextUsage: (contextUsage) => patch((p) => ({ ...p, contextUsage })),
       onComplete: (outcome) => {
         streamedProject.current = null;
         patch((p) => ({ ...p, status: 'ready' }));

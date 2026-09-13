@@ -368,6 +368,11 @@ export interface Project {
   mode?: 'build' | 'execute';
   researchSession?: ResearchSession;
   researchProgramState?: ResearchProgramState;
+  /** Where the window went on the most recent call. Refreshed once per
+   *  step while a run is live, and replaced by the final shape when it
+   *  ends. Absent before the first model call — which is a different
+   *  fact from a call that used no tokens, so it is not defaulted. */
+  contextUsage?: ContextUsage;
   synthesis?: ResearchSynthesis;
 }
 
@@ -399,4 +404,58 @@ export interface RunOutcome {
    *  says why it could not. */
   pipelineId?: string | null;
   pipelineNote?: string | null;
+}
+
+/** One category's share of the prompt that was actually sent. */
+export interface ContextCategory {
+  label: string;
+  title: string;
+  tokens: number;
+  stableTokens: number;
+  volatileTokens: number;
+  blocks: number;
+  /** 0..1 of the window. */
+  share: number;
+}
+
+/** Cumulative spend for the RUN, as against `window` which is per call. */
+export interface RunSpend {
+  tokens: number;
+  calls: number;
+  ceiling: number | null;
+  maxCalls: number | null;
+  remaining: number | null;
+  share: number | null;
+  /** False when the provider reported no usage and this is an estimate. */
+  measured: boolean;
+  cacheReadTokens?: number | null;
+}
+
+/** Where the window went on the call just assembled.
+ *
+ * The engine's own docstring makes the case for the per-category rows: a run
+ * that fills a million-token window with tool specifications and one that fills
+ * it with measured observations are in completely different states, and both
+ * report 96%. The total alone cannot tell them apart.
+ *
+ * Arrives on the `context_usage_updated` event, once per step. The backend has
+ * emitted it since the panel was written; the client dropped every frame
+ * because its handler chain never mentioned the event.
+ */
+export interface ContextUsage {
+  window: number | null;
+  windowSource: string | null;
+  /** True when a real token counter produced these, false when estimated. */
+  exact: boolean;
+  categories: ContextCategory[];
+  contentTokens: number;
+  stableTokens: number;
+  volatileTokens: number;
+  outputReserve: number;
+  compactionReserve: number;
+  usedTokens: number;
+  freeTokens: number;
+  share: number;
+  overWindow: boolean;
+  spend: RunSpend;
 }

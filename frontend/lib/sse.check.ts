@@ -292,5 +292,59 @@ const EVENTS = [
   assert.equal(got[0].id, 's9');
 }
 
+// --- 5. the completion payload is READ, not discarded ---------------------
+{
+  // The handler used to close the socket and call `onComplete()` with nothing,
+  // so a run that ended `failed` was indistinguishable from one that answered:
+  // the workspace went `ready` and said nothing either way.
+  const before = opened.length;
+  let outcome: Record<string, unknown> | null = null;
+  connectWorkflowSSE('p5', { onComplete: (o) => { outcome = o as Record<string, unknown>; } });
+  opened[before].emit('workflow_completed', {
+    runStatus: 'failed',
+    stoppedReason: 'ungrounded',
+    stoppedExplanation: 'the run measured nothing it could stand behind',
+    finalStepsCount: 12,
+    findingsCount: 0,
+  });
+  assert.ok(outcome, 'the completion payload never reached the caller');
+  assert.equal(outcome!.runStatus, 'failed');
+  assert.equal(outcome!.stoppedReason, 'ungrounded');
+  assert.equal(outcome!.stepCount, 12);
+  assert.match(String(outcome!.stoppedExplanation), /stand behind/);
+}
+
+// --- 6. a completion with nothing to say does not invent anything ---------
+{
+  // NON-VACUITY for 5: absent fields must arrive as null, not as the string
+  // "undefined" — which is what reaches a user when a payload is interpolated
+  // without checking.
+  const before = opened.length;
+  let outcome: Record<string, unknown> | null = null;
+  connectWorkflowSSE('p6', { onComplete: (o) => { outcome = o as Record<string, unknown>; } });
+  opened[before].emit('workflow_completed');
+  assert.ok(outcome, 'a bare completion must still call back');
+  assert.equal(outcome!.runStatus, null);
+  assert.equal(outcome!.stoppedExplanation, null);
+  assert.equal(outcome!.stepCount, null);
+}
+
+// --- 7. the context panel is fed, and a bad frame cannot blank it ---------
+{
+  // The backend has emitted `context_usage_updated` on every step since the
+  // panel was written; the client's handler chain never mentioned the event, so
+  // every frame was dropped silently.
+  const before = opened.length;
+  const seen: unknown[] = [];
+  connectWorkflowSSE('p7', { onContextUsage: (u) => seen.push(u) });
+  const sock = opened[before];
+  sock.emit('context_usage_updated', { contextUsage: { window: 1000, usedTokens: 400 } });
+  assert.equal(seen.length, 1, 'a context reading never reached the panel');
+  // A frame carrying no object must not replace a real reading with nothing.
+  sock.emit('context_usage_updated', {});
+  sock.emit('context_usage_updated', { contextUsage: null });
+  assert.equal(seen.length, 1, 'an empty frame blanked the panel');
+}
+
 console.log('sse: ok');
 process.exit(0);
