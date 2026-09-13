@@ -12,7 +12,11 @@ from app.engines.artifact_engine import ArtifactEngine
 router = APIRouter(prefix="/workspace", tags=["Workspace"])
 
 # Text types we will inline in the viewer. Anything else must be downloaded.
-_TEXT_SUFFIXES = {".py", ".md", ".txt", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".log", ".sql"}
+# `.labrynn` is here because the whole point of writing the research state to
+# files is that a user can READ it. It is previewable and never downloadable —
+# see `ArtifactEngine.get_file_tree`.
+_TEXT_SUFFIXES = {".py", ".md", ".txt", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".log", ".sql",
+                  ".labrynn"}
 
 
 def _checked_id(project_id: str) -> str:

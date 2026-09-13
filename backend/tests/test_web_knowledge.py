@@ -909,12 +909,17 @@ def test_a_text_source_is_the_one_that_writes_no_file():
     time, and a wrong entry either refuses a runnable graph or lets the silent
     one through.
     """
-    # Three now. `knowledge_context` recalls stored claims and writes nothing to
-    # disk, so it belongs here for exactly the reason the other two do. Updated
+    # Four now. `knowledge_context` recalls stored claims and `map_relationships`
+    # returns a map of the file it READ — neither puts anything on disk, so both
+    # belong here for exactly the reason the two web tools do. Updated
     # deliberately rather than loosened to a subset check: the set is pinned
     # EXACTLY so that adding a capability which does write a file cannot slip in
     # unnoticed, and a `>=` here would give that away.
-    assert PRODUCES_NO_FILE == {"web_search", "web_read_page", "knowledge_context"}
+    assert PRODUCES_NO_FILE == {
+        "web_search", "web_read_page", "knowledge_context", "map_relationships",
+        # Reads rows back and returns them; it writes nothing.
+        "inspect_rows",
+    }
     assert "path" not in acquire._read_page_result("https://docs.example.com/x")
     assert "path" not in acquire.web_search("")      # the refusal has the same keys
 

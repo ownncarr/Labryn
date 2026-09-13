@@ -169,7 +169,13 @@ KIND_QUESTION = "question"      # registered to investigate; no verdict yet
 HELD = "supported"
 
 #: It did not hold, and the claim is the thing that failed.
-BREAKING = frozenset({"refuted", "assumption_violated", "supported_in_sample_only"})
+#:
+#: `null_established` belongs HERE, not in WEAKENING. A precisely measured
+#: absence is the claim failing, and the instruction it carries is "abandon
+#: this", not "collect more data" — which is what filing it as `inconclusive`
+#: told the user to do (MEASURED, alpha 10B: n = 1180, p = 0.603).
+BREAKING = frozenset({"refuted", "assumption_violated", "supported_in_sample_only",
+                      "null_established"})
 
 #: It did not hold, and the TEST is the thing that failed. A user acts on this
 #: differently — more data or a different instrument, not a regime change — so
@@ -647,25 +653,13 @@ def _all(project_id: str) -> list[Entry]:
     adjudicates several hypotheses inside one second, and an unordered
     trajectory cannot say which verdict came last.
     """
-    with store.connect() as conn:
-        rows = conn.execute(
-            "SELECT payload FROM socratic WHERE project_id = ? AND kind = ? "
-            "ORDER BY created_at ASC, rowid ASC",
-            (project_id, STORE_KIND),
-        ).fetchall()
+    # Through the store, not around it. `socratic` is on the list of tables that
+    # move to per-workspace JSONL, and a caller holding its own SQL is a caller
+    # the migration has to find and rewrite. The ordering rule and the
+    # skip-a-bad-row rule both moved into `store.socratic_journal` with the
+    # query — they are properties of reading this journal, not of this module.
     out = []
-    for row in rows:
-        # `json` rather than `store._loads`: a private symbol in a file this
-        # module does not own is a rename away from breaking the one reader the
-        # whole program depends on. A row that will not parse is SKIPPED and
-        # logged, never allowed to take the rest of the history down with it.
-        try:
-            payload = json.loads(row["payload"])
-        except (TypeError, ValueError):
-            logger.warning("unparseable program entry in %s; skipped", project_id)
-            continue
-        if not isinstance(payload, dict):
-            continue
+    for payload in store.socratic_journal(project_id, STORE_KIND):
         entry = Entry.from_dict(payload)
         if not entry.key:
             # `record` refuses a keyless entry; the read path must enforce the

@@ -41,7 +41,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from app.engines.antihallucination import VERIFIED_KEYS_FIELD
+from app.engines.antihallucination import STRUCTURAL_RESULT_KEYS, VERIFIED_KEYS_FIELD
 
 
 def _order_kind(series: "pd.Series") -> Optional[dict[str, Any]]:
@@ -528,8 +528,35 @@ def anova_diagnostics(groups: Sequence[Sequence[float]], alpha: float = 0.05) ->
 
 
 # ----------------------------------------------------------------------------
+#: Association with the target at or above which a column is treated as the
+#: target restated rather than a predictor of it.
+#:
+#: NAMED, not inline. It was written twice inside `screen_leakage` (|r| and
+#: eta^2) and `dependency_graph` needs the same answer: a relationship map
+#: scores every pair whether or not a leak screen ever ran, so the graph can
+#: rank a leaked column as the single best handle on the target — which is the
+#: exact output `screen_leakage`'s own docstring calls "the most dangerous
+#: output this system can emit". One threshold, read from here.
+NEAR_PERFECT_ASSOCIATION = 0.99
+
+
 # TARGET LEAKAGE
 # ----------------------------------------------------------------------------
+def _holds_collections(series: "pd.Series") -> bool:
+    """Does this column hold collections in its cells?
+
+    Read off `data_engine`, which owns this judgement for the profiler. A
+    second copy of the check is a second place for it to disagree.
+    """
+    try:
+        from app.engines.data_engine import _holds_collections as owns
+
+        return bool(owns(series))
+    except Exception:  # pragma: no cover - import cycle or absence
+        return any(isinstance(v, (list, dict, set, tuple))
+                   for v in series.dropna().head(200))
+
+
 def _column_stats(
     profile: dict[str, Any], frame: Optional[pd.DataFrame]
 ) -> tuple[list[dict[str, Any]], str, int]:
@@ -542,7 +569,17 @@ def _column_stats(
             vals = series.dropna()
             cols.append({
                 "name": str(c),
-                "distinct": int(series.nunique(dropna=True)),
+                # `nunique` HASHES, and a column whose cells hold lists cannot
+                # be hashed. This raised `TypeError: unhashable type: 'list'`
+                # and took `screen_leakage` — and through it every
+                # `dataset_nature.describe` — down with it, so a JSON file with
+                # a list in any column could not be read at all.
+                #
+                # `-1` says "not countable", which is what it is. Zero would
+                # read as an empty column and every cardinality check
+                # downstream would believe it.
+                "distinct": (-1 if _holds_collections(series)
+                             else int(series.nunique(dropna=True))),
                 "nulls": int(series.isna().sum()),
                 # A time axis is decided by PARSING the values, not by the dtype.
                 # `is_datetime64_any_dtype` was the whole test here, so a string
@@ -642,13 +679,13 @@ def screen_leakage(
     if result and result.get("status") == "ok":
         feat = result.get("feature")
         r = result.get("r")
-        if isinstance(r, (int, float)) and abs(float(r)) >= 0.99:
+        if isinstance(r, (int, float)) and abs(float(r)) >= NEAR_PERFECT_ASSOCIATION:
             flags.append({"column": feat, "check": "statistical", "severity": "quarantine",
                           "detail": (f"|r| = {abs(float(r)):.4f} against the target. A near-perfect predictor is "
                                      "almost always the target restated; quarantined pending an explanation of "
                                      "how this column is produced.")})
         eta = result.get("eta_squared")
-        if isinstance(eta, (int, float)) and float(eta) >= 0.99:
+        if isinstance(eta, (int, float)) and float(eta) >= NEAR_PERFECT_ASSOCIATION:
             flags.append({"column": feat, "check": "statistical", "severity": "quarantine",
                           "detail": (f"eta^2 = {float(eta):.4f}: the grouping variable reproduces the target "
                                      "almost exactly.")})
@@ -682,10 +719,23 @@ def screen_leakage(
                               "detail": (f"'{name}' determines '{target}' in {constant_share:.1%} of its "
                                          f"{len(multi)} multi-row groups: the target is derivable from this "
                                          "column alone.")})
-        dupes = int(frame.duplicated().sum())
+        # `duplicated()` FACTORISES every column, which hashes — and a column
+        # of lists cannot be hashed. Comparing only the hashable columns keeps
+        # the check working on the file rather than losing it entirely, and the
+        # detail says which columns were left out so the count is not read as
+        # more than it is.
+        hashable = [c for c in frame.columns if not _holds_collections(frame[c])]
+        skipped = [str(c) for c in frame.columns if c not in hashable]
+        dupes = int(frame[hashable].duplicated().sum()) if hashable else 0
         if dupes:
-            flags.append({"column": None, "check": "duplicate_rows", "severity": "advisory",
-                          "detail": f"{dupes} exactly duplicated row(s). Duplicates crossing a split contaminate it."})
+            detail = (f"{dupes} exactly duplicated row(s). Duplicates crossing a split "
+                      "contaminate it.")
+            if skipped:
+                detail += (f" Compared on the hashable columns only — {', '.join(skipped)} "
+                           "hold collections and cannot take part in a duplicate check, so "
+                           "two rows counted as duplicates here may differ there.")
+            flags.append({"column": None, "check": "duplicate_rows",
+                          "severity": "advisory", "detail": detail})
     else:
         not_evaluated = ["functional_dependence", "duplicate_rows"]
 
@@ -724,6 +774,67 @@ def _read_sample(path: Path, max_rows: int = READ_ROW_CAP) -> pd.DataFrame:
     return pd.read_csv(path, sep="\t" if suffix == ".tsv" else ",", nrows=max_rows)
 
 
+#: WHAT TO DO INSTEAD, when this channel cannot certify a block.
+#:
+#: This channel re-derives from the raw file, so it can only ever certify a
+#: quantity the file already carries. Every refusal it issues over a derived
+#: quantity is therefore FINAL for that block — no amount of retrying turns a
+#: computed number into a column — and a final refusal that names no other route
+#: is how DABstep 1273 spent its last twenty steps printing numbers at a channel
+#: that was never going to admit them.
+#:
+#: Written ONCE and appended by each refusal that needs it. Two copies of the
+#: product's one route is how one of them comes to name a tool that changed.
+#:
+#: THE ORDER IS THE POINT, and so is the BOUNDARY between the two.
+#:
+#: `transform_data` is first because the harness computes the figure itself
+#: there — nothing has to be re-derived or reproduced, and the result comes back
+#: in that tool's own output (`data_engine.RESULT_PREVIEW_ROWS`) rather than only
+#: in the file it wrote. The replay route is second because it is weaker: it
+#: establishes that a script reproduces from the originals, which is a fact
+#: about the script and not about whether the analysis was the right one.
+#:
+#: But "second" was being read as "try the first one harder", and for the
+#: motivating task the first one CANNOT WORK. `derive` is arithmetic over
+#: columns by construction (`_safe_arithmetic` refuses Compare, IfExp and Call
+#: by name), and DABstep 1273's `fee_at_10_eur` needs each row matched against a
+#: rule table on list membership and numeric ranges — not arithmetic, not an
+#: equi-join, not expressible as one filter. Sending that run from a dead end to
+#: a second dead end is the same failure wearing a different tool name, so the
+#: route states WHICH of the two applies instead of ranking them and hoping.
+#:
+#: WRITTEN SHORT, and that is a constraint rather than a style. This string is
+#: appended to `agent_loop.SYSTEM_RULES`' grounding bullet, which is sent on
+#: every call of every run and which `test_prompt_compression` prices against
+#: BOTH an absolute per-call ceiling and a ratio to the uncompressed prompt.
+#: MEASURED on that test: the first full-length version of this ran 58 tokens
+#: over the ceiling and 91 over the ratio, and the ratio costs ~8 tokens of
+#: headroom for every 1 token of head growth — the always-sent preamble is a
+#: zero-sum budget, not a place with room in it.
+#:
+#: Raising a budget to fit one's own prose is the wrong way round, so this says
+#: the fewest words a model can ACT on — when each route applies, what to do,
+#: and which tool reads the result back — and it PAID for the words it kept:
+#: the bullet's "a block naming a quantity YOU computed is refused however you
+#: word it" is gone because the first sentence here says it, and so is a third
+#: restatement of "your stdout is not a measurement" beside it.
+DERIVED_QUANTITY_ROUTE = (
+    # THREE PHRASES HERE ARE PINNED by tests that read this string out of the
+    # refusals it lands in: "IF YOU COMPUTED IT" and "reproduces"
+    # (`test_derived_target_route` — the second because the replay guarantee is
+    # what makes that route honest, and a route stated without its condition
+    # promises more than the harness checks), and "no 'by'"
+    # (`test_file_laundering`). They are not free to drift for a matter of taste.
+    " IF YOU COMPUTED IT, that block is refused however worded — not a dead end. "
+    "transform_data on the ORIGINAL file takes it: derive, then aggregate with "
+    "no 'by' for ONE figure over all rows; it comes back in that result. What "
+    "derive cannot say (a condition, a lookup, a per-row rule) your script may "
+    "WRITE to a CSV read back with inspect_rows — re-run from the originals, "
+    "admitted if it reproduces."
+)
+
+
 def audit_measurement(
     dataset_path: Optional[str],
     feature: str,
@@ -743,6 +854,21 @@ def audit_measurement(
         out["reason"] = "No dataset path supplied; the independent recomputation channel is unavailable."
         return out
     path = Path(dataset_path)
+    if not path.is_absolute():
+        # Said explicitly rather than folded into "not found". This module has
+        # no project in scope, so a workspace-relative path resolves against
+        # the SERVER's working directory -- which silently disabled the
+        # strongest verification channel in the product for every caller that
+        # passed the relative spelling every tool in the loop uses. It failed
+        # open: the run carried on and the claim simply went uncorroborated.
+        # Naming the cause means the next caller fixes it in one reading
+        # instead of concluding the file is missing.
+        out["reason"] = (
+            f"Dataset path {dataset_path!r} is relative, and this channel has no workspace "
+            "to resolve it against. Pass an absolute path (the caller that owns the project "
+            "should resolve it, e.g. workspace_tools.resolve_in_project)."
+        )
+        return out
     if not path.exists():
         out["reason"] = f"Dataset file not found at {path}; cannot re-derive independently."
         return out
@@ -753,9 +879,34 @@ def audit_measurement(
         return out
 
     if feature not in df.columns or target not in df.columns:
+        # NAME THE ROUTE THAT WORKS, because this refusal is not a mistake the
+        # model can correct by trying harder.
+        #
+        # MEASURED, DABstep 1273. The run emitted a well-formed block twice:
+        #   {"test":"mean","feature":"card_scheme","target":"fee_at_10_eur",...}
+        # and was refused both times because `fee_at_10_eur` is not a column --
+        # it is the DERIVED quantity the whole question is about. This channel
+        # re-derives a statistic from the raw file, so it can only ever certify
+        # something the file already names, and every task whose answer is a
+        # computed quantity is structurally uncertifiable through it. The run
+        # then spent its remaining twenty steps printing numbers, because the
+        # refusal told it what was wrong and nothing about what would work.
+        #
+        # A derived quantity has two honest routes, and neither is this one:
+        # compute it with `transform_data`, where the harness does the
+        # arithmetic itself, or materialise it and read it back, where the
+        # harness re-runs the producing script from the original files before
+        # admitting anything (see `replay.py`). Both are named in
+        # `DERIVED_QUANTITY_ROUTE` rather than left to be discovered.
+        missing = [n for n, present in ((feature, feature in df.columns),
+                                        (target, target in df.columns)) if not present]
         out["reason"] = (
             f"Columns not present in the file (feature present: {feature in df.columns}, "
-            f"target present: {target in df.columns})."
+            f"target present: {target in df.columns}). "
+            f"{', '.join(repr(m) for m in missing)} is not a column in the data, so this "
+            "channel cannot re-derive it: it recomputes statistics over columns the file "
+            "already has, and retrying this block cannot change that."
+            + DERIVED_QUANTITY_ROUTE
         )
         return out
 
@@ -803,10 +954,12 @@ _RECOMPUTE_TOLERANCE = 5e-3
 #: Keys in a result block that name what was measured rather than assert a
 #: figure. They carry nothing to fabricate, so they are not reported as
 #: unverified passengers.
-_NON_MEASUREMENT_KEYS = frozenset({
-    "status", "test", "feature", "target", "controls", "stratify_by",
-    "statistic_name", "effect_measure", "model", "reason", "alpha",
-})
+#: Keys that NAME what was measured rather than assert a measurement.
+#:
+#: Imported, not retyped. This was eleven strings here and ten in
+#: `antihallucination` — the same list, two modules, already disagreeing about
+#: `alpha`, which put 0.05 into the gate's derivation-operand pool.
+_NON_MEASUREMENT_KEYS = STRUCTURAL_RESULT_KEYS
 
 
 def cross_check_measurement(
@@ -857,13 +1010,23 @@ def cross_check_measurement(
     # claimed Pearson r against a re-derived Welch F would manufacture a
     # disagreement out of a units difference.
     name = str(audit.get("statistic_name") or "")
-    claimed_key = {"pearson_r": ("r", "pearson_r"), "welch_f": ("welch_f", "f_stat")}.get(name, ())
+    claimed_key = RE_DERIVABLE_STATISTIC_KEYS.get(name, ())
     claimed = next((result[k] for k in claimed_key if result.get(k) is not None), None)
     if claimed is None:
+        # DELIBERATELY NOT `DERIVED_QUANTITY_ROUTE`. Both columns are real here,
+        # so the cause is a statistic MISMATCH — this channel derived `name` off
+        # the columns' own types and the block reported something else — and the
+        # remedy is to report the statistic that was derived, not to go and
+        # rebuild the quantity in `transform_data`. `test_derived_target_route`
+        # pins that separation; advice aimed at the wrong cause costs a step and
+        # the model's trust in the message.
         out["agrees"] = None
         out["reason"] = (
             f"The run reported no {name}, so the independently re-derived value "
-            f"({audit.get('recomputed_statistic')}) has nothing to be compared against."
+            f"({audit.get('recomputed_statistic')}) has nothing to be compared against. "
+            "This channel re-derives "
+            + ", ".join(sorted(RE_DERIVABLE_STATISTIC_KEYS))
+            + " and nothing else."
         )
         return out
 
@@ -899,7 +1062,7 @@ def cross_check_measurement(
     # did see different data. Verify the statistic and stop there.
     capped = bool(audit.get("truncated"))
     honest_counts = {float(x) for x in (rows_read, audit.get("n_used")) if x is not None}
-    for key in ("n", "rows", "n_used", "sample_size"):
+    for key in RE_DERIVABLE_COUNT_KEYS:
         stated = result.get(key)
         if stated is None or capped:
             continue
@@ -923,7 +1086,7 @@ def cross_check_measurement(
     # honest work. It simply does not get verified, so it cannot be cited.
     recomputed_p = audit.get("recomputed_p")
     unreproduced_p: list[str] = []
-    for key in ("p_value", "p", "recommended_p"):
+    for key in RE_DERIVABLE_P_KEYS:
         stated = result.get(key)
         if stated is None or recomputed_p is None or capped:
             continue
@@ -965,6 +1128,37 @@ def cross_check_measurement(
     if isinstance(result, dict):
         result[VERIFIED_KEYS_FIELD] = list(verified)
     return out
+
+
+#: The claimed keys `cross_check_measurement` can match to a re-derived
+#: statistic, by the name `audit_measurement` gives that statistic.
+#:
+#: NAMED, not inline, because `antihallucination` has to know the same answer
+#: and had it retyped: a statistic added here used to stay ungroundable in an
+#: unstamped block until someone edited a frozenset in the other module.
+RE_DERIVABLE_STATISTIC_KEYS = {
+    "pearson_r": ("r", "pearson_r"),
+    "welch_f": ("welch_f", "f_stat"),
+}
+
+#: Row-count keys this channel re-derives by reading the file.
+RE_DERIVABLE_COUNT_KEYS = ("n", "rows", "n_used", "sample_size")
+
+#: p-value keys. A p that does not reproduce is not a refusal (see the loop
+#: that uses this) -- it simply does not get verified.
+RE_DERIVABLE_P_KEYS = ("p_value", "p", "recommended_p")
+
+
+def re_derivable_keys() -> frozenset:
+    """Every result key this channel is able to reproduce from the raw file.
+
+    The gate narrows an UNSTAMPED result block to exactly this set, so it must
+    be the same answer the stamping path would have given.
+    """
+    out: set[str] = set(RE_DERIVABLE_COUNT_KEYS) | set(RE_DERIVABLE_P_KEYS)
+    for keys in RE_DERIVABLE_STATISTIC_KEYS.values():
+        out.update(keys)
+    return frozenset(out)
 
 
 #: How far apart two p-values may sit, in orders of magnitude, once both are

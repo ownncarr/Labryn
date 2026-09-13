@@ -63,6 +63,11 @@ PLANNABLE = (
     "profile_dataset",     # measure schema, nulls, cardinality
     "screen_leakage",      # quarantine target proxies before believing anything
     "rank_signals",        # order features by measured association
+    # The step for a plan whose target is not settled yet: rank_signals needs
+    # one and this needs none. It is a MEASUREMENT over the user's rows, which
+    # is the membership rule here — not an acquisition and not a publication.
+    "map_relationships",   # measure every usable pair, and what survives conditioning
+    "inspect_rows",        # read the rows back, sorted -- how a listing gets reported
     "record_hypothesis",   # pre-register a falsifiable claim
     "test_hypothesis",     # test + assumptions + multiplicity control
     "run_python",          # bespoke analysis in the sandbox

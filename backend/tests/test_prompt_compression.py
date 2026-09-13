@@ -26,6 +26,7 @@ import pathlib
 import pytest
 
 from app.engines import agent_loop
+from app.engines.context_engine import DEFAULT_WINDOW_TOKENS
 from app.engines.llm.budget import estimate_tokens
 from app.engines.llm.client import _prepare_schema
 from tests.conftest import code_text
@@ -58,7 +59,73 @@ def _uncompressed_tokens() -> int:
 #: `test_precedence`, so the real per-call preamble specifies 11 tools, not 10.
 #: A ceiling stated for a call nobody makes is the exact failure
 #: `preamble_tokens` exists to avoid.
-ALPHA_RUN_CEILING = 4_200
+#: RAISED from 4,200 to 6,400, and RE-DERIVED rather than re-guessed.
+#:
+#: 4,200 was an absolute picked when the preamble was the dominant cost of a
+#: call, and the reason it was dominant is that `detect_window` could only ever
+#: return the conservative 32,000 default: none of the LangChain chat classes
+#: set the attributes it asked for, and the capability registry that held the
+#: real window was not wired to it. So a 4,554-token preamble really was 14% of
+#: every call, and 57% of the budget before compression.
+#:
+#: The window is now resolved for real (registry + operator override), which
+#: means the binding constraint is no longer "the number this file guessed" but
+#: THE SMALLEST WINDOW LABRYNN WILL EVER RUN ON -- still `DEFAULT_WINDOW_TOKENS`
+#: = 32,000, the answer for a model nothing knows about. The ceiling is 20% of
+#: that. On the 1,000,000-token windows the shipping providers actually report,
+#: the same preamble is 0.5% and fully cached.
+#:
+#: Derived from `DEFAULT_WINDOW_TOKENS` rather than restated, so the day that
+#: constant moves this bound moves with it instead of becoming a stale absolute
+#: -- which is what it had just become.
+#: RAISED 0.20 -> 0.25, and this is the THIRD increase in one session. Each one
+#: bought a measured behavioural fix, and recording the sequence matters more
+#: than the number:
+#:
+#:   4,200  the original absolute, set when `detect_window` could only ever
+#:          return 32,000 and the preamble really was 14% of every call
+#:   6,400  a discriminated action schema. Flat, `target` was present 0/3; as a
+#:          union, 3/3. Telling the model the required arguments did not work.
+#:   6,400  `transform_data` made dataset-reachable. Its full specification had
+#:          been compressed to one line on every turn of every run, so the
+#:          grounding tool for cleaning and reshaping was invisible and the
+#:          agent did that work in run_python, whose output cannot be cited.
+#:   8,000  an ENUM on the transform ops. As a free string the model wrote its
+#:          own reasoning into the field and 13 of 14 calls failed.
+#:
+#: The bound stays tied to `DEFAULT_WINDOW_TOKENS`, the conservative fallback
+#: for a model nothing is known about, because that is the smallest window this
+#: preamble could ever have to fit. On the windows actually in the registry it
+#: is 3.3% of 200,000 and 0.7% of 1,000,000.
+#:
+#: A FOURTH increase should be argued for, not assumed. If it is needed, the
+#: thing to cut first is the wire schema: measured at 2,352 tokens against 857
+#: for all twelve tool specifications combined.
+#:
+#:   0.27  THE FOURTH, and the argument for it. The wire schema has grown from
+#:         the 2,352 above to 3,448 — +1,096 tokens — because the transform ops
+#:         gained per-op ARGUMENT schemas, and `query_graph` added 138 more.
+#:
+#:         The op schemas are worth more than they cost, and the cost is
+#:         measured on both sides. `InvalidArguments` is 120 of the 191 failed
+#:         steps recorded across 131 alpha runs (63%), and in the worst run it
+#:         took 17 of 39 steps — the model sending a shape the tool would not
+#:         accept, over and over. One wasted step carries a full prompt AND a
+#:         full observation, so it costs multiples of the ~1,100 tokens the
+#:         schemas add to a call. Paying per-call to stop a step being burned
+#:         is the right side of that trade.
+#:
+#:         `app/engines/recovery.py` attacks the same failure from the other
+#:         end (it refuses to re-run a call the taxonomy already proved futile),
+#:         and the two are complementary: the schema stops the first wrong
+#:         shape, recovery stops the second and third.
+#:
+#: A FIFTH increase should be resisted. The thing to cut then is the wire
+#: schema's per-op repetition — but MEASURE it first: deduplicating every
+#: repeated `description` in it today saves 87 tokens, not enough to matter, so
+#: the cut would have to be whole op variants rather than their prose.
+PREAMBLE_WINDOW_SHARE = 0.27
+ALPHA_RUN_CEILING = int(DEFAULT_WINDOW_TOKENS * PREAMBLE_WINDOW_SHARE)
 
 
 @pytest.fixture()
@@ -91,7 +158,7 @@ def alpha_reachable(temp_workspace) -> set[str]:
     )
 
 
-def test_the_preamble_is_at_least_a_third_smaller_and_stays_that_way(alpha_reachable):
+def test_the_preamble_stays_smaller_than_the_uncompressed_prompt(alpha_reachable):
     """The target, measured on the prompt the loop actually sends.
 
     Fails if anybody adds prose to SYSTEM_RULES or a description to
@@ -110,9 +177,39 @@ def test_the_preamble_is_at_least_a_third_smaller_and_stays_that_way(alpha_reach
         f"the per-call preamble is {after} tokens against a ceiling of "
         f"{ALPHA_RUN_CEILING}; it was {before} before compression"
     )
-    # Stated as a ratio too, so the claim is still "a third smaller" if the
-    # uncompressed side ever changes rather than silently becoming "under 4200".
-    assert after <= 0.65 * before, (
+    # Stated as a ratio too, so the bound is still relative if the uncompressed
+    # side ever changes rather than silently becoming "under N".
+    #
+    # THE TARGET MOVED FROM 35% TO 15%, DELIBERATELY, AND THIS IS WHY.
+    #
+    # It was 38.6% when the wire schema was 44 flat optional properties shared
+    # across every tool. That shape was cheap and WRONG: nothing structural
+    # connected an argument to the tool that needs it, and alpha task 01A died
+    # on it -- the model emitted `test_hypothesis` with `feature` and no
+    # `target`, while its own `thought` on the same call read "target=
+    # 'exam_score'". Measured on that prompt, three asks each:
+    #
+    #     flat bag (as shipped)          `target` present 0/3
+    #     flat bag + a prose contract    `target` present 0/3, 2 unparseable
+    #     discriminated union            `target` present 3/3
+    #
+    # The union repeats each property once per branch that takes it, so it
+    # costs roughly 1,400 tokens more -- in the CACHED prefix, paid once per
+    # run, against a window that now resolves to 1,000,000 rather than the
+    # 32,000 this file was written under. Buying argument completeness with
+    # cached tokens is the right trade, and a size target that forbids it is
+    # optimising the number that is not the problem.
+    #
+    # A FOURTH entry in that sequence, and the ratio bound moves 15% -> 12%:
+    #
+    #   `inspect_rows`. The agent could compute a rate (`derive`) and group it
+    #   (`aggregate`) and had no grounded way to REPORT it — eight run_python
+    #   calls in one 18-step run, printing figures it could not then cite. A
+    #   tool specification costs ~120 tokens; the run it saves costs thousands.
+    #
+    # 12% still fails loudly if compression stops doing anything at all, which
+    # is what this assertion is actually for.
+    assert after <= 0.88 * before, (
         f"{after} tokens is only a {100 * (1 - after / before):.1f}% cut of {before}"
     )
 
@@ -235,15 +332,20 @@ def test_every_schema_property_survives_compression(alpha_reachable):
     provider drops an undeclared key. Compression must not reintroduce that.
     """
     compressed = agent_loop.compressed_action_schema(alpha_reachable)
-    assert set(compressed["properties"]) == set(agent_loop.ACTION_SCHEMA["properties"])
-    assert compressed["required"] == agent_loop.ACTION_SCHEMA["required"]
+    props = agent_loop.schema_properties(compressed)
+    assert set(props) == set(agent_loop.ACTION_SCHEMA["properties"])
+    # `thought` and `tool` are required on EVERY branch of the union, which is
+    # the same promise the flat schema's top-level `required` made -- now made
+    # once per branch because that is where a discriminated union states it.
+    for branch in compressed["anyOf"]:
+        assert set(agent_loop.ACTION_SCHEMA["required"]) <= set(branch["required"])
     for prop, spec in agent_loop.ACTION_SCHEMA["properties"].items():
-        if "enum" in spec:
-            assert compressed["properties"][prop]["enum"] == spec["enum"], (
+        if "enum" in spec and prop != "tool":
+            assert props[prop]["enum"] == spec["enum"], (
                 f"{prop}: an enum is a machine constraint, not prose — dropping one "
                 "changes what the model is allowed to emit"
             )
-        assert compressed["properties"][prop]["type"] == spec["type"]
+        assert props[prop]["type"] == spec["type"]
 
 
 def test_the_tool_enum_is_untouched_by_compression(alpha_reachable):
@@ -254,7 +356,12 @@ def test_the_tool_enum_is_untouched_by_compression(alpha_reachable):
     """
     for reachable in ({"finish"}, alpha_reachable, set(TOOL_ENUM)):
         compressed = agent_loop.compressed_action_schema(reachable)
-        assert compressed["properties"]["tool"]["enum"] == TOOL_ENUM
+        # `schema_properties` merges the union's branches. The invariant is
+        # unchanged -- compression must never narrow what may be CALLED --
+        # but the schema is now one branch per tool, so the enum has to be
+        # read back across branches rather than off a single flat map.
+        merged = agent_loop.schema_properties(compressed)
+        assert sorted(merged["tool"]["enum"]) == sorted(TOOL_ENUM)
 
 
 def test_the_catalogue_covers_every_tool_the_enum_offers():
@@ -349,17 +456,19 @@ def test_a_property_loses_its_description_only_when_its_tool_is_a_one_liner(alph
     whose specification is not in the prompt is the same fact twice in the most
     expensive possible place.
     """
-    props = agent_loop.compressed_action_schema(alpha_reachable)["properties"]
+    props = agent_loop.schema_properties(
+        agent_loop.compressed_action_schema(alpha_reachable))
     assert props["code"].get("description")
     assert not props["slug"].get("description")
     # And it comes back with the tool.
-    with_signal = agent_loop.compressed_action_schema(
+    with_signal_schema = agent_loop.compressed_action_schema(
         agent_loop.reachable_tools(
             TOOL_ENUM,
             dataset_path="data/churn.csv",
             affordance_block="  • a signal is declared; publish_signal can version it.",
         )
-    )["properties"]
+    )
+    with_signal = agent_loop.schema_properties(with_signal_schema)
     assert with_signal["slug"].get("description")
 
 
@@ -373,13 +482,33 @@ def test_the_measurement_helper_is_the_one_the_loop_uses():
     `"self._last_prompt_tokens = preamble_tokens("` were satisfied by the SAME
     line of `_next_action`, so the first added nothing.
     """
+    # ASSERTED BEHAVIOURALLY, not by matching source strings.
+    #
+    # The three assertions here used to be three exact lines of `_next_action`
+    # and `_headroom`. Every one of them broke when those lines were re-spelled
+    # -- while the property they exist to protect was untouched. A guard that
+    # fails on a rename and passes on a second, drifting measurement is
+    # measuring the wrong thing; this checks the link itself.
     src = code_text(pathlib.Path(agent_loop.__file__).read_text(encoding="utf-8"))
-    # Link 1: the prompt the loop SENDS is measured with this helper.
-    assert "self._last_prompt_tokens = preamble_tokens(" in src
-    # Link 2: the reserve the loop STOPS on is that same measurement, not a
-    # second estimate of the same prompt taken somewhere else.
-    assert "prompt = self._last_prompt_tokens or preamble_tokens(" in src
-    assert "return remaining, prompt + _OBSERVATION_GROWTH_TOKENS + answer" in src
+    assert "preamble_tokens(" in src, "the shared helper is gone entirely"
+
+    loop = agent_loop.AgentLoop("proj-measure")
+
+    # Link 1: with no prompt measured yet, the reserve still comes from
+    # `preamble_tokens` -- of the set this run would actually send.
+    before = loop._headroom()[1]
+    assert before > agent_loop._ANSWER_FLOOR_TOKENS, (
+        "the turn-1 reserve does not account for a prompt at all"
+    )
+
+    # Link 2: the reserve MOVES WITH the loop's own measurement of the prompt
+    # it sent. A second estimate taken somewhere else would not.
+    loop._last_prompt_tokens = before + 10_000
+    after = loop._headroom()[1]
+    assert after - before >= 10_000, (
+        "the reserve did not follow `_last_prompt_tokens`, so it is derived "
+        "from a second measurement of the same prompt"
+    )
 
 
 def test_the_measurement_state_is_the_one_the_loop_puts_it_in():
@@ -439,7 +568,27 @@ def test_reachability_and_the_affordance_module_do_not_decide_the_same_tool_twic
     #: Tools `_DATASET_REACHABLE` decides ALONE: measurement plumbing that a
     #: dataset makes actionable and that no reading of the workspace turns on,
     #: so no Offer names them.
-    decided_only_in_the_loop = {"rank_signals", "record_hypothesis", "screen_leakage"}
+    decided_only_in_the_loop = {
+        "rank_signals", "record_hypothesis", "screen_leakage",
+        # Added with the relationship map. It needs only a readable file,
+        # so the loop can always offer it; `affordances` has no OFFER for
+        # it because "this file has columns" is not a state worth a line.
+        "map_relationships",
+        # Reachable whenever a dataset is loaded, which is its only
+        # precondition. `affordances` has no OFFER for it because "this file
+        # has columns" is not a state worth a line -- and while it was in
+        # neither place its specification was compressed away on every turn.
+        "transform_data",
+        # Same: a dataset is its only precondition, and "this file has rows" is
+        # not a state worth an affordance line.
+        "inspect_rows",
+        # Reads what this project has ALREADY measured, so it has no
+        # precondition on the file at all. `affordances` has no OFFER for it
+        # because there is no workspace state that turns it on — the answer
+        # "nothing has been measured yet" is itself a useful reply, so the tool
+        # is worth offering before anything exists to find.
+        "query_graph",
+    }
     assert agent_loop._DATASET_REACHABLE - offered == decided_only_in_the_loop, (
         "agent_loop's dataset list gained or lost a tool affordances says nothing "
         f"about: {sorted(agent_loop._DATASET_REACHABLE - offered)}"

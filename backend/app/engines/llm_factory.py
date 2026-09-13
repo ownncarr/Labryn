@@ -121,6 +121,21 @@ def mock_has_fired() -> bool:
 
 #: What the LAST completed turn actually was. `_ACTIVE_MODEL` records what
 #: `get_llm` CONSTRUCTED, which is a different fact and the wrong one for a
+#: How long one provider request may take before the run gives up on it.
+#:
+#: MEASURED: a DABstep run stopped dead after a 3-millisecond `read_file` and
+#: sat there for 45 minutes. No CPU was burning, no sandbox was running, no
+#: files were being written — an HTTP request had been issued and never
+#: returned, and not one of the three clients below was constructed with a
+#: timeout, so there was nothing to end it. The run held its budget, its
+#: workspace and the benchmark behind it indefinitely.
+#:
+#: Generous rather than tight: a long structured completion over a big prompt
+#: legitimately takes a while, and killing honest work to catch a hang would be
+#: the worse trade. What it must not be is absent.
+REQUEST_TIMEOUT_SECONDS = 180
+
+
 #: status display: `ChatGoogleGenerativeAI(...)` constructs perfectly well with
 #: a dead key, and the 401 only arrives at invoke — so a product serving
 #: heuristic answers on a revoked key reported "Configured", a green dot, and
@@ -150,6 +165,48 @@ def last_turn() -> dict[str, Any]:
     user has asked anything is the same false alarm in a new spelling.
     """
     return dict(_LAST_TURN)
+
+#: Output room reserved for a structured answer.
+#:
+#: An agent action is ~60-200 tokens of JSON. The rest of this is headroom for
+#: providers that spend output tokens REASONING before they answer: a measured
+#: gemini-3.6-flash call produced 2,547 output tokens of which 2,393 were
+#: reasoning. With no cap the provider default applied, the reasoning ran long,
+#: and the JSON was truncated mid-object — which arrived as
+#: `schema_failure: response truncated at the output token limit` and killed a
+#: run that had already measured three things.
+#:
+#: Deliberately generous rather than tight: too small truncates the answer,
+#: which is the failure this exists to stop, and unused output tokens cost
+#: nothing.
+MAX_OUTPUT_TOKENS = 8192
+
+
+def _output_cap(provider: str, model: str) -> int:
+    """What this model will actually let the answer be, not a flat guess.
+
+    MEASURED, alpha task 01A: `response truncated at the output token limit;
+    result would be incomplete: response contained no parseable JSON`. An
+    ordinary action is ~450 output tokens, so 8,192 is enormous for one -- but
+    a FINISH turn carries the whole report in its `answer` field, and reasoning
+    tokens are spent from the same budget before a single character of it is
+    written. On the turn that matters most, 8,192 is tight.
+
+    THE SAME DEFECT AS THE WINDOW, in the other direction. `detect_window`
+    ignored the capability registry and returned 32,000 on every provider; this
+    ignored it and sent 8,192 to a model that allows 65,536. A registry nothing
+    reads is a registry that is wrong for free.
+
+    Falls back to the constant when the model is unknown, which is the honest
+    answer: too small truncates an answer, and asking for more than a provider
+    allows is a 400 on every call.
+    """
+    from app.engines.llm.capabilities import capabilities_for
+
+    caps = capabilities_for(provider, model)
+    known = caps.max_output_tokens
+    return max(MAX_OUTPUT_TOKENS, int(known)) if isinstance(known, int) and known > 0         else MAX_OUTPUT_TOKENS
+
 
 
 def _resolve_provider(model: str) -> Optional[str]:
@@ -244,7 +301,9 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
         try:
             from langchain_openai import ChatOpenAI
 
-            llm = ChatOpenAI(model=target, api_key=settings.OPENAI_API_KEY, temperature=temperature)
+            llm = ChatOpenAI(model=target, api_key=settings.OPENAI_API_KEY,
+                             temperature=temperature, max_tokens=_output_cap(provider, target),
+                             timeout=REQUEST_TIMEOUT_SECONDS)
             _ACTIVE_MODEL.update(provider="openai", model=target, is_mock=False, reason="ok")
             logger.info("LLM resolved: openai/%s", target)
             return llm
@@ -257,7 +316,9 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
         try:
             from langchain_anthropic import ChatAnthropic
 
-            llm = ChatAnthropic(model=target, api_key=settings.ANTHROPIC_API_KEY, temperature=temperature)
+            llm = ChatAnthropic(model=target, api_key=settings.ANTHROPIC_API_KEY,
+                                temperature=temperature, max_tokens=_output_cap(provider, target),
+                                timeout=REQUEST_TIMEOUT_SECONDS)
             _ACTIVE_MODEL.update(provider="anthropic", model=target, is_mock=False, reason="ok")
             logger.info("LLM resolved: anthropic/%s", target)
             return llm
@@ -271,7 +332,9 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
             from langchain_google_genai import ChatGoogleGenerativeAI
 
             llm = ChatGoogleGenerativeAI(
-                model=target, google_api_key=settings.GEMINI_API_KEY, temperature=temperature
+                model=target, google_api_key=settings.GEMINI_API_KEY, temperature=temperature,
+                max_output_tokens=_output_cap("google", target),
+                timeout=REQUEST_TIMEOUT_SECONDS
             )
             _ACTIVE_MODEL.update(provider="google", model=target, is_mock=False, reason="ok")
             logger.info("LLM resolved: google/%s", target)

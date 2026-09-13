@@ -145,8 +145,19 @@ def _rel(project_id: str, path: Path) -> str:
 # ---------------------------------------------------------------------------
 # READ
 # ---------------------------------------------------------------------------
-def read_file(project_id: str, path: str, max_bytes: int = MAX_READ_BYTES) -> dict[str, Any]:
-    """Read a workspace text file. Reports truncation rather than hiding it."""
+def read_file(
+    project_id: str, path: str, max_bytes: int = MAX_READ_BYTES, offset: int = 0,
+) -> dict[str, Any]:
+    """Read a workspace text file. Reports truncation rather than hiding it.
+
+    `offset` skips that many CHARACTERS before reading. It exists because the
+    caller above this one cuts what it passes on far harder than `max_bytes`
+    does — `agent_loop.MAX_OBSERVATION_CHARS` is 6,000 — and until this argument
+    existed, a file longer than that cut had no second half a reader could ask
+    for. Characters and not bytes because characters are the unit the agent is
+    told it received, and an offset it cannot compute from the marker it was
+    shown is not an offset it can use.
+    """
     target = resolve_in_project(project_id, path)
     if not target.exists():
         raise FileNotFoundError(f"{_rel(project_id, target)} does not exist")
@@ -168,17 +179,51 @@ def read_file(project_id: str, path: str, max_bytes: int = MAX_READ_BYTES) -> di
             ),
         }
 
+    offset = max(0, int(offset or 0))
     with open(target, "r", encoding="utf-8", errors="replace") as fh:
+        if offset:
+            fh.read(offset)
         content = fh.read(max_bytes)
-    truncated = size > max_bytes
+        # ASK THE FILE, do not compare units. `size` is BYTES from stat() and
+        # `content` is CHARACTERS, so any multibyte character makes a complete
+        # read look short -- measured: a manual carrying one "(c)" reported
+        # itself truncated after handing back every character it had. One more
+        # read() answers the only question that matters, in the unit the read
+        # was actually performed in: is there anything after what we took?
+        more = fh.read(1)
+    # WHAT THIS READ REACHED, not how big the file is. `size > max_bytes` asks
+    # whether the WHOLE file fits in one read, which is false for the last chunk
+    # of a large file even though that chunk ends at the end. A run told its
+    # final chunk was truncated goes looking for a remainder that does not exist
+    # -- the same wasted steps the cut marker exists to prevent, arriving from
+    # the opposite direction.
+    truncated = bool(more)
 
     return {
         "path": _rel(project_id, target),
         "readable_as_text": True,
         "size_bytes": size,
+        "offset": offset,
         "truncated": truncated,
-        "content": content + (
-            f"\n\n... [TRUNCATED at {max_bytes} bytes of {size}]" if truncated else ""
+        # AN EMPTY READ AND AN EMPTY FILE ARE DIFFERENT FACTS. Past the end, the
+        # honest answer is "there is nothing here", not "" — which reads as a
+        # file that turned out to be blank and invites a re-read of the whole
+        # thing at offset 0, the loop this argument exists to end.
+        # NO HEADER IN THE CONTENT. A chunk that announces its own offset inside
+        # the bytes corrupts the document: two chunks concatenated splice the
+        # announcement into the middle of a word, and a reader paging through
+        # reconstructs a file that never existed. Measured directly — the seam
+        # read `fee rule t[continuing from offset 5828]hat matters`.
+        #
+        # The absolute offset is real and needed (see `agent_loop.delivered`),
+        # but it travels BESIDE the content in the `offset` key above, never in
+        # it.
+        "content": (
+            content + (
+                f"\n\n... [TRUNCATED at {max_bytes} bytes of {size}]" if truncated else ""
+            )
+            if content or not offset
+            else f"[offset {offset} is at or past the end of this {size}-byte file]"
         ),
         "line_count": content.count("\n") + 1,
     }

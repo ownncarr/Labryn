@@ -615,6 +615,12 @@ def _dispatch(
     # step 0, so a hypothesis registered at step 0 and tested at step 2 was
     # reported as NOT pre-registered. See `AgentLoop._detached_evidence`.
     observation, ok, _error_class = execute(tool, action, step_index)
+    # ponytail: this cut is still silent, unlike the parent's (`agent_loop.delivered`
+    # announces its own and names the offset that continues a read). Left alone
+    # because the difference that made silence expensive there does not exist here:
+    # this surface has no `read_file`, so there is nothing a subagent can re-fetch
+    # the front of forever. If it ever gains one, give `delivered` a `cap` argument
+    # and call it here -- do not grow a second marker.
     return str(observation)[:MAX_OBSERVATION_CHARS], bool(ok)
 
 

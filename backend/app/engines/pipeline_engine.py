@@ -64,6 +64,14 @@ REPLAYABLE = frozenset({
     "dataset_profile",
     "investigation_rank_signals",
     "investigation_parse_result_block",
+    # Vetted for unattended repeat execution in the sense that matters: it
+    # reads, writes nothing, carries no credential, and is capped in pairs and
+    # in conditioned fits, so next month's wider file cannot turn a scheduled
+    # run into an unbounded one — it reports what the cap excluded instead.
+    "map_relationships",
+    # Reads, writes nothing, and is row-capped, so a scheduled re-run
+    # against next month's wider file cannot become an unbounded one.
+    "inspect_rows",
     "sandbox_execute_python",
     "data_transform",
     "model_train",
@@ -104,7 +112,17 @@ REPLAYABLE = frozenset({
 #: user is still deciding, rather than at 3am when the schedule fires. Membership
 #: is checkable: neither seam dict has a `path` key, and
 #: `test_a_text_source_is_the_one_that_writes_no_file` asserts it.
-PRODUCES_NO_FILE = frozenset({"web_search", "web_read_page", "knowledge_context"})
+#: `map_relationships` is one of these and was left out: it returns
+#: {status, rows, map, budget, summary, ...} and no `path`, so a graph with a
+#: map node feeding a profile node would have profiled the run's SEED dataset
+#: and filed it as the map's result. It was harmless only while
+#: `pipeline_graph.KIND_CAPABILITIES` offered the capability under no kind —
+#: latent, not absent. `test_relationships_wiring` derives membership for it
+#: from the capability's own invoked output rather than trusting this literal.
+PRODUCES_NO_FILE = frozenset({
+    "web_search", "web_read_page", "knowledge_context", "map_relationships",
+    "inspect_rows",
+})
 
 #: The token a pipeline's dataset argument is stored as. A pipeline exists to
 #: run a fixed shape over NEW data, so the dataset can never be a literal in a
@@ -1413,6 +1431,7 @@ class PipelineEngine:
         run_id: Optional[str] = None,
         skipped_out: Optional[list[str]] = None,
         pre_dropped: Optional[list[str]] = None,
+        provenance: Optional[dict[str, Any]] = None,
     ) -> str:
         """Promote a successful investigation into a repeatable pipeline.
 
@@ -1510,7 +1529,7 @@ class PipelineEngine:
                 "pipeline promotion for %s dropped %d unbindable step(s): %s",
                 project_id, len(skipped), " | ".join(skipped[:3]),
             )
-        return cls.save(project_id, name, steps, dropped=skipped)
+        return cls.save(project_id, name, steps, dropped=skipped, provenance=provenance)
 
     @classmethod
     def save(
@@ -1520,6 +1539,7 @@ class PipelineEngine:
         steps: list[PipelineStep],
         pipeline_id: Optional[str] = None,
         dropped: Optional[list[str]] = None,
+        provenance: Optional[dict[str, Any]] = None,
     ) -> str:
         """Persist a new pipeline, or a new VERSION of an existing one.
 
@@ -1538,6 +1558,12 @@ class PipelineEngine:
             version=version,
             steps=[s.to_dict() for s in steps],
             dropped=dropped or None,
+            # WHY this pipeline exists. Passed down from the caller that ran the
+            # consent gate rather than re-derived here: a second `consent.gate`
+            # call at save time could answer differently from the one that
+            # authorised the promotion, and the artifact would carry a
+            # provenance its own creation contradicts.
+            provenance=provenance,
         )
         logger.info("Saved pipeline %s v%d (%d steps)", pid, version, len(steps))
         return pid
@@ -1925,6 +1951,11 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
     "run_python": ("sandbox_execute_python", {"code": "code"}),
     "profile_dataset": ("dataset_profile", {"path": "file_path"}),
     "rank_signals": ("investigation_rank_signals", {"path": "dataset_path", "target": "target"}),
+    # Not in `_NEEDS_PROJECT`: it writes no file, so there is no workspace to
+    # point it at, and passing a `project_id` its schema does not declare is
+    # what `registry.invoke` rejects at replay time.
+    "map_relationships": ("map_relationships", {"path": "dataset_path"}),
+    "inspect_rows": ("inspect_rows", {"path": "dataset_path"}),
     "transform_data": ("data_transform", {"path": "dataset_path", "ops": "ops",
                                           "output_path": "output_path"}),
     "train_model": ("model_train", {"path": "dataset_path", "target": "target"}),

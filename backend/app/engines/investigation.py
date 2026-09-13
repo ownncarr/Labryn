@@ -210,11 +210,37 @@ class InvestigationEngine:
                         continue
                     spread = float(grouped.max() - grouped.min())
                     denom = float(pair.iloc[:, 1].std()) or 1.0
+                    # NAME THE LEVEL, not just the spread.
+                    #
+                    # `grouped` holds the per-level means and the next line
+                    # used to keep only max - min, so this tool could report
+                    # "supplier is the strongest predictor, group-mean spread
+                    # 885.6 across 23 suppliers" and was structurally unable
+                    # to say WHICH supplier. MEASURED, alpha 08B: asked
+                    # "expedite spend has blown the budget, where is it
+                    # going?", the run answered "concentrated by supplier"
+                    # and never named SUP-007 — the expected answer, and one
+                    # `idxmax()` away from the figure it had already computed.
+                    #
+                    # A ranking that identifies no one answers "which column
+                    # matters" when the user asked "which one is it".
+                    top, bottom = grouped.idxmax(), grouped.idxmin()
                     signals.append({
                         "feature": col,
                         "kind": "categorical",
                         "effect_size": abs(spread / denom),
-                        "effect_label": f"group-mean spread = {spread:.4g}",
+                        "effect_label": (
+                            f"group-mean spread = {spread:.4g} "
+                            f"(highest {col}={top!s} at {grouped.max():.6g}, "
+                            f"lowest {col}={bottom!s} at {grouped.min():.6g})"
+                        ),
+                        # Carried as fields too: the label is prose, and a
+                        # caller that wants the identity should not have to
+                        # parse it back out.
+                        "highest_level": str(top),
+                        "highest_mean": float(grouped.max()),
+                        "lowest_level": str(bottom),
+                        "lowest_mean": float(grouped.min()),
                         "n": int(len(pair)),
                         "null_rate": round(null_rate, 4),
                         "levels": int(len(grouped)),

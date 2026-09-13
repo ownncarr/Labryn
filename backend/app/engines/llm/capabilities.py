@@ -81,18 +81,117 @@ _REGISTRY: dict[tuple[str, str], dict[str, Any]] = {
         supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
         max_input_tokens=128000, max_output_tokens=16384, min_cacheable_prefix_tokens=1024,
     ),
+    ("openai", "gpt-4.1"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=32768, min_cacheable_prefix_tokens=1024,
+    ),
     ("anthropic", "claude-sonnet-5"): dict(
         supports_response_schema=True, supports_tools=True, supports_json_mode=False,
         supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=200_000, max_output_tokens=64000, min_cacheable_prefix_tokens=1024,
     ),
     ("anthropic", "claude-opus-5"): dict(
         supports_response_schema=True, supports_tools=True, supports_json_mode=False,
         supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=200_000, max_output_tokens=64000, min_cacheable_prefix_tokens=1024,
+    ),
+    # `supports_prompt_caching=True`, RE-MEASURED and corrected.
+    #
+    # It was set False here on a measurement: four byte-identical 3,722-token
+    # prompts returned `cache_read: 0` on all four. That was true of a 3,722-
+    # token prefix. It is not true now -- the prefix grew past whatever minimum
+    # applies and a real loop call reports `cache_read_tokens: 4603` of 7,858
+    # input, a 59% hit.
+    #
+    # The lesson is about the FLAG, not the provider: a measurement is true of
+    # the conditions it was taken under, and this one was recorded as a
+    # property of the model. Leaving it False would now be exactly the kind of
+    # falsehood in the API surface it was set to avoid.
+    ("google", "gemini-3.6-flash"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=65536,
+    ),
+    ("google", "gemini-3.6-pro"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=65536,
+    ),
+    # The 2.5 family. Added because benchmarking against a DELIBERATELY weaker
+    # model is how you separate what the harness contributes from what the
+    # model already knew -- and an unregistered id resolves to UNKNOWN, which
+    # means `active_window_tokens()` returns None (so every sub-budget is sized
+    # for the conservative 32,000 rather than the real window) and
+    # `_output_cap` falls back to a flat 8,192.
+    #
+    # That cap is the defect measured earlier on gemini-3.6-flash: a `finish`
+    # turn carries the whole report plus its reasoning, and 8,192 truncates it.
+    # Running a benchmark on an unregistered model would have measured that
+    # bug and attributed it to the model.
+    # The 2.5 family is NOT here, deliberately. `ListModels` still returns
+    # gemini-2.5-flash, -flash-lite and -pro, and every one of them answers a
+    # real call with
+    #
+    #     404 NOT_FOUND: This model is no longer available to new users.
+    #
+    # So the discovery endpoint lists models the account cannot call, and a row
+    # here for one of them would be a promise this registry cannot keep. These
+    # are the OLDER models that were probed and actually answered.
+    ("google", "gemini-3-flash-preview"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=65536,
+    ),
+    ("google", "gemini-3.1-flash-lite"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=65536,
+    ),
+    ("google", "gemini-3.5-flash"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=65536,
+    ),
+    ("google", "gemini-3.5-flash-lite"): dict(
+        supports_response_schema=True, supports_tools=True, supports_json_mode=True,
+        supports_vision=True, supports_streaming=True, supports_prompt_caching=True,
+        max_input_tokens=1_000_000, max_output_tokens=65536,
     ),
     # Deliberately short. Every id NOT listed resolves to UNKNOWN and is probed
     # by the first real call, which is cheaper and more honest than guessing
     # from the name.
 }
+
+
+def active_window_tokens() -> tuple[Optional[int], str]:
+    """The ACTIVE model's input window, and where that number came from.
+
+    `context_engine.detect_window` used to ask only the llm OBJECT, via
+    attributes (`max_input_tokens`, `context_window`, ...) that LangChain chat
+    models do not set. So it fell to its conservative 32,000 on every provider
+    Labrynn actually ships with -- while this registry, in this file, held the
+    real number and nothing read it. Two places knew the window and they were
+    not connected; the smaller one won every time.
+
+    That mattered beyond arithmetic: the sub-budgets are FRACTIONS of the
+    window, so every recall block, affordance block and compaction on a
+    1,000,000-token model was sized for 32,000 -- about 3% of the room actually
+    available -- and dropped material there was thirty times the space for.
+
+    Returns None when genuinely unknown, so the caller keeps its conservative
+    default rather than inventing a window from a model name.
+    """
+    from app.engines import llm_factory
+
+    snapshot = llm_factory.describe_active_model()
+    provider = str(snapshot.get("provider") or "none")
+    if provider in ("none", "mock"):
+        return None, "no provider is active"
+    caps = capabilities_for(provider, snapshot.get("model"))
+    if isinstance(caps.max_input_tokens, int) and caps.max_input_tokens > 0:
+        return caps.max_input_tokens, f"{caps.provenance} row for {provider}/{caps.model}"
+    return None, f"no window recorded for {provider}/{snapshot.get('model')}"
 
 
 def _observed_path():

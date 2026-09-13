@@ -1887,6 +1887,26 @@ async def chat(project_id: str, req: ChatDto):
             stated_at=persisted[0].get("createdAt"),
         )
 
+    # THE KNOWLEDGE GRAPH FOLLOWS THE CONVERSATION, not the run.
+    #
+    # Every turn is read for intent here whether or not a run follows, and
+    # until now none of that reached the graph: a project the user had talked
+    # to for twenty turns without starting a run had an empty
+    # `knowledge_graph.labrynn`. The graph is meant to be what the
+    # investigation is made of, and a conversation IS the investigation before
+    # any tool has run.
+    #
+    # Guarded and quiet: a record of the turn must never be able to fail the
+    # turn. Same trade `_record_workspace_state` makes.
+    try:
+        from app.engines.graph_recorder import GraphRecorder
+
+        _graphs = GraphRecorder(project_id)
+        if _graphs.observe_intent(u, basis=f"message:{user_message_id}"):
+            _graphs.persist()
+    except Exception:
+        logger.debug("knowledge graph not updated for this turn", exc_info=True)
+
     # --- boundaries, decided before anything is planned or fetched -------
     boundary = check_export_request(
         u.asks_to_export_pipeline,

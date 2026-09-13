@@ -1,0 +1,210 @@
+"""The two graphs as living workspace files, accumulated across turns.
+
+`knowledge_graph` and `dependency_graph` each build a graph. This is the thing
+that keeps them: loads what the project already knows, folds each new
+observation in as it happens, and writes both back as `.labrynn` files.
+
+WHY ACCUMULATION IS THE POINT
+-----------------------------
+`_record_workspace_state` writes the workspace twice per run — once before the
+loop and once after. That is right for a record of one run and wrong for a
+graph, which is only worth having because it is the same object turn after
+turn. A relationship map measured on turn 3 must still be there on turn 20, and
+on the next run, and after a restart. So every write here MERGES into what was
+already on disk rather than replacing it, and the merge lives in
+`graph.Graph.add_node`/`add_edge` where re-observation is already defined.
+
+WHY IT IS WRITTEN EVERY STEP
+----------------------------
+The user watches the workspace while the run happens. A file that appears only
+when a run finishes cannot show what the run is doing, and a run that fails
+half way leaves nothing behind — which is exactly the run whose reasoning
+someone wants to inspect. `write_quietly` throughout: these files record the
+work, they are not a step in it, and losing an analysis to protect the note
+about the analysis is the wrong trade.
+
+WHAT IT DELIBERATELY DOES NOT DO
+--------------------------------
+It does not measure anything. Every edge it records comes from a result some
+other engine produced, and `basis` names the step that produced it. If a tool
+is not handled here the graph simply does not learn from that tool — it never
+guesses, and a graph that is missing an edge is honest in a way that a graph
+with an invented one is not.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Mapping, Optional, Sequence
+
+from app.engines import workspace_files as wf
+from app.engines.dependency_graph import DependencyGraph
+from app.engines.knowledge_graph import KnowledgeGraph
+
+logger = logging.getLogger(__name__)
+
+#: tool -> how this recorder learns from its result.
+#:
+#: A tool absent from here contributes nothing, which is the safe direction: a
+#: missing edge is a gap, an invented one is a fabrication. Kept as data rather
+#: than a branch so a reader can see the whole coupling between the loop's
+#: tools and the graph in one place.
+LEARNS_FROM = ("map_relationships", "screen_leakage", "profile_dataset")
+
+
+class GraphRecorder:
+    """Both graphs for one project, loaded once and written as they grow."""
+
+    def __init__(self, project_id: str, *, run_id: str = "") -> None:
+        self.project_id = project_id
+        self.run_id = run_id
+        self.knowledge = _load_knowledge(project_id)
+        self.dependency = _load_dependency(project_id)
+        self._dirty = False
+
+    # ------------------------------------------------------------------
+    # DATA SIDE
+    # ------------------------------------------------------------------
+    def observe_tool(self, tool: str, payload: Any, *, step: int,
+                     target: str = "", dataset: str = "") -> None:
+        """Fold one tool result into the dependency graph.
+
+        Never raises: a graph is a record of the run, and a malformed payload
+        must not end the run that produced it.
+        """
+        if not isinstance(payload, Mapping):
+            return
+        basis = f"step-{step}:{tool}"
+        try:
+            if tool == "map_relationships":
+                self.dependency.add_relationship_map(payload, basis=basis)
+                self._dirty = True
+            elif tool == "screen_leakage" and target:
+                self.dependency.add_leakage(payload, target=target, basis=basis)
+                self._dirty = True
+            elif tool == "profile_dataset":
+                columns = _columns_of(payload)
+                if columns:
+                    self.dependency.add_columns(columns, source=dataset, basis=basis)
+                    self._dirty = True
+        except Exception:  # pragma: no cover - a graph must never end a run
+            logger.warning("graph recorder: %s not recorded", tool, exc_info=True)
+
+    def set_target(self, name: str, *, basis: str = "") -> None:
+        if not name:
+            return
+        try:
+            self.dependency.mark_target(name, basis=basis)
+            self._dirty = True
+        except Exception:  # pragma: no cover
+            logger.warning("graph recorder: target not recorded", exc_info=True)
+
+    # ------------------------------------------------------------------
+    # INVESTIGATION SIDE
+    # ------------------------------------------------------------------
+    def observe_intent(self, understanding: Any, *, basis: str) -> Optional[str]:
+        try:
+            node = self.knowledge.add_intent(understanding, basis=basis)
+        except Exception:  # pragma: no cover
+            logger.warning("graph recorder: intent not recorded", exc_info=True)
+            return None
+        self._dirty = self._dirty or node is not None
+        return node.id if node else None
+
+    def observe_hypothesis(self, statement: str, *, step: int) -> Optional[str]:
+        if not statement:
+            return None
+        try:
+            node = self.knowledge.add_hypothesis(
+                statement, basis=f"step-{step}:record_hypothesis")
+            self._dirty = True
+            return node.id
+        except Exception:  # pragma: no cover
+            logger.warning("graph recorder: hypothesis not recorded", exc_info=True)
+            return None
+
+    def observe_verdict(self, statement: str, adjudication: Any, *, step: int) -> None:
+        """A verdict, attached to the hypothesis it judged.
+
+        The hypothesis node is added first from the same statement, so a
+        verdict on a hypothesis this recorder never saw registered still lands
+        somewhere rather than being dropped.
+        """
+        if not statement or adjudication is None:
+            return
+        try:
+            node = self.knowledge.add_hypothesis(statement, basis=f"step-{step}:test")
+            self.knowledge.add_adjudication(node.id, adjudication, basis=f"step-{step}:test")
+            self._dirty = True
+        except Exception:  # pragma: no cover
+            logger.warning("graph recorder: verdict not recorded", exc_info=True)
+
+    def observe_finding(self, title: str, *, step: int,
+                        rests_on: Sequence[str] = ()) -> None:
+        if not title:
+            return
+        try:
+            self.knowledge.add_finding(title, basis=f"step-{step}:finish",
+                                       rests_on=list(rests_on))
+            self._dirty = True
+        except Exception:  # pragma: no cover
+            logger.warning("graph recorder: finding not recorded", exc_info=True)
+
+    # ------------------------------------------------------------------
+    def persist(self, *, force: bool = False) -> None:
+        """Write both graphs, if either changed."""
+        if not (self._dirty or force):
+            return
+        wf.write_quietly(self.project_id, "knowledge_graph",
+                         self.knowledge.to_dict(), run_id=self.run_id)
+        wf.write_quietly(self.project_id, "dependency_graph",
+                         self.dependency.to_dict(), run_id=self.run_id)
+        self._dirty = False
+
+
+# ======================================================================
+# Loading — a corrupt or absent file yields an EMPTY graph, never an error.
+# ======================================================================
+def _load_knowledge(project_id: str) -> KnowledgeGraph:
+    body = _body(project_id, "knowledge_graph")
+    if body:
+        try:
+            return KnowledgeGraph.from_dict(body)
+        except Exception:  # pragma: no cover
+            logger.warning("knowledge graph unreadable; starting fresh", exc_info=True)
+    return KnowledgeGraph(project_id)
+
+
+def _load_dependency(project_id: str) -> DependencyGraph:
+    body = _body(project_id, "dependency_graph")
+    if body:
+        try:
+            return DependencyGraph.from_dict(body)
+        except Exception:  # pragma: no cover
+            logger.warning("dependency graph unreadable; starting fresh", exc_info=True)
+    return DependencyGraph(project_id)
+
+
+def _body(project_id: str, kind: str) -> Optional[dict]:
+    try:
+        envelope = wf.read(project_id, kind)
+    except Exception:  # pragma: no cover
+        return None
+    if not isinstance(envelope, Mapping):
+        return None
+    body = envelope.get("body", envelope)
+    return body if isinstance(body, Mapping) else None
+
+
+def _columns_of(profile: Mapping[str, Any]) -> list[str]:
+    """Column names out of a dataset profile, under either of its shapes."""
+    columns = profile.get("columns")
+    out: list[str] = []
+    if isinstance(columns, list):
+        for item in columns:
+            if isinstance(item, str):
+                out.append(item)
+            elif isinstance(item, Mapping):
+                name = item.get("name")
+                if isinstance(name, str):
+                    out.append(name)
+    return out

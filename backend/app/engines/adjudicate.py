@@ -15,12 +15,17 @@ What this adds
 --------------
 A hypothesis becomes a STRUCTURED OBJECT (``Hypothesis``) with a machine-
 checkable ``Falsifier``, and a result becomes a normalised ``ObservedEffect``.
-``adjudicate`` compares them and returns one of six verdicts:
+``adjudicate`` compares them and returns one of seven verdicts:
 
   SUPPORTED      the declared direction held and the falsifier did not fire
   REFUTED        the falsifier fired — including a sign opposite the claim
   INCONCLUSIVE   the right test ran but cannot decide (underpowered, CI spans
-                 the threshold, the test did not complete)
+                 the threshold, no interval at all, the test did not complete)
+  NULL_ESTABLISHED
+                 the claimed effect is not there and the test was precise
+                 enough to say so. Evidence OF absence, which INCONCLUSIVE
+                 (absence OF evidence) cannot express — and the two are
+                 opposite instructions: abandon the claim, or go get more data
   TEST_MISMATCH  **first class**: the test that ran cannot answer the
                  hypothesis that was registered — wrong effect measure, no
                  adjustment where the claim was about an adjusted effect, or
@@ -45,11 +50,15 @@ Nothing here calls a model. Every verdict is a comparison between two dicts.
 """
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Optional, Sequence
+
+
+logger = logging.getLogger(__name__)
 
 
 # ======================================================================
@@ -136,6 +145,21 @@ class AdjudicationVerdict(str, Enum):
     #: out-of-sample window" — had no verdict to land on, so a model with no
     #: forecast skill was adjudicated the same as one nobody had tested.
     SUPPORTED_IN_SAMPLE_ONLY = "supported_in_sample_only"
+    #: The claimed effect is not there, and the test was precise enough to say
+    #: so — a confidence interval tight around the null on enough rows to mean
+    #: it. Evidence OF ABSENCE, which INCONCLUSIVE (absence of evidence) cannot
+    #: express: `program.BREAKING` vs `program.WEAKENING` turns the two into
+    #: opposite instructions, "abandon the claim" against "collect more data".
+    #:
+    #: MEASURED, alpha 10B: n = 1180, p = 0.603, omega-squared negative,
+    #: reported as INCONCLUSIVE — so a precisely established null was filed as
+    #: a test that could not decide, and the user was pointed at more data for
+    #: an effect that is not there.
+    #:
+    #: A hypothesis that CLAIMED no association does not land here: finding
+    #: precisely what it claimed is SUPPORTED, and this verdict is for the
+    #: claim of an effect that the data positively disconfirms.
+    NULL_ESTABLISHED = "null_established"
 
 
 _COMPARATORS = {
@@ -757,20 +781,72 @@ def adjudicate(
             unevaluable=unevaluable,
         )
 
-    # ---- 5. Power: an unpowered null is not a refutation -------------
+    # ---- 5. A null: underpowered, unmeasured, or established ---------
+    #
+    # THREE outcomes, not two. "We found nothing" and "there is nothing" are
+    # different findings and the user acts on them in opposite directions, so
+    # they get different verdicts rather than different sentences under one.
+    # A third case sits between them and used to be read as the good one: a
+    # test that produced NO interval at all, where precision is simply unknown.
     if not significant:
         detail = f"p = {obs.p_value:.4g}" if obs.p_value is not None else "no p-value was produced"
-        underpowered = obs.n < min_n or (
-            obs.ci is not None and _ci_admits_a_real_effect(obs.ci, obs.null_value)
-        )
+
+        if obs.n < min_n:
+            return out(
+                AdjudicationVerdict.INCONCLUSIVE,
+                f"No significant effect ({detail}), but on {obs.n} rows — fewer than the "
+                f"{min_n} this judgement needs. Too little data to tell a real absence from "
+                "a null nobody had the power to reject."
+                + _what_was_detectable(obs.n, hyp.alpha),
+                unevaluable=unevaluable,
+            )
+
+        if obs.ci is None:
+            # The branch that used to claim "the interval is tight" with no
+            # interval. An unmeasured precision is unknown, not good.
+            return out(
+                AdjudicationVerdict.INCONCLUSIVE,
+                f"No significant effect ({detail}, n = {obs.n}). The test produced no "
+                "confidence interval, so how precisely the null was measured is unknown; "
+                "absence of an interval is not evidence of a tight one, and this cannot be "
+                "read as evidence of absence.",
+                unevaluable=unevaluable,
+            )
+
+        if _ci_admits_a_real_effect(obs.ci, obs.null_value):
+            return out(
+                AdjudicationVerdict.INCONCLUSIVE,
+                f"No significant effect ({detail}, n = {obs.n}). The confidence interval "
+                f"[{min(obs.ci):.4g}, {max(obs.ci):.4g}] still admits effects large enough "
+                "to matter, so this is an underpowered null, not evidence of absence. "
+                "More data can settle it."
+                + _what_was_detectable(obs.n, hyp.alpha),
+                unevaluable=unevaluable,
+            )
+
+        # Precise, and around the null. What that MEANS depends on what was
+        # claimed — which is the whole reason Direction.NULL is a real claim in
+        # this module and not a missing value.
+        interval = f"[{min(obs.ci):.4g}, {max(obs.ci):.4g}]"
+        if hyp.direction is Direction.NULL:
+            # Deliberately not `out_robust`: the out-of-sample downgrade exists
+            # for an effect that was fitted and did not travel. An established
+            # absence has no fitted effect to lose.
+            return out(
+                AdjudicationVerdict.SUPPORTED,
+                f"The claim is that there is NO association, and that is what the data "
+                f"shows precisely: {detail}, n = {obs.n}, and the confidence interval "
+                f"{interval} is tight around the null ({obs.null_value:g}), excluding any "
+                "effect large enough to matter.",
+                unevaluable=unevaluable,
+            )
         return out(
-            AdjudicationVerdict.INCONCLUSIVE,
-            f"No significant effect ({detail}, n = {obs.n})."
-            + (" The confidence interval still admits effects large enough to matter, so this is "
-               "an underpowered null, not evidence of absence."
-               if underpowered else
-               " The interval is tight around the null, which is evidence AGAINST a large effect "
-               "but is not the positive finding the hypothesis claimed."),
+            AdjudicationVerdict.NULL_ESTABLISHED,
+            f"The claimed effect is NOT THERE, and the test was precise enough to say so: "
+            f"{detail}, n = {obs.n}, and the confidence interval {interval} is tight around "
+            f"the null ({obs.null_value:g}), excluding any effect large enough to matter. "
+            "This is evidence of absence, not an underpowered null — more data will not "
+            "change it.",
             unevaluable=unevaluable,
         )
 
@@ -839,6 +915,41 @@ def _supersession_note(prior: list[dict[str, Any]], obs: ObservedEffect) -> str:
     return "".join(parts)
 
 
+def _what_was_detectable(n: int, alpha: float) -> str:
+    """The clause an underpowered null owes the reader, or "" if none can be had.
+
+    `magnitude.FLAGS["null_but_underpowered"]` has always ended with "say what
+    WAS detectable"; this is the sentence that finally says it. MEASURED, alpha
+    06B, which asks for exactly this and got only the first half.
+
+    Phrased as a property of the DESIGN — n and alpha — because
+    `minimum_detectable` answers on the CORRELATION scale and the observed
+    effect is frequently an odds ratio. Attaching a correlation to an odds
+    ratio is the units error `_INTERCHANGEABLE` exists to prevent, so the
+    clause stands on its own and is never glued to the measured statistic.
+
+    Never raises: this runs inside the verdict path, and a failure to compute a
+    courtesy sentence must not cost the caller its adjudication.
+    """
+    try:
+        from app.engines import magnitude
+
+        mde = magnitude.minimum_detectable(int(n), alpha=float(alpha))
+        value = mde.get("value")
+        if value is None:
+            return ""
+        return (
+            f" At n = {n} and alpha = {alpha:g}, this design could have detected a "
+            f"correlation of about {abs(float(value)):.2f} or larger with "
+            f"{magnitude.DEFAULT_POWER:.0%} power; anything smaller than that it could "
+            "not have seen, which is why this is a limit of the sample and not a "
+            "finding about the world."
+        )
+    except Exception:  # pragma: no cover - a verdict must never fail to return
+        logger.warning("minimum detectable effect unavailable", exc_info=True)
+        return ""
+
+
 def _ci_admits_a_real_effect(ci: Sequence[float], null_value: float, factor: float = 1.25) -> bool:
     """Is the interval wide enough that a materially large effect is still inside it?
 
@@ -855,13 +966,3 @@ def _ci_admits_a_real_effect(ci: Sequence[float], null_value: float, factor: flo
     return max(abs(hi - null_value), abs(lo - null_value)) >= (factor - 1.0)
 
 
-class AdjudicationEngine:
-    """Class facade, matching how the rest of app/engines is imported."""
-
-    Hypothesis = Hypothesis
-    Falsifier = Falsifier
-    ObservedEffect = ObservedEffect
-    Verdict = AdjudicationVerdict
-    adjudicate = staticmethod(adjudicate)
-    observed_from_result = staticmethod(observed_from_result)
-    parse_falsifier = staticmethod(parse_falsifier)

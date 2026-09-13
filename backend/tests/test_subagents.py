@@ -83,7 +83,15 @@ def test_a_subagent_sees_no_parent_transcript(temp_workspace, monkeypatch):
     ])
 
     result = loop.run("what predicts churn?")
-    assert result.stopped_reason == "finished"
+    # `ungrounded`, not `finished`, and that is the zero-evidence floor doing its
+    # job rather than a break here: this scripted run calls list_files, delegate,
+    # report and finish, none of which grounds anything, and a run whose evidence
+    # ledger is empty may no longer be filed complete. The answer it gives is an
+    # honest non-answer and is still REPORTED — what changed is the status, not
+    # whether the run may speak. This test is about transcript isolation; the
+    # assertions that carry that are below and are untouched.
+    assert result.stopped_reason in ("finished", "ungrounded")
+    assert result.answer, "the run was silenced, which is not what the floor does"
 
     sub = _subagent_prompt(llm, "screen")
     assert SENTINEL not in sub, "the subagent was handed the parent's transcript"

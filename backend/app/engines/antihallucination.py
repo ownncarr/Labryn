@@ -47,7 +47,7 @@ import json
 import logging
 import re
 from functools import lru_cache
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Iterable, Optional
 
@@ -70,6 +70,31 @@ class EvidenceKind(str, Enum):
     EXTERNAL_SOURCE = "external_source"    # fetched from a publisher, or read
                                            # out of a document we did not author
     MODEL_GENERATED = "model_generated"    # an LLM said it — NEVER grounding
+    REPLAYED_DERIVATION = "replayed_derivation"
+    #: A figure produced by a MODEL-AUTHORED PROCEDURE that the harness
+    #: re-executed itself, from the original uploads, in a fresh sandbox, and
+    #: got the same bytes back.
+    #:
+    #: This is a third thing, and conflating it with the two either side of it
+    #: is what made hard analysis impossible to ground. There are two separable
+    #: questions about any computed figure:
+    #:
+    #:     is this what the data says under this procedure?   -- checkable
+    #:     is this the right procedure to run?                -- a judgement
+    #:
+    #: A number the model TYPED answers neither. A `DATASET_PROFILE` answers
+    #: both, because the harness chose the procedure too. A replayed derivation
+    #: answers the first and not the second, which is a real epistemic position
+    #: and the one most real analysis occupies: the arithmetic is verified, the
+    #: analytic choice is the analyst's and is shown to the reader.
+    #:
+    #: MEASURED, and this is why it exists: DABstep 2725 spent 18 steps entirely
+    #: in `run_python` because matching fee rules to transactions -- lists that
+    #: mean "any of these", nulls that mean "anything" -- is not expressible as
+    #: an equi-join, so no harness-executed op could do the work. Tasks 1305 and
+    #: 1464 only answered at all by writing a CSV and reading it back, which the
+    #: provenance check now refuses. Without this tier, closing that hole leaves
+    #: a whole class of question permanently unanswerable.
 
 
 #: Evidence classes that can ground a factual claim. A model's own output is
@@ -106,6 +131,11 @@ GROUNDING_KINDS = frozenset({
     # figure lifted by OCR carries a confidence the reader must be shown. Both
     # travel with the observation rather than being flattened into this set.
     EvidenceKind.EXTERNAL_SOURCE,
+    # Admitted because the harness RAN IT, not because the model described it.
+    # The procedure is the model's and travels with the observation so a reader
+    # can see what was actually computed -- exactly as the OCR confidence and
+    # the publisher's trust travel with EXTERNAL_SOURCE above.
+    EvidenceKind.REPLAYED_DERIVATION,
 })
 
 #: Evidence classes that support a CAUSAL claim. Deliberately empty of every
@@ -162,7 +192,7 @@ def _block_without_passengers(block_text: str) -> str:
         return block_text
     stamped = parsed.get(VERIFIED_KEYS_FIELD)
     allowed = ({str(k) for k in stamped} if isinstance(stamped, (list, tuple, set))
-               else _CROSS_CHECKABLE_KEYS)
+               else _cross_checkable_keys())
     return json.dumps({
         k: v for k, v in parsed.items()
         if k in allowed or k in _STRUCTURAL_RESULT_KEYS
@@ -188,6 +218,9 @@ class EvidenceLedger:
 
     def __init__(self, items: Optional[Iterable[Evidence]] = None) -> None:
         self._items: list[Evidence] = list(items or [])
+        # Names known to exist without anything being citable about them. See
+        # `learn_columns`.
+        self._vocabulary: list[str] = []
         self._number_cache: Optional[list[float]] = None
         self._text_cache: Optional[str] = None
 
@@ -195,6 +228,52 @@ class EvidenceLedger:
         if evidence.kind is EvidenceKind.RESULT_BLOCK:
             evidence = _narrowed_to_result_block(evidence)
         self._items.append(evidence)
+        self._number_cache = None
+        self._text_cache = None
+
+    def learn_columns(self, names: Iterable[str]) -> None:
+        """Names that EXIST, from a file whose figures are not citable.
+
+        A column name is not a measurement. When the harness refuses to ground a
+        step because the file was authored by the model, it drops the figures —
+        and dropping the names with them makes the gate say something false:
+
+            no column named 'otif_drop' exists in the attached dataset
+
+        about a column the harness had just read off disk. That is verbatim the
+        verdict `test_derived_columns_are_citable` exists to stop (17 blocking
+        verdicts on alpha 05A, 6 on 08A), and it blocks the ENTITY claim, so the
+        run is filed UNCERTIFIED with no figure involved at all.
+
+        Kept OUT of `_items` on purpose: vocabulary is not evidence. It reaches
+        `known_columns` and nothing else — not `grounding_text`, not
+        `measured_numbers`, not `has_grounding` — so a refused file can name its
+        columns and still ground nothing.
+        """
+        for name in names or []:
+            if str(name) not in self._vocabulary:
+                self._vocabulary.append(str(name))
+
+    def disclose_provenance(self, start: int, meta: dict[str, Any]) -> None:
+        """Stamp rows recorded from `start` with how their source was verified.
+
+        The admitting caller knows the file was model-authored and replayed;
+        without this, a ranking measured over a CSV the model built from a
+        script carries exactly the same meta as one measured over the user's own
+        upload, and no reader can tell them apart. `Verdict.as_meta` is "what
+        travels with the evidence, so a reader sees the procedure" — this is the
+        travelling.
+
+        Under ONE underscore-prefixed key, not merged flat: `measured_numbers`
+        treats every non-underscore meta value on a test row as a figure the
+        harness vouches for, so a flat merge would enter `producedAtStep: 4`
+        into the grounding pool as the measurement 4.
+        """
+        if not meta or start >= len(self._items):
+            return
+        for i in range(start, len(self._items)):
+            e = self._items[i]
+            self._items[i] = replace(e, meta={**e.meta, "_provenance": meta})
         self._number_cache = None
         self._text_cache = None
 
@@ -219,12 +298,27 @@ class EvidenceLedger:
         # and the gate used to report it CONTRADICTED ("no column named
         # 'enterprise' exists") on a correct answer. The profile has carried
         # sampleValues since DataEngine wrote it; only this line was missing.
+        # LEVELS first, samples second.
+        #
+        # That earlier fix used `sampleValues`, which is five rows off the top —
+        # so it worked when the level happened to appear early and failed
+        # otherwise. MEASURED, alpha 13B: `app_channel` holds exactly three
+        # levels (branch, broker, web) and its first five rows are
+        # ['web','broker','web','web','web']. A correct answer about branch
+        # applications was refused with "no column named 'branch' exists",
+        # and the profiler had known there were three all along.
+        #
+        # Samples are still merged in: a column too wide for `levels` still
+        # contributes the values it showed, which is strictly better than
+        # nothing and is what the old behaviour was.
         values: dict[str, list[str]] = {}
         for column in profile.get("columns", []):
             name = str(column.get("name") or "")
-            samples = [str(v) for v in (column.get("sampleValues") or []) if str(v) != "null"]
-            if name and samples:
-                values[name] = samples
+            observed = [str(v) for v in (column.get("levels") or [])]
+            observed += [str(v) for v in (column.get("sampleValues") or [])
+                         if str(v) != "null"]
+            if name and observed:
+                values[name] = sorted(set(observed))
         self.add(Evidence(
             kind=EvidenceKind.DATASET_PROFILE,
             content=" ".join(
@@ -321,6 +415,25 @@ class EvidenceLedger:
             self._text_cache = "\n".join(e.content for e in self._items if e.can_ground)
         return self._text_cache
 
+    @property
+    def has_grounding(self) -> bool:
+        """Did this run observe ANYTHING a claim may rest on?
+
+        A property of the RUN, not of a sentence — no parsing, so it holds for
+        an answer the claim extractor finds nothing in (a bare proper noun, a
+        one-word verdict), which is exactly where `certifiable` stops
+        discriminating. See `AgentLoop`'s finish gate, which refuses an
+        assertion from a run this returns False for.
+
+        Not `bool(grounding_text())`, and not `any(e.can_ground ...)` either:
+        the first is truthy for two admitted items with EMPTY content, which
+        join to "\\n" and ground nothing, and the second admits that same pair
+        one step earlier. `add` does not filter empty content the way
+        `add_stdout` does, so a grounding tool that returned nothing would
+        otherwise register as an observation. The content is the evidence.
+        """
+        return any(e.can_ground and e.content.strip() for e in self._items)
+
     def numbers(self) -> list[float]:
         if self._number_cache is None:
             self._number_cache = _numbers_in(self.grounding_text())
@@ -376,16 +489,38 @@ class EvidenceLedger:
         return list(dict.fromkeys(out))
 
     def known_columns(self) -> set[str]:
-        cols: set[str] = set()
+        cols: set[str] = {str(c).lower() for c in self._vocabulary}
         for e in self._items:
             for c in e.meta.get("columns", []) or []:
                 cols.add(str(c).lower())
         return cols
 
+    def measured_columns_original(self) -> list[str]:
+        """Columns the harness MEASURED something about, spelled as the file does.
+
+        `known_columns` merges two different facts: names the harness has merely
+        SEEN (`_vocabulary`, kept so a refused file's columns still exist for the
+        entity gate) and names it has measured. Existence is the right test for
+        "does this column exist"; it is the wrong test for licensing a CLAIM
+        CLASS.
+
+        MEASURED: a refused file's column name completed `_judge_temporal`'s
+        "the sentence names a known column" condition, so a legitimate time
+        measurement over the user's data plus a column copied off a fabrication
+        certified "the invented drop fell through the period" — a trend about a
+        column no dataset has.
+        """
+        out: list[str] = []
+        for e in self._items:
+            for c in e.meta.get("columns", []) or []:
+                if str(c) not in out:
+                    out.append(str(c))
+        return out
+
     def known_columns_original(self) -> list[str]:
         """Column names as the file spells them — needed to build the prose
         surface forms ("plan_tier" -> "plan tier"), which lower-casing loses."""
-        out: list[str] = []
+        out: list[str] = list(self._vocabulary)
         for e in self._items:
             for c in e.meta.get("columns", []) or []:
                 if str(c) not in out:
@@ -659,9 +794,78 @@ class GateResult:
 #: A figure as written. The first alternative is the European mixed form
 #: (`1.234,56`), which the second would otherwise split into two phantom
 #: operands — `1.234` and `56` — neither of which anyone wrote.
+#: A hyphen inside an identifier is not a minus sign, and a trailing comma is
+#: punctuation. Without the guards, `SKU-006,` yielded the "figure" `-006,` and
+#: `R07` yielded `07` — both BLOCKING, because no observation records them.
+#: MEASURED: `-006,` blocks in the archived 08B verdicts, and region codes
+#: (R00..R17) are the row key of four alpha datasets, so naming a lane, order
+#: or region refused the run for citing an ungrounded number that was never a
+#: number.
+#:
+#: The two lookbehinds are not one rule. `(?<![A-Za-z0-9_])` stops the sign
+#: being taken from `SKU-006`; `(?<![A-Za-z]-)` then stops the digits alone
+#: being taken from the same token. It is deliberately LETTER-hyphen and not
+#: any hyphen: in the range `10-20` the second value is a real figure, and a
+#: guard written `(?<![A-Za-z0-9]-)` silently swallowed it.
+_NUM_GUARD = r"(?<![A-Za-z0-9_])(?<![A-Za-z]-)"
+
+#: `9.34 \times 10^{-46}` is ONE number, not three.
+#:
+#: MEASURED, alpha 01A. The report wrote its p-values in LaTeX —
+#:
+#:     $p = 9.337588420069038 \times 10^{-46}$
+#:
+#: and the tokenizer read a mantissa, a 10, and a -46. The ledger holds the
+#: single float 9.337588420069038e-46, so the mantissa matched nothing and the
+#: -46 matched nothing, and the run was filed UNCERTIFIED on fourteen blocking
+#: numeric verdicts about figures it had measured correctly. Every one of those
+#: p-values came straight out of `test_hypothesis`.
+#:
+#: This is the phantom-operand defect the European-format alternative below
+#: already exists to prevent ("which the second would otherwise split into two
+#: phantom operands"), in the notation a model reaches for when asked to write
+#: like a journal. Matched FIRST, as one token, so the span the refusal quotes
+#: covers the whole expression rather than a fragment of it.
+#:
+#: Covers the three spellings that actually occur: LaTeX `\times` / `\cdot`,
+#: the Unicode multiplication sign, and a plain `x`. The exponent's braces are
+#: optional because `10^-46` is written as often as `10^{-46}`.
+_SCI_NOTATION_RE = re.compile(
+    r"[-+]?\d+(?:\.\d+)?\s*"
+    r"(?:\\times|\\cdot|[\u00d7\u22c5*x])\s*"
+    # NON-CAPTURING, deliberately. `_NUM_RE` embeds this pattern and
+    # `fact_checker_engine` calls `_NUM_RE.findall()`, which returns the GROUP
+    # rather than the match as soon as the pattern has one — so a capturing
+    # group here would have handed that engine bare exponents ("-46") in place
+    # of every number in the text.
+    r"10\s*\^\s*\{?\s*(?:[-+]?\d+)\s*\}?",
+    re.I,
+)
+
+#: The exponent, pulled back out during normalisation.
+_SCI_EXPONENT_RE = re.compile(r"10\s*\^\s*\{?\s*([-+]?\d+)\s*\}?", re.I)
+
+#: LaTeX writes a thousands separator as `4{,}807`, because a bare comma in
+#: math mode is punctuation and gets the wrong spacing. The digit run in
+#: `_NUM_RE` accepts `,` and not `{,}`, so `$n = 4{,}807$` arrived as the two
+#: figures 4 and 807 — neither of which is in any ledger — and a correctly
+#: reported sample size blocked the run. `\,` and a thin space are the other
+#: two spellings of the same thing.
+_LATEX_THOUSANDS = re.compile(r"\{\s*,\s*\}|\\[,;:!]|\u2009|\u202f")
+
+#: `\%` is a percent sign that has been escaped for LaTeX. Without this the
+#: token is a bare integer, which loses BOTH the percent reading and the
+#: percent/proportion swap in `_is_grounded_number` — so a measured 0.12
+#: could not ground a correctly written `$12\%$`.
+_LATEX_PERCENT = re.compile(r"\\%")
 _NUM_RE = re.compile(
-    r"[-+]?\d{1,3}(?:\.\d{3})+,\d+"
-    r"|[-+]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?%?"
+    "(?:" + _SCI_NOTATION_RE.pattern + ")"
+    r"|" + _NUM_GUARD + r"[-+]?\d{1,3}(?:\.\d{3})+,\d+"
+    # `[\d,]` gains the LaTeX group separator `{,}` and the escaped percent
+    # joins `%` as a suffix. Both are spellings of a figure, not new figures.
+    r"|" + _NUM_GUARD + r"[-+]?\d(?:[\d,]|\{,\})*(?<!,)(?:\.\d+)?"
+    r"(?:[eE][-+]?\d+)?(?:\\?%)?",
+    re.I,
 )
 
 # "p < 0.05" and "alpha = 0.05" state a threshold, not a measurement.
@@ -707,6 +911,120 @@ _SPEC_RE = re.compile(
 # gate used to block it — defacing the one sentence it should have rewarded.
 # The distinction is grammatical, not lexical: attributive ("causal inference",
 # "a causal claim") mentions, predicative ("the relationship is causal") asserts.
+#: The sampled phrasing that replaces each universal quantifier.
+#:
+#: MEASURED: `universal` is the second-largest blocking verdict after `causal`
+#: -- 7 of 21 blocks in one sweep, on "every", "all" and "always". Same lesson
+#: as the causal rewrites: "the evidence is a sample" states the problem and
+#: leaves the model to invent the edit, and a run that has to rewrite a long
+#: answer to weaken one quantifier usually reaches for another.
+#: One entry per construction `_UNIVERSAL_RE` can actually match. Entries for
+#: words the detector never flags would be dead text that reads as a contract,
+#: and `test_causal_refusal_is_an_edit` fails on either half of that drift.
+_UNIVERSAL_REWRITES: tuple[tuple[str, str], ...] = (
+    ("each and every", "each of those measured"),
+    ("without exception", "with no exception in this sample"),
+    ("universally", "across every group measured"),
+    ("no customers", "no customer in this sample"),
+    ("no records", "no record in this sample"),
+    ("always", "in every period measured"),
+    ("never", "in no period measured"),
+    ("every", "every ... measured here"),
+    ("none of", "none of those measured"),
+    ("all", "all ... in this sample"),
+)
+
+
+def _universal_rewrite(text: str) -> str:
+    """The concrete edit: scope the quantifier to what was actually measured.
+
+    Falls back to the principle when nothing matches, which is honest — an
+    invented substitution would be worse than the general instruction.
+    """
+    lowered = str(text or "").lower()
+    for stem, replacement in sorted(_UNIVERSAL_REWRITES, key=lambda kv: -len(kv[0])):
+        if stem in lowered:
+            return (f"Scope it to what was measured: write {replacement!r} rather than "
+                    f"{text!r}, and say how many groups that was.")
+    return "Scope the claim to the sample measured, and say how large it was."
+
+
+#: The correlational phrasing that replaces each causal construction.
+#:
+#: MEASURED: causal wording is the single largest blocking verdict in this
+#: suite -- 9 of 21 blocks across one sweep -- and the refusal said only "state
+#: the association instead", which names the goal and not the edit. A run whose
+#: report was otherwise sound died on the word "driving", three revisions in a
+#: row, because rewriting a long answer to avoid an abstraction is a different
+#: and much harder task than replacing one word.
+#:
+#: Keyed on the stem so every inflection the detector matches is covered by the
+#: entry for its root. Ordered longest-first at lookup so "drivers of" is not
+#: answered by the rule for "drive".
+_CAUSAL_REWRITES: tuple[tuple[str, str], ...] = (
+    ("drivers of", "is associated with"),
+    ("driving", "is associated with"),
+    ("drives", "is associated with"),
+    ("driven", "is associated with"),
+    ("drive", "is associated with"),
+    ("caus", "is associated with"),
+    ("leads to", "precedes / is associated with"),
+    ("leading to", "preceding / associated with"),
+    ("lead to", "precede / are associated with"),
+    ("results in", "is followed by"),
+    ("resulted in", "was followed by"),
+    # MEASURED, alpha 04B: `resulting in` blocked a finished run and the
+    # refusal fell back to "State the association", which names the goal and
+    # leaves the model to invent the edit — the state this table replaced.
+    #
+    # The detector matches `result(?:s|ed|ing)?\s+in` and the table listed two
+    # of those four inflections. Six more had the same gap. The probe list in
+    # `test_causal_refusal_is_an_edit` was hand-written and missed all seven,
+    # which is why it is now DERIVED from the detector instead.
+    ("resulting in", "followed by"),
+    ("contributing to", "associated with"),
+    ("contributed to", "was associated with"),
+    ("arising from", "associated with"),
+    ("arise from", "are associated with"),
+    ("stemming from", "associated with"),
+    ("because", "which coincides with"),
+    ("due to", "which coincides with"),
+    ("responsible for", "is associated with"),
+    ("the reason for", "associated with"),
+    ("explain", "is associated with"),
+    ("impact", "association with"),
+    ("effect of", "association of"),
+    ("trigger", "precedes"),
+    ("produce", "is associated with"),
+    ("influenc", "is associated with"),
+    ("affect", "is associated with"),
+    ("attributable to", "associated with"),
+    ("stems from", "moves with"),
+    ("arises from", "moves with"),
+    ("determin", "is associated with"),
+    ("accounts for", "is associated with"),
+    ("accounted for", "was associated with"),
+    ("contributes to", "is associated with"),
+    ("underli", "is associated with"),
+    ("underly", "is associated with"),
+)
+
+
+def _causal_rewrite(text: str) -> str:
+    """The concrete edit for this exact wording, not the general principle.
+
+    A refusal that names the goal leaves the model to find the edit; one that
+    names the edit leaves it nothing to get wrong. Falls back to the principle
+    when the phrase matches no entry, which is honest -- a made-up substitution
+    would be worse than the general instruction.
+    """
+    lowered = str(text or "").lower()
+    for stem, replacement in sorted(_CAUSAL_REWRITES, key=lambda kv: -len(kv[0])):
+        if stem in lowered:
+            return f"Replace {text!r} with {replacement!r} and keep the statistic beside it."
+    return "State the association and give the statistic instead."
+
+
 _CAUSAL_RE = re.compile(
     r"\b(caus(?:e|es|ed|ing)|"
     r"(?:is|are|was|were|be|been|being|seems?|appears?|remains?)\s+"
@@ -724,6 +1042,107 @@ _CAUSAL_RE = re.compile(
     r"(?:will|would)\s+(?:reduce|increase|fall|rise|drop|lower))\b",
     re.I,
 )
+
+#: "accounts for" has THREE senses and only one of them asserts causation.
+#:
+#: MEASURED, alpha 07A: a sound report was filed UNCERTIFIED on its single
+#: blocking verdict, over
+#:
+#:   "...provided the committee accounts for clear selection dynamics and
+#:    potential unobserved confounding."
+#:
+#: which is "takes into account" — the committee is the one doing the
+#: accounting, and the sentence is the caveat the rules ASK for. One verdict out
+#: of forty claims checked killed the run.
+#:
+#: The breadth of `_CAUSAL_RE` is deliberate and stays (a narrow list is a
+#: synonym-selection prompt). This does not narrow the detector; it separates
+#: the senses of one phrase, the same way `_NOT_SUPERLATIVE` does for "best".
+#: Both carve-outs are kept tight on purpose:
+#:
+#:   TAKES-INTO-ACCOUNT   an AGENT is the subject. A committee can take a
+#:                        confounder into account; a programme cannot.
+#:   SHARE-OF-VARIANCE    "accounts for 23% of the variance" is what R² MEANS.
+#:                        Restricted to variance words — "smoking accounts for
+#:                        30% of deaths" is a causal claim and stays blocked.
+_ACCOUNTS_FOR_RE = re.compile(r"accounts?\s+for|accounted\s+for", re.I)
+
+_TAKES_ACCOUNT_SUBJECT_RE = re.compile(
+    r"\b(?:we|you|they|i|committee|board|panel|analyst|analysts|team|reader|"
+    r"readers|user|users|researcher|researchers|author|authors|reviewer|"
+    r"reviewers|model|models|specification|analysis|design|study|estimate|"
+    r"estimates|adjustment)\s+(?:\w+\s+){0,2}$",
+    re.I,
+)
+
+_SHARE_OF_VARIANCE_RE = re.compile(
+    r"^\s*(?:only|just|about|roughly|approximately|nearly|around)?\s*"
+    r"(?:\d+(?:\.\d+)?\s*%?|most|much|little|none|all|the\s+(?:bulk|majority|remainder))"
+    r"\s+of\s+(?:the\s+|its\s+|total\s+)*"
+    r"(?:variance|variation|variability)",
+    re.I,
+)
+
+
+#: `root cause` is a NOUN PHRASE, not an assertion.
+#:
+#: MEASURED, alpha 09B: the report said "...associations between support
+#: tickets and churn, NOT demonstrated causal mechanisms. Addressing root
+#: causes in support ticket friction targets customer segments..." — it
+#: disclaims causation in one sentence and is refused for the standard English
+#: phrase in the next. "Addressing root causes" says what to look into; it
+#: asserts nothing about what causes what.
+#:
+#: Deliberately narrow: only `root cause(s)` and `underlying cause(s)`, the two
+#: fixed phrases where `cause` is the head of a noun phrase rather than a verb.
+#: "smoking causes cancer" is untouched.
+#: `cause` as the head of a NOUN PHRASE, with no effect named.
+#:
+#: MEASURED, alpha 09B: the report said "...associations between support
+#: tickets and churn, NOT demonstrated causal mechanisms. Addressing root
+#: causes in support ticket friction targets customer segments..." — it
+#: disclaims causation in one sentence and was refused for the ordinary
+#: English phrase in the next.
+#:
+#: THE DISCRIMINATOR IS `of`. "Addressing root causes" names no effect and
+#: asserts nothing; "the root cause OF churn" names one and is a causal
+#: claim. Keying on the phrase alone would have exempted the second, which
+#: is a real assertion this gate exists to catch — the negative lookahead
+#: is the whole of the honesty here.
+#:
+#: `underlying` is matched too because it is itself a causal trigger, so
+#: "the underlying causes" produces two verdicts and exempting only the
+#: noun would still lose the run.
+_CAUSE_AS_NOUN_RE = re.compile(
+    r"\b(?:root|underlying|likely|possible|potential)\s+caus(?:e|es)\b"
+    r"(?!\s+(?:of|for)\b)",
+    re.I,
+)
+
+
+def _is_causal_assertion(text: str, match: "re.Match[str]") -> bool:
+    """False when a matched phrase is one of the non-causal senses.
+
+    Only `accounts for` has them; every other construction in `_CAUSAL_RE`
+    asserts causation in every reading, and passing them straight through keeps
+    this from becoming a general escape hatch.
+    """
+    # `root causes` and friends. The window reaches BOTH ways: back far
+    # enough to catch the qualifier before the noun, and forward far enough
+    # for the `of` lookahead to see whether an effect is named. A
+    # backward-only window made "the root cause of churn" look identical to
+    # "addressing root causes".
+    window = text[max(0, match.start() - 24):match.end() + 24]
+    if _CAUSE_AS_NOUN_RE.search(window):
+        return False
+    if not _ACCOUNTS_FOR_RE.fullmatch(match.group()):
+        return True
+    if _TAKES_ACCOUNT_SUBJECT_RE.search(text[:match.start()]):
+        return False
+    if _SHARE_OF_VARIANCE_RE.match(text[match.end():]):
+        return False
+    return True
+
 
 #: What a CORRELATIONAL test licenses you to say about two columns. This list
 #: is the inversion of the four keyword lexicons, and the inversion is the
@@ -793,6 +1212,27 @@ _SUPERLATIVE_RE = re.compile(
     re.I,
 )
 
+#: WHICH END of the order a superlative points at, for the one check that needs
+#: to know: `_judge_superlative` compares the candidate the sentence names
+#: against the group the recorded ranking actually puts first.
+#:
+#: Two patterns rather than one, and a third state — NEITHER — that is the
+#: point of the pair. `_SUPERLATIVE_RE` is generative (`\w+est`), so no list can
+#: be complete, and guessing a direction for a word neither pattern knows
+#: ("the foremost merchant") would refuse true sentences. An unrecognised
+#: superlative therefore enforces only that the named candidate is at SOME end
+#: of the measured order, which is still a check and is never a wrong one.
+_LOW_SUPERLATIVE_RE = re.compile(
+    r"^(low|least|small|few|fewest|cheap|worst|weak|poor|slow|short|light|"
+    r"min|bottom|last|tini|slight|faint|narrow|thin)",
+    re.I,
+)
+_HIGH_SUPERLATIVE_RE = re.compile(
+    r"^(high|most|larg|great|big|top|strong|max|best|dear|costli|steep|"
+    r"heavi|long|fast|rich|prime|primary|dominant|leading|key|main)",
+    re.I,
+)
+
 #: `-est` words that are not superlatives. Short list, and it only ever costs
 #: recall on a word that is not a ranking claim in the first place.
 _NOT_SUPERLATIVE = frozenset({
@@ -802,8 +1242,14 @@ _NOT_SUPERLATIVE = frozenset({
     "quest", "digest", "contest", "guest",
 })
 
+#: `none` REQUIRES a following "of". MEASURED false positive: a correct
+#: side-by-side specification table was refused and the whole run filed
+#: UNCERTIFIED because one cell read "| None included |", meaning no controls
+#: were included. `None` is pervasive in this system's own tabular and JSON
+#: output (controls: None, target: None), and a bare value is not a claim about
+#: a population. "None OF the accounts defaulted" still is, and still matches.
 _UNIVERSAL_RE = re.compile(
-    r"\b(all|every|each\s+and\s+every|none|no\s+customers?|no\s+records?|"
+    r"\b(all|every|each\s+and\s+every|none\s+of|no\s+customers?|no\s+records?|"
     r"always|never|without\s+exception|universally)\b",
     re.I,
 )
@@ -918,14 +1364,91 @@ _IDENT_RE = re.compile(
 #: treating them as column claims made the gate flag a CORRECT answer. A gate
 #: that cries wolf on true statements trains the reader to ignore it, which is
 #: worse than no gate. These are never column references.
-_HARNESS_VOCABULARY = frozenset({
-    "list_files", "read_file", "write_file", "edit_file", "run_python",
-    "profile_dataset", "rank_signals", "sandbox_execute_python", "finish",
-    "dataset_profile", "investigation_rank_signals",
-    "investigation_parse_result_block",
-    "pearson", "spearman", "anova", "welch", "pandas", "numpy", "scipy",
-    "p_value", "r", "f_stat", "n",
-})
+#: Statistics, libraries and result fields. These are genuinely a list — they
+#: are not declared anywhere in this system, so there is nothing to read them
+#: off. The TOOL NAMES are a different matter, and are derived below.
+#: The third-party libraries the harness computes with. Not derivable from a
+#: registry — they are dependencies, not product surface — and deliberately
+#: short: a report naming the library it used is describing its method.
+_LIBRARY_VOCABULARY = frozenset({"pandas", "numpy", "scipy"})
+
+#: The test families the harness runs, under the names a report says them in.
+#: `pearson_r`/`welch_f` are derived below from the verifier's own table; these
+#: are the bare prose forms of the same tests, which no registry holds.
+_TEST_PROSE_VOCABULARY = frozenset({"pearson", "spearman", "anova", "welch"})
+
+
+def _statistic_key_vocabulary() -> set:
+    """The statistic and count keys the harness's own results carry.
+
+    DERIVED. This used to be `"p_value", "r", "f_stat", "n"` typed out beside
+    the library names, which is the same list `verification_engine` owns and
+    `adjudicate` owns — three copies of the product's statistic vocabulary, and
+    a new measure added to either registry silently absent from the gate.
+    """
+    names: set = set()
+    try:
+        from app.engines.verification_engine import re_derivable_keys
+
+        names.update(re_derivable_keys())
+    except Exception:  # pragma: no cover - the gate must never fail to run
+        logger.warning("statistic vocabulary: verifier unavailable", exc_info=True)
+    try:
+        from app.engines.adjudicate import EffectMeasure
+
+        names.update(m.value for m in EffectMeasure)
+    except Exception:  # pragma: no cover
+        logger.warning("statistic vocabulary: effect measures unavailable", exc_info=True)
+    return names
+
+
+_STATISTICAL_VOCABULARY = _LIBRARY_VOCABULARY | _TEST_PROSE_VOCABULARY
+
+@lru_cache(maxsize=1)
+def _harness_vocabulary() -> frozenset:
+    """Every name that refers to the HARNESS rather than to a data column.
+
+    THE DEFECT, measured on alpha 02B. This was a hand-typed set of twenty
+    names, and the loop has twenty-eight tools: `map_relationships`,
+    `test_hypothesis`, `transform_data`, `inspect_rows`, `screen_leakage`,
+    `record_hypothesis`, `train_model` and thirteen more were absent. A report
+    that described its own method —
+
+        "...using `map_relationships` to map all pairwise associations..."
+
+    was filed UNCERTIFIED on ONE blocking verdict, "no column named
+    'map_relationships' exists in the attached dataset". Naming the tool you
+    used is exactly the transparency this harness asks for, and the gate
+    refused the run for it.
+
+    Read off `ACTION_SCHEMA` and the capability registry, because this
+    codebase has now paid three times for the same shape — `OP_NAMES`,
+    `OP_ARGUMENT_NAMES` and `_GROUNDING_TOOLS` are all derived for this
+    reason. A list beside the thing it describes drifts the day a tool is
+    added, and it drifts SILENTLY: the tool works, and one day a run is
+    refused for mentioning it.
+
+    Imported lazily — `agent_loop` imports THIS module, so a module-level
+    import would be circular. Cached because the tool set cannot change
+    within a process.
+    """
+    names = set(_STATISTICAL_VOCABULARY) | _statistic_key_vocabulary()
+    try:
+        from app.engines.agent_loop import ACTION_SCHEMA
+
+        names.update(str(t).lower()
+                     for t in ACTION_SCHEMA["properties"]["tool"]["enum"])
+    except Exception:  # pragma: no cover - the gate must never fail to run
+        logger.warning("harness vocabulary: tool enum unavailable", exc_info=True)
+    try:
+        from app.engines.capabilities import get_registry
+
+        names.update(str(getattr(c, "id", "")).lower()
+                     for c in get_registry().list())
+    except Exception:  # pragma: no cover
+        logger.warning("harness vocabulary: registry unavailable", exc_info=True)
+    names.discard("")
+    return frozenset(names)
 
 
 # Words that NEGATE or HEDGE a claim in the clause before it. A causal verb
@@ -947,50 +1470,99 @@ _NEGATION_MARKERS = (
     "stops short of", "falls short of", "precludes", "refrain",
 )
 _HEDGE_MARKERS = (
-    "may", "might", "could", "would", "possibly", "perhaps", "potentially",
-    "hypothes", "if ", "whether", "alternative", "rival", "candidate",
-    "plausib", "suggest", "consistent with", "plausible", "plausibly",
+    "may", "might", "could", "would", "perhaps",
+    # PREFIXES, so the adjective and the adverb are both hedges.
+    #
+    # MEASURED, alpha 12A: "offers the highest POTENTIAL impact on churn
+    # reduction" was blocked while "potentially impact" would have passed —
+    # the list held `potentially` and not `potential`, so the natural English
+    # form was refused and the awkward one admitted. A correct, hedged
+    # recommendation lost the run on one word.
+    #
+    # Same shape as the causal rewrite table missing `resulting in`: a
+    # hand-written list of inflections is a list that is missing one.
+    "potenti", "possib", "hypothes", "plausib", "suggest",
+    "if ", "whether", "alternative", "rival", "candidate",
+    "consistent with",
     "to prove", "to establish", "to determine", "requires", "would require",
 )
 
 #: How far back to look for a negation or hedge. One clause, roughly.
 #: Markers that legitimately continue into a longer word; matched as prefixes.
-_PREFIX_MARKERS = frozenset({"hypothes", "plausib", "suggest"})
+_PREFIX_MARKERS = frozenset({"hypothes", "plausib", "suggest", "potenti", "possib"})
 
 #: Result-block keys that would license a claim class. Never honoured from
 #: parsed stdout: stdout is not a trust boundary, it contains user data.
 _UNTRUSTED_RESULT_KEYS = frozenset({
     "design", "full_population", "time_points", "ranking", "ranked_features",
     "randomized", "interventional",
+    # The ranking's candidate set and its two ends. `ranking` above is already
+    # untrusted, so these cannot license anything on their own — they are here
+    # because a forged pair of them would otherwise decide WHICH candidate the
+    # order check accepts, which is the same authority by another route.
+    "ranked_candidates", "ranked_top", "ranked_bottom",
 })
 
 #: Where `cross_check_measurement` stamps the list of keys it actually
 #: re-derived, so the ledger can admit those and drop the passengers.
 VERIFIED_KEYS_FIELD = "_labrynn_verified_keys"
 
-#: The only keys the independent channel is ABLE to re-derive from the raw file
-#: (see `verification_engine.cross_check_measurement`): the headline statistic,
-#: the row count and the p-value. Everything else in a result block is a
-#: passenger by construction, so an unstamped block is narrowed to these.
-_CROSS_CHECKABLE_KEYS = frozenset({
-    "r", "pearson_r", "welch_f", "f_stat",
-    "n", "rows", "n_used", "sample_size",
-    "p_value", "p", "recommended_p",
-})
+#: The only keys the independent channel is ABLE to re-derive from the raw file:
+#: the headline statistic, the row count and the p-value. Everything else in a
+#: result block is a passenger by construction, so an unstamped block is
+#: narrowed to these.
+#:
+#: READ OFF THE CHANNEL ITSELF. This used to be the same eleven strings retyped
+#: here, with nothing checking the two agreed — and the copy is load-bearing:
+#: it is what an unstamped block is narrowed to, so a statistic
+#: `cross_check_measurement` learned to re-derive stayed ungroundable until
+#: someone edited a frozenset in a module that does no re-deriving.
+#:
+#: Imported lazily and cached: `verification_engine` imports THIS module, so a
+#: module-level import would be circular.
+@lru_cache(maxsize=1)
+def _cross_checkable_keys() -> frozenset:
+    try:
+        from app.engines.verification_engine import re_derivable_keys
+
+        return re_derivable_keys()
+    except Exception:  # pragma: no cover - the gate must never fail to run
+        logger.warning("cross-checkable keys unavailable", exc_info=True)
+        # Narrow rather than wide: admitting nothing is a missed grounding,
+        # admitting everything launders a passenger figure.
+        return frozenset()
 
 #: Keys that NAME what was measured rather than assert a measurement. They carry
 #: no figure to launder, and `add_test` needs them to record which columns the
 #: test held together, so they survive the verified-keys filter.
-_STRUCTURAL_RESULT_KEYS = frozenset({
+#: PUBLIC, and the single definition. `verification_engine` kept its own copy
+#: under the name `_NON_MEASUREMENT_KEYS` and the two had already drifted: that
+#: one carried `alpha` and this one did not.
+#:
+#: The drift was not cosmetic. `_NON_MEASUREMENT_META` is built from this set
+#: and gates `measured_numbers()` — the pool of legal operands for
+#: `_is_derived_number`, which searches every PAIR of them under eight
+#: operations. With `alpha` missing, 0.05 sat in that pool, and a constant that
+#: small combines with almost anything to manufacture a match. `alpha` is a
+#: parameter the run was given, never a figure it measured.
+STRUCTURAL_RESULT_KEYS = frozenset({
     "status", "test", "feature", "target", "controls", "stratify_by",
-    "statistic_name", "effect_measure", "model", "reason",
+    "statistic_name", "effect_measure", "model", "reason", "alpha",
 })
+
+#: The private spelling the rest of this module already uses.
+_STRUCTURAL_RESULT_KEYS = STRUCTURAL_RESULT_KEYS
 
 #: Meta keys that are bookkeeping rather than measurement. `measured_numbers`
 #: must not read a derivation operand out of a column list or a design label.
 _NON_MEASUREMENT_META = _STRUCTURAL_RESULT_KEYS | {
     "columns", "values", "measured_columns", "design", "ranking",
     "ranked_features", "full_population", "time_points",
+    # Group LABELS, not measurements. A ranking by year would otherwise drop
+    # 2019..2024 into the pool of legal derivation operands, where every PAIR
+    # is searched under eight operations — the laundering this set exists to
+    # stop, committed by the evidence added to stop a different one.
+    "ranked_candidates", "ranked_top", "ranked_bottom",
 }
 
 _QUALIFIER_WINDOW = 90
@@ -1054,7 +1626,25 @@ def _normalize_number(token: str) -> Optional[str]:
     reader applies — the LAST separator is the decimal point, unless the commas
     form complete three-digit groups, in which case they are thousands.
     """
-    raw = (token or "").strip().rstrip("%").strip()
+    raw = (token or "").strip()
+    # LaTeX spellings are removed BEFORE the `.`/`,` locale rules below, which
+    # reason about separator positions and would read a leftover brace as part
+    # of the number.
+    raw = _LATEX_PERCENT.sub("%", raw)
+    raw = _LATEX_THOUSANDS.sub(",", raw)
+    raw = raw.rstrip("%").strip()
+    # `9.34 \times 10^{-46}` -> `9.34e-46`, so the rest of this function and
+    # every caller see an ordinary number. Done here rather than by rewriting
+    # the answer text, because the claim's SPAN has to keep pointing at what
+    # the model actually wrote for `_quote_span` to mark the right words.
+    sci = _SCI_NOTATION_RE.fullmatch(raw)
+    exponent = _SCI_EXPONENT_RE.search(raw) if sci else None
+    if sci and exponent:
+        mantissa = raw[:exponent.start()]
+        for token_ in ("\\times", "\\cdot", "\u00d7", "\u22c5", "*", "x", "X", "10", "^", "{"):
+            mantissa = mantissa.replace(token_, " ")
+        mantissa = mantissa.strip()
+        raw = f"{mantissa or '1'}e{exponent.group(1)}"
     sign = ""
     if raw[:1] in ("+", "-"):
         sign, raw = raw[0], raw[1:]
@@ -1152,6 +1742,55 @@ def _tolerance_for(token: str, normalized: str) -> float:
     return 0.5 * (10 ** -decimals) if decimals else 0.5
 
 
+def _number_candidates(
+    token: str, normalized: str, pool: Iterable[float]
+) -> list[tuple[float, float]]:
+    """Every observed number this figure could be reporting, as pairs of
+    (the value IN THE FIGURE'S UNITS, the value AS RECORDED).
+
+    Percentages are frequently reported as proportions and vice versa — but
+    only a figure WRITTEN as one of those two is a candidate. Applying the
+    swap to any token made a measured r of 0.029 ground the claim "the odds
+    ratio is 3" (0.029 * 100 = 2.9, and a 0-decimal token carries a tolerance
+    of 0.5), so a bare small integer matched almost anything in the pool.
+    `$12\\%$` ends with "%" only after the escape is folded away; testing the
+    RAW token meant an escaped percent lost the swap and could not be
+    grounded by the proportion it was written from.
+
+    The pair is kept rather than one number because the halves serve different
+    purposes and only one of them is a measurement. The first is what to
+    COMPARE against; the second is the only one that may be QUOTED, because
+    `observed * 100.0` is the swap's own arithmetic — a recorded 0.2957697
+    swaps to 29.576970000000003, and quoting THAT while telling a run its
+    figure lost precision would publish IEEE-754 noise as a measurement, which
+    is the exact act this comparison exists to catch.
+    """
+    decimals = len(normalized.split(".")[1]) if "." in normalized else 0
+    swap = ("e" not in normalized.lower()
+            and (token.rstrip().rstrip("$").endswith("%") or decimals >= 2))
+    out: list[tuple[float, float]] = []
+    for observed in pool:
+        out.append((observed, observed))
+        if swap:
+            out.append((observed * 100.0, observed))
+            out.append((observed / 100.0, observed))
+    return out
+
+
+def _closest_observation(
+    token: str, normalized: str, pool: Iterable[float]
+) -> Optional[float]:
+    """The observed number this figure sits nearest to, IN THE UNITS IT WAS
+    WRITTEN IN.
+
+    NEAREST, not first: a pool holding both 5.0 and 4.9987 grounds "5" on
+    either, and a caller asking WHICH one then has two contradictory answers.
+    """
+    value = float(normalized)
+    return min((c for c, _ in _number_candidates(token, normalized, pool)),
+               key=lambda o: abs(o - value), default=None)
+
+
 def _is_grounded_number(token: str, pool: Iterable[float]) -> bool:
     """A figure is grounded if some observed number matches it at the precision
     the claim was written to. 0.296 matches a measured 0.2957; 0.3 does not
@@ -1159,24 +1798,130 @@ def _is_grounded_number(token: str, pool: Iterable[float]) -> bool:
     normalized = _normalize_number(token)
     if normalized is None:
         return False
+    closest = _closest_observation(token, normalized, pool)
+    return (closest is not None
+            and abs(closest - float(normalized)) <= _tolerance_for(token, normalized))
+
+
+#: Below this RELATIVE difference two doubles are the same value as far as any
+#: measurement goes: it is the arithmetic's own representation error, not a
+#: digit anyone observed. Without it, an answer of "0.3" against a recorded
+#: 0.1 + 0.2 = 0.30000000000000004 would be reported as having dropped
+#: precision, which is a statement about IEEE-754 and not about the run.
+_FLOAT_NOISE_REL = 1e-15
+
+#: How far past its own written precision the harness will still look for the
+#: observation a figure REPORTS. Six significant digits of agreement is far past
+#: coincidence — the pool holds arbitrary sample values, and
+#: `_is_grounded_number`'s own history (a measured 0.029 "grounding" a claimed
+#: 3) is what a loose threshold here would reproduce. Anything further away is
+#: simply a number the gate has already judged on its own terms.
+#: How close two values must be before one can be called the record the other
+#: REPORTS. Set at float-precision, not at "looks similar".
+#:
+#: MEASURED: at 1e-6 this window is 7.7 for a seven-digit figure, so the
+#: unrelated id 7700003 sat inside the window of 7700000 and a run was told
+#: "the value recorded is 7700003" about a different measurement. Six
+#: significant digits of agreement between large numbers is coincidence; twelve
+#: is the same double arriving by two routes. The distinction this constant has
+#: to draw is "same measurement" against "near each other", and only a window
+#: at the precision a double actually carries draws it.
+_SAME_MEASUREMENT_REL = 1e-9
+#:
+#: CALIBRATED BETWEEN TWO MEASURED ENDPOINTS, not picked:
+#:   3.4e-12 relative — the same double arriving by two routes (a proportion
+#:                      recorded at 0.295769700001 against a figure written as
+#:                      29.57697000000%), which MUST be recognised;
+#:   3.9e-7  relative — an unrelated id 7700003 beside a figure of 7700000,
+#:                      which must NOT be.
+#: Anything in between separates them; 1e-9 sits ~300x above the first and
+#: ~400x below the second, so neither endpoint is near the edge. Tightening to
+#: float epsilon fails the first (accumulated arithmetic drifts well past
+#: 2.2e-16); widening toward 1e-6 fails the second.
+
+
+def _fuller_record(token: str, pool: Iterable[float]) -> Optional[float]:
+    """The recorded observation this figure reports, when the RECORD carries
+    digits the figure does not. None whenever there is nothing honest to say.
+
+    MEASURED, DABstep 1871. The ledger held `-0.94810300000017`; the answer
+    filed `-0.94810300000000`. The run computed the right number, rounded it,
+    and then PADDED ZEROS back on — so the answer asserted fourteen decimals
+    while only six of them were ever measured, and the padding made the loss
+    invisible to a reader, who cannot tell a genuinely precise figure from one
+    wearing precision it never had. The harness can tell, because it holds both
+    sides: this function is that comparison, and it is between the ANSWER and
+    the EVIDENCE, never against the objective's phrasing.
+
+    TRAILING ZEROS ARE NOT COUNTED, deliberately. A figure written to fourteen
+    decimals asserts fourteen decimals whether the last eight are zeros or not,
+    so the act is measured the only way it can be measured — how far the written
+    value sits from the recorded one, against the precision the writing claims.
+    `_tolerance_for` already owns that rule for the grounding check; counting
+    zeros would be a second, weaker copy of it that fires only when the padding
+    happens to overshoot the point of divergence.
+
+    UNIQUENESS IS REQUIRED, and it is what keeps this honest. "The observation
+    this figure reports" means nothing when several are near enough to be it:
+    against a pool holding 22.9 and a measured 23.4137, "about 23%" sits within
+    the half-unit its own precision buys of BOTH, and naming the nearer one
+    would publish a measurement the run never made. Grounding may ask "is ANY
+    observation close enough" — it only needs one to exist. Naming one has to
+    ask "is exactly ONE", and decline otherwise.
+    """
+    normalized = _normalize_number(token)
+    if normalized is None:
+        return None
     value = float(normalized)
-    decimals = len(normalized.split(".")[1]) if "." in normalized else 0
-    tolerance = _tolerance_for(token, normalized)
-    # Percentages are frequently reported as proportions and vice versa — but
-    # only a figure WRITTEN as one of those two is a candidate. Applying the
-    # swap to any token made a measured r of 0.029 ground the claim "the odds
-    # ratio is 3" (0.029 * 100 = 2.9, and a 0-decimal token carries a tolerance
-    # of 0.5), so a bare small integer matched almost anything in the pool.
-    swap = ("e" not in normalized.lower()
-            and (token.rstrip().endswith("%") or decimals >= 2))
-    for observed in pool:
-        if abs(observed - value) <= tolerance:
-            return True
-        if swap and abs(observed * 100.0 - value) <= tolerance:
-            return True
-        if swap and abs(observed / 100.0 - value) <= tolerance:
-            return True
-    return False
+    # Wide enough for both callers: a figure that matched at its own written
+    # precision, and one that missed by less than a real difference.
+    # THE FIGURE'S OWN CLAIMED PRECISION, and nothing wider.
+    #
+    # A relative window was used here to catch near-misses, and it named
+    # unrelated numbers: `_SAME_MEASUREMENT_REL * 7_700_000` is 7.7, so an
+    # unrelated id `7700003` sat inside the window of the figure `7700000` and
+    # the run was told "the value recorded is 7700003" about a different
+    # measurement. Any window wider than what the figure claims will do that,
+    # because six significant digits of agreement between large numbers is
+    # coincidence, not identity.
+    #
+    # The cost is real and accepted: a figure whose error EXCEEDS its claimed
+    # precision now names nothing, and the run falls back to the existing
+    # "appears in no recorded observation" reason. That is the honest outcome —
+    # there is no record it reports, only one it is near — and a wrong name
+    # costs a run steps and sends it to a value that was never its measurement.
+    window = max(_tolerance_for(token, normalized), _SAME_MEASUREMENT_REL * abs(value))
+    near = {
+        recorded: candidate
+        # IN THE FIGURE'S UNITS. `_number_candidates` also offers the
+        # percent/proportion swap, which grounding wants (is ANY observation
+        # this figure, in any reading?) and naming must not: telling a run that
+        # wrote "29.6%" that its record is `0.2957` invites it to file a figure
+        # a hundred times too small, in the one message meant to correct it.
+        for candidate, recorded in _number_candidates(token, normalized, pool)
+        if abs(candidate - value) <= window
+    }
+    if len(near) != 1:
+        return None
+    recorded, candidate = next(iter(near.items()))
+    if abs(candidate - value) <= _FLOAT_NOISE_REL * max(abs(candidate), abs(value)):
+        # The figure already carries every digit the record distinguishes.
+        return None
+    # IN THE FIGURE'S OWN UNITS, which is `candidate` — the recorded value after
+    # whatever percent/proportion reading matched it.
+    #
+    # Returning the value AS RECORDED avoided quoting the swap's arithmetic, and
+    # cost more than it saved: a run that wrote "29.6%" was told its record is
+    # `0.2957697` and instructed to cite it as recorded, which files a figure a
+    # hundred times too small — in the one message meant to correct it. On the
+    # grounded half the sentence was simply false: 29.6% does not state
+    # 0.2957697 to fewer digits, it is a different unit.
+    #
+    # The conversion can carry a last-place artefact (0.2957697 * 100 is
+    # 29.576970000000003). That is immaterial beside naming a number in a unit
+    # the run is not writing in, and it is the true product of the reading that
+    # matched.
+    return candidate
 
 
 #: How many MEASURED numbers enter the pairwise derivation search.
@@ -1441,6 +2186,8 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
         for m in regex.finditer(text):
             if kind is ClaimKind.SUPERLATIVE and m.group().lower() in _NOT_SUPERLATIVE:
                 continue
+            if kind is ClaimKind.CAUSAL and not _is_causal_assertion(text, m):
+                continue
             claims.append(Claim(kind, m.group(), m.span(), f"{kind.value} language: {m.group()!r}", text))
 
     forms = column_surface_forms(ledger.known_columns_original()) if ledger is not None else []
@@ -1523,7 +2270,21 @@ _TIME_NOUN_RE = re.compile(
     r"january|february|march|april|june|july|august|september|october|"
     r"november|december|q[1-4]|h[12]|fy\d{2,4}|"
     r"(?<![\d.])(?:19|20)\d{2}(?![\d])|over\s+time|time\s+series|"
-    r"longitudinal|trends?|annually|monthly|quarterly|yearly|daily|"
+    r"longitudinal|trends?|"
+    # `monthly`, `quarterly`, `yearly`, `daily` and `annually` are NOT here.
+    #
+    # MEASURED, alpha 09B: one blocking verdict, 'monthly', on
+    # "the largest total lost MONTHLY RECURRING REVENUE" — where the word is
+    # part of a money unit and asserts nothing about change over time. The
+    # run was filed uncertified for naming MRR.
+    #
+    # This detector's own comment says a frame needs a temporal NOUN, and
+    # these are adjectives: they modify the noun beside them, and beside a
+    # money noun they name a unit. They REMAIN in `_TIME_ANCHOR_RE`, so a
+    # real trend claim is still caught by the change-verb path — "churn rose
+    # monthly" fires on `rose`, anchored by `monthly`. What is given up is a
+    # trend claim carrying no change verb AND no other time noun, which is a
+    # narrower loss than refusing every sentence that says MRR.
     r"historically|previously)\b",
     re.I,
 )
@@ -1666,6 +2427,33 @@ def _relational_claims(text: str, ledger: Optional["EvidenceLedger"]) -> list[Cl
 # ======================================================================
 # THE GATE
 # ======================================================================
+def _printed_by_the_harness(name: str, ledger: "EvidenceLedger") -> bool:
+    """Did the harness itself write this word in evidence it produced?
+
+    MEASURED, alpha 13B. `multivariate.analyse` sets ``out["verdict"] =
+    "confounded"``; the report quoted it -- "Statistical testing yields a
+    verdict of 'confounded'" -- and the gate blocked the run with "no column
+    named 'confounded' exists in the attached dataset". The model had invented
+    nothing. It repeated the engine.
+
+    DERIVED, not enumerated, and deliberately so: the alternative is a list of
+    statistics words beside the engines that emit them, which drifts silently
+    the day an engine emits a verdict nobody typed into the list. This is the
+    same rule `_judge_numeric` has always used for figures.
+
+    `grounding_text()` is the right slice: it is what the HARNESS produced and
+    it excludes the model's own sandbox stdout, so a script cannot print a
+    column name into existence and then cite it.
+    """
+    if len(name) < 3:
+        # Too short to be evidence of anything; `n` and `r` are already carried
+        # by `_STATISTICAL_VOCABULARY`, and a two-letter token matches far too
+        # much prose to mean the harness "said" it.
+        return False
+    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])",
+                     ledger.grounding_text(), re.I) is not None
+
+
 class AntiHallucinationEngine:
     """Checks claims against recorded evidence. Never asks a model to self-assess."""
 
@@ -1711,7 +2499,26 @@ class AntiHallucinationEngine:
 
     @staticmethod
     def _judge_numeric(claim: Claim, ledger: EvidenceLedger) -> ClaimVerdict:
+        # WHICH recorded observation is this figure reporting, and does the
+        # record carry digits the figure dropped? Asked only where it can be
+        # answered honestly — `_fuller_record` declines whenever more than one
+        # observation is near enough for "the" to mean anything.
+        record = _fuller_record(claim.text, ledger.numbers())
         if _is_grounded_number(claim.text, ledger.numbers()):
+            if record is not None:
+                # ROUNDING IS CORRECT WRITING and stays GROUNDED: "about 23%"
+                # for a measured 23.4137 is a fine thing to say, and refusing it
+                # would force every answer to carry fifteen digits. What the
+                # verdict adds is the precision the run PAID to establish and
+                # the answer dropped, which a reader holding only the answer
+                # cannot get back. It travels BESIDE the text, in the verdict —
+                # see `annotated`, where splicing harness words into a correct
+                # answer is what this module already decided never to do again.
+                return ClaimVerdict(
+                    claim, Verdict.GROUNDED,
+                    f"matches a recorded observation, recorded as {record!r} — the answer "
+                    "states it to fewer digits",
+                )
             return ClaimVerdict(claim, Verdict.GROUNDED, "matches a recorded observation")
         # MEASURED numbers only. Deriving from the whole grounding text let a
         # fabricated figure be assembled out of raw CSV cell values; see
@@ -1721,6 +2528,28 @@ class AntiHallucinationEngine:
             return ClaimVerdict(
                 claim, Verdict.GROUNDED,
                 f"derived from recorded observations ({derivation})",
+            )
+        if record is not None:
+            # ALREADY BLOCKING, and BELOW the derivation check so it cannot take
+            # a verdict away from it. A figure whose digits disagree with the
+            # measurement fails `_is_grounded_number` at the precision it was
+            # written to, so it was UNGROUNDED before this branch existed — but
+            # a correctly DERIVED figure also fails that check and is grounded by
+            # the two lines above, and a near-miss window of 1e-6 relative is
+            # wider than the half-unit an integer carries: net revenue 1234568
+            # (= 2000000 - 765432) sits 1.0 from an unrelated recorded id
+            # 1234567, so judging precision first would refuse a correct answer
+            # and tell it to write the id instead.
+            #
+            # What survives to here was measured and then mis-transcribed. It
+            # used to be told its figure "appears in no recorded observation",
+            # which is false and unactionable — the run measured it, and the
+            # edit is to write the digits it holds, not to go and measure again.
+            return ClaimVerdict(
+                claim, Verdict.UNGROUNDED,
+                f"{claim.text} states digits this run never measured: the value recorded is "
+                f"{record!r}, and the two part company before the last digit written here. "
+                "Cite it as recorded, or write only the digits that survive rounding.",
             )
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
@@ -1749,10 +2578,19 @@ class AntiHallucinationEngine:
                     claim, Verdict.GROUNDED,
                     f"an observed value of column '{column}' in the attached dataset",
                 )
-        if name in _HARNESS_VOCABULARY:
+        if name in _harness_vocabulary():
             return ClaimVerdict(
                 claim, Verdict.GROUNDED,
                 "names a harness tool or statistic, not a data column",
+            )
+        # A word the HARNESS ITSELF printed. See `_printed_by_the_harness` —
+        # MEASURED on alpha 13B, where the model quoted this codebase's own
+        # `verdict: "confounded"` back at it and the run was refused for it.
+        if _printed_by_the_harness(name, ledger):
+            return ClaimVerdict(
+                claim, Verdict.GROUNDED,
+                "appears in the harness's own recorded output, so it is not a "
+                "column the report invented",
             )
         # A filename is a real reference to something on disk, not a column claim.
         if "." in name and name.rsplit(".", 1)[-1] in (
@@ -1831,28 +2669,113 @@ class AntiHallucinationEngine:
             )
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
-            f"causal language ({claim.text!r}) is not supported by correlational evidence; "
-            "state the association instead, or record an interventional design",
+            f"causal language ({claim.text!r}) is not supported by correlational evidence. "
+            f"{_causal_rewrite(claim.text)} "
+            "Or record an interventional design, which would earn the causal reading.",
         )
 
     @staticmethod
     def _judge_superlative(claim: Claim, ledger: EvidenceLedger) -> ClaimVerdict:
-        """A superlative asserts a ranking, so the ledger must contain one."""
+        """A superlative asserts a ranking, so the ledger must contain THIS one.
+
+        The presence check this replaces was a run-wide `any()`: one recorded
+        ranking licensed every superlative in the answer, about anything.
+        Measured, both halves false with the run entirely honest:
+
+          aggregate by country          -> "Merchant B has the highest fee"
+                                           GROUNDED. Two unrelated dimensions.
+          aggregate by merchant, C top  -> "Merchant A has the highest fee"
+                                           GROUNDED. A is the MINIMUM of the
+                                           table that grounded it.
+
+        `_judge_temporal` above already carries the first clause — `time_points`
+        licenses the CLASS, never the CLAIM, so a trend sentence must name a
+        column the run knows. A ranking is the same shape and the stamp's own
+        `columns` field was sitting unread.
+
+        The order check runs only where the stamp knows the order (see
+        `_ranking_labels`) and only where the sentence NAMES a candidate: "the
+        highest fee is in Germany" names none, and a ranking by merchant is
+        still the right evidence for it.
+        """
         qualifier = _qualified_before(claim.context or "", claim.span[0])
         if qualifier and qualifier.startswith("negated"):
             return ClaimVerdict(claim, Verdict.GROUNDED, f"superlative is {qualifier}")
         if qualifier:
             return _hedged(claim, "superlative", qualifier)
-        ranked = any(
-            e.meta.get("ranking") or e.meta.get("ranked_features")
-            for e in ledger.items
-        )
-        if ranked:
-            return ClaimVerdict(claim, Verdict.GROUNDED, "a ranking over candidates is recorded")
+        rankings = [
+            e for e in ledger.items
+            if e.meta.get("ranking") or e.meta.get("ranked_features")
+        ]
+        if not rankings:
+            return ClaimVerdict(
+                claim, Verdict.UNGROUNDED,
+                f"{claim.text!r} asserts a ranking, but no ranking over candidates was "
+                "recorded; only the tested candidate can be described, not its rank among "
+                "untested ones",
+            )
+        sentence = _sentence_containing(claim.context or "", claim.span[0])
+        about: list[tuple[Evidence, list[str]]] = []
+        subjects: list[str] = []
+        for e in rankings:
+            candidates = [
+                str(c) for c in
+                (e.meta.get("ranked_candidates") or e.meta.get("ranked_features") or [])
+            ]
+            columns = [str(c) for c in (e.meta.get("columns") or [])]
+            subjects.extend(columns or candidates)
+            if not candidates and not columns:
+                # A producer that recorded a ranking and not what it ranked.
+                # Admitted rather than refused: the subject check is a
+                # tightening on what this judge could ask before, and turning
+                # missing metadata into a refusal would make every future
+                # `ranking` producer silently blocking until it opted in.
+                about.append((e, []))
+                continue
+            named = list(columns_mentioned(sentence, column_surface_forms(candidates)))
+            if named or columns_mentioned(sentence, column_surface_forms(columns)):
+                about.append((e, named))
+        if not about:
+            return ClaimVerdict(
+                claim, Verdict.UNGROUNDED,
+                f"{claim.text!r} ranks something this run never ranked; the recorded ordering "
+                "covers " + ", ".join(sorted(set(subjects))[:6]) + ", and a ranking over one "
+                "set of candidates says nothing about another",
+            )
+        # The ones that recorded an ORDER are asked first: a ranking too wide
+        # to preview records candidates and no order, and taken first it would
+        # ground a sentence a narrower ranking in the same run contradicts.
+        about.sort(key=lambda pair: not (pair[0].meta.get("ranked_top")
+                                         or pair[0].meta.get("ranked_bottom")))
+        wants_low = bool(_LOW_SUPERLATIVE_RE.match(claim.text.strip()))
+        wants_high = bool(_HIGH_SUPERLATIVE_RE.match(claim.text.strip()))
+        contradicted: tuple[list[str], list[str]] | None = None
+        for e, named in about:
+            top = [str(x) for x in (e.meta.get("ranked_top") or [])]
+            bottom = [str(x) for x in (e.meta.get("ranked_bottom") or [])]
+            if not named or not (top or bottom):
+                return ClaimVerdict(
+                    claim, Verdict.GROUNDED, "a ranking over candidates is recorded",
+                )
+            # An unrecognised superlative ("the foremost merchant") enforces
+            # only that the named candidate is AT an end of the order, not
+            # which end: guessing the direction off a word the morphology
+            # detector caught but this pair of patterns did not would refuse
+            # true sentences, and refusing true sentences is the failure this
+            # module's own docstring exists to prevent.
+            wanted = (bottom if wants_low else top) if (wants_low or wants_high) else top + bottom
+            if any(n in wanted for n in named):
+                return ClaimVerdict(
+                    claim, Verdict.GROUNDED,
+                    "the recorded ranking puts " + ", ".join(named) + " at that end of it",
+                )
+            contradicted = (named, wanted)
+        named, wanted = contradicted or ([], [])
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
-            f"{claim.text!r} asserts a ranking, but no ranking over candidates was recorded; "
-            "only the tested candidate can be described, not its rank among untested ones",
+            f"{claim.text!r} names " + ", ".join(named) + ", but the recorded ranking puts "
+            + ", ".join(wanted) + " there; a measured order that disagrees with the sentence "
+            "is not evidence for it",
         )
 
     @staticmethod
@@ -1866,7 +2789,8 @@ class AntiHallucinationEngine:
             return ClaimVerdict(claim, Verdict.GROUNDED, "evidence covers the full population")
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
-            f"{claim.text!r} quantifies over the whole population, but the evidence is a sample",
+            f"{claim.text!r} quantifies over the whole population, but the evidence is a "
+            f"sample. {_universal_rewrite(claim.text)}",
         )
 
     @staticmethod
@@ -1889,7 +2813,11 @@ class AntiHallucinationEngine:
             # GROUNDED on a file with no revenue column in it. When the ledger
             # knows the column universe, a trend claim must at least be about
             # something in it.
-            known = ledger.known_columns_original()
+            # MEASURED columns, not merely known ones. A name the harness only
+            # SAW -- carried past a provenance refusal so the entity gate does
+            # not deny a column it just read off disk -- must not also license a
+            # claim class. See `measured_columns_original`.
+            known = ledger.measured_columns_original()
             sentence = _sentence_containing(claim.context or "", claim.span[0])
             if known and not columns_mentioned(sentence, column_surface_forms(known)):
                 return ClaimVerdict(

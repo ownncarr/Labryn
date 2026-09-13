@@ -14,11 +14,16 @@ than merely strict:
   1. an answer whose claims nothing measured cannot end the run;
   2. the refusal names the claims AND what would support them, because this is
      the one refusal nobody is watching — the agent has to act on it alone;
-  3. a run that honestly measured NOTHING can still finish. "I could not
-     determine this from the available data" is a correct, complete answer and
-     it is in the system prompt. A gate that refuses it makes the product
-     unusable, and keying the gate on `certifiable` instead of on blocking
-     verdicts would do exactly that;
+  3. a run that honestly measured NOTHING is never REFUSED over it. "I could
+     not determine this from the available data" is a correct answer and it is
+     in the system prompt. A gate that refuses it makes the product unusable,
+     and keying the gate on `certifiable` instead of on blocking verdicts would
+     do exactly that. AMENDED: such a run no longer ends `finished` either — an
+     empty ledger settles as `ungrounded`, because a run that measured nothing
+     did not answer the objective, it reported that it could not. But it
+     SETTLES: nothing is bounced back, no refusal is spent, and the answer
+     reaches the user verbatim, which is everything this point was protecting.
+     The floor itself is pinned in tests/test_ungrounded_floor.py;
   4. the bound is real: an agent that cannot satisfy the gate stops and is
      reported UNCERTIFIED, never complete, and never loops forever.
 """
@@ -91,7 +96,11 @@ def test_an_unsupported_answer_does_not_end_the_run(temp_workspace, monkeypatch)
 
     result = loop.run("what predicts churn?")
 
-    assert result.stopped_reason == "finished"
+    # The terminal word is `ungrounded`, not `finished`: this scripted loop
+    # calls no tool at all, so its ledger is empty and the grounding floor
+    # settles it (tests/test_ungrounded_floor.py). What THIS test is about is
+    # the three assertions below — the first answer did not end the run.
+    assert result.stopped_reason == "ungrounded"
     # The SECOND answer is the one that got out. The first was sent back.
     assert result.answer == MODEST
     assert loop._gate_refusals == 1
@@ -116,7 +125,11 @@ def test_the_refusal_names_the_claim_and_what_would_support_it(temp_workspace, m
     loop.run("what predicts churn?")
 
     gate = AntiHallucinationEngine.check(FABRICATED, loop.ledger)
-    refusal = loop._gate_refusal(loop._unsupported_claims(gate))
+    # FABRICATED is passed as the answer, because the loop passes it: the
+    # refusal now quotes each offending span IN ITS SENTENCE, and a refusal
+    # built without the answer is a different string from the one the model
+    # was shown. Comparing those two is how this assertion would go vacuous.
+    refusal = loop._gate_refusal(loop._unsupported_claims(gate), FABRICATED)
     # The text under test is the text the model received, verbatim — otherwise
     # this tests a string nobody is ever shown.
     assert refusal in next(p for p in llm.prompts if "FINISH REFUSED" in p)
@@ -141,10 +154,12 @@ def test_the_refusal_names_the_claim_and_what_would_support_it(temp_workspace, m
 
 
 # ---------------------------------------------------------------------------
-# 2. A run that honestly measured nothing CAN finish
+# 2. A run that honestly measured nothing is never REFUSED over it
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("answer", [MODEST, VACUOUS])
-def test_a_run_that_measured_nothing_can_still_finish(temp_workspace, monkeypatch, answer):
+def test_a_run_that_measured_nothing_is_never_refused_over_it(
+    temp_workspace, monkeypatch, answer
+):
     """The gate refuses unsupported claims, not modest ones.
 
     This is the test that keeps the product usable, and `VACUOUS` is the case
@@ -152,16 +167,25 @@ def test_a_run_that_measured_nothing_can_still_finish(temp_workspace, monkeypatc
     `certifiable` and never can be. A gate keyed on certification would refuse
     it on every attempt, burn the bound, and report a correct investigation as
     UNCERTIFIED.
+
+    The terminal reason moved to `ungrounded` — no tool ran here — and that
+    change is the subject of tests/test_ungrounded_floor.py, not of this test.
+    Everything this test exists to protect is unchanged and asserted below: no
+    refusal was spent, nothing was sent back to the model, and the words the
+    user gets are the words the model wrote.
     """
-    loop, _llm = _loop(monkeypatch, [_finish(answer)])
+    loop, llm = _loop(monkeypatch, [_finish(answer)])
 
     result = loop.run("does the phase of the moon predict churn?")
 
-    assert result.stopped_reason == "finished"
-    assert result.completed and result.run_status == "complete"
     assert result.answer == answer, "the honest answer must reach the user unaltered"
     assert loop._gate_refusals == 0
     assert result.gate["blocking_count"] == 0
+    assert not any("FINISH REFUSED" in p for p in llm.prompts), (
+        "the modest answer was bounced back to the model"
+    )
+    assert not llm._actions, "the single scripted finish was accepted, not retried"
+    assert result.stopped_reason == "ungrounded"
 
 
 def test_the_vacuous_answer_is_exactly_the_one_a_certification_gate_would_trap(

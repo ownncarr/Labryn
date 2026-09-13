@@ -1,12 +1,16 @@
+import ast
+import json
+import operator
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any, Iterable, Optional, Sequence
 import pandas as pd
 import numpy as np
 
 import logging
 
+from app.engines.llm.schema import pairs_to_mapping
 from app.schemas.dataset import ColumnDataType, ColumnProfile, DatasetProfile
 
 logger = logging.getLogger("labrynn.data_engine")
@@ -23,6 +27,14 @@ def _profile_cached(resolved_path: str, mtime_ns: int, size: int) -> DatasetProf
     to get a stale answer is a modification that alters neither.
     """
     return DataEngine._profile_uncached(Path(resolved_path))
+
+
+#: How many distinct values a column may have before its levels stop being a
+#: vocabulary and start being the data. `_infer_column_type` calls a column
+#: categorical below 25 distinct values; this is deliberately more generous,
+#: because a 40-level region column is still a vocabulary a reader can name —
+#: but it is bounded, because the profile is sent to the model.
+MAX_LEVELS = 50
 
 
 class DataEngine:
@@ -111,9 +123,24 @@ class DataEngine:
             col_series = df[col_name]
             col_type = cls._infer_column_type(col_series)
             null_count = int(col_series.isna().sum())
-            distinct_count = int(col_series.nunique(dropna=True))
+            # DISTINCT COUNT HASHES, and a collection is unhashable. Asking a
+            # nested column how many distinct values it has raised
+            # `TypeError: unhashable type: 'list'` and took the whole file's
+            # profile with it — so a JSON dataset with a list in any column
+            # could not be profiled at all.
+            #
+            # `-1` rather than 0: "not countable here" and "no distinct values"
+            # are different facts, and 0 would read as an empty column.
+            distinct_count = (
+                -1 if col_type == "nested" else int(col_series.nunique(dropna=True))
+            )
+            # `pd.isna` on a LIST returns an array of per-element answers, and
+            # `not <array>` is `ValueError: The truth value of an empty array is
+            # ambiguous` — the third scalar assumption in this loop that a
+            # column of lists walks into. `_is_missing` answers the scalar
+            # question for any value.
             sample_vals = [
-                str(v) if not pd.isna(v) else "null"
+                "null" if _is_missing(v) else str(v)
                 for v in col_series.dropna().head(5).tolist()
             ]
 
@@ -127,11 +154,31 @@ class DataEngine:
                     max_val = float(valid_num.max())
                     mean_val = float(valid_num.mean())
 
+            # The full level list, when it is short enough to be worth having.
+            # Capped because this profile is sent to the model: an id column
+            # with 100,000 levels is not a vocabulary, it is the dataset.
+            # Gated on CARDINALITY, not on the inferred type. `_infer_column_type`
+            # only calls a column categorical below 25 distinct values, so a
+            # 30-level region column typed `text` is exactly the vocabulary a
+            # reader names and exactly what a type gate would exclude — the
+            # cap was unreachable until this was fixed. Numeric and datetime
+            # columns are excluded because their values are measurements, not
+            # a vocabulary.
+            # `nested` is excluded for the same reason as the count above:
+            # `unique()` hashes. A column of lists has no vocabulary of levels
+            # anyway — what a caller needs from it is the shape, which the
+            # sample values already show.
+            levels: list[str] = []
+            if (col_type not in ("numeric", "datetime", "nested")
+                    and 0 < distinct_count <= MAX_LEVELS):
+                levels = sorted(str(v) for v in col_series.dropna().unique())
+
             columns_profile.append(
                 ColumnProfile(
                     name=str(col_name),
                     type=col_type,
                     sampleValues=sample_vals,
+                    levels=levels,
                     nullCount=null_count,
                     distinctCount=distinct_count,
                     min=min_val,
@@ -215,6 +262,18 @@ class DataEngine:
 
     @classmethod
     def _infer_column_type(cls, series: pd.Series) -> ColumnDataType:
+        # NESTED FIRST, because every check below it hashes values and a
+        # collection is unhashable.
+        #
+        # MEASURED, DABstep 1273/1305: `fees.json` holds lists in three columns
+        # and `series.nunique()` two lines down raised `TypeError: unhashable
+        # type: 'list'` — so the whole FILE could not be profiled. The run was
+        # never told the cells were lists, wrote five scripts that treated them
+        # as scalars, and died on that same error until its steps ran out.
+        # Labrynn could not profile any JSON with nested values, which is most
+        # real JSON.
+        if _holds_collections(series):
+            return "nested"
         if pd.api.types.is_numeric_dtype(series):
             return "numeric"
         if pd.api.types.is_bool_dtype(series):
@@ -260,6 +319,107 @@ class DataEngine:
 _JOIN_HOWS = ("left", "inner", "outer", "right")
 
 
+#: Binary operators `derive` admits. Arithmetic only: no comparison, no boolean,
+#: no bitwise. A derived column is a MEASUREMENT, and `filter` already exists for
+#: selecting rows — letting arithmetic double as a predicate would make one op
+#: mean two things.
+_ARITH_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Pow: operator.pow,
+    ast.Mod: operator.mod,
+}
+
+
+def _safe_arithmetic(df: "pd.DataFrame", expression: str) -> tuple["pd.Series", list[str]]:
+    """Evaluate `expression` over `df`'s columns. Returns (series, columns used).
+
+    NOT `eval`, and deliberately not `pandas.eval`/`df.eval` either.
+
+    The expression is written by a language model and this process holds the
+    user's datasets, their stored credentials and a live database handle.
+    `df.eval` reaches `@`-prefixed locals and backtick-quoted names and has a
+    considerably larger surface than its docs suggest; `eval` needs no comment.
+    An allow-list over a parsed AST is the only form of this that can be
+    reasoned about: every node type that is not named here is refused BY NAME,
+    so a new Python syntax feature cannot quietly become reachable.
+
+    Admitted: column names, numeric literals, + - * / ** %, unary minus, and
+    parentheses. That is enough for every rate, ratio, share, difference and
+    index a dataset needs, and nothing else.
+    """
+    try:
+        tree = ast.parse(expression.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise TransformError(f"derive: {expression!r} is not a valid expression ({exc.msg})")
+
+    used: list[str] = []
+
+    def walk(node):
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.BinOp):
+            fn = _ARITH_OPS.get(type(node.op))
+            if fn is None:
+                raise TransformError(
+                    f"derive: {type(node.op).__name__} is not an arithmetic operator. "
+                    "Only + - * / ** % are allowed."
+                )
+            return fn(walk(node.left), walk(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            value = walk(node.operand)
+            return value if isinstance(node.op, ast.UAdd) else -value
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise TransformError(
+                    f"derive: {node.value!r} is not a number. Only columns and "
+                    "numeric literals can appear in an expression."
+                )
+            return node.value
+        if isinstance(node, ast.Name):
+            if node.id not in df.columns:
+                near = [c for c in df.columns if c.lower() == node.id.lower()]
+                hint = f" Did you mean {near[0]!r}?" if near else ""
+                raise TransformError(
+                    f"derive: no column named {node.id!r} in this file.{hint} "
+                    f"Columns are: {', '.join(map(str, df.columns[:20]))}"
+                )
+            series = pd.to_numeric(df[node.id], errors="coerce")
+            if series.isna().all() and len(df):
+                raise TransformError(
+                    f"derive: {node.id!r} holds no numeric values, so arithmetic on "
+                    "it would produce a column of nulls."
+                )
+            used.append(node.id)
+            return series
+        raise TransformError(
+            f"derive: {type(node).__name__} is not allowed in an expression. "
+            "Use column names, numbers and + - * / ** % only — no function calls, "
+            "attributes, comparisons or indexing."
+        )
+
+    result = walk(tree)
+    if not isinstance(result, pd.Series):
+        # A constant expression ("1 + 1") names no column and measures nothing.
+        #
+        # ponytail: CEILING — this tests the expression's SHAPE, not its values,
+        # so `amount * 0 + 7.5` gets past it: it touches a column, so it returns
+        # a Series, and the Series is the model's constant in every row. The
+        # figure is the model's, laundered through a grounding tool. Not closed
+        # here because the obvious closure — refusing a derived column that came
+        # out constant — refuses legitimate work too (a flag that happens to be
+        # true for every surviving row after a filter is constant and correct).
+        # Closing it properly means testing whether the value VARIES WITH the
+        # columns it claims to use, which is a real check and not a one-liner.
+        raise TransformError(
+            f"derive: {expression!r} uses no column, so it would write the same "
+            "constant into every row rather than measuring anything."
+        )
+    return result, sorted(set(used))
+
+
 class TransformError(ValueError):
     """A transformation could not be applied as specified.
 
@@ -275,6 +435,91 @@ def _need(op: dict, key: str, what: str):
     return value
 
 
+def _need_mapping(op: dict, key: str, what: str) -> dict:
+    """A required column -> value map, in either shape the wire may carry.
+
+    A free-form map cannot survive the closed-object wire profile as an object
+    (see `llm.schema.mapping_schema`), so it travels as a list of
+    {column, value} pairs. Both forms arrive here and both are dicts by the
+    time any op sees them.
+    """
+    value = _need(op, key, what)
+    folded = pairs_to_mapping(value)
+    if not isinstance(folded, dict) or not folded:
+        raise TransformError(
+            f"{op.get('op')!r} requires {key!r} ({what}); got {type(value).__name__} "
+            f"{str(value)[:120]}. Send it as [{{\"column\": \"amount\", \"value\": \"sum\"}}]."
+        )
+    return folded
+
+
+#: Where a frame carries the alternate names its aggregated columns answer to.
+#: On `DataFrame.attrs` rather than a parameter, so every one of the ~20
+#: `_cols` call sites gets it without being touched.
+ALIAS_KEY = "labrynn_agg_alias"
+
+
+def _agg_aliases(agg: dict) -> dict[str, str]:
+    """`{"amount": "sum"}` -> `{"amount_sum": "amount"}`.
+
+    The name `DataFrame.groupby(...).agg(amount_sum=("amount", "sum"))` would
+    have produced, pointing at the name the dict form actually produced. A
+    non-string aggfunc (a list, a callable) has no such spelling and is skipped
+    rather than guessed at. So is a non-mapping `agg` — `pivot` reports its
+    aggfunc as a bare string, which names no column at all.
+    """
+    out: dict[str, str] = {}
+    if not isinstance(agg, dict):
+        return out
+    for col, how in agg.items():
+        if isinstance(col, str) and isinstance(how, str) and how.strip():
+            out[f"{col}_{how.strip().lower()}"] = col
+    return out
+
+
+#: How many values to look at before deciding a column holds collections.
+#: A sample, because this runs on every column of every profile and a list in
+#: the first hundred rows is not a rarity to hunt for — it is the shape of the
+#: column.
+_NESTED_SCAN = 200
+
+
+def _is_missing(value: Any) -> bool:
+    """Is this one value missing? Answers for collections too.
+
+    `pd.isna` is element-wise: handed a list it returns an ARRAY, and using
+    that in a boolean context raises. A collection is a present value whatever
+    it contains — an empty list is not a null.
+    """
+    if isinstance(value, (list, dict, set, tuple)):
+        return False
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):  # pragma: no cover - an exotic scalar
+        return False
+
+
+def _holds_collections(series: pd.Series) -> bool:
+    """Does this column hold lists, dicts, sets or tuples in its cells?
+
+    Checked by LOOKING AT VALUES, not at the dtype: pandas types a column of
+    lists as `object`, exactly as it types a column of strings, so the dtype
+    cannot tell them apart — and the difference decides whether `.nunique()`,
+    `groupby` or a merge on the column will raise.
+
+    Never raises: this is the first thing every profile asks, and a profiler
+    that dies on an odd column is how a whole file becomes unreadable.
+    """
+    try:
+        sample = series.dropna().head(_NESTED_SCAN)
+    except Exception:  # pragma: no cover - a column that cannot even be sliced
+        return False
+    for value in sample:
+        if isinstance(value, (list, dict, set, tuple)):
+            return True
+    return False
+
+
 def _cols(df: pd.DataFrame, requested) -> list[str]:
     """Resolve a column list, failing loudly on a name that is not there.
 
@@ -285,6 +530,11 @@ def _cols(df: pd.DataFrame, requested) -> list[str]:
     if requested in (None, "", [], "*"):
         return list(df.columns)
     names = [requested] if isinstance(requested, str) else list(requested)
+    # An aggregate's output under the name pandas' OTHER spelling would have
+    # given it. Consulted only for a name that is not already a real column,
+    # so a frame holding a literal `x_sum` always resolves to that column.
+    alias = df.attrs.get(ALIAS_KEY) or {}
+    names = [alias.get(c, c) if c not in df.columns else c for c in names]
     missing = [c for c in names if c not in df.columns]
     if missing:
         raise TransformError(f"column(s) {missing} are not in the frame; have {list(df.columns)}")
@@ -321,6 +571,120 @@ def _numeric_cols(df: pd.DataFrame, requested) -> list[str]:
     return numeric
 
 
+#: Aggregations that produce a TOTAL — a quantity a group size divides into.
+#: A `mean` is already a rate and a `max` is not a quantity of anything, so
+#: neither has a denominator and neither is checked. Read off the aggregation
+#: the caller asked for, so a new one added to pandas needs no edit here.
+_TOTALLING_AGGS = frozenset({"sum", "count", "size", "nunique"})
+
+
+def _unwrap_whole_frame(out, detail, whole_frame, rows_in):
+    """Strip the internal one-group column and say what was actually measured.
+
+    The label matters as much as the number. A reader handed `0.123217` with a
+    column called `__labrynn_all_rows` beside it learns nothing about scope;
+    `over_rows: 46` says the figure is over the forty-six rows that reached this
+    step, which is exactly the question anyone checking a scalar asks first.
+    """
+    if not whole_frame:
+        return out, detail
+    out = out.drop(columns=[_WHOLE_FRAME_KEY], errors="ignore")
+    detail = dict(detail)
+    detail["by"] = []
+    detail["scope"] = "whole frame"
+    detail["over_rows"] = int(rows_in)
+    detail["note"] = (
+        (detail.get("note", "") + " ") if detail.get("note") else ""
+    ) + (f"no grouping column was given, so this is one figure over all "
+         f"{int(rows_in)} row(s) reaching this step -- not a per-group result.")
+    return out, detail
+
+
+def rate_disagreements(
+    df: pd.DataFrame, out: pd.DataFrame, by: Sequence[str], agg: dict
+) -> list[dict[str, Any]]:
+    """Where ranking these groups by a total disagrees with ranking them by rate.
+
+    MEASURED, DABstep task 49: a run that had 2,955 fraud in 29,760 NL
+    transactions and 2,493 in 22,976 BE transactions answered NL, because NL
+    has more fraud. BE has more fraud PER TRANSACTION, which is what was asked.
+    Both numbers were in hand.
+
+    Returns one entry per totalled column whose top group CHANGES when divided
+    by the group size — and nothing at all otherwise. Equal-sized groups rank
+    identically either way, so this is silent on them by construction: the
+    disagreement is the trigger, which is why there is no threshold here to get
+    wrong.
+    """
+    sizes = df.groupby(list(by), dropna=False, observed=True).size()
+    if len(sizes) < 2 or sizes.nunique() <= 1:
+        # One group, or all the same size: a denominator cannot reorder them.
+        return []
+
+    found: list[dict[str, Any]] = []
+    for column, how in (agg or {}).items():
+        if not isinstance(how, str) or how.strip().lower() not in _TOTALLING_AGGS:
+            continue
+        if column not in out.columns:
+            continue
+        totals = pd.to_numeric(out[column], errors="coerce")
+        if totals.isna().all():
+            continue
+        keys = out[list(by)].astype(str).agg(" | ".join, axis=1)
+        denominators = keys.map(
+            {" | ".join(map(str, k if isinstance(k, tuple) else (k,))): v
+             for k, v in sizes.items()}
+        )
+        denominators = pd.to_numeric(denominators, errors="coerce")
+        if denominators.isna().any() or (denominators <= 0).any():
+            continue
+        rates = totals / denominators
+        # A RATE THAT DOES NOT VARY COMPARES NOTHING.
+        #
+        # MEASURED: this fired on a column whose per-group total IS the group's
+        # row count, so every rate was 1.0 and the "ranking" came out of
+        # floating-point noise. Reporting that beside a real disagreement
+        # teaches a reader to skip both.
+        #
+        # The test is relative, so it holds whatever the units are, and it is
+        # decided by the values rather than by any column's name.
+        spread = float(rates.max() - rates.min())
+        scale = float(abs(rates.mean())) or 1.0
+        if spread <= 1e-9 * max(scale, 1.0) or spread / scale < 1e-6:
+            continue
+        by_total, by_rate = int(totals.idxmax()), int(rates.idxmax())
+        if by_total == by_rate:
+            continue
+        found.append({
+            "column": column,
+            "topByTotal": keys.iloc[by_total],
+            "total": float(totals.iloc[by_total]),
+            "totalGroupSize": int(denominators.iloc[by_total]),
+            "topByRate": keys.iloc[by_rate],
+            "rate": float(rates.iloc[by_rate]),
+            "rateGroupSize": int(denominators.iloc[by_rate]),
+            "note": (
+                f"Ranking by {column!r} puts {keys.iloc[by_total]!r} first "
+                f"({totals.iloc[by_total]:.4g} over {int(denominators.iloc[by_total])} rows). "
+                f"Ranking by {column!r} PER ROW puts {keys.iloc[by_rate]!r} first "
+                f"({rates.iloc[by_rate]:.4g} per row over "
+                f"{int(denominators.iloc[by_rate])} rows). These groups are different "
+                "sizes, so the total and the rate are different questions and they "
+                "have different answers here. Say which one you are reporting."
+            ),
+        })
+    return found
+
+
+#: The internal column that makes "no grouping" a group of one. Named to be
+#: unmistakable if it ever leaks into an output the user sees -- it is stripped
+#: before returning, and the test suite asserts that.
+_WHOLE_FRAME_KEY = "__labrynn_all_rows"
+
+#: What that single group is called while it exists.
+_WHOLE_FRAME_LABEL = "all rows"
+
+
 class DataTransformer:
     """Applies one typed operation to a frame. One method per verb."""
 
@@ -336,7 +700,7 @@ class DataTransformer:
 
     @staticmethod
     def rename(df, op):
-        mapping = _need(op, "map", "old->new column names")
+        mapping = _need_mapping(op, "map", "old->new column names")
         _cols(df, list(mapping))
         # `_cols` validates the KEYS. Nothing validated that the VALUES do not
         # collide, so {"a": "b"} on a frame with a and b produced columns
@@ -359,8 +723,72 @@ class DataTransformer:
         return out, f"query {query!r} kept {len(out)} of {len(df)} row(s)"
 
     @staticmethod
+    def derive(df, op):
+        """A NEW COLUMN FROM ARITHMETIC ON EXISTING ONES. The missing op.
+
+        MEASURED, across nine alpha runs: `run_python` was 27% of every step
+        taken and failed 21% of the time, and the largest single cause was that
+        there was no grounded way to compute a RATE. Task 05A -- "which regions
+        have the worst outbreak this period?" -- spent SEVEN consecutive
+        `run_python` steps on `cases_reported / population * 100000`, one of
+        them writing a subset of the file to disk with the stated reason "so
+        built-in profiling and ranking tools can ground metrics". The agent was
+        working around the harness. It then answered that population-adjusted
+        rankings "could not be determined", because a figure a script prints is
+        the model's word and does not ground.
+
+        Fifteen ops existed -- select, drop, rename, filter, astype, dedupe,
+        impute, encode, scale, outliers, pivot, resample, aggregate, sort, join
+        -- and every one of them RESHAPES. None of them could divide one column
+        by another. Rates, ratios, per-capita figures, differences and percent
+        changes are the most common operations in data analysis and had no
+        grounded path at all.
+
+        `transform_data` is already a grounding tool, so a column derived here
+        is admissible evidence the moment it exists, and `rank_signals` can then
+        rank by it.
+
+        NOT `eval`, and not `df.eval` either: the expression comes from a
+        language model and this process holds the user's data and credentials.
+        `_safe_arithmetic` walks a parsed AST and admits column names, numeric
+        literals and five operators. Anything else is refused by name.
+        """
+        name = str(_need(op, "name", "the new column's name")).strip()
+        expression = str(_need(op, "expression",
+                               "arithmetic over existing columns, e.g. "
+                               "cases_reported / population * 100000"))
+        if not name:
+            raise TransformError("derive: 'name' cannot be empty")
+        out = df.copy()
+        if name in out.columns:
+            raise TransformError(
+                f"derive: {name!r} already exists. Deriving over a column silently "
+                "replaces the measured values with computed ones; rename or drop it first."
+            )
+        series, used = _safe_arithmetic(out, expression)
+
+        # Division by zero yields inf, not an error, and an inf that reaches a
+        # mean makes every downstream figure inf without saying so.
+        infinite = int(np.isinf(series).sum()) if series.dtype.kind == "f" else 0
+        if infinite:
+            series = series.replace([np.inf, -np.inf], np.nan)
+        out[name] = series
+
+        nulls = int(series.isna().sum())
+        note = f"{name} = {expression} over [{', '.join(used)}]"
+        if infinite:
+            note += f"; {infinite} division-by-zero result(s) became null"
+        if nulls - infinite:
+            note += f"; {nulls - infinite} row(s) null because an input was null"
+        finite = series.dropna()
+        if len(finite):
+            note += (f"; range {float(finite.min()):.4g} to {float(finite.max()):.4g}, "
+                     f"n={len(finite)}")
+        return out, note
+
+    @staticmethod
     def astype(df, op):
-        mapping = _need(op, "map", "column -> numeric|datetime|string|category|boolean")
+        mapping = _need_mapping(op, "map", "column -> numeric|datetime|string|category|boolean")
         out = df.copy()
         notes = []
         for col, kind in mapping.items():
@@ -582,11 +1010,101 @@ class DataTransformer:
 
     @staticmethod
     def aggregate(df, op):
-        by = _cols(df, _need(op, "by", "grouping column(s)"))
-        agg = _need(op, "agg", "column -> aggregation, e.g. amount: sum")
+        """Group and summarise. `weights` makes every `mean` a WEIGHTED mean.
+
+        MEASURED. Survey files carry a design weight — `survey_wave.csv` has a
+        `weight` column — and an unweighted mean over them is not an estimate of
+        the population, it is an estimate of the respondents. Nothing in the
+        engine supported weights, so both survey tasks computed them in
+        `run_python`, whose output cannot be cited: the one number the whole
+        analysis rests on arrived ungroundable.
+
+        Expressible before this as derive -> aggregate -> derive (multiply,
+        sum both, divide), which is three ops and two intermediate columns for
+        the most common operation in survey work — and every one of those steps
+        is a place to get it subtly wrong. One argument does it correctly,
+        including the part that is easy to miss: a row with a null weight
+        contributes to neither the numerator nor the denominator.
+        """
+        # NO `by` MEANS THE WHOLE FRAME, which is how a single computed number
+        # gets grounded. See the module note: without this the only way to
+        # measure "the average fee over these rows" was to invent a constant
+        # column by hand, and a run that could not think of that trick had no
+        # grounded route to a scalar at all.
+        raw_by = op.get("by")
+        whole_frame = not raw_by
+        if whole_frame:
+            # Copied, because adding a column to the caller's frame would leave
+            # `__labrynn_all_rows` in whatever that caller does next.
+            df = df.copy()
+            df[_WHOLE_FRAME_KEY] = _WHOLE_FRAME_LABEL
+            by = [_WHOLE_FRAME_KEY]
+        else:
+            by = _cols(df, raw_by)
+        agg = _need_mapping(op, "agg", "column -> aggregation, e.g. amount: sum")
         _cols(df, list(agg))
-        out = df.groupby(by, dropna=False, observed=True).agg(agg).reset_index()
-        return out, {"by": by, "agg": agg}
+        weights = op.get("weights")
+        if not weights:
+            out = df.groupby(by, dropna=False, observed=True).agg(agg).reset_index()
+            detail: dict[str, Any] = {"by": by, "agg": agg}
+            # A total and a rate are different questions whenever the groups are
+            # different sizes, and they have different answers more often than
+            # anyone expects. Reported, never resolved: see `rate_disagreements`.
+            #
+            # Skipped for the whole frame: with one group there is no ranking to
+            # disagree about, and running it would compare a list against itself.
+            if not whole_frame:
+                disagreements = rate_disagreements(df, out, by, agg)
+                if disagreements:
+                    detail["rate_disagreements"] = disagreements
+            return _unwrap_whole_frame(out, detail, whole_frame, len(df))
+
+        _cols(df, [weights])
+        w = pd.to_numeric(df[weights], errors="coerce")
+        if w.isna().all():
+            raise TransformError(
+                f"aggregate: {weights!r} holds no numeric values, so it cannot weight anything."
+            )
+        if (w < 0).any():
+            raise TransformError(
+                f"aggregate: {weights!r} contains negative values; a design weight is a "
+                "count of people a respondent stands for and cannot be negative."
+            )
+        work = df.copy()
+        work["__w"] = w
+
+        weighted = [c for c, how in agg.items() if str(how).lower() == "mean"]
+        plain = {c: how for c, how in agg.items() if str(how).lower() != "mean"}
+        frames = []
+        if plain:
+            frames.append(work.groupby(by, dropna=False, observed=True).agg(plain))
+        for col in weighted:
+            values = pd.to_numeric(work[col], errors="coerce")
+            # A row missing EITHER the value or the weight is out of both sums.
+            usable = values.notna() & work["__w"].notna()
+            tmp = work.loc[usable, by + ["__w"]].copy()
+            tmp["__num"] = values[usable] * work.loc[usable, "__w"]
+            grouped = tmp.groupby(by, dropna=False, observed=True)[["__num", "__w"]].sum()
+            frames.append((grouped["__num"] / grouped["__w"]).rename(col).to_frame())
+
+        out = pd.concat(frames, axis=1).reset_index() if frames else work[by].drop_duplicates()
+        # `effective_n` — Kish's, so a reader can see how much the weighting
+        # cost in precision. A weighted mean over 900 respondents with an
+        # effective n of 300 has the standard error of 300, and reporting the
+        # 900 beside it is the overconfidence weighting is supposed to remove.
+        counts = work.groupby(by, dropna=False, observed=True)["__w"].agg(
+            n="size", sum_w="sum", sum_w2=lambda s: float((s.astype(float) ** 2).sum()))
+        eff = (counts["sum_w"] ** 2 / counts["sum_w2"]).replace([np.inf, -np.inf], np.nan)
+        out = out.merge(
+            pd.DataFrame({"n": counts["n"], "effective_n": eff.round(1)}).reset_index(),
+            on=by, how="left")
+        return _unwrap_whole_frame(
+            out,
+            {"by": by, "agg": agg, "weights": weights,
+             "weighted_columns": weighted,
+             "note": f"mean(s) weighted by {weights!r}; `effective_n` is Kish's "
+                     "and is the n that governs precision, not `n`"},
+            whole_frame, len(df))
 
     @staticmethod
     def sort(df, op):
@@ -600,10 +1118,126 @@ class DataTransformer:
 _OPS = {
     name: getattr(DataTransformer, name)
     for name in ("select", "drop", "rename", "filter", "astype", "dedupe", "impute",
-                 "encode", "scale", "outliers", "pivot", "resample", "aggregate", "sort")
+                 "encode", "scale", "outliers", "pivot", "resample", "aggregate", "sort",
+                 "derive")
 }
 
 OP_NAMES = tuple(sorted(list(_OPS) + ["join"]))
+
+#: Ops whose output rows STAND FOR their input rows rather than being a
+#: selection of them. Every input row is folded into some output row, so the
+#: population the result describes is still the whole file.
+#:
+#: This is the distinction "was this measured over every candidate" actually
+#: turns on, and it is a property of the VERB, not of the row count. The first
+#: version of that check compared row counts (`rowsAfter < rowsBefore`) and
+#: refused three honest pipelines outright: `[aggregate by merchant, day;
+#: aggregate by merchant]` — the standard two-stage roll-up, which drops
+#: nothing and keeps every merchant — plus `dedupe`, plus every `pivot` and
+#: `resample`. It also passed a filter whose rows an outer join put back, since
+#: the arithmetic came out even. A roll-up is not a subset and a restored row
+#: count is not a population.
+#:
+#: `dedupe` is here because a duplicated export is a defect in the FILE, not a
+#: population: the distinct records are what the file was trying to say, and
+#: every candidate survives the collapse. `outliers` is deliberately NOT here
+#: even though it is cleaning — `action: "remove"` cuts exactly the extreme
+#: values a superlative is about.
+ROLLUP_OPS = frozenset({"aggregate", "pivot", "resample", "dedupe"})
+
+
+def selecting_ops(operations: Iterable[dict[str, Any]]) -> list[str]:
+    """The ops in a `transform_dataset` log that SELECTED rows away.
+
+    Reads the log `transform_dataset` already returns, so nothing is re-read to
+    learn it. Order-independent by construction: a filter is a selection
+    wherever in the pipeline it sits, which is what stops "move the filter after
+    the aggregate" from being a way around a scope check.
+    """
+    return [
+        str(step.get("op") or "")
+        for step in operations or []
+        if str(step.get("op") or "") not in ROLLUP_OPS
+        and int(step.get("rowsAfter") or 0) < int(step.get("rowsBefore") or 0)
+    ]
+
+
+#: How an op DEMANDS an argument, as a source pattern. Both derivations below
+#: read the implementations through this, because they were separate copies of
+#: the same regex and adding `_need_mapping` to one of them silently dropped
+#: `map` out of the argument vocabulary -- which is precisely the dropped-key
+#: defect `_op_argument_names` exists to prevent, committed by its own parser.
+_NEED_CALL = r"""_need(?:_mapping)?\(\s*op\s*,\s*["'](\w+)["']"""
+
+
+def _op_argument_names() -> tuple[str, ...]:
+    """Every key the op implementations actually read, read OFF them.
+
+    THE DEFECT THIS PREVENTS, measured. `ACTION_SCHEMA` declares the shape of an
+    op entry, and a validating provider DROPS any key that shape does not
+    declare -- silently, so the model believes it sent the argument. The first
+    version of that schema was hand-listed and carried 7 of these 23.
+
+    `sort` was one of the 16 missing. It has always supported `ascending`, so
+    the model asked for a descending sort, the key never arrived, the rows came
+    back ascending, and it tried again -- six `transform_data` calls in one run,
+    ending with the agent deriving a NEGATIVE column to reverse the order by
+    hand. `aggregate`, `join`, `pivot`, `resample`, `astype` and `dedupe` were
+    all broken in exactly the same way at the same time.
+
+    Parsed from the source rather than listed beside it, because a list beside
+    it is what drifted. An op that gains an argument gains it here the same day,
+    and `test_derive_op` fails if the schema has not declared it.
+    """
+    import inspect
+    import re
+
+    src = inspect.getsource(DataTransformer)
+    found = re.findall(
+        _NEED_CALL + r"""|op\.get\(\s*["'](\w+)["']""", src)
+    return tuple(sorted({a or b for a, b in found}))
+
+
+OP_ARGUMENT_NAMES = _op_argument_names()
+
+
+def _op_signatures() -> dict[str, dict[str, tuple[str, ...]]]:
+    """Per op: which arguments it REQUIRES and which it merely reads.
+
+    `_need(op, "x")` raises without `x`; `op.get("x")` has a default. That
+    distinction is already written into every implementation, so it is read off
+    them rather than restated -- the schema and the code cannot then disagree
+    about what `aggregate` needs.
+
+    THE DEFECT. The ops schema required only `op`, so `{"op": "aggregate"}` was
+    a VALID entry the provider was happy to emit, and the harness refused it a
+    step later with "'aggregate' requires 'agg'". Measured across one batch:
+    that refusal, and its twin for `by`, appear in two of the five runs that
+    failed to complete -- 09B spent 39 steps and 18 `transform_data` calls
+    largely on this. The tool-level fix for the same defect is
+    `agent_loop.REQUIRED_ARGS`; this is it one level down, inside the op list.
+    """
+    import inspect
+    import re
+
+    out: dict[str, dict[str, tuple[str, ...]]] = {}
+    for name in OP_NAMES:
+        fn = getattr(DataTransformer, name, None)
+        if fn is None:
+            continue
+        try:
+            src = inspect.getsource(fn)
+        except (OSError, TypeError):
+            continue
+        required = tuple(sorted(set(
+            re.findall(_NEED_CALL, src))))
+        optional = tuple(sorted(set(
+            re.findall(r"""op\.get\(\s*["'](\w+)["']""", src)) - set(required)))
+        out[name] = {"required": required, "optional": optional}
+    return out
+
+
+OP_SIGNATURES = _op_signatures()
 
 
 def _jsonable(value: Any) -> Any:
@@ -644,6 +1278,88 @@ def sha256_file(path: Path | str, chunk: int = 1 << 20) -> str:
     return h.hexdigest()[:16]
 
 
+#: How many result rows travel back WITH the transformation record.
+#:
+#: MEASURED. An `aggregate` with no `by` computes exactly one figure over every
+#: row that reached it — the grounded route from "the answer is a quantity I
+#: have to compute" to a quantity that can be quoted — and the record described
+#: that computation in full while omitting the number it produced: 0.62 sat in
+#: the written CSV and nowhere in what the caller got back. So the only way to
+#: read a figure the harness had just measured was to spend a second step
+#: opening the file, and a run that did not think of that had computed its
+#: answer and could not see it. DABstep 1273 never found the route at all.
+#:
+#: The tool that measured the figure is the one that has to say it. Deliberately
+#: small: this answers "what did that come to", it is not a replacement for
+#: `inspect_rows`, which is how a table of any size is read back.
+RESULT_PREVIEW_ROWS = 20
+
+#: And the rows are dropped WHOLE rather than truncated if they are wide. A cell
+#: cut in half is a figure that reads as a different figure, which is worse than
+#: no figure at all.
+#:
+#: MEASURED AGAINST THE WIRE FORM, not the compact one, and that distinction is
+#: the whole reason for the number. This budget was first enforced on
+#: `json.dumps(rows)` while every caller serialises the record with `indent=2`
+#: — pretty-printing costs per KEY, so the expansion runs from about 1.1x on
+#: long float values to nearly 1.9x on short ones, and a gate measuring the
+#: compact form has no idea which it is admitting. It admitted previews whose
+#: wire body overran the parent loop's 6,000-character observation ceiling, and
+#: truncation cuts from the END: `readBackAs` and `note`, the path back to the
+#: file, both live there. A run that cannot name the file it just wrote guesses,
+#: which is the failure that broke three of eight runs in one batch and is why
+#: `readBackAs` exists at all.
+#:
+#: The number is what fits under the SMALLEST ceiling in the product — the
+#: subagent's 4,000 — with room for the rest of the head. Verified by sweeping
+#: 500 (rows x columns) shapes: 56 carry a preview, the largest head that
+#: results is 2,519 characters, and none exceeds either ceiling. Stated here
+#: rather than imported from the loop because the transform engine must not
+#: depend on its callers; if a caller's ceiling drops below 4,000 this is the
+#: constant that moves.
+#:
+#: The ordering half of the fix is in the caller — `agent_loop`'s transform_data
+#: branch puts the head keys first — because `readBackAs` and `note` do not
+#: exist until it adds them.
+RESULT_PREVIEW_CHARS = 2000
+
+#: What the callers actually do to this record, so the guard above measures the
+#: same bytes they will. Kept beside the budget: two ways of serialising one
+#: record is how a budget comes to be enforced against a string nobody sends.
+_WIRE_FORM = dict(indent=2, default=str)
+
+#: Said, not silently omitted. A block the model was never told how to read is
+#: furniture; an ABSENCE it was never told about is worse, because the obvious
+#: reading of "no result key" is "the tool measured nothing".
+_READ_BACK = "; read them back with inspect_rows."
+
+
+def _result_preview(df: pd.DataFrame) -> dict[str, Any]:
+    """The output rows themselves, when there are few enough to simply show.
+
+    `to_json` rather than `to_dict`: pandas renders numpy scalars, NaT and NaN
+    as real JSON, so what comes back survives serialisation by any caller
+    instead of arriving as `"0.62"` through somebody's `default=str`.
+
+    Either `result` or `resultNote` always comes back, never neither: both
+    branches that decline to show the rows say so and say where the rows are.
+    """
+    if len(df) > RESULT_PREVIEW_ROWS:
+        return {"resultNote": (
+            f"{len(df)} result rows — more than the {RESULT_PREVIEW_ROWS} this record "
+            f"carries inline{_READ_BACK}"
+        )}
+    try:
+        rows = json.loads(df.to_json(orient="records", date_format="iso"))
+    except Exception:  # pragma: no cover - unserialisable cell contents
+        return {"resultNote": f"The result rows did not serialise{_READ_BACK}"}
+    if len(json.dumps(rows, **_WIRE_FORM)) > RESULT_PREVIEW_CHARS:
+        return {"resultNote": (
+            f"The {len(df)} result row(s) are too wide to include here{_READ_BACK}"
+        )}
+    return {"result": rows}
+
+
 def transform_dataset(
     dataset_path: str,
     ops: list[dict[str, Any]],
@@ -666,6 +1382,8 @@ def transform_dataset(
     df = _read_any(source)
     start_rows, start_cols = len(df), len(df.columns)
     log: list[dict[str, Any]] = []
+    #: Names an earlier op's output ALSO answers to. See `_agg_aliases`.
+    aliases: dict[str, str] = {}
 
     for i, raw in enumerate(ops):
         if not isinstance(raw, dict):
@@ -674,11 +1392,14 @@ def transform_dataset(
         if name == "join":
             df, detail = DataTransformer.join(df, raw, base_dir)
         elif name in _OPS:
-            before_cols = list(df.columns)
             df, detail = _OPS[name](df, raw)
-            del before_cols
         else:
             raise TransformError(f"unknown op {name!r}; available: {list(OP_NAMES)}")
+        # Carried on the frame itself, and re-set every iteration: `attrs`
+        # propagation through pandas is not guaranteed, and the op that needs
+        # the alias is usually the one straight after the aggregate.
+        aliases.update(_agg_aliases(detail.get("agg") if isinstance(detail, dict) else None))
+        df.attrs[ALIAS_KEY] = aliases
         log.append({
             "index": i, "op": name,
             "rowsBefore": start_rows if i == 0 else log[-1]["rowsAfter"],
@@ -703,6 +1424,11 @@ def transform_dataset(
         df.to_csv(target, index=False)
 
     return {
+        # THE RESULT LEADS. Callers cap the serialised record at an observation
+        # ceiling and cut from the END — `operations` alone runs to thousands of
+        # characters on a long pipeline — so a figure the caller is entitled to
+        # quote must not be the part that gets trimmed off.
+        **_result_preview(df),
         "sourcePath": str(source.resolve()),
         "outputPath": str(target),
         "rowsIn": start_rows,
@@ -799,6 +1525,45 @@ ORDER_COVERAGE = 0.95
 #: same rule; when the two disagree the chat prompt says one thing and the
 #: refusal gate does another.
 ORDER_MIN_DISTINCT = 2
+
+#: Values screened before committing to a full-column date parse.
+#:
+#: MEASURED on DABstep's payments.csv, 138,236 rows x 21 columns: profiling it
+#: took 53.9s, and 53.4s of that was `_infer_column_type` asking `order_kind`
+#: whether each column is a time axis. `pd.to_datetime(..., format="mixed")`
+#: means "parse every element individually", so 373,281 values went through
+#: dateutil's pure-Python parser -- to establish that columns of card numbers
+#: and country codes are not dates. `order_kind` then discarded the work three
+#: lines later on `coverage < ORDER_COVERAGE`.
+#:
+#: So the whole column is parsed only when a SAMPLE of it looks like dates.
+#: Nulls can only lower coverage, so a sample of non-null values that fails
+#: the screen guarantees the full column fails the real check -- the screen can
+#: never admit something the full check would reject, it only skips work whose
+#: answer is already known.
+_ORDER_SCREEN_N = 500
+
+#: The screen threshold is deliberately BELOW `ORDER_COVERAGE`. At n=500 a
+#: column whose true coverage is exactly 0.95 samples with a standard deviation
+#: near 0.01, so screening at 0.95 would reject real date columns by sampling
+#: luck. A genuine non-date column scores near zero and is rejected either way;
+#: the margin costs nothing and removes the false-negative risk.
+_ORDER_SCREEN_FLOOR = 0.80
+
+
+def _screen_values(series: pd.Series) -> pd.Series:
+    """Non-null values to screen on: a fixed random sample, or all of them.
+
+    Random rather than `.head()`: a file whose dates only start part-way down
+    -- a backfilled column, an export with a header block -- would be screened
+    on its empty prefix and wrongly skipped. Seeded, so profiling the same file
+    twice cannot give two answers.
+    """
+    present = series.dropna()
+    if len(present) <= _ORDER_SCREEN_N:
+        return present
+    return present.sample(_ORDER_SCREEN_N, random_state=0)
+
 
 _YEAR_LO, _YEAR_HI = 1800, 2200
 
@@ -916,7 +1681,17 @@ def _period_key(values: pd.Series):
     present = text.dropna()
     if present.empty:
         return None
+    # Same screen as `order_kind`, for the same reason: this loop ran
+    # `.str.extract` over the WHOLE column once per pattern -- 110 full-column
+    # regex passes on the measured file, 18.5s of the 53.9 -- to reject every
+    # one of them. A pattern that does not match a sample cannot match the
+    # column well enough to pass the check below.
+    screen = _screen_values(present)
     for unit, pattern, y_at, s_at in _order_patterns():
+        if len(screen) >= ORDER_MIN_DISTINCT:
+            probe = screen.str.extract(pattern)
+            if float(probe.iloc[:, y_at - 1].notna().mean()) < _ORDER_SCREEN_FLOOR:
+                continue
         m = present.str.extract(pattern)
         if float(m.iloc[:, y_at - 1].notna().mean()) < ORDER_COVERAGE:
             continue
@@ -988,6 +1763,16 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
         elif pd.api.types.is_numeric_dtype(s):
             return None
         else:
+            # Screen a sample before parsing 138,000 values to discover the
+            # column holds country codes. See `_ORDER_SCREEN_N`.
+            sample = _screen_values(s)
+            if len(sample) >= ORDER_MIN_DISTINCT:
+                try:
+                    probe = pd.to_datetime(sample, errors="coerce", format="mixed")
+                except Exception:
+                    return None
+                if float(probe.notna().mean()) < _ORDER_SCREEN_FLOOR:
+                    return None
             try:
                 key = pd.to_datetime(s, errors="coerce", format="mixed")
             except Exception:

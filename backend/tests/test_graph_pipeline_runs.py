@@ -301,7 +301,21 @@ def test_the_action_schema_declares_args():
         "the design tool reads `args` and the schema does not declare it, so a "
         "validating provider drops it and every node is built empty"
     )
-    assert props["args"]["type"] == "object"
+    # It was declared `{"type": "object"}`, which fixed only the outer half.
+    # An object whose keys are DATA has no `properties`, and the wire profile
+    # reads a property-less object as one with NO PERMITTED FIELDS — so the key
+    # arrived and its contents were emptied, which is the same nodes-built-empty
+    # outcome one level further down. What matters is not the type but that a
+    # value survives the round trip, so that is what this asserts.
+    from app.engines.llm.schema import pairs_to_mapping, to_wire_schema
+
+    wire, _stripped = to_wire_schema({"type": "object", "properties": {"args": props["args"]}})
+    carried = wire["properties"]["args"]
+    assert not (carried.get("type") == "object" and not carried.get("properties")), (
+        "`args` reaches the provider unable to hold any field, so every node is "
+        "still built empty — the key survives and its contents do not"
+    )
+    assert pairs_to_mapping([{"column": "target", "value": "churned"}]) == {"target": "churned"}
 
 
 def test_every_field_the_design_tool_reads_is_declared():
@@ -314,7 +328,7 @@ def test_every_field_the_design_tool_reads_is_declared():
 
     from app.engines import agent_loop
 
-    src = inspect.getsource(agent_loop.AgentLoop._execute)
+    src = inspect.getsource(agent_loop.AgentLoop._dispatch)
     block = src[src.index('if tool == "design_pipeline"') :]
     block = block[: block.index("if tool ==", 40)] if "if tool ==" in block[40:] else block
     read = set(re.findall(r'action\.get\("([a-z_]+)"\)', block))

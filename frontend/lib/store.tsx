@@ -727,13 +727,32 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       },
       onSynthesis: (synthesis) => patch((p) => ({ ...p, synthesis })),
       onResearchState: (researchProgramState) => patch((p) => ({ ...p, researchProgramState })),
-      onComplete: () => {
+      onComplete: (outcome) => {
         streamedProject.current = null;
         patch((p) => ({ ...p, status: 'ready' }));
         ifOpen(() => {
           setStreamStatus({ state: 'idle' });
           setActiveCanvasTab('brief');
         });
+        // A RUN THAT ENDED IS NOT A RUN THAT ANSWERED.
+        //
+        // This handler used to do only the four lines above, so every ending
+        // looked the same on screen: a run that hit its step ceiling having
+        // grounded nothing, one whose answer the gate refused, and one that
+        // answered the question all left the workspace `ready` and silent. The
+        // harness ships the door it left by and a written explanation of what
+        // was missing; none of it reached the user.
+        //
+        // `complete` is the only status that means the objective was answered —
+        // `partial` (measurements, no conclusion) and `failed` both need
+        // saying. The explanation is the harness's own sentence, not one
+        // invented here, so it stays true as the stop reasons change.
+        if (outcome.runStatus && outcome.runStatus !== 'complete') {
+          stop(
+            outcome.stoppedExplanation ||
+              `The run ended without answering (${outcome.stoppedReason || outcome.runStatus}).`
+          );
+        }
       },
       onLive: () => ifOpen(() => setStreamStatus({ state: 'live' })),
       onReconnecting: (attempt, max) =>

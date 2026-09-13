@@ -382,6 +382,74 @@ def pipeline_state_brief(project_id: str) -> str:
 #: a shape, not a vocabulary, so it catches any language.
 _FENCED = re.compile(r"```.*?(?:```|\Z)", re.S)
 
+#: What makes a fenced block RUNNABLE rather than merely fenced.
+#:
+#: MEASURED, on alpha task 01B. The reviewer asked for the specifications side
+#: by side; the answer came back as
+#:
+#:     1. **Unadjusted / Crude Specification**
+#:        - **programme coefficient**: [code removed — the pipeline does not
+#:          leave the harness]
+#:
+#: four times over. The model had fenced each coefficient, and a scrubber that
+#: treats "fenced" as "code" deleted the four measured numbers that WERE the
+#: deliverable. The same figures survived two paragraphs later in prose, so
+#: nothing was protected — a boundary that removes the answer and leaves the
+#: answer is not a boundary, it is damage.
+#:
+#: The export rule is about the PIPELINE: "their data, results, figures and
+#: reports are theirs and leave freely; the pipeline itself does not". A column
+#: of numbers carries no logic to re-run, so redacting it enforces nothing this
+#: product actually promises.
+#:
+#: Anchored at line starts and deliberately narrow. Each pattern is a STATEMENT
+#: shape — something that would run — not a character that happens to appear in
+#: source: `.` and `(` are excluded on purpose, because "coefficient = -5.804
+#: (95% CI ...)" contains both and is a measurement.
+_RUNNABLE = re.compile(
+    r"""^[ \t]*(?:
+          (?:import|from)\s+\w                 # import pandas / from x import
+        | (?:def|class|lambda)\s               # a definition
+        | (?:for|while|elif|switch)\s          # control flow
+        | if\s+.*[:{]\s*$                      # an if that OPENS a block
+        | (?:return|yield|raise|assert)\s
+        | (?:const|let|var|function|public)\s+\w
+        | \w[\w.\[\]"']*\s*=\s*\w[\w.]*\s*\(   # assignment to a CALL
+        | \w[\w.\[\]"']*\s*\(.*\)\s*[;{]?\s*$  # a bare call on its own line
+        | [#]{1,2}!\s*/                        # a shebang
+        | (?:pip|python|Rscript)\s+\w          # a shell invocation
+    )""",
+    re.M | re.X,
+)
+# DELIBERATELY NOT a pattern: a bare `name = value` assignment.
+#
+# It was one, and it convicted "coefficient = -5.804 (95% CI [-6.1, -5.5]),
+# p = 9.3e-46" -- a reported estimate, which is the exact content this whole
+# change exists to let through. There is no reliable way to tell that line from
+# `alpha = 0.05` by shape, so the ambiguous case is resolved in favour of the
+# user's results. Nothing is lost: the assignment that matters to the export
+# rule is assignment to a CALL (`df = pd.read_csv(...)`, `model =
+# LogisticRegression()`), which has its own pattern above and is what a
+# pipeline is actually made of.
+
+
+def _is_runnable(block: str) -> bool:
+    """Does this fenced block contain anything that would actually RUN?
+
+    The question is deliberately not "does it look technical". A table of
+    adjusted coefficients looks technical and runs nothing.
+    """
+    body = block.strip().strip("`")
+    # Drop the info string ("python", "text") -- it is a label, not a statement,
+    # and an honest `” ``python ”` on a block of numbers should not convict it.
+    lines = body.splitlines()
+    # Only when something FOLLOWS it. In a one-line block that line is the
+    # content, not a label -- "```4.728```" is a number the user measured, and
+    # treating it as a language tag deleted it outright.
+    if len(lines) > 1 and len(lines[0].split()) <= 1:
+        body = "\n".join(lines[1:])
+    return bool(_RUNNABLE.search(body))
+
 
 def strip_code_blocks(text: str) -> tuple[str, int]:
     """Remove fenced code from a reply. Returns (text, blocks_removed).
@@ -403,11 +471,30 @@ def strip_code_blocks(text: str) -> tuple[str, int]:
     text, cut = strip_method_recipe(text)
     if not text or "```" not in text:
         return text, cut
-    stripped = _FENCED.sub(
-        "\n[code removed — the pipeline does not leave the harness]\n", text
-    )
-    removed = len(_FENCED.findall(text))
-    logger.info("Removed %d code block(s) from a reply issued under a refusal.", removed)
+
+    removed = 0
+
+    def _replace(match: "re.Match[str]") -> str:
+        nonlocal removed
+        block = match.group(0)
+        if not _is_runnable(block):
+            # Not code: unwrap it and give the content back. A fenced table of
+            # measured coefficients is the user's own result, and results leave
+            # freely — see `_RUNNABLE` for the run this was measured on.
+            body = block.strip().strip("`")
+            lines = body.splitlines()
+            # Drop a lone info string ("text", "python") — it labelled the
+            # fence, and the fence is gone. Never on a one-line block: there
+            # the line IS the content.
+            if len(lines) > 1 and len(lines[0].split()) == 1 and not lines[0].startswith(" "):
+                lines = lines[1:]
+            return "\n" + "\n".join(lines).strip() + "\n"
+        removed += 1
+        return "\n[code removed — the pipeline does not leave the harness]\n"
+
+    stripped = _FENCED.sub(_replace, text)
+    if removed:
+        logger.info("Removed %d code block(s) from a reply issued under a refusal.", removed)
     return "\n".join(line for line in stripped.splitlines()).strip(), removed + cut
 
 

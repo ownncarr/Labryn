@@ -805,6 +805,103 @@ def _profile_dataset(file_path: str) -> dict[str, Any]:
     return DataEngine.profile_file(file_path).model_dump()
 
 
+#: Rows one `inspect_rows` call may return. A report names a league table, not a
+#: dataset: 18 regions, 12 districts, 50 states. Past this the answer is an
+#: aggregate, not a listing, and dumping the file into the context window is how
+#: a grounded read becomes a token bill.
+MAX_INSPECT_ROWS = 50
+
+
+def _inspect_rows(
+    dataset_path: str,
+    sort_by: Optional[str] = None,
+    columns: Optional[list[str]] = None,
+    descending: bool = True,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """READ THE ACTUAL ROWS, sorted, as a measurement. The missing third step.
+
+    MEASURED, alpha task 05A across four separate runs. The agent could COMPUTE
+    (`derive`) and could GROUP (`aggregate`) and then had no grounded way to
+    REPORT — "which regions have the worst outbreak" needs the 18 regions and
+    their rates, in order, and nothing returned rows.
+
+    `profile_dataset` carries `previewRows`, but it is the first ten rows in
+    file order: for eighteen regions ranked by a derived rate it is the wrong
+    ten in the wrong order. So the agent fell to `run_python` — eight calls in
+    one 18-step run — printing values that then could not be cited, because a
+    figure a script prints is the model's word.
+
+    This GROUNDS for the same reason `profile_dataset` does: the harness opened
+    the user's file and read it. Nothing here is inferred.
+
+    Deliberately not a query language. Sort, project, limit. `filter` and
+    `aggregate` already exist in `transform_data`, and a second way to express
+    them is a second thing that can disagree about the same file.
+    """
+    from pathlib import Path
+
+    import pandas as pd
+
+    out: dict[str, Any] = {"status": "ok", "path": dataset_path,
+                           "sortedBy": sort_by, "descending": bool(descending)}
+    path = Path(dataset_path)
+    if not path.exists():
+        return {**out, "status": "file_missing",
+                "detail": f"no file at {dataset_path}", "rows": []}
+    try:
+        suffix = path.suffix.lower()
+        if suffix == ".parquet":
+            df = pd.read_parquet(path)
+        elif suffix in (".json", ".jsonl"):
+            df = pd.read_json(path, lines=(suffix == ".jsonl"))
+        else:
+            df = pd.read_csv(path, sep="\t" if suffix == ".tsv" else ",")
+    except Exception as exc:
+        return {**out, "status": "file_unreadable",
+                "detail": f"{type(exc).__name__}: {exc}", "rows": []}
+
+    out["totalRows"] = int(len(df))
+    # Reported BEFORE any narrowing by `columns`, so this is what the file
+    # holds rather than what was asked for. The run records these as evidence
+    # that the columns exist: reading a column back out of a real file is a
+    # demonstration, and the gate used to refuse names this tool had just
+    # printed.
+    out["columns"] = [str(c) for c in df.columns]
+    if columns:
+        missing = [c for c in columns if c not in df.columns]
+        if missing:
+            # A typo and "this column holds nothing" are different problems, and
+            # returning [] for both is the defect `_rank_signals` documents.
+            return {**out, "status": "column_missing", "rows": [],
+                    "detail": f"no column(s) {missing}; the file has "
+                              f"{list(map(str, df.columns))}"}
+        df = df[list(columns)]
+
+    if sort_by:
+        if sort_by not in df.columns:
+            return {**out, "status": "column_missing", "rows": [],
+                    "detail": f"cannot sort by {sort_by!r}; the file has "
+                              f"{list(map(str, df.columns))}"}
+        # `na_position="last"`: a null is not the largest value, and putting
+        # nulls at the top of a "worst first" listing is a wrong answer that
+        # reads as a right one.
+        df = df.sort_values(sort_by, ascending=not descending, na_position="last")
+
+    capped = max(1, min(int(limit or 20), MAX_INSPECT_ROWS))
+    shown = df.head(capped)
+    out["rows"] = shown.replace({float("nan"): None}).to_dict(orient="records")
+    out["rowsReturned"] = int(len(shown))
+    if len(df) > len(shown):
+        # Never a silent truncation: a reader who thinks they have every row
+        # will read a top-20 listing as the whole population.
+        out["truncated"] = True
+        out["detail"] = (f"showing {len(shown)} of {len(df)} row(s)"
+                         + (f", highest {sort_by} first" if sort_by and descending else "")
+                         + (f", lowest {sort_by} first" if sort_by and not descending else ""))
+    return out
+
+
 def _rank_signals(
     dataset_path: str, target: str, max_signals: int = 8
 ) -> dict[str, Any]:
@@ -852,6 +949,22 @@ def _rank_signals(
             "reporting threshold. This is a real result, not a failure to look.",
         )
     return out("ok", f"{len(signals)} feature(s) ranked by measured association.", signals)
+
+
+def _map_relationships(dataset_path: str) -> dict[str, Any]:
+    """Every usable pair of columns, measured. A thin wrapper, on purpose.
+
+    `relationships.map_relationships` already decides what is usable, what is
+    underpowered, what survives conditioning and what the budget left out, and
+    it reports each of those as its own field. Re-deciding any of it here would
+    be a second opinion about one measurement.
+
+    Imported inside the call because the module pulls in pandas and
+    `pipeline_graph`; nothing else in this file pays that at import time.
+    """
+    from app.engines.relationships import map_relationships
+
+    return map_relationships(dataset_path)
 
 
 def _column_names(path: Path) -> list[str]:
@@ -2035,6 +2148,41 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     ))
 
     registry.register(Capability(
+        id="inspect_rows",
+        name="Inspect rows",
+        summary="Read actual rows from a file, sorted and limited, as a measurement.",
+        description=(
+            "Opens the file and returns real rows: project to `columns`, order by "
+            "`sort_by`, cap at `limit`. Returns {status, rows, totalRows, rowsReturned, "
+            "truncated, detail} -- status is ok | file_missing | file_unreadable | "
+            "column_missing, so a mistyped column is distinguishable from an empty "
+            "result. Every value is read from the user's file; nothing is inferred, "
+            "which is why it grounds. Not a query language: filtering and aggregation "
+            "live in transform_data."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "dataset_path": {"type": "string",
+                                 "description": "Absolute path to the dataset file."},
+                "sort_by": {"type": "string",
+                            "description": "Column to order by. Omit to keep file order."},
+                "columns": {"type": "array", "items": {"type": "string"},
+                            "description": "Columns to return. Omit for all."},
+                "descending": {"type": "boolean",
+                               "description": "Highest first. Default true."},
+                "limit": {"type": "integer",
+                          "description": f"Rows to return, capped at {MAX_INSPECT_ROWS}."},
+            },
+            "required": ["dataset_path"],
+        },
+        output_type="RowListing",
+        fn=_inspect_rows,
+        requires=Requires(dataset=True),
+        read_only=True, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    registry.register(Capability(
         id="investigation_rank_signals",
         name="Rank candidate signals",
         summary="Rank features by measured association (pearson, group-mean spread) with a target.",
@@ -2060,6 +2208,41 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         },
         output_type="RankedSignals",
         fn=_rank_signals,
+        requires=Requires(dataset=True),
+        read_only=True, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    # The id is the string `relationships.map_relationships` stamps into the
+    # `evidence.capability` of every Relationship it builds. One name, and
+    # `test_relationships_wiring` fails if the two stop agreeing — an edge
+    # citing a capability that does not exist is a lineage that leads nowhere.
+    registry.register(Capability(
+        id="map_relationships",
+        name="Map dataset relationships",
+        summary="Measure every usable pair of columns: what moves with what, and what survives "
+                "conditioning.",
+        description=(
+            "Scores every usable pair of columns on one 0..1 scale (|pearson r|, eta, Cramer's "
+            "V, by the pair's types), then re-measures the strong pairs with the columns "
+            "associated with BOTH sides held fixed. Returns {status, rows, columns_used, "
+            "columns_skipped, map, underpowered, unscored, budget, direction_basis, layers, "
+            "summary}. Each edge carries n, a THREE-state `survives` (True / False / None for "
+            "not conditioned) and `not_causal_reason`. An empty `map` means the columns look "
+            "independent on these rows, which is a result; pairs the budget could not reach "
+            "are named in `budget`, never silently dropped. Direction comes only from a clock "
+            "in the rows or from a user's assertion, never from association strength: nothing "
+            "here licenses 'X drives Y'."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "dataset_path": {"type": "string",
+                                 "description": "Absolute path to the dataset file to map."},
+            },
+            "required": ["dataset_path"],
+        },
+        output_type="RelationshipMap",
+        fn=_map_relationships,
         requires=Requires(dataset=True),
         read_only=True, destructive=False, idempotent=True, tier="L1",
     ))
@@ -2140,7 +2323,10 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "outlier handling, filter, select, drop, rename, astype and sort over a data "
             "file, in the order given, and writes the result beside the source. Returns a "
             "per-operation record of the row and column counts either side of it plus the "
-            "constants it fitted (scale means/sds, encode mappings, outlier bounds). A join "
+            "constants it fitted (scale means/sds, encode mappings, outlier bounds), and — "
+            "when the result is a handful of rows — the RESULT ROWS themselves, so an "
+            "`aggregate` with no `by` returns the single figure it measured rather than "
+            "only the file it wrote. A join "
             "whose key is not unique on the right-hand side is REFUSED rather than silently "
             "multiplying rows, and an operation that leaves zero rows stops the chain."
         ),

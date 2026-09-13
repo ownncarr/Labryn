@@ -111,7 +111,14 @@ def test_a_builtin_is_not_a_dependency():
 def test_the_round_trip_keeps_the_contract():
     for f in decompose(SCRIPT):
         payload = f.as_dict()
-        assert set(payload) == {"index", "total", "source", "requires", "provides", "needs"}
+        # `imports` joined the contract when a runtime was first written against
+        # it: `needs` names the MODULE ("pandas") and nothing recorded the name
+        # the source binds it to (`pd`), so the namespace could not be rebuilt
+        # without assuming the conventional alias. The source still carries no
+        # import — that property is untouched; this is the metadata beside it.
+        assert set(payload) == {
+            "index", "total", "source", "requires", "provides", "needs", "imports",
+        }
 
 
 # ---------------------------------------------------------------------------

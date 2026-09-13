@@ -10,7 +10,7 @@ import { AgentActivity } from '@/components/workspace/AgentActivity';
 import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
 import { KnowledgePanel } from '@/components/workspace/KnowledgePanel';
-import type { Project } from '@/types/labryn';
+import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
 
 /**
  * The investigation screen.
@@ -56,63 +56,6 @@ const RIGHT_TABS = [
 /** "today 15:31" / "yesterday 11:02" / "8 Sep" — the reference's own three
  *  forms. Reads the row's real `createdAt` and nothing else; an unparseable
  *  timestamp renders as nothing rather than as a guess. */
-function whenLabel(iso: string): string {
-  const t = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'));
-  if (Number.isNaN(t.getTime())) return '';
-  const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(new Date()) - day(t)) / 86_400_000);
-  if (days === 0) return `today ${hhmm}`;
-  if (days === 1) return `yesterday ${hhmm}`;
-  return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
-const InvestigationRow: React.FC<{ project: Project; active: boolean; onSelect: () => void }> = ({
-  project,
-  active,
-  onSelect,
-}) => {
-  const running = project.status === 'analyzing';
-  const steps = project.steps?.length ?? 0;
-  return (
-    <li>
-      <button
-        onClick={onSelect}
-        aria-current={active ? 'true' : undefined}
-        className="row-quiet block w-full text-left"
-        style={
-          active
-            ? {
-                background: 'var(--surface-2)',
-                borderLeft: '2px solid var(--projected)',
-                borderRadius: '0 var(--radius) var(--radius) 0',
-              }
-            : undefined
-        }
-      >
-        <span className="t-sm line-clamp-2 block text-[var(--text-secondary)]">
-          {project.objective?.trim() || project.name}
-        </span>
-        <span className="mt-1 flex items-baseline gap-2">
-          <span className="t-mono truncate text-[var(--text-faint)]">
-            {whenLabel(project.createdAt)}
-          </span>
-          {running ? (
-            <span className="t-mono ml-auto shrink-0" style={{ color: 'var(--projected)' }}>
-              running
-            </span>
-          ) : (
-            steps > 0 && (
-              <span className="t-mono ml-auto shrink-0 text-[var(--text-faint)]">
-                {steps} step{steps === 1 ? '' : 's'}
-              </span>
-            )
-          )}
-        </span>
-      </button>
-    </li>
-  );
-};
 
 export default function WorkspacePage() {
   const {
@@ -122,7 +65,6 @@ export default function WorkspacePage() {
     projectsLoading,
     activeCanvasTab,
     setActiveCanvasTab,
-    selectProject,
   } = useLabryn();
   const running = activeProject?.status === 'analyzing';
   // The store still writes 'data' on a workspace switch and 'brief' when a run
@@ -162,43 +104,47 @@ export default function WorkspacePage() {
     </div>
   );
 
-  // The list rail is navigation, and it is present whether or not a workspace
-  // is open — which is the difference between "you have nothing" and "nothing
-  // is open".
+  // The rail is the OPEN WORKSPACE, as files.
+  //
+  // It used to be a second list of investigations, duplicating the workspace
+  // switcher in the top bar: two places to choose a project, neither of which
+  // told you what was in one. Switching lives in the navbar now and this shows
+  // what the selected workspace CONTAINS — which is the thing that was missing,
+  // and the thing a user cannot otherwise see.
   const rail = (
     <div className="pane hidden min-h-0 w-[17rem] shrink-0 flex-col lg:flex">
       <div className="pane-header flex shrink-0 items-center gap-2">
-        <span className="t-md font-medium text-[var(--text-primary)]">Investigations</span>
-        {projects.length > 0 && (
-          <span className="t-mono ml-auto text-[var(--text-faint)]">{projects.length}</span>
-        )}
+        <span className="t-md truncate font-medium text-[var(--text-primary)]">
+          {activeProject?.name || 'Workspace'}
+        </span>
         {projectsLoading && (
-          <Loader2 className="ml-auto h-3 w-3 animate-spin text-[var(--text-faint)]" />
+          <Loader2 className="ml-auto h-3 w-3 shrink-0 animate-spin text-[var(--text-faint)]" />
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {projectsError ? (
           <p className="t-sm px-1" style={{ color: 'var(--caution)' }}>
-            {projectsError} This list is unread, not empty — it retries whenever this tab
+            {projectsError} This is unread, not empty — it retries whenever this tab
             regains focus.
           </p>
-        ) : projects.length === 0 ? (
-          <p className="t-sm px-1 text-[var(--text-muted)]">
-            {projectsLoading ? 'Reading the list…' : 'No investigations yet.'}
-          </p>
+        ) : activeProject ? (
+          <WorkspaceFiles
+            projectId={activeProject.id}
+            // Refetched while a run is in flight, so files appear as the
+            // investigation writes them — which is the point of showing them.
+            revision={activeProject.steps?.length ?? 0}
+          />
         ) : (
-          <ol className="space-y-1">
-            {projects.map((p) => (
-              <InvestigationRow
-                key={p.id}
-                project={p}
-                active={p.id === activeProject?.id}
-                onSelect={() => selectProject(p.id)}
-              />
-            ))}
-          </ol>
+          <p className="t-sm px-1 text-[var(--text-muted)]">
+            {projectsLoading
+              ? 'Reading the list…'
+              : projects.length > 0
+                ? 'Choose a workspace from the switcher above to see its files.'
+                : 'No investigations yet.'}
+          </p>
         )}
       </div>
+
       {/* Pinned: the one action this rail exists to offer. A question is what
           creates an investigation, so it goes where questions are asked rather
           than minting an empty workspace here. */}

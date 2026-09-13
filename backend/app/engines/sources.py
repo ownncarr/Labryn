@@ -223,11 +223,3 @@ def resolve_mentions(message: str, sources: list[Source]) -> ResolvedMentions:
     return out
 
 
-def strip_mentions(message: str) -> str:
-    """The message as prose, with `@` markers removed but names kept.
-
-    The reference is structure for the harness; the sentence the model reads
-    should say "compare continents2.csv and sales.csv", not carry punctuation
-    that only means something to the composer.
-    """
-    return _MENTION.sub(lambda m: (m.group(1) or m.group(2) or "").strip(), message or "")

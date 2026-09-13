@@ -84,24 +84,76 @@ _VOLATILE_MARKERS = re.compile(
 )
 
 
+class Section(str):
+    """A prompt block that knows which budget category it belongs to.
+
+    The label exists so the context panel can report where the window went
+    WITHOUT a second enumeration of what a prompt contains. That second
+    enumeration is the recurring defect in this codebase: a `CATEGORIES` table
+    listing "history, workspace, rules, ..." kept beside an assembler that
+    actually emits a different set drifts the moment either side gains a block,
+    and the drift is invisible because both halves keep working. Here the label
+    travels WITH the text, so a block that exists is a block that is counted.
+
+    A `str` SUBCLASS rather than a wrapper, and that is the whole design. Every
+    existing caller does `"\\n".join(blocks)`, `len(block)`, `block[:80]`,
+    `re.search(..., block)` — a wrapper breaks all of them and forces an
+    unwrapping call at each site, which is a new way for the rendered prompt to
+    diverge from the measured one. Subclassing means the text IS the string:
+    rendering is byte-identical, every existing caller is untouched, and a
+    plain `str` block stays legal and simply reports as `UNLABELLED`.
+
+    An unlabelled kilobyte in the window is exactly the signal a reviewer
+    wants — a block nobody has decided the cost of.
+    """
+
+    __slots__ = ("label",)
+
+    def __new__(cls, label: str, text: str) -> "Section":
+        obj = super().__new__(cls, text)
+        obj.label = label
+        return obj
+
+    def __repr__(self) -> str:
+        return f"Section({self.label!r}, {str.__repr__(self)[:40]}…)"
+
+
+#: What a block with no label is reported as. Deliberately loud.
+UNLABELLED = "unlabelled"
+
+Block = Union[str, Section]
+
+
+def _text(block: Block) -> str:
+    return str(block)
+
+
+def _label(block: Block) -> str:
+    return getattr(block, "label", UNLABELLED)
+
+
 @dataclass
 class PromptPlan:
-    """Append-only prompt: stable prefix first, volatile content last."""
+    """Append-only prompt: stable prefix first, volatile content last.
 
-    stable: list[str] = field(default_factory=list)
-    volatile: list[str] = field(default_factory=list)
+    Blocks may be plain strings or `Section`s. Rendering is identical; the only
+    difference is that a Section can be accounted for by name.
+    """
 
-    def with_stable(self, *blocks: str) -> "PromptPlan":
+    stable: list[Block] = field(default_factory=list)
+    volatile: list[Block] = field(default_factory=list)
+
+    def with_stable(self, *blocks: Block) -> "PromptPlan":
         return PromptPlan(stable=[*self.stable, *[b for b in blocks if b]], volatile=list(self.volatile))
 
-    def with_volatile(self, *blocks: str) -> "PromptPlan":
+    def with_volatile(self, *blocks: Block) -> "PromptPlan":
         return PromptPlan(stable=list(self.stable), volatile=[*self.volatile, *[b for b in blocks if b]])
 
     def stable_text(self) -> str:
-        return "\n\n".join(self.stable)
+        return "\n\n".join(_text(b) for b in self.stable)
 
     def volatile_text(self) -> str:
-        return "\n\n".join(self.volatile)
+        return "\n\n".join(_text(b) for b in self.volatile)
 
     def stable_fingerprint(self) -> str:
         import hashlib
@@ -111,9 +163,22 @@ class PromptPlan:
     def full_text(self) -> str:
         return (self.stable_text() + "\n\n" + self.volatile_text()).strip()
 
+    def parts(self) -> list[tuple[str, str, str]]:
+        """Every block as (zone, label, text). The one source for accounting.
+
+        Zone is "stable" or "volatile" because those cost differently: a stable
+        block is paid once and then cached, a volatile block is paid in full on
+        every turn. A usage report that adds them together hides the only lever
+        anyone has.
+        """
+        return (
+            [("stable", _label(b), _text(b)) for b in self.stable]
+            + [("volatile", _label(b), _text(b)) for b in self.volatile]
+        )
+
     def warnings(self) -> list[str]:
         """Flag volatile-looking content sitting in the cacheable prefix."""
-        hits = [b[:80] for b in self.stable if _VOLATILE_MARKERS.search(b)]
+        hits = [_text(b)[:80] for b in self.stable if _VOLATILE_MARKERS.search(_text(b))]
         return [
             "cache: stable prefix contains volatile-looking content "
             "(timestamp/uuid/run id); it will miss the prompt cache: " + h

@@ -48,6 +48,9 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
+import pathlib
+from pathlib import Path
 import re
 import time
 import uuid
@@ -55,15 +58,32 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
-from app.engines.antihallucination import AntiHallucinationEngine, EvidenceLedger, Evidence, EvidenceKind
+from app.engines import recovery as _recovery
+from app.engines import replay as _replay
+from app.engines import step_budget as _budget
+from app.engines.graph_recorder import GraphRecorder
+from app.engines.antihallucination import (
+    AntiHallucinationEngine, ClaimKind, EvidenceLedger, Evidence, EvidenceKind,
+)
 from app.engines.capabilities import (
     CapabilityError,
     CapabilityRegistry,
     register_builtins,
 )
-from app.engines.llm import LEDGER, Budget, LabrynnLLM, PromptPlan, estimate_tokens
+from app.engines.llm import (
+    LEDGER, Budget, LabrynnLLM, PromptPlan, Section, estimate_tokens,
+)
+from app.engines.llm.schema import mapping_schema, pairs_to_mapping
+from app.engines import recall as _recall
+from app.engines import workspace_state
+from app.engines.context_usage import (
+    CAT_AFFORDANCES, CAT_HANDOFF, CAT_HISTORY, CAT_INSTRUCTION, CAT_OBJECTIVE,
+    CAT_PLAN, CAT_RECALL, CAT_STATE, CAT_SYSTEM, CAT_TOOLS,
+    ContextUsage, over_budget_categories, run_spend,
+)
 from app.engines import affordances as _affordances
 from app.engines import consent
+from app.engines import provenance
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
 from app.engines import workspace_tools as wt
@@ -74,6 +94,171 @@ logger = logging.getLogger("labrynn.agent_loop")
 # the loop normally ends because the model called finish().
 MAX_STEPS = 24
 MAX_OBSERVATION_CHARS = 6_000
+
+
+def _repaired_path(project_id: str, raw: str) -> tuple[str, bool, Optional[int]]:
+    """Recover the real file from a path argument with prose stuck to it.
+
+    MEASURED, four runs. A model that cannot express `offset` as a separate
+    field writes it into `path` instead:
+
+        "data/manual.md?offset"
+        "data/manual.md satisfy offset requirement if needed or offset
+         parameter specified in docs"
+        "data/manual.md Landed offset 5000 correctly if given path is clean,
+         wait let me pass clean path and offset 5000 integer properly"
+
+    Every one of those names a real file in its first token and then keeps
+    talking. The schema offers `offset` correctly, the catalogue says so, and
+    the cut marker now prints the exact JSON to copy — and it still happens,
+    because this is a weak model failing at encoding rather than at intent.
+
+    Refusing costs a step and teaches nothing; the run then burns its budget on
+    FileNotFoundError and gets cut for circling. So the harness reads what was
+    plainly meant, takes an offset out of the debris if one is there, and SAYS
+    it did both. Liberal in what it accepts, explicit about the repair.
+
+    Returns (path, was_repaired, offset_found_or_None). A path that resolves as
+    given is returned untouched, which is every well-formed call.
+    """
+    from app.engines import workspace_tools as wt
+
+    raw = (raw or "").strip()
+    try:
+        if wt.resolve_in_project(project_id, raw).is_file():
+            return raw, False, None
+    except Exception:
+        pass
+    # The longest leading run of the string that names something real. Longest
+    # rather than first token, so "my data/two words.csv" is still reachable.
+    best = ""
+    for cut in range(len(raw), 0, -1):
+        head = raw[:cut].strip().strip("?,;:'\"")
+        if not head or len(head) < len(best):
+            break
+        try:
+            # A FILE, never a directory. `data/nope.md` truncates to `data/`,
+            # which exists — so an honest "that file is not there" would become
+            # a read of a folder, and a typo would look like a successful
+            # repair. A missing file must still be missing.
+            if wt.resolve_in_project(project_id, head).is_file():
+                best = head
+                break
+        except Exception:
+            continue
+    if not best:
+        return raw, False, None
+    found = None
+    m = re.search(r"offset\D{0,12}?(\d+)", raw[len(best):])
+    if m:
+        try:
+            found = int(m.group(1))
+        except ValueError:
+            found = None
+    return best, True, found
+
+
+def delivered(observation: str, tool: str = "", start: int = 0,
+              path: str = "") -> str:
+    """What the MODEL is actually handed for a step — with the cut announced.
+
+    THIS IS THE CUT THAT MATTERS. `step.observation` keeps the tool's full
+    output on the run, but the prompt only ever carries
+    `observation[:MAX_OBSERVATION_CHARS]`, so 6,000 characters is the real
+    ceiling on what a step can teach the model. It was applied silently.
+
+    THE PRINCIPLE IS ALREADY THIS CODEBASE'S. `workspace_tools.read_file` states
+    it for its own 200,000-byte ceiling — "truncated with an explicit marker
+    rather than silently cut — a silent truncation makes the agent reason about
+    a file it only partly saw and never know it" — and `context_engine` opens
+    with the same rule ("Nothing is cut silently ... a truncated observation
+    carries an inline `[truncated: ...]` marker"). Both are one layer away from
+    the place the prompt is built, and that place obeyed neither.
+
+    MEASURED, DABstep 2697: `read_file` returned a 22,126-character manual in
+    full and the model received 6,000 characters of it, ending inside section
+    5.1.2, with nothing saying so. Its next four steps read "Read sections 5 to
+    10 of manual.md", "Read the rest of manual.md starting from section 5.1.2",
+    and a `run_python` whose only job was to print the part the reads would not
+    hand over. Five of 25 steps, and the run ended with no answer. Those were
+    not re-reads of something it held; they were a correct attempt to reach the
+    73% of a document the harness was cutting off identically every time. The
+    marker is the half that says so, and `read_file`'s `offset` is the half that
+    makes the rest reachable — a marker naming a wall with no door is a taunt.
+    """
+    body = str(observation or "")
+    if len(body) <= MAX_OBSERVATION_CHARS:
+        return body
+
+    # RESERVED, NOT APPENDED AND HOPED FOR — the pattern the grounding note
+    # below already uses, for the same reason: appending past the cap is a
+    # no-op. Measured twice so the offset names where the body ACTUALLY stops
+    # rather than where it would have stopped without the marker; the second
+    # marker can only be shorter, so the cap still holds.
+    def marker(shown: int) -> str:
+        # NO OFFSET IS NAMED, and that is deliberate.
+        #
+        # `shown` counts characters in THIS message, which equals a position in
+        # the file only for a chunk that started at zero. On any later chunk it
+        # names the offset the caller just used, so a run following the advice
+        # pages over one window forever — measured as [5828, 5828, 5828] across
+        # a 25,800-character file.
+        #
+        # Computing the true position needs the chunk's start, which lives in
+        # `read_file`'s `offset` key and is not in the text this function is
+        # handed. Passing it through is a real fix and a larger one; naming a
+        # wrong offset meanwhile would be worse than naming none, because a run
+        # that trusts it loses steps and concludes the file is repeating.
+        #
+        # What the cut itself says is the part that matters, and it is true for
+        # every chunk: bytes are missing from THIS MESSAGE, not from the file.
+        # THE EXACT NEXT OFFSET, computed here, because asking the model to
+        # compute it does not work.
+        #
+        # MEASURED, three separate runs. Told only that `offset=N` exists, a run
+        # wrote its arithmetic into the path argument — "data/manual.md Landed
+        # offset 5000 correctly if given path is clean, wait let me pass clean
+        # path and offset 5000 integer properly in schema object" — and three
+        # such failures cut its budget at eight steps. The schema offers
+        # `offset` correctly (verified to the wire, `anyOf` intact); what the
+        # model cannot reliably do is the addition.
+        #
+        # `start` is the offset the CALLER asked for, passed in by the loop.
+        # Without it `shown` is a position in this window rather than in the
+        # file, and every chunk after the first names the offset just used —
+        # measured as [5828, 5828, 5828]. Naming a wrong offset and naming none
+        # were both tried; this names the right one.
+        # THE EXACT ACTION, as JSON, because function-call notation does not
+        # survive contact with the model.
+        #
+        # MEASURED across three runs. Told `read_file(path, offset=5815)`, the
+        # model wrote the offset INTO the path — "data/manual.md?offset",
+        # "data/manual.md?", "data/manual.md Landed offset 5000 correctly if
+        # given path is clean, wait let me pass clean path and offset 5000
+        # integer properly in schema object" — and the repeated failures cut its
+        # budget. The schema offers `offset` correctly all the way to the wire
+        # (verified: `anyOf` intact, 15 branches, the read_file branch carrying
+        # it), and the catalogue signature says so too. What the model cannot do
+        # is translate a signature into a two-field object.
+        #
+        # So it is not asked to translate anything. The next action is printed
+        # in the form it has to emit, filled in, ready to copy.
+        nxt = json.dumps({"tool": "read_file", "path": path or "<this file>",
+                          "offset": start + shown})
+        rest = (
+            f" To continue from exactly where this stops, emit: {nxt}"
+            if tool == "read_file" else
+            " Write it to a file and read it back in pieces, or narrow what you "
+            "asked for."
+        )
+        return (
+            f"\n\n[CUT: you were shown {shown:,} of {len(body):,} characters. "
+            "The rest is still there; it was dropped from this message only."
+            + rest + "]"
+        )
+
+    shown = max(0, MAX_OBSERVATION_CHARS - len(marker(MAX_OBSERVATION_CHARS)))
+    return body[:shown] + marker(shown)
 
 #: The default token ceiling for one run. Named rather than written inline in
 #: `AgentLoop.__init__` because `StartAgentRunRequest.maxTokens` is its default
@@ -100,6 +285,43 @@ MEASURED_CALLS_PER_STEP = 3.2
 #: guess, and a guess is what `+4` was.
 FINISH_CALLS = 2
 
+#: MEASURED per-step token cost, on a real workspace at a realistic point in a
+#: run (eight turns of history, a stored profile, recall active):
+#:
+#:     per call ~8,399 tokens (7,999 in + ~400 out)
+#:     per step ~26,877 tokens, at 3.2 calls per step
+#:
+#: About 5,700 of each call is the static preamble -- system rules, tool specs,
+#: action schema. That is CACHEABLE and, on the measured provider, not cached
+#: (see `capabilities`), so it is paid in full every call.
+MEASURED_TOKENS_PER_STEP = 27_000
+
+
+def budget_for_steps(max_steps: int) -> int:
+    """What a run of `max_steps` actually needs, derived rather than declared.
+
+    THE SAME DEFECT AS `max_calls + 4`, in the sibling ceiling, left in place
+    when that one was fixed. `MEASURED_CALLS_PER_STEP` above records how a flat
+    call ceiling made every one of 28 alpha runs die at `budget_exhausted` after
+    5-6 of the 10 steps it was asked for -- and the token ceiling beside it
+    stayed a flat 200,000 regardless of `max_steps`.
+
+    Measured, after the prompt gained the workspace-state block, recall and a
+    discriminated action schema: 200,000 tokens buys 7.4 steps. So a run asked
+    for 40 steps was refused at 7, and alpha tasks 05A and 05B stopped at
+    `budget_exhausted` with everything measured and no conclusion written --
+    the exact failure the call ceiling was fixed to stop, arriving through the
+    other door.
+
+    Two ceilings on one run that disagree about how big the run is means the
+    smaller one silently decides, and `max_steps` stops meaning what it says.
+
+    `DEFAULT_MAX_TOKENS` remains the FLOOR: a three-step run still gets room for
+    a repair loop and a finish turn.
+    """
+    return max(DEFAULT_MAX_TOKENS,
+               int(max_steps * MEASURED_TOKENS_PER_STEP) + MEASURED_TOKENS_PER_STEP)
+
 #: Output tokens to reserve for an answer before this run has measured any of
 #: its own. Used for exactly one call (the first), after which the reserve is
 #: computed from this run's own mean output per call. A floor, never an
@@ -117,6 +339,15 @@ _ANSWER_FLOOR_TOKENS = 1_500
 #: shortfall is also what let the "last step" notice be stepped over — see the
 #: notice window in `run`.
 _OBSERVATION_GROWTH_TOKENS = estimate_tokens("x" * MAX_OBSERVATION_CHARS)
+
+#: Safety factor on the MEASURED per-turn prompt growth.
+#:
+#: The reserve for the finish turn is taken before that turn's prompt exists,
+#: so the largest growth seen so far is a lower bound on the next one. 1.25
+#: rather than 1.0 because the quantity is an extrapolation: at 1.0 the reserve
+#: came 28 tokens short of the call it was protecting on a measured run, and a
+#: reserve that is short by any amount is a run that stops mid-sentence.
+_GROWTH_MARGIN = 1.25
 
 #: One instruction, one copy. `STOP_REASONS['budget_partial']` and the partial
 #: write-up both have to tell the user how to get the conclusion; two
@@ -248,6 +479,30 @@ _GROUNDING_TOOLS = {
     # transform_data reports MEASURED row/column counts either side of every
     # operation, which a report will legitimately cite.
     "transform_data": EvidenceKind.DATASET_PROFILE,
+    # THE JUDGEMENT CALL, written down because it is one. Every number in a
+    # relationship map is computed by the harness over the user's own rows —
+    # `association_strength` per pair, a conditioned re-fit on the strong ones,
+    # `leadlag` where the file has a clock — so it is a measurement in exactly
+    # the sense `test_hypothesis`'s output is, and STATISTICAL_TEST is what it
+    # is. Excluding it would mean the agent may run the map and then may not
+    # quote the figures it was just handed, which is how a measured result
+    # becomes a thing the model has to re-derive by hand in run_python.
+    #
+    # What must NOT come with it is the causal reading: an edge says "these two
+    # move together", never "X drives Y". That separation is NOT maintained by
+    # this line and must not be moved into it — `antihallucination.CAUSAL_KINDS`
+    # is EMPTY by construction, so no evidence kind whatsoever grounds a causal
+    # claim, and `_judge_causal` refuses "X drives Y" against a ledger of
+    # nothing but STATISTICAL_TEST rows. Admitting the map therefore admits the
+    # measurement and only the measurement; the causal reading could only be
+    # admitted by putting a member into CAUSAL_KINDS, which is a deliberate
+    # decision in that module and not a side effect of a name added here.
+    # `test_relationships_wiring` pins both halves, so neither can drift alone.
+    "map_relationships": EvidenceKind.STATISTICAL_TEST,
+    # Rows READ from the user's own file. It grounds for the same reason
+    # `profile_dataset` does -- the harness opened the file -- and it is a
+    # DATASET_PROFILE rather than a test because it measures no relationship.
+    "inspect_rows": EvidenceKind.DATASET_PROFILE,
 }
 
 #: Material the harness went and FETCHED — a downloaded file, a page's own HTML
@@ -308,6 +563,198 @@ if _EXTERNAL_SOURCE_KIND is not None:  # pragma: no cover - lights up when added
 #: the flagship demo's fourth hypothesis has, and a tool that presented it as a
 #: null result would push the model straight back to the correlation that cannot
 #: tell the two worlds apart.
+#: Tools whose effect on the workspace is the MODEL's authorship. Anything that
+#: appears or changes while one of these runs is the model's own output, and a
+#: grounded tool pointed at it is reading the model back to itself.
+#:
+#: `write_file` is here for the reason the ledger comment beside `read_file`
+#: already gives. `run_python` is here because the sandbox runs with cwd set to
+#: the project root and denies only three paths, so a script can write anywhere
+#: a grounded tool can read.
+_MODEL_AUTHORING_TOOLS = frozenset({"run_python", "write_file"})
+
+#: What counts as a file a figure could be READ OUT OF. A script also writes
+#: logs, plots and scratch text, and replaying the whole script to certify a
+#: PNG buys nothing -- no claim is ever cited from it.
+_DATA_SUFFIXES = (".csv", ".json", ".jsonl", ".parquet", ".tsv")
+
+
+def grounding_tool_list() -> str:
+    """The tools that can ground a figure, read from the map that owns them.
+
+    MEASURED: three hand-written copies of this list had drifted to three
+    different memberships, and `inspect_rows` — the single tool that separated
+    every answering run from every silent one on the DABstep dev split — was in
+    none of them. A list of capabilities typed out beside the registry is a list
+    that stops being true the first time the registry changes.
+    """
+    return ", ".join(sorted(_GROUNDING_TOOLS))
+
+
+def _derived_quantity_route() -> str:
+    """What to do instead, when the figure is one the run COMPUTED.
+
+    READ from `verification_engine`, for the same reason `grounding_tool_list`
+    is read from `_GROUNDING_TOOLS` — and this one had drifted further than that
+    list ever did. The same pair of routes was typed out by hand in FOUR places:
+    the always-sent preamble bullet, `_CLAIM_ROUTES[NUMERIC]`, and twice inside
+    `verification_engine` itself. Four independent promises about two tools,
+    none pinned to the others, each free to go on naming a route after the
+    engine stopped offering it — which is exactly the dead end DABstep 1273 was
+    sent down, and the one this map's own comment warns about ten lines below.
+    One string now, with three readers.
+
+    The import is inside the call, like `_re_derivable_statistics`'s, so the
+    dependency is one-directional at module scope and a future import of
+    anything in this module from `verification_engine` does not become a cycle.
+    It is not lazy in effect — both readers are module-level literals.
+    """
+    from app.engines.verification_engine import DERIVED_QUANTITY_ROUTE
+
+    # Returned WITH its leading space. Every reader appends it to a finished
+    # sentence, and `.strip()` here produced "...to re-derive.A quantity YOU
+    # computed..." in the claim refusal — the separator belongs to the string,
+    # not to each of the three places that concatenate it.
+    return DERIVED_QUANTITY_ROUTE
+
+
+#: THE ROUTE THAT WOULD GROUND A CLAIM OF THIS KIND. Keyed by `ClaimKind`,
+#: which is the classification the gate has ALREADY made about the claim it is
+#: refusing.
+#:
+#: MEASURED, DABstep dev 2697. 37 steps, 33 of them `run_python`, a ledger
+#: holding two items and never a fee figure. The gate refused one real answer
+#: (`gateRefusals` = 1) and the run then returned "Not Applicable" to a question
+#: whose answer is "E:13.57" — an INCORRECT ABSTENTION, which costs the product
+#: its claim from the other side: a refusal machinery that declines ANSWERABLE
+#: questions is not honest, it is broken.
+#:
+#: The abstention exit is not the defect and must stay open — closing it leaves
+#: only confident answers, which is the worse failure. What was wrong is that
+#: the refusal presented three exits of which exactly one requires work, and
+#: described that one as "run one of <every grounding tool>" — a LIST, not a
+#: route. Two of the twelve names in it can ground a figure over rows; the model
+#: had to work out which, and abstention needs no working out. A route the model
+#: can walk competes with abstention; an inventory does not. The inventory still
+#: prints under option 1 — it is derived from `_GROUNDING_TOOLS` and pinned by
+#: `test_finish_gate`, and it is the right answer for a claim whose kind has no
+#: sharper one — but it now arrives AFTER the route rather than instead of it.
+#:
+#: ONLY KINDS WHOSE ROUTE ENDS AT A GROUNDED VERDICT APPEAR HERE, and the first
+#: version of this map is why that is written in capitals. It carried an entry
+#: for all eight kinds, and four of them named a tool that provably cannot flip
+#: the judge: `transform_data` for SUPERLATIVE and UNIVERSAL (neither stamped
+#: `ranking` nor `full_population`), `test_precedence` for TEMPORAL (it recorded
+#: no `time_points`), and a flat "no measurement can ground this" for CAUSAL,
+#: which `has_interventional_evidence()` contradicts on its second disjunct.
+#: Advice that sends the model back through the identical refusal is worse than
+#: the tool inventory it replaced: it spends a revision AND the model's trust in
+#: the message, and the run abstains anyway — the dev-2697 failure, reproduced
+#: by the text written to prevent it.
+#:
+#: So an entry here is a claim about the ENGINE, and it is kept true the only
+#: way a second copy of anything is kept true: by making the producer exist.
+#: Two were added in this change (`test_precedence` stamps `time_points` when
+#: the ordering column's VALUES are a clock; a grouped `transform_data`
+#: aggregate over every row of the file stamps `ranking`) because both tools
+#: already MEASURED the thing the judge asks for and merely failed to record it
+#: — a harness that computes a per-group table and then refuses to let you name
+#: the largest group is the "declines answerable questions" defect in its purest
+#: form.
+#:
+#: CAUSAL and UNIVERSAL have NO entry, deliberately. Nothing in this harness
+#: produces `design=interventional` or `full_population`, so no honest route
+#: exists — and their judges already print the concrete edit that does resolve
+#: them (`_causal_rewrite`, `_universal_rewrite`), three lines above this block
+#: in the same message. A route line there could only repeat that or lie.
+#:
+#: The judge each entry must satisfy, so the next reader can check it:
+#:   NUMERIC     ledger.numbers() / measured_numbers()   (_judge_numeric)
+#:   ENTITY      known_columns/known_values, or any word in grounding_text()
+#:               (_judge_entity, via `_printed_by_the_harness`)
+#:   SUPERLATIVE meta['ranking'] AND the sentence names that ranking's subject
+#:               AND, where the order is recorded, the candidate it names is at
+#:               the end of it the sentence claims  (_judge_superlative)
+#:   RELATIONAL  meta['measured_columns'], i.e. ledger.add_test  (_judge_relational)
+#:   TEMPORAL    meta['time_points'] >= 2 AND the sentence names a known column
+#:               (_judge_temporal)
+#:   ASSERTION   never grounded by construction; the route is the general one.
+_CLAIM_ROUTES: dict[ClaimKind, str] = {
+    # The route for a computed figure, stated once. `_ground_sandbox_result`
+    # says the same thing to a script that printed no result block, and reads
+    # it from here — two copies of the one route the product has is how one of
+    # them comes to describe a tool that changed.
+    ClaimKind.NUMERIC:
+        "A FIGURE is grounded by the HARNESS computing it, never by your script "
+        "printing it. For a statistic over columns the file ALREADY HAS, print a "
+        "<<<LABRYNN_RESULT>>> block naming it (build it with json.dumps, never an "
+        "f-string) and the harness re-derives it from the raw file and admits it if "
+        "the two agree. That channel re-derives from the file, so there has to be "
+        "something in the file to re-derive." + _derived_quantity_route(),
+    ClaimKind.ENTITY:
+        "A NAME out of the data is grounded by having been READ, not computed: "
+        "profile_dataset or inspect_rows the file that contains it. Nothing this run "
+        "opened has that name in it.",
+    ClaimKind.SUPERLATIVE:
+        "A RANKING is grounded only over EVERY candidate, not the ones you happened to "
+        "look at. Either rank_signals against a target column, or — for 'which GROUP is "
+        "highest', which rank_signals cannot express — transform_data with an aggregate "
+        "whose 'by' names the grouping column, so every group lands in ONE result table "
+        "and the harness records that table as the ranking. No op in that call may SELECT "
+        "rows away — a filter, an outlier removal, an inner join — wherever it sits in the "
+        "pipeline: that table orders a subset, and 'the highest of any ...' is a claim about "
+        "all of them. Ops that SUMMARISE (a second aggregate, pivot, resample, dedupe) keep "
+        "every candidate and cost you nothing. The sentence must then name the group that "
+        "table actually puts first: a recorded order that disagrees with it is not evidence "
+        "for it.",
+    ClaimKind.RELATIONAL:
+        "TWO COLUMNS MOVING TOGETHER is a measurement, and only test_hypothesis and "
+        "test_precedence record WHICH columns were held together — the pair you name has "
+        "to be inside one of those tests. map_relationships finds the pair worth testing; "
+        "it does not license a sentence about it. Numbers read off a printout and compared "
+        "by eye are your reading of them, not a measurement of the pair.",
+    ClaimKind.TEMPORAL:
+        "ORDER IN TIME needs evidence that covers more than one period: run test_precedence "
+        "(or test_hypothesis on a file whose rows are ordered) over the clock column, which "
+        "records how many distinct time points the rows span. A CLOCK, measured from its "
+        "values — an id with many distinct values orders the rows without recording any "
+        "time, and naming one in 'order_by' records no periods. The sentence must also NAME a "
+        "column of the dataset — a trend is about something, and 'it rose steadily' is "
+        "grounded by nothing. Before/after inferred from two figures is not a measurement "
+        "of precedence.",
+    ClaimKind.ASSERTION:
+        "This sentence asserts something about the data with nothing recorded behind it. "
+        "Either measure the quantity it rests on with one of the grounding tools listed "
+        "under option 1 below, or say instead what you actually observed.",
+}
+
+
+def grounded_routes_for(claims: Iterable[Any]) -> list[str]:
+    """One route line per KIND present, in first-seen order.
+
+    Deduplicated by kind because eleven ungrounded figures are ONE route, and
+    printing it eleven times buries the list of spans that says WHERE.
+
+    A kind with NO entry contributes NOTHING — it is not silently given the
+    numeric route. CAUSAL and UNIVERSAL are absent because this harness has no
+    producer for the evidence their judges read, and answering "point a tool at
+    it" would be the falsehood `_CLAIM_ROUTES` documents. Their judges already
+    print the concrete edit, immediately above this block in the same refusal.
+
+    Degrades to the general route only for a claim with no readable `kind` at
+    all — a refusal is the model's only way back from a blocked finish, so
+    nothing in this path may raise. See `_quote_span`, which is defensive for
+    the same reason.
+    """
+    seen: list[str] = []
+    for claim in claims:
+        kind = getattr(claim, "kind", None)
+        route = _CLAIM_ROUTES[ClaimKind.NUMERIC] if kind is None else _CLAIM_ROUTES.get(kind)
+        if route and route not in seen:
+            seen.append(route)
+    return seen
+
+
 _PRECEDENCE_MEANING = {
     "PREDICTS": (
         "FINDING: the feature's past carries information about the target's future "
@@ -343,9 +790,128 @@ _PRECEDENCE_MEANING = {
         "a refusal here is a result about the data, not a broken tool."
     ),
 }
+#: The transform ops, read from the engine that implements them.
+#:
+#: ONE source of truth. The wire schema used to carry a hand-typed list in a
+#: prose description, and it had already drifted -- it never mentioned `derive`,
+#: which was the op the run needed. A second copy of a list is a copy that goes
+#: stale, and a stale copy in a SCHEMA silently narrows what the model may emit.
+from app.engines.data_engine import OP_NAMES as _TRANSFORM_OPS
+from app.engines.data_engine import selecting_ops as _selecting_ops
+
+
 
 #: The action the model must emit each turn. Kept deliberately small: a large
 #: tool surface degrades selection accuracy, and every tool here is one the
+#: The per-op argument descriptions, one place. `_ops_schema` pairs each with
+#: the REQUIRED/OPTIONAL split read off the implementations, so a description
+#: here and an argument there cannot disagree about which ops take what.
+_OP_ARG_SCHEMA: dict[str, dict[str, Any]] = {
+    "name": {"type": "string", "description": "derive: the new column's name."},
+    "expression": {"type": "string",
+                   "description": ("derive: arithmetic over existing columns, e.g. "
+                                   "'cases_reported / population * 100000'. Column names, "
+                                   "numbers and + - * / ** % only.")},
+    "columns": {"type": "array", "items": {"type": "string"},
+                "description": "the columns this op acts on."},
+    "by": {"type": "array", "items": {"type": "string"},
+           "description": "aggregate/sort: group or sort keys."},
+    "ascending": {"type": "boolean",
+                  "description": "sort: false puts the HIGHEST values first."},
+    "query": {"type": "string",
+              "description": "filter: a pandas query, e.g. 'amount > 0'."},
+    "strategy": {"type": "string", "description": "impute: mean/median/mode/drop."},
+    "method": {"type": "string", "description": "scale/outliers/encode: the method."},
+    # A PAIR ARRAY, not an object. An object whose keys are data has no
+    # `properties`, and the wire profile reads a property-less object as one
+    # with no permitted fields -- so the map arrived empty and the op was
+    # refused for an argument that had been sent. See `llm.schema.mapping_schema`.
+    "agg": mapping_schema(
+        "aggregate: column -> function, e.g. column 'cases' value 'sum'."),
+    "weights": {"type": "string",
+                "description": ("aggregate: a design-weight column. Every 'mean' becomes a "
+                                "WEIGHTED mean and the result carries `effective_n`. An "
+                                "unweighted mean over a weighted sample describes the "
+                                "respondents, not the population.")},
+    "aggfunc": {"type": "string",
+                "description": "pivot/resample: the aggregation, e.g. 'mean'."},
+    "map": mapping_schema(
+        "astype/rename: column -> new type, or column -> new name."),
+    "right": {"type": "string",
+              "description": "join: the other file, by name, inside this workspace."},
+    "on": {"type": "array", "items": {"type": "string"},
+           "description": "join/resample: key or time column(s)."},
+    "how": {"type": "string", "description": "join: inner|left|right|outer."},
+    "freq": {"type": "string",
+             "description": "resample: a pandas offset, e.g. 'W' or 'M'."},
+    "index": {"type": "array", "items": {"type": "string"},
+              "description": "pivot: row keys."},
+    "values": {"type": "array", "items": {"type": "string"},
+               "description": "pivot: the columns to aggregate."},
+    "subset": {"type": "array", "items": {"type": "string"},
+               "description": "dedupe: columns that define a duplicate."},
+    "keep": {"type": "string", "description": "dedupe: first|last|none."},
+    "threshold": {"type": "number",
+                  "description": "outliers: the cut, e.g. 3.0 for z-score."},
+    "drop_first": {"type": "boolean",
+                   "description": "encode: drop one level to avoid collinearity."},
+    "max_cardinality": {"type": "integer",
+                        "description": "encode: refuse above this many levels."},
+    "action": {"type": "string", "description": "outliers: clip|remove|flag."},
+}
+
+
+def _ops_schema() -> dict[str, Any]:
+    """One branch per transform op, each declaring what that op REQUIRES.
+
+    THE DEFECT. The item schema required only `op`, so `{"op": "aggregate"}`
+    was a valid entry the provider happily emitted and the harness refused a
+    step later with "'aggregate' requires 'agg'". Measured in one batch: that
+    refusal and its twin for `by` appear in two of the five runs that failed to
+    complete, and 09B spent 39 steps with 18 `transform_data` calls largely on
+    it.
+
+    Same lesson as the tool-level union, one level down: telling the model
+    which arguments an operation needs does not work, and a schema that will
+    not serialise without them does. `data_engine.OP_SIGNATURES` supplies the
+    split, read off each implementation's own `_need`/`op.get` calls, so this
+    cannot drift from what the code actually demands.
+    """
+    from app.engines.data_engine import OP_SIGNATURES
+
+    branches: list[dict[str, Any]] = []
+    for op_name in _TRANSFORM_OPS:
+        sig = OP_SIGNATURES.get(op_name, {"required": (), "optional": ()})
+        fields: dict[str, Any] = {"op": {"type": "string", "enum": [op_name]}}
+        for arg in sig["required"]:
+            if arg in _OP_ARG_SCHEMA:
+                fields[arg] = _OP_ARG_SCHEMA[arg]
+        # OPTIONAL arguments keep their type and lose their description. Each
+        # one is repeated in every branch that takes it -- `columns` alone
+        # appears in five -- and the description is the expensive half. A
+        # required argument keeps its description because that is where a wrong
+        # value costs a step; an optional one the model omits costs nothing.
+        for arg in sig["optional"]:
+            spec = _OP_ARG_SCHEMA.get(arg)
+            if spec:
+                fields[arg] = {k: v for k, v in spec.items() if k != "description"}
+        branches.append({
+            "type": "object",
+            "properties": fields,
+            "required": ["op", *sig["required"]],
+        })
+    return {
+        "type": "array",
+        "items": {"anyOf": branches},
+        "description": (
+            "For transform_data: ordered operations. Each entry names its `op` and "
+            "carries that op's arguments, e.g. {\"op\":\"derive\","
+            "\"name\":\"cases_per_100k\","
+            "\"expression\":\"cases_reported / population * 100000\"}."
+        ),
+    }
+
+
 #: harness can genuinely execute.
 ACTION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -360,7 +926,8 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "list_files", "search_files", "read_file", "write_file", "edit_file",
                 "run_python", "profile_dataset", "rank_signals",
                 "record_hypothesis", "test_hypothesis", "test_precedence",
-                "screen_leakage",
+                "screen_leakage", "map_relationships", "inspect_rows",
+                "query_graph",
                 "transform_data", "train_model",
                 "fetch_source", "open_page", "read_document", "fetch_api",
                 # `read_page` was in this list TWICE. A JSON-Schema enum with a
@@ -378,6 +945,20 @@ ACTION_SCHEMA: dict[str, Any] = {
             "description": "The tool to invoke, or 'finish' when the objective is answered.",
         },
         "path": {"type": "string", "description": "File path for read/write/edit_file."},
+        # THE ONLY WAY PAST `MAX_OBSERVATION_CHARS`. A file longer than that cap
+        # is delivered as its first 6,000 characters and no more; before this
+        # argument existed there was no argument that could ask for the rest, so
+        # a model that wanted it could only call `read_file` again and receive
+        # the identical prefix. MEASURED, DABstep 2697: four such re-reads of one
+        # 22,126-character file, then a `run_python` written to print the part
+        # the reads would not hand over. See `delivered`.
+        "offset": {
+            "type": "integer",
+            "description": (
+                "read_file: skip this many characters first. The cut marker on a "
+                "truncated read names the offset that continues it."
+            ),
+        },
         "content": {"type": "string", "description": "File contents for write_file."},
         "old_string": {"type": "string", "description": "Exact text to replace for edit_file."},
         "new_string": {"type": "string", "description": "Replacement text for edit_file."},
@@ -428,14 +1009,17 @@ ACTION_SCHEMA: dict[str, Any] = {
         # invoke time, so a second description of seven contracts here is a
         # second copy that drifts. `validate_portable_schema` keeps the
         # registry's version honest; this only has to get the key through.
-        "args": {
-            "type": "object",
-            "description": (
-                "Arguments for a pipeline node, e.g. {\"target\": \"churned\"}. The "
-                "dataset and the project are supplied by the run, so do not set them; "
-                "set one only to point THIS node at a different file."
-            ),
-        },
+        # DECLARING the key was only half of it. An untyped object reaches the
+        # wire as `properties: {}` -- "an object with no permitted fields" --
+        # so the key survived and its CONTENTS were emptied, which is the same
+        # nodes-built-with-no-arguments outcome one level further down. It
+        # travels as a pair array for the reason `llm.schema.mapping_schema`
+        # gives.
+        "args": mapping_schema(
+            "Arguments for a pipeline node, e.g. column 'target' value 'churned'. "
+            "The dataset and the project are supplied by the run, so do not set "
+            "them; set one only to point THIS node at a different file."
+        ),
         "source": {"type": "string", "description": "Node id an edge comes FROM."},
         "claim": {
             "type": "string",
@@ -507,20 +1091,7 @@ ACTION_SCHEMA: dict[str, Any] = {
         # — a 400 on every step, so the loop stops at step 0 and reports the
         # provider as unreachable. A JSON-Schema array without `items` is legal
         # and useless; here it is fatal.
-        "ops": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "op": {"type": "string", "description": "The operation name."},
-                },
-            },
-            "description": (
-                "For transform_data: ordered operations, each an object with 'op' plus its "
-                "arguments. Ops: join, pivot, resample, aggregate, dedupe, impute, encode, "
-                "scale, outliers, filter, select, drop, rename, astype, sort."
-            ),
-        },
+        "ops": _ops_schema(),
         "output_path": {
             "type": "string",
             "description": "For transform_data: relative file name for the transformed result.",
@@ -636,6 +1207,19 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "stating them yourself is what makes the verdict exact."
             ),
         },
+        # Declared, never inferred from the prose. "I could not determine X"
+        # buried in a paragraph is a sentence; this is a verdict, and the
+        # difference is whether anything downstream can act on it.
+        "unanswerable": {
+            "type": "boolean",
+            "description": (
+                "For 'finish': TRUE when the data cannot answer the question at all — "
+                "the column does not exist, the period is not covered, or the question "
+                "assumes something the data does not contain. Say what is missing in "
+                "'answer'. This is a complete, correct outcome and is not a failure; "
+                "do NOT keep searching for an answer you have established is not there."
+            ),
+        },
         "answer": {
             "type": "string",
             "description": "For 'finish': the answer, citing only figures present in observations.",
@@ -650,6 +1234,23 @@ from app.engines import identity as _identity
 #: what a snippet is.
 from app.engines.acquire import SNIPPET_NOTE as _SNIPPET_NOTE
 
+
+def _re_derivable_statistics() -> str:
+    """The statistics the result-block channel can actually re-derive.
+
+    READ from `verification_engine`, which owns the mapping, for the same reason
+    `grounding_tool_list` is read from `_GROUNDING_TOOLS`: a capability typed out
+    beside its registry is a promise the prompt goes on making after the engine
+    has stopped keeping it. The measured cost of that promise is DABstep 1273 —
+    a run that followed this section of the prompt into a refusal it had no way
+    to satisfy — so the sentence that states the channel's limit is derived from
+    the channel.
+    """
+    from app.engines.verification_engine import RE_DERIVABLE_STATISTIC_KEYS
+
+    return ", ".join(sorted(RE_DERIVABLE_STATISTIC_KEYS))
+
+
 SYSTEM_RULES = [
     # From `identity.py`, the single definition. This is the loop that DOES the
     # work, so it takes the short form and earns the rest by running the tools
@@ -657,6 +1258,38 @@ SYSTEM_RULES = [
     _identity.short_account(),
     "You have a bias toward finding out rather than guessing.",
     "Each turn you emit ONE action as JSON. You receive its real output, then choose again.",
+    "",
+    # ------------------------------------------------------------------
+    # WHAT YOU ARE GIVEN EACH TURN
+    #
+    # This section is new and it is the one that pays for itself fastest.
+    # The per-turn prompt grew several blocks that the rules never mentioned:
+    # the workspace state, recalled memory, ruled-out hypotheses. A block the
+    # model has not been told how to READ is a block it treats as furniture --
+    # the exact fate the static 26-tool list already met (measured: 12 of 26
+    # tools called zero times in 183 steps while sitting in the prompt on every
+    # one of them). Describing the blocks costs ~180 tokens once, in the
+    # cacheable prefix; not describing them costs a re-derivation per turn.
+    # ------------------------------------------------------------------
+    "WHAT YOU ARE GIVEN EACH TURN",
+    "Your prompt is rebuilt each turn from this workspace's own records — not a transcript, and "
+    "nothing in it is there by habit.",
+    "WHAT THIS WORKSPACE HOLDS is the authoritative state: datasets with their measured shape, "
+    "models with what they predict and whether they can still be run, hypotheses open and RULED "
+    "OUT with the reason, findings with their gate verdict. Read from the store, so it is true "
+    "now — where it and HISTORY disagree, it is right.",
+    "Everything it names is ALREADY PAID FOR. Re-profiling a file whose rows and target are "
+    "printed above you, or re-testing something under RULED OUT, spends a step to buy a number "
+    "you were holding. RULED OUT records what the evidence did to that claim; it is not an "
+    "invitation to try again differently.",
+    "WHAT THIS WORKSPACE ALREADY ESTABLISHED is memory retrieved for this turn's subject across "
+    "every run of this project. An item marked BLOCKED failed the evidence gate: it is shown so "
+    "you do not re-propose it, and repeating it as a result is the error it exists to prevent.",
+    "WHAT THIS WORKSPACE OFFERS RIGHT NOW is what its contents make possible this turn; a "
+    "capability not named there cannot be used yet, and the line usually says what would unlock "
+    "it.",
+    "HISTORY is the tail of your own steps and the one block that forgets. Anything that must "
+    "outlive it belongs in a file, a recorded hypothesis, or a finding.",
     "",
     "HOW TO THINK",
     "Look before you theorise. Profile the data, see its shape, its nulls, its "
@@ -679,6 +1312,16 @@ SYSTEM_RULES = [
     "Prefer effect size over significance. With 500 rows almost nothing is significant; "
     "with 5,000,000 almost everything is. Report the magnitude and say whether it matters "
     "practically, not just statistically.",
+    # Relationship thinking. `map_relationships` shipped as a tool and nothing
+    # in HOW TO THINK said what it is FOR, so the prompt offered a capability
+    # with no question attached to it — the exact shape that produces a tool
+    # called zero times in 183 steps.
+    "Ask what drives what, not only what correlates with what. map_relationships(path) scores "
+    "every pair in the file in ONE call and marks which associations survive a third column "
+    "being held fixed — usually a better opening than guessing a pair, and the edges it kills "
+    "are tests you no longer have to run.",
+    "An association that disappears under conditioning is a RESULT, not a dead end: it says the "
+    "third variable is doing the work. Report it as a finding.",
     "Be curious beyond the literal question. If the user asks what predicts churn and you "
     "notice 40% of a column is missing, or two columns are identical, or the target is 3% "
     "positive, say so — that changes what any answer is worth.",
@@ -707,8 +1350,22 @@ SYSTEM_RULES = [
     "measures well and never gets to write an answer has produced nothing.",
     "So: the cheapest test that answers the question asked is the right one. One test, not "
     "five. A correlation, not a model, when a model would not change the answer. A number "
-    "already in your observations, re-read, not re-measured. Do not build, save, train or "
-    "generalise anything the objective did not ask for.",
+    "already in your observations, re-read, not re-measured. A number already printed in WHAT "
+    "THIS WORKSPACE HOLDS, read off it, not re-derived.",
+    # The user's standing rule, stated as a rule the model can actually apply.
+    # "Do not generalise beyond the objective" was too abstract to act on: it
+    # did not say WHICH acts count, and the measured result was 30 of 31 stored
+    # pipelines auto-created from run objectives with exactly one designed by a
+    # person. The gate refuses these anyway; being refused still costs the step.
+    "DO NOT RUN AHEAD OF THE PERSON WHO ASKED. Anything that PERSISTS — a cleaned dataset, a "
+    "trained model, a saved pipeline — is built only when the objective actually asks for it. "
+    "'Why are customers churning' asks for an explanation, not a churn model; if a model is the "
+    "right next move, say so in your answer and let them ask. These three are gated and the gate "
+    "will refuse you, so an unasked-for attempt costs a step and returns nothing.",
+    "The opposite rule applies to everything that does NOT persist. Hypotheses, tests, "
+    "stratifications, robustness checks, leakage screens, relationship maps — those are how you "
+    "work, not things you leave behind, and you never need permission for them. Be aggressive "
+    "there and conservative about artifacts.",
     "",
     "HOW TO REPORT",
     "Write for a scientific reader: state the effect, its magnitude, its uncertainty, the "
@@ -723,15 +1380,71 @@ SYSTEM_RULES = [
     "HARD CONSTRAINTS",
     "- Every figure in your final answer MUST appear in an observation you received. "
     "Invented numbers are detected and shown to the user as unsupported.",
+    # THE SAME FACT WAS HERE THREE TIMES: "does NOT ground a claim", "is your
+    # word, not a measurement", and "the harness will not cite it back to you as
+    # evidence". The third was dropped to pay for the second route below. This
+    # preamble is sent on every call of every run and `test_prompt_compression`
+    # prices it against both an absolute ceiling and a ratio, so head prose is a
+    # zero-sum budget: a sentence that earns its place displaces one that was
+    # saying something already said.
     "- A number you print from your own script does NOT ground a claim. You wrote the "
-    "script, so its stdout is your word, not a measurement — the harness will not cite "
-    "it back to you as evidence. Figures that ground come from profile_dataset, "
-    "rank_signals, test_hypothesis, test_precedence, screen_leakage, transform_data and "
-    "train_model. If "
-    "you must report something computed in run_python, print a "
+    "script, so its stdout is your word, not a measurement. Figures that ground come from: "
+    + grounding_tool_list() + ". "
+    # THE BOUNDARY ON THE RESULT BLOCK, stated where the choice is made.
+    #
+    # This sentence used to send EVERY computed figure here — "print one and the
+    # harness re-derives it from the raw file" — without saying that re-deriving
+    # from the raw file is only possible for something the raw file already has.
+    #
+    # MEASURED, DABstep dev 1273. The run emitted a well-formed block twice,
+    #   {"test":"mean","feature":"card_scheme","target":"fee_at_10_eur",...}
+    # and was refused both times because `fee_at_10_eur` is the quantity the
+    # question asks it to compute. It was FOLLOWING THIS INSTRUCTION and being
+    # refused for a reason no retry could satisfy; it then spent its remaining
+    # twenty steps printing numbers and answered nothing. 1871 has the shape.
+    #
+    # FOLDED INTO THE EXISTING BULLET rather than added beside it. Everything
+    # above `TOOLS` is sent on every call of every run and compression never
+    # touches it (`test_prompt_compression` bounds the ratio, and the slack is
+    # tens of tokens), so a fact that belongs in a sentence already being sent
+    # goes IN that sentence. The derived route's worked example lives in the
+    # `transform_data` catalogue entry, which compression can drop.
+    #
+    # AND THE ROUTE ITSELF IS NOW READ, not typed here. The first version wrote
+    # out only the transform_data half — but `derive` is arithmetic and 1273's
+    # quantity is a rule-table match, so the always-sent text sent the
+    # motivating run from one dead end to another while the one general route
+    # (write the rows, read them back, the harness replays your script) appeared
+    # nowhere above `TOOLS`. The model met it only as a refusal, AFTER emitting
+    # a block and spending a step — which is a route you have to already know
+    # about to find. `_derived_quantity_route` is the owner's copy and states
+    # both halves and which applies.
+    "For a statistic over columns the file ALREADY HAS, print a "
     "<<<LABRYNN_RESULT>>>{\"test\":\"pearson\",\"feature\":\"x\",\"target\":\"y\","
     "\"r\":...,\"p_value\":...,\"n\":...}<<<END>>> block: the harness re-derives it from "
-    "the raw file itself and admits it only if the two derivations agree.",
+    "the raw file itself and admits it only if the two derivations agree. It re-derives "
+    + _re_derivable_statistics() + " and nothing else." + _derived_quantity_route(),
+    # HOW to emit it, not just what it looks like.
+    #
+    # MEASURED, alpha task 05A. The model computed per-100k rates, tried to
+    # publish them, and the step died on
+    #
+    #     ValueError: Invalid format specifier ' "spearman", "feature": ...
+    #
+    # because the obvious way to interpolate measured values into JSON is an
+    # f-string, and `{` inside an f-string is a format expression. The run then
+    # could not cite its own rates and answered "regional rankings could not be
+    # determined" -- an honest non-answer instead of the deliverable, caused
+    # entirely by a quoting rule nothing had told it.
+    #
+    # The block is the ONLY route from a computed figure to an admissible one,
+    # so a footgun on the obvious way to use it costs a whole class of answers.
+    "- HOW TO PRINT ONE. Build the JSON with `json.dumps`, never an f-string: "
+    "`print(\"<<<LABRYNN_RESULT>>>\" + json.dumps({\"test\": \"pearson\", "
+    "\"feature\": f, \"target\": t, \"r\": r, \"p_value\": p, \"n\": n}) + \"<<<END>>>\")`. "
+    "Braces inside an f-string are format expressions, so writing the block that way "
+    "raises `ValueError: Invalid format specifier` before anything is printed and the "
+    "step is lost. `json.dumps` also serialises numpy floats, which `str()` does not.",
     "- FIGURES. To put a chart in your answer, do not describe one and do not draw "
     "one: print ONE MEASURED ROW PER BAR and the harness draws it. "
     "<<<LABRYNN_RESULT>>>{\"measure\":\"rate\",\"of\":\"churn\","
@@ -754,8 +1467,17 @@ SYSTEM_RULES = [
     "a causal claim, say what experiment would earn it.",
     "- Do not claim a ranking ('strongest', 'most important') unless you ran rank_signals "
     "or tested every candidate.",
-    "- 'I could not determine this from the available data' is a correct, complete answer. "
-    "A plausible guess is a failure.",
+    # The licence, and the one thing it is not a licence for. The sentence on
+    # its own read as "answering costs nothing", and a run that had measured
+    # NOTHING could write it — or a bare proper noun, which is textually
+    # indistinguishable to the answer gate — and be filed complete. The second
+    # half is the harness's own rule stated where the model can act on it
+    # BEFORE it spends the run, rather than as a verdict afterwards.
+    "- 'I could not determine this from the available data' is a correct answer and a "
+    "plausible guess is a failure — but say it having LOOKED. A run in which nothing "
+    "grounded is reported UNGROUNDED whatever its answer says, because nothing it did "
+    "stands behind any answer at all. Measure first with one of: "
+    + grounding_tool_list() + ".",
     "",
     "TOOLS",
     # Every line below answers ONE question: when is this the right choice
@@ -768,7 +1490,13 @@ SYSTEM_RULES = [
     "  list_files(pattern)           — the workspace as the harness sees it, with sizes "
     "and which files are text. Cheaper and safer than an os.listdir in run_python, which "
     "runs in a sandbox whose working directory you then have to reason about",
-    "  read_file(path)               — read a text file back. Use it on anything you or a "
+    # `offset` is NAMED here and EXPLAINED nowhere in the preamble, deliberately.
+    # The signature has to carry it or the schema branch cannot offer it, but a
+    # sentence about cuts would be paid on every single turn to describe a
+    # situation most turns never hit — and the cut marker itself (`delivered`)
+    # spells out the exact offset to use at the only moment it matters. The
+    # preamble is at its measured ceiling; just-in-time beats always-on.
+    "  read_file(path, offset)       — read a text file back. Use it on anything you or a "
     "tool wrote; run_python's stdout is truncated and its interpreter is gone next step",
     "  write_file(path, content)     — put a script, a note or a table in the workspace. "
     "This is the ONLY way a file outlives the step that made it in a form the user can "
@@ -778,12 +1506,22 @@ SYSTEM_RULES = [
     "absent or ambiguous, so a failed edit is reported rather than silently applied to the "
     "wrong place — a write_file rewrite of the whole file instead loses everything you did "
     "not re-type, and neither the user nor you can see what changed",
-    "  run_python(code)              — sandboxed, real RAM/time limits, real tracebacks. "
-    "The general tool, and therefore the wrong one wherever a specific tool exists: it "
-    "grounds nothing, records nothing a later run can replay, and leaves the reader a blob "
-    "to audit instead of a named operation",
+    "  run_python(code, output_path) — sandboxed, real RAM/time limits, real tracebacks. "
+    "Still the wrong tool wherever a specific one exists: it leaves the reader a blob to "
+    "audit instead of a named operation. But it is the ONLY tool for work no operation can "
+    "express — matching rules whose values are LISTS meaning 'any of these', or whose nulls "
+    "mean 'anything' — and for that work it DOES ground: name `output_path` and have your "
+    "script write its result there. The harness re-runs your script over the user's "
+    "original files, checks the result both reproduces and actually depends on that data, "
+    "and admits it as evidence. Printing a number grounds nothing; writing one does",
     "  profile_dataset(path)         — measured schema, nulls, cardinality, target guess",
     "  rank_signals(path, target)    — features ranked by measured association",
+    "  inspect_rows(path, sort_by, columns, descending, limit)  — READ THE ROWS "
+    "BACK, sorted, as a measurement. This is how a listing gets reported: "
+    "'which regions are worst' needs the regions and their values in order, and "
+    "printing them from run_python produces figures you may not cite. Pair it with "
+    "transform_data's derive: compute the rate, then read the ranking. Capped rows, "
+    "and it says so when it truncates",
     "  record_hypothesis(hypothesis, falsifier, feature, direction, effect_measure, "
     "controls, stratify_by, falsifiers)  — pre-register before testing",
     "  test_hypothesis(path, feature, target, controls, stratify_by)  — test + assumptions "
@@ -879,14 +1617,69 @@ SYSTEM_RULES = [
     "do not write a glob-and-grep loop in run_python — this one already returns the line "
     "number and stays inside the workspace boundary",
     "  screen_leakage(path, target)  — quarantine target proxies",
-    "  transform_data(path, ops, output_path)  — join/pivot/resample/aggregate/dedupe/"
-    "impute/encode/scale/outliers/filter/select/drop/rename/astype/sort. THE RIGHT CHOICE "
-    "for every clean and reshape, because each op is RECORDED as a named operation with "
-    "the measured row and column counts either side of it: the result is replayable "
-    "against next month's file, reversible step by step, and readable by someone deciding "
-    "whether to trust it. The same work in run_python is an opaque blob — a reader cannot "
-    "tell a dedupe from a filter that dropped a third of the rows, and nothing can re-run "
-    "it. It also GROUNDS (its counts are measurements); a pandas chain does not",
+    # WHEN to reach for it leads, because a tool the model never picks is a
+    # description problem before it is a capability problem: twelve tools had
+    # been offered on every turn of every run and called zero times. The second
+    # sentence is the one that has to do the work here, because `rank_signals`
+    # is the neighbour that absorbs this one's traffic — it needs a target, and
+    # the whole point of this tool is the case where nobody knows the target
+    # yet. `discover.py` proposes next questions from findings and ranked
+    # signals alone; the map is what gives it pairs to propose about.
+    # ITS OWN LIST ELEMENT. `_tool_catalogue` splits SYSTEM_RULES by element,
+    # and adjacent string literals concatenate — written into the group below
+    # this one, `query_graph` swallowed `map_relationships` entirely and that
+    # tool vanished from the catalogue the compressed prompt is built from.
+    # SHORT ON PURPOSE. Every tier this returns explains itself on the edge it
+    # returns it on, so the spec does not repeat the ranking semantics — it
+    # says what the tool is for and gets out of the way. The preamble is a
+    # per-call cost on every turn of every run; see ALPHA_RUN_CEILING.
+    "  query_graph(target|column|why) — WHAT THIS PROJECT ALREADY MEASURED, across runs. "
+    "target=X: what bears on X and how good the evidence is. column=Y: what moves with Y. "
+    "why=\"a sentence\": the chain from what the user asked to that claim. No arguments: "
+    "what is still open. CHECK IT BEFORE map_relationships — the pair may already be "
+    "measured. Context, not evidence: re-measure anything you will report.",
+    "  map_relationships(path)       — MAP THE FILE: what moves with what, which of those "
+    "survive a third column being held fixed, and which VANISH when it is. THE SECOND STEP "
+    "AFTER profile_dataset whenever the question is open — 'what is in here', 'what should "
+    "I look at', 'what affects X' — because it answers from the rows rather than from a "
+    "guess at which column to rank against; rank_signals needs a target and ranks one "
+    "column against it, this needs none and measures every usable pair. It carries n per "
+    "pair and refuses to rank a strength measured on too few rows, and it NAMES the pairs "
+    "its budget left out rather than presenting a truncated map as a complete one. A pair "
+    "that vanishes under conditioning is the single entry a correlation matrix gets wrong. "
+    "It GROUNDS — the harness computed it — and it draws no arrows: a direction comes only "
+    "from a clock in the rows or from the user asserting one, never from strength, so "
+    "report these as 'move together', never as 'drives'",
+    "  transform_data(path, ops, output_path)  — derive/join/pivot/resample/aggregate/"
+    "dedupe/impute/encode/scale/outliers/filter/select/drop/rename/astype/sort. "
+    # `derive` named FIRST and with the example spelled out, because a
+    # capability the prompt does not name is a capability that is never called
+    # -- measured: 12 of 26 tools at zero calls across 183 steps. It is also the
+    # op whose absence cost the most: seven consecutive run_python steps in one
+    # run, computing a rate that then could not be cited.
+    "IF THE FILE HAS A DESIGN WEIGHT, USE IT: "
+    "{\"op\":\"aggregate\",\"by\":[\"wave\"],\"agg\":{\"score\":\"mean\"},"
+    "\"weights\":\"weight\"} makes every mean a WEIGHTED mean and returns `effective_n` "
+    "beside it. An unweighted mean over a weighted sample describes the respondents, not "
+    "the population, and is the wrong number however carefully it is computed. "
+    "DERIVE IS HOW YOU COMPUTE A RATE: {\"op\":\"derive\",\"name\":\"cases_per_100k\","
+    "\"expression\":\"cases_reported / population * 100000\"} adds a real column, and any "
+    "rate, ratio, share, difference or percent change goes here. "
+    # The whole-frame aggregate had no line anywhere in this catalogue, so the
+    # one route from a computed quantity to a citable one existed and was
+    # undiscoverable. See the HARD CONSTRAINTS entry and DABstep 1273.
+    "AND AGGREGATE WITH NO `by` IS HOW THAT BECOMES A FIGURE YOU CAN QUOTE: "
+    "{\"op\":\"aggregate\",\"agg\":{\"cases_per_100k\":\"mean\"}} is ONE figure over "
+    "every row that reached that step, and it comes back in the result rather than only "
+    "in the file — derive then aggregate is the entire route from 'the answer is "
+    "something I have to compute' to a grounded number, with no script in it. "
+    "THE RIGHT CHOICE for "
+    "every clean, reshape and computed column, for one reason: this tool GROUNDS and "
+    "run_python does not, so a figure derived here can be ranked, tested and quoted while "
+    "the same division in a script cannot be cited at all. Each op is also RECORDED with "
+    "the row and column counts either side of it, so the result replays against next "
+    "month's file and a reader can tell a dedupe from a filter that dropped a third of "
+    "the rows",
     "  train_model(path, target)     — cross-validated tournament vs a dummy baseline; "
     "persists the winner so it can score new data",
     # The catalogue is `subagent.SPECS` read out loud. A hand-written second
@@ -901,7 +1694,12 @@ SYSTEM_RULES = [
     "question. The subagent sees none of this conversation: state the whole task. Its "
     "summary is NOT a measurement and grounds nothing — to cite a number, measure it here.",
     _subagent.catalogue(),
-    "  finish(answer)                — the answer, and the end of the run",
+    "  finish(answer, unanswerable)  — the answer, and the end of the run. Set "
+    "unanswerable=true when the data CANNOT answer the question — a column that "
+    "does not exist, a period not covered, a premise the data does not contain. "
+    "Say what is missing in `answer`. That is a complete outcome, not a failure, "
+    "and it is better than spending the rest of the budget looking for something "
+    "you have already established is not there",
     # `summarise` had NO line here at all while sitting in the tool enum on every
     # turn: 26 offers, one of them undescribed. It is an exact alias — `_execute`
     # rewrites it to `finish` — and it exists only because `planner.PLANNABLE`
@@ -965,9 +1763,40 @@ _ALWAYS_REACHABLE = frozenset({"run_python", "read_file", "write_file", "finish"
 #: "reachable" is trivially true for it and buys nothing, and its 657-char
 #: specification was in the measured 46.9%. Both keep their one-line form and
 #: both get their full form the moment an affordance says they are the move.
+#: `map_relationships` is here for the same reason `rank_signals` is: rows are
+#: its only precondition, it needs no target and no stored profile, and no
+#: reading of the workspace turns it on — so no `Offer` names it and this list
+#: is the only place that can. It was registered in six name sets and left out
+#: of this one, which meant every dataset turn shipped its 978-char
+#: specification compressed to a 121-char headline UNDER `_ONE_LINE_NOTE` —
+#: "this workspace cannot use them right now" — on exactly the turns the tool
+#: applies. House rule 6 in the direction the note's own docstring warns about.
 _DATASET_REACHABLE = frozenset({
     "profile_dataset", "rank_signals", "record_hypothesis", "test_hypothesis",
-    "screen_leakage", "train_model",
+    "screen_leakage", "train_model", "map_relationships", "inspect_rows",
+    # Rows are not even its precondition — it reads what the project already
+    # measured — but it is only useful once a dataset exists, and leaving it
+    # out would compress its specification to a headline on exactly the turns
+    # it applies. That is the defect this set's own docstring describes.
+    "query_graph",
+    # `transform_data` WAS MISSING, and the cost was measured.
+    #
+    # No `Offer` in `affordances` has ever named it, and it was not here
+    # either, so its full specification was compressed to a one-line headline
+    # on EVERY turn of EVERY run — including every run that had a dataset
+    # loaded, which is the only situation in which it can be used at all.
+    #
+    # It is the grounding tool for cleaning and reshaping. Hidden, the agent
+    # did the same work in `run_python`, whose output does not ground: measured
+    # across nine alpha runs, `run_python` took 27% of all steps and failed 21%
+    # of the time, while `transform_data` was called ONCE in 70 steps and that
+    # call failed. One run spent seven consecutive `run_python` steps computing
+    # a rate and then reported it could not be determined.
+    #
+    # Having a dataset IS the precondition for transforming it, exactly as it is
+    # for profiling it. There is no further state to check, which is why
+    # `affordances` has nothing to say about it and why it belongs here.
+    "transform_data",
 })
 
 #: Cap for BOTH derived short forms — a tool's one-liner and a schema
@@ -1102,7 +1931,111 @@ def reachable_tools(
     return reachable
 
 
-def compressed_rules(reachable: Iterable[str]) -> list[str]:
+#: Sandbox failures whose cause is a harness convention rather than a bug in the
+#: model's reasoning, and what to do about each.
+#:
+#: Deliberately SHORT and deliberately not a linter. A traceback already says
+#: what broke; these say what to do, and only for failures where the remedy is
+#: a rule of THIS harness that the model could not have inferred from the error.
+#: Everything else is left as the raw traceback, which is the honest thing to
+#: return for an ordinary programming mistake.
+_SANDBOX_REMEDIES: tuple[tuple[str, str, str], ...] = (
+    (
+        "Invalid format specifier",
+        "LABRYNN_RESULT",
+        "The braces in a <<<LABRYNN_RESULT>>> block are being read as f-string format "
+        "expressions. Build the JSON with json.dumps instead:\n"
+        '  print("<<<LABRYNN_RESULT>>>" + json.dumps({"test": "pearson", "feature": f, '
+        '"target": t, "r": r, "p_value": p, "n": n}) + "<<<END>>>")\n'
+        "Nothing was printed, so the measurement you computed was lost with the step.",
+    ),
+    (
+        "Object of type", "not JSON serializable",
+        "A numpy scalar reached json.dumps. Wrap the value: float(x) for a number, "
+        "int(n) for a count. `json.dumps` will not serialise numpy types.",
+    ),
+)
+
+
+def _sandbox_remedy(stderr: str, code: str) -> str:
+    """A remedy for a failure whose cause is a convention of this harness.
+
+    Both needles must appear -- one in the error, one in the error or the code
+    -- so a generic `ValueError` from the user's own arithmetic does not collect
+    an irrelevant lecture about result blocks.
+    """
+    haystack = stderr + "\n" + code
+    for needle, context, remedy in _SANDBOX_REMEDIES:
+        if needle in stderr and context in haystack:
+            return remedy
+    return ""
+
+
+def _relative_to_workspace(project_id: str, absolute: Any) -> str:
+    """An absolute path as the workspace-relative name every tool here takes.
+
+    Degrades to the bare file name rather than raising: a path that will not
+    relativise is still more useful named than not named at all, and this runs
+    inside an observation the model is about to read.
+    """
+    if not absolute:
+        return ""
+    try:
+        root = wt.project_root(project_id, create=False).resolve()
+        return str(Path(str(absolute)).resolve().relative_to(root)).replace("\\", "/")
+    except Exception:
+        return Path(str(absolute)).name
+
+
+def _ranking_labels(
+    rows: Any, by: list[str], agg: dict[str, Any],
+) -> dict[str, list[str]]:
+    """Who a grouped aggregate ranked, and who came first and last.
+
+    `_judge_superlative` grounded on the mere PRESENCE of a ranking, so an
+    honest aggregate over one dimension licensed every superlative in the run
+    about any other — a ranking by country certified "merchant B is the
+    highest" — and a ranking whose top group is C certified the same sentence
+    about A, the MINIMUM of that very table. Both were already computed: the
+    result rows are in `out['result']`, so recording them costs nothing and no
+    file is re-read.
+
+    Silent and empty rather than wrong whenever the answer is not in hand: the
+    preview is dropped above RESULT_PREVIEW_ROWS, and with two aggregations
+    there is no single measure to be first by. The judge then falls back to the
+    subject check alone, which is the behaviour before this and still a
+    tightening on the presence check.
+    """
+    if not isinstance(rows, list) or not rows or not by:
+        return {}
+
+    def label(row: Any) -> str:
+        return " ".join(str(row.get(c, "")) for c in by).strip()
+
+    rows = [r for r in rows if isinstance(r, dict)]
+    labels = [label(r) for r in rows]
+    if not all(labels):
+        return {}
+    out: dict[str, list[str]] = {"ranked_candidates": labels}
+    measures = [k for k, v in (agg or {}).items() if isinstance(v, str)]
+    if len(measures) != 1:
+        return out
+    scored: list[tuple[float, str]] = []
+    for row, name in zip(rows, labels):
+        value = row.get(measures[0])
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return out
+        scored.append((float(value), name))
+    # TIES ARE PLURAL. Two groups level at the maximum both answer "which is
+    # highest", and reporting one of them as the winner would refuse a true
+    # sentence about the other.
+    high, low = max(s[0] for s in scored), min(s[0] for s in scored)
+    out["ranked_top"] = [n for v, n in scored if v == high]
+    out["ranked_bottom"] = [n for v, n in scored if v == low]
+    return out
+
+
+def compressed_rules(reachable: Iterable[str]) -> list[Section]:
     """SYSTEM_RULES with the TOOLS block reduced to what this turn can act on.
 
     Everything outside the TOOLS block is passed through untouched: HOW TO
@@ -1110,20 +2043,26 @@ def compressed_rules(reachable: Iterable[str]) -> list[str]:
     workspace holds, and trimming those would be trading correctness for
     tokens. The saving is entirely in tool specifications the model could not
     act on this turn.
+
+    Returns `Section`s rather than bare strings so the context panel can report
+    rules and tool specifications as separate line items. They behave very
+    differently under pressure — the rules are irreducible and the tool block
+    is the part that compresses — and a panel that adds them together hides the
+    only lever there is. The rendering is byte-identical either way.
     """
     reachable = set(reachable)
-    lines = list(SYSTEM_RULES[:_TOOLS_START])
+    out = [Section(CAT_SYSTEM, line) for line in SYSTEM_RULES[:_TOOLS_START]]
     compressed = False
     for name, block in TOOL_CATALOGUE:
         if name in reachable:
-            lines.extend(block)
+            out.extend(Section(CAT_TOOLS, line) for line in block)
         else:
-            lines.append(_headline(block[0]))
+            out.append(Section(CAT_TOOLS, _headline(block[0])))
             compressed = True
     if compressed:
-        lines.append(_ONE_LINE_NOTE)
-    lines.extend(SYSTEM_RULES[_TOOLS_END:])
-    return lines
+        out.append(Section(CAT_TOOLS, _ONE_LINE_NOTE))
+    out.extend(Section(CAT_SYSTEM, line) for line in SYSTEM_RULES[_TOOLS_END:])
+    return out
 
 
 def _property_owners() -> dict[str, set[str]]:
@@ -1197,7 +2136,203 @@ def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
             spec["description"] = _clip(description)
         else:
             spec.pop("description", None)
-    return out
+    return _as_union(out, reachable)
+
+
+#: Arguments a tool CANNOT RUN WITHOUT, declared once.
+#:
+#: MEASURED, and the measurement is the reason this exists. Alpha task 01A died
+#: here: the model emitted
+#:
+#:     {"tool": "test_hypothesis", "path": "...", "feature": "programme",
+#:      "falsifier": "...", "answer": "N/A"}
+#:
+#: with NO `target` key at all -- while its own `thought` on the same call read
+#: "test_hypothesis with feature='programme', target='exam_score'". It knew the
+#: answer and did not put it in the object.
+#:
+#: The cause was the schema's SHAPE. `ACTION_SCHEMA` is 44 flat properties, all
+#: optional, shared across every tool, so nothing structural connects `target`
+#: to `test_hypothesis` -- and the model filled a few plausible keys from the
+#: bag and stopped. Measured on the real prompt, 3 asks each:
+#:
+#:     flat bag (as shipped)          target present 0/3
+#:     flat bag + a prose contract    target present 0/3  (and 2 unparseable)
+#:     discriminated union            target present 3/3
+#:
+#: The prose row matters: TELLING the model which arguments are required does
+#: not work, and made parsing worse. Only the structure worked. An earlier pass
+#: in this codebase concluded the opposite and left the flat schema alone -- it
+#: had tested whether the response PARSED, which it always did, rather than
+#: whether the arguments were COMPLETE, which is what the run needed.
+#:
+#: One table, three consumers: the union branches below, the `_execute` guards
+#: that are the runtime backstop, and `test_tool_contract.py`, which fails if a
+#: guard exists for a tool that is not named here or vice versa.
+REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
+    "profile_dataset": ("path",),
+    "rank_signals": ("path", "target"),
+    "screen_leakage": ("path", "target"),
+    "map_relationships": ("path",),
+    "inspect_rows": ("path",),
+    "test_hypothesis": ("path", "feature", "target"),
+    "test_precedence": ("path", "feature", "target"),
+    "train_model": ("path", "target"),
+    "transform_data": ("path", "ops"),
+    "record_hypothesis": ("hypothesis", "falsifier"),
+    "run_python": ("code",),
+    "read_file": ("path",),
+    "write_file": ("path", "content"),
+    "edit_file": ("path", "old_string", "new_string"),
+    "search_files": ("regex",),
+    "read_document": ("path",),
+    "fetch_source": ("url",),
+    "open_page": ("url",),
+    "fetch_api": ("url",),
+    "read_page": ("url",),
+    "web_search": ("query",),
+    "publish_signal": ("slug", "value_key", "path"),
+    "delegate": ("subagent", "objective"),
+    "finish": ("answer",),
+    "summarise": ("answer",),
+}
+
+
+def schema_properties(schema: dict[str, Any]) -> dict[str, Any]:
+    """Every property an action schema can carry, whatever shape it is in.
+
+    `compressed_action_schema` returns a discriminated union, so there is no
+    single top-level `properties` map any more — each branch carries only the
+    arguments its own tool takes, which is the point. Callers that want to ask
+    "does this schema still describe `target`", or "is the tool enum intact",
+    need the merged view, and deriving it here means they do not each walk
+    `anyOf` slightly differently.
+
+    A property present on several branches is returned once. Where branches
+    disagree (they should not; every branch is built from the same flat
+    schema), the first wins, and `test_prompt_compression` asserts they agree.
+    """
+    if "properties" in schema:
+        return schema["properties"]
+    merged: dict[str, Any] = {}
+    for branch in schema.get("anyOf", []):
+        for name, spec in branch.get("properties", {}).items():
+            if name == "tool":
+                # Per-branch the enum is ONE tool -- that is the discriminator.
+                # Merged, the honest answer is every tool any branch allows.
+                existing = merged.setdefault("tool", {**spec, "enum": []})
+                for value in spec.get("enum", []):
+                    if value not in existing["enum"]:
+                        existing["enum"].append(value)
+            else:
+                merged.setdefault(name, spec)
+    return merged
+
+
+def _as_union(flat: dict[str, Any], reachable: set[str]) -> dict[str, Any]:
+    """One branch per reachable tool, each declaring what that tool requires.
+
+    Derived from the flat schema rather than written beside it: the property
+    types, enums and surviving descriptions are whatever the compression step
+    just produced, so this cannot describe a property differently from the
+    schema it is built out of. Which properties a branch carries comes from
+    `PROPERTY_OWNERS` -- the table already parsed out of the TOOLS block
+    signatures -- so a tool that gains an argument in its documented signature
+    gains it here, with no second list to update.
+
+    `thought` and `tool` are on every branch: one is the turn's reasoning and
+    the other is the discriminator. Tools with no entry in `REQUIRED_ARGS` get
+    a branch with no required arguments, which is the honest rendering of "this
+    tool takes nothing it cannot do without" and NOT a silent omission.
+    """
+    props = flat["properties"]
+    every = list(flat["properties"]["tool"]["enum"])
+    tools = [t for t in every if t in reachable]
+    if not tools:
+        return flat
+
+    branches: list[dict[str, Any]] = []
+    for tool in tools:
+        owned = {p for p, owners in PROPERTY_OWNERS.items() if tool in owners}
+        required = tuple(a for a in REQUIRED_ARGS.get(tool, ()) if a in props)
+        fields: dict[str, Any] = {
+            "thought": props["thought"],
+            # The discriminator. A single-value enum is what lets a provider
+            # pick the branch, and what stops the model answering with one
+            # tool's name and another tool's arguments -- which is the exact
+            # failure this replaces.
+            #
+            # WITHOUT ITS DESCRIPTION, by the rule two comments below: prose is
+            # carried where a wrong value costs a step. A one-member enum admits
+            # no wrong value, so "The tool to invoke, or 'finish' when the
+            # objective is answered" is repeated once per branch to describe a
+            # choice the branch has already made. The flat schema keeps it --
+            # there the enum really is the whole tool list and the sentence is
+            # doing work.
+            "tool": {k: v for k, v in props["tool"].items() if k != "description"}
+                    | {"enum": [tool]},
+        }
+        # `owned | required` and deliberately NOT `| _TURN_PROPERTIES`. The only
+        # turn property beyond the two already above is `answer`, and it belongs
+        # to `finish`/`summarise` — `PROPERTY_OWNERS` says so, read off their
+        # signatures. Offering it on all twelve branches cost tokens twelve
+        # times AND invited exactly what the probe caught: a `test_hypothesis`
+        # action carrying `"answer": "N/A"`, and on one sample `"answer":
+        # "string | null (only when tool is finish/summarise; null otherwise)"`
+        # — the model echoing the field's own description back as its value
+        # because the field was there and had nothing true to put in it.
+        for name in sorted(owned | set(required)):
+            if name in props and name not in ("thought", "tool"):
+                spec = props[name]
+                # A description is carried on the arguments the tool CANNOT RUN
+                # WITHOUT, and dropped on the optional ones. The union repeats
+                # every property once per branch that takes it, so a paragraph
+                # on `path` is paid eleven times; the TOOLS block above already
+                # specifies each tool's arguments in prose, and repeating it
+                # per branch is the same fact in the most expensive place in
+                # the prompt — which is the thing this whole compression pass
+                # exists to stop. The required ones keep theirs because that is
+                # where a wrong value actually costs a step.
+                fields[name] = spec if name in required else {
+                    k: v for k, v in spec.items() if k != "description"
+                }
+        branches.append({
+            "type": "object",
+            "properties": fields,
+            "required": ["thought", "tool", *required],
+        })
+
+    # ONE branch for everything compression reduced to a headline, so the enum
+    # a client sees is still the WHOLE enum.
+    #
+    # Without it the union would narrow what may be CALLED, not just what is
+    # described -- and the one-line note in the TOOLS block promises the
+    # opposite: "Call one anyway and the harness replies with exactly the
+    # arguments it wants." A model that took that promise literally would have
+    # its call rejected by the schema before the harness ever saw it. It
+    # carries no required arguments, because that promise is precisely how an
+    # unspecified tool is meant to be discovered.
+    rest = [t for t in every if t not in reachable]
+    if rest:
+        # It carries EVERY property those tools own, not just the turn ones. A
+        # provider validating against this schema DROPS an undeclared key
+        # silently, and four comments in ACTION_SCHEMA record what that cost
+        # the last time it happened: `args`, `name`, `query`, `slug` and
+        # `value_key` each arrived at `_execute` empty while the model believed
+        # it had sent them. Narrowing this branch to `thought`/`tool` would
+        # reproduce that for every compressed tool at once.
+        owned = {p for p, owners in PROPERTY_OWNERS.items() if owners & set(rest)}
+        branches.append({
+            "type": "object",
+            "properties": {
+                "thought": props["thought"],
+                "tool": {**props["tool"], "enum": rest},
+                **{n: props[n] for n in sorted(owned | _TURN_PROPERTIES)
+                   if n in props and n not in ("thought", "tool")},
+            },
+            "required": ["thought", "tool"],
+        })
+    return {"anyOf": branches}
 
 
 def preamble_tokens(reachable: Iterable[str]) -> int:
@@ -1300,15 +2435,108 @@ STOP_REASONS: dict[str, str] = {
                    "not revise them away within its attempts. The steps and measurements "
                    "stand; the conclusion is NOT certified. Re-run, or ask a narrower "
                    "question the data can answer.",
+    # NOT a failure, and deliberately not `uncertified`.
+    #
+    # `uncertified` means "the answer was not supportable". This means "there
+    # is no answer to support" — the question asks about something the data
+    # does not contain, or rests on a premise the data does not establish.
+    # Collapsing the two would tell a user to re-run and ask more carefully
+    # when the honest report is that they already asked clearly and the answer
+    # is not there.
+    #
+    # Distinct from `max_steps` for the same reason: running out of room is a
+    # fact about the budget, and this is a fact about the question. A run that
+    # establishes one is often the most expensive and most useful thing the
+    # product can do.
+    "unanswerable": "The question cannot be answered from the data available. This is a "
+                    "FINDING, not a failure: the run established what is missing and says "
+                    "so, rather than assembling an answer the evidence does not support.",
+    # NOT `uncertified` and NOT `unanswerable`, and both distinctions are the
+    # point.
+    #
+    # `uncertified` says the answer MADE CLAIMS nothing supports. This fires
+    # when the answer made no extractable claim at all, which is why the claim
+    # gate never saw it, so `uncertified`'s own sentence would be false of
+    # every run that arrives here.
+    #
+    # `unanswerable` says the DATA cannot answer the question. A run whose
+    # ledger is empty measured none of the data and has established nothing
+    # about it — including that. Sending this traffic there would launder an
+    # unmeasured assertion into a finding.
+    #
+    # It is a fact about the RUN, which is the one thing neither of those two
+    # is, and the remedy is the run's: measure something.
+    "ungrounded": "Nothing this run measured entered the evidence ledger, so there is "
+                  "nothing behind its answer — whatever that answer says. The answer is "
+                  "reported as the agent wrote it and is NOT certified by anything the "
+                  "harness observed. Re-run and measure the question with a grounding "
+                  "tool (" + grounding_tool_list() + "), or read the answer as the "
+                  "agent's opinion rather than as a result.",
 }
 
+#: Said ONCE, at the two exits that end with an answer. It is `stopped_detail`,
+#: which `stopped_explanation` and the API's `usage["note"]` both carry — and a
+#: second copy of this sentence is the copy that comes to disagree with the
+#: stop reason printed beside it.
+_UNGROUNDED_DETAIL = (
+    "ungrounded: no tool that grounds returned anything this run, so nothing the harness "
+    "observed stands behind the answer"
+)
+
+
+_PARTIAL_SUFFIX = "_partial"
+
+
+def partial_reason(exit_reason: str) -> str:
+    """The reason to REPORT when `exit_reason` left measured work behind.
+
+    One partial reason per DOOR. `_finish_partial` is reachable from every exit
+    now, and it stamped `budget_partial` on all of them — so the alpha re-run's
+    FIRST task, which failed on a truncated JSON response after three good
+    steps, told the user to raise a token budget that was never the issue. The
+    exit and the settlement are two facts and this keeps both.
+    """
+    # `budget_exhausted_partial` is the mechanical name; the budget door shipped
+    # first as `budget_partial` and runs are persisted under that string, so the
+    # alias stays rather than rewriting stored rows to tidy a name.
+    if exit_reason == "budget_exhausted":
+        return "budget_partial"
+    return exit_reason + _PARTIAL_SUFFIX
+
+
+#: Said once. The partial entries below are DERIVED from each door's own
+#: sentence rather than written a second time, so a door whose remedy changes
+#: cannot come to say one thing in its own entry and another in its partial one.
+_PARTIAL_PREAMBLE = (
+    "The run stopped before the agent wrote its conclusion, and the harness reported what "
+    "had actually been MEASURED up to that point. Those measurements stand; the conclusion "
+    "is NOT the agent's and was never reached. What stopped it: "
+)
+
+STOP_REASONS.update({
+    partial_reason(door): _PARTIAL_PREAMBLE + text
+    for door, text in STOP_REASONS.items()
+    # `finished`, `uncertified` and `ungrounded` all END WITH AN ANSWER — none
+    # of them goes through `_finish_partial` — so a partial entry for them
+    # would explain a state the loop cannot reach.
+    if door not in ("finished", "uncertified", "ungrounded")
+    and not door.endswith(_PARTIAL_SUFFIX)
+    # `budget_partial` is hand-written above and says more than a generated line
+    # could: it carries `_RERUN_HIGHER_BUDGET`, the one copy of that
+    # instruction.
+    and partial_reason(door) not in STOP_REASONS
+})
 
 #: Stop reasons that leave REAL, USABLE WORK behind: measurements were made and
 #: written up, the objective was simply not concluded. `run_status` reports
-#: these as 'partial' rather than 'failed'. Kept as a set rather than an `or`
-#: chain so that adding a second such reason cannot be done in one place and
-#: forgotten in the other.
-PARTIAL_REASONS = frozenset({"budget_partial"})
+#: these as 'partial' rather than 'failed'.
+#:
+#: DERIVED from the naming rule, not listed beside it. It was a literal holding
+#: one name, and the second partial reason would have had to be added here as
+#: well as in `_finish_partial` — meaning a schema failure that settled
+#: partially would have reported `run_status` 'failed' while carrying a
+#: partial write-up as its answer.
+PARTIAL_REASONS = frozenset(r for r in STOP_REASONS if r.endswith(_PARTIAL_SUFFIX))
 
 
 def classify_stop(reason: Optional[str], first_step: bool = True) -> str:
@@ -1423,6 +2651,20 @@ class LoopResult:
     #: (`continue`), so it builds no Step, and a reader of the persisted run
     #: could not tell an answer accepted first time from one sent back twice.
     gate_refusals: int = 0
+    #: Where the window went on the LAST call of this run, by category, plus
+    #: the run's cumulative spend. Rebuilt every turn, so what a consumer reads
+    #: is the shape of the prompt actually sent -- not a running average, which
+    #: would describe no prompt that ever existed.
+    context_usage: Optional[dict[str, Any]] = None
+    #: NO `partial_exit` FIELD. It existed for one round, carrying the door a
+    #: partial run left by ("schema_failure", "budget_exhausted", ...) beside
+    #: the `<door>_partial` reason — and nothing in app/ or frontend/ ever read
+    #: it: the `workflow_completed` emit ships stoppedReason/runStatus/
+    #: stoppedExplanation, and `GET /projects/{id}/runs` drops the state blob.
+    #: The door is already in `stopped_reason` by `partial_reason`'s own naming
+    #: rule, so a second copy bought a consumer that does not exist one string
+    #: split. When one does exist, it reads the reason; a field nobody reads is
+    #: the thing this file's own comments keep warning about.
 
     @property
     def completed(self) -> bool:
@@ -1472,6 +2714,10 @@ class LoopResult:
             "divergence": self.divergence,
             "uncountedTests": self.uncounted_tests,
             "gateRefusals": self.gate_refusals,
+            # The context panel. Present from the first model call onward; None
+            # before it, because "no call has been made" and "a call used zero
+            # tokens" are different facts and only one of them is true.
+            "contextUsage": self.context_usage,
         }
 
 
@@ -1482,6 +2728,28 @@ class LoopResult:
 _HISTORY_KEEP = 8
 
 
+#: An answer that says WHICH MEASURE it ranked by.
+#:
+#: A fact about how English states a rate, not a list of product terms — there
+#: is no registry of ways to say "per unit" to derive this from, the same
+#: reason `antihallucination`'s hedge and causal vocabularies are written out.
+#: Deliberately wide: the aim is to catch an answer that never mentions a
+#: measure at all, not to grade the phrasing of one that does. A false pass
+#: here costs a stated-but-clumsy sentence; a false refusal costs a run.
+_MEASURE_STATED_RE = re.compile(
+    r"\b(?:per\s+\w+|rate|rates|ratio|proportion|share|percent|percentage"
+    r"|relative\s+to|out\s+of|normalis(?:ed|ing)|normaliz(?:ed|ing)"
+    r"|per\s?-?\s?capita|density|frequency|incidence|prevalence"
+    r"|by\s+(?:total|count|volume|absolute)"
+    # The measure named as a NOUN PHRASE rather than after "by" — "the
+    # total count", "the absolute number". An answer that ranks on the
+    # total and says so has done what is asked of it, whichever group
+    # that favours; this check is about the measure being STATED.
+    r"|(?:total|absolute|raw)\s+(?:count|number|volume|figure)s?)\b|%",
+    re.I,
+)
+
+
 class AgentLoop:
     """Model-driven investigation over real tools."""
 
@@ -1490,7 +2758,7 @@ class AgentLoop:
         project_id: str,
         *,
         max_steps: int = MAX_STEPS,
-        max_tokens: int = DEFAULT_MAX_TOKENS,
+        max_tokens: Optional[int] = None,
         registry: Optional[CapabilityRegistry] = None,
         on_step: Optional[Callable[[Step], None]] = None,
         plan: Optional[Any] = None,
@@ -1536,8 +2804,29 @@ class AgentLoop:
         # max_calls DERIVED from the measured calls-per-step, not `max_steps + 4`.
         # See MEASURED_CALLS_PER_STEP: one step is 3.2 calls, so `+4` bought a
         # maxSteps=10 run five steps and then killed it.
+        # None means DERIVE IT, and that is the default: the caller said how
+        # many steps it wants, which is the same information. An explicit int
+        # still wins, so an operator capping spend is obeyed.
+        # DERIVED, or the operator's own cap. Remembered, because the step
+        # ceiling can now move and the token ceiling has to follow it — but an
+        # explicit cap is a spending decision somebody made and must not be
+        # quietly raised by an engine.
+        #: Workspace files whose contents this RUN authored, by resolved path.
+        #: A file in here is the model's own output: reading it back measures
+        #: what the model decided, not what the data says. Populated from what
+        #: actually appears on disk, never from what a script says it wrote — a
+        #: script that writes a file it does not mention is exactly the case a
+        #: self-reported list would miss.
+        self._model_written: set[str] = set()
+        #: Records which script produced which file, and re-runs it from the
+        #: user's originals when something wants to cite its output. See
+        #: `app/engines/replay.py` for what a reproduction does and does not
+        #: establish.
+        self._replayer = _replay.Replayer(project_id)
+        self._tokens_were_derived = max_tokens is None
         self.budget = Budget(
-            max_total_tokens=max_tokens,
+            max_total_tokens=(budget_for_steps(max_steps) if max_tokens is None
+                              else max_tokens),
             max_calls=math.ceil(max_steps * MEASURED_CALLS_PER_STEP) + FINISH_CALLS,
             scope=self.scope,
         )
@@ -1547,6 +2836,18 @@ class AgentLoop:
         # finish turn will cost again. Measured, not modelled: the reserve is
         # arithmetic on a number this run observed.
         self._last_prompt_tokens = 0
+        # The LARGEST growth this run has seen between two consecutive
+        # prompts. The prompt grows from more than one place now (a new
+        # observation, plus whatever the turn added to the workspace state
+        # block), so the finish reserve measures the growth instead of
+        # assuming a single capped observation. Largest rather than mean:
+        # the reserve exists to make the LAST call fit, and a mean is
+        # wrong exactly on the turn that grows most.
+        self._prompt_growth = 0
+        # Where the window went on the LAST call. Rebuilt every turn by
+        # `_next_action`; None before the first one, which is honest rather
+        # than an empty panel implying a measured zero.
+        self.context_usage: Optional[ContextUsage] = None
         # Whether the model has already been told, in its observations, that it
         # is on its last step. Told once; a second notice would be a step spent
         # saying the same thing.
@@ -1555,6 +2856,29 @@ class AgentLoop:
         # which literal in a generated script is THE dataset and must become a
         # rebindable token (see PipelineEngine.from_agent_steps).
         self.dataset_path = dataset_path
+        # Both graphs for this project, loaded from the workspace so they
+        # accumulate across turns and across runs rather than starting
+        # empty each time. See `graph_recorder`.
+        self.graphs = GraphRecorder(project_id, run_id=getattr(self, 'run_id', '') or '')
+        #: Total-vs-rate clashes this run's aggregations turned up. A run
+        #: may not finish having resolved one silently; see
+        #: `_unresolved_rate_choice`.
+        self._rate_clashes: list[dict[str, Any]] = []
+        self._rate_refusals = 0
+        #: Steps whose tool IS a grounding tool but which the harness refused to
+        #: ground, because the file they read was written by the model's own
+        #: script and the replay did not reproduce it. Kept by index because
+        #: nothing on the step records it: the refusal goes to `history` and
+        #: deliberately never to `step.observation`, so a later reader looking
+        #: only at the step sees a successful grounding-tool call.
+        #:
+        #: `grounding_kind` is not that reader's answer either. It is a
+        #: SERVER-SIDE PROVENANCE RULING with a fixed vocabulary — `projects.py`
+        #: warns and declines to cite on a value it does not know, and
+        #: `test_stream_contract` pins the field — so a "refused" sentinel there
+        #: would be a new vocabulary word in a contract three consumers read.
+        #: The fact is local to this run, so it lives on this run.
+        self._refused_grounding: set[int] = set()
         # Pre-registration ledger. A hypothesis stated BEFORE its test is a
         # prediction; the same claim written after seeing the result is a story.
         # Only the harness can tell them apart, so only the harness records it.
@@ -1675,11 +2999,53 @@ class AgentLoop:
         # above is the only clock reading in evidence and it predates all of
         # this; nothing re-times the loop, so "fewer tokens" is the claim and
         # "faster" is an inference from it.
+        # `max_steps` has always SAID the work stands ("The work so far stands;
+        # the conclusion does not") and then filed the run as failed anyway. If
+        # the loop runs out of steps having measured something, it settles
+        # partially in the `for/else` at the bottom of this loop, same as every
+        # other exit. This initial value is what SURVIVES that when nothing was
+        # measured, which is still a real failure.
         result = LoopResult(stopped_reason="max_steps")
         history: list[str] = []
         self.dataset_path = dataset_path or self.dataset_path
+        # Written BEFORE the loop: a workspace has an intent and a direction
+        # from the moment it exists, not only if the run reaches the end.
+        self._record_workspace_state(objective)
 
-        for i in range(self.max_steps):
+        # THE CEILING IS RECONSIDERED EACH STEP, so the loop is bounded by the
+        # hard limit and broken by the current one. `self.max_steps` stays the
+        # ceiling every existing reader reports; it is now allowed to move.
+        self._budget_notes: list[str] = []
+        # THE USER'S OWN FILES, recorded before the run can add to them. A
+        # replay seeds from exactly these, so "what did the data say" and "what
+        # did this run make up" stay separable for the rest of the run.
+        try:
+            from app.engines import workspace_tools as _wt
+
+            self._replayer.remember_originals(
+                _wt.resolve_in_project(self.project_id, "."))
+        except Exception:  # pragma: no cover - no workspace yet
+            logger.debug("could not record original files", exc_info=True)
+        _progress_window: list[Any] = [_budget.snapshot(self)]
+        # The baseline an EXTENSION is judged against: what the run knew when
+        # its ceiling last moved. Without it, one finding early on justifies
+        # every later extension — measured, a run given 2 steps grew its
+        # ceiling on the strength of a single profile.
+        _since_change = _progress_window[0]
+        #: The step a deadlock was last pointed out at. Kept here rather than in
+        #: the budget engine for the same reason as the baseline above: that
+        #: engine holds no state, so it cannot fall out of step with the run.
+        _last_nudge = 0
+        for i in range(_budget.HARD_CEILING):
+            if i >= self.max_steps:
+                # THE MOVABLE CEILING, and it is a `break`, which is exactly
+                # the trap this line walked into once: `for/else` runs only on
+                # exhaustion, so the settlement that used to live at the bottom
+                # of the loop stopped running the moment this exit appeared,
+                # and every ceiling-stopped run with real measurements went
+                # back to reporting a bare failure. Settled here, explicitly.
+                self._settle_at_ceiling(result, self.max_steps)
+                break
             # HEADROOM. Checked BEFORE the call, for the same reason budget.py
             # refuses before the call: afterwards the tokens are gone. A run
             # must never spend its last token on a step and be left with
@@ -1694,7 +3060,7 @@ class AgentLoop:
                         f"the token budget ran out at step {i}: ~{remaining} tokens left, "
                         f"below the ~{reserve} a finish turn was measured to need"
                     )
-                    if not self._finish_partial(result, detail):
+                    if not self._finish_partial(result, detail, "budget_exhausted"):
                         # Nothing was measured, so there is nothing to write up
                         # and no partial result to claim. Absence is a real
                         # value: this run really did fail.
@@ -1727,6 +3093,12 @@ class AgentLoop:
                     history.append(self._last_step_notice(remaining, reserve))
 
             action = self._next_action(objective, dataset_path, history)
+            # Refreshed on EVERY turn, including the ones that end the run. A
+            # panel written only on the way out would describe the last prompt
+            # of a finished run and nothing during it, which is the half a user
+            # watching a run actually wants.
+            if self.context_usage is not None:
+                result.context_usage = self.context_usage.to_dict()
             if action is None:
                 # Name the ACTUAL cause. "no_model" used to cover a budget
                 # refusal, an open circuit breaker and a schema failure as well
@@ -1739,9 +3111,23 @@ class AgentLoop:
                 # check above normally prevents ever arriving here; this is the
                 # backstop for the cases it cannot see (a repair loop inside one
                 # call, a step whose observation was far larger than the last).
-                if reason == "budget_exhausted" and self._finish_partial(result, detail):
-                    break
-                result.stopped_reason = reason
+                # ANY exit, not just an exhausted budget. `_finish_partial`
+                # returns False when nothing was measured, so it is its own
+                # guard -- and the `budget_exhausted` test that used to stand
+                # here threw away three good steps of task 01A when one
+                # malformed response arrived as `schema_failure`.
+                #
+                # The stop reason still says WHICH door it was: a schema failure
+                # and a spent budget need different things from the user. What
+                # changes is only that the work survives.
+                #
+                # `_finish_partial` is handed the door and reports
+                # `<door>_partial`; it used to report `budget_partial` whatever
+                # came through, so the re-run's schema failure arrived at the
+                # user as a budget problem and sent them to raise a ceiling that
+                # had nothing to do with it.
+                if not self._finish_partial(result, detail, reason):
+                    result.stopped_reason = reason
                 result.stopped_detail = detail
                 break
 
@@ -1770,6 +3156,64 @@ class AgentLoop:
                     )
                     continue
 
+                # THE QUESTION HAS NO ANSWER — checked before the gate.
+                #
+                # A run declaring this is not making claims the gate could
+                # refuse; it is reporting what is missing. Sending it through
+                # the evidence gate anyway would file "there is no answer" as
+                # "the answer was unsupportable", which are different findings
+                # and lead a reader to different actions.
+                #
+                # The answer is still REQUIRED and still recorded: "cannot be
+                # answered" without saying what is missing is not a finding,
+                # it is a shrug.
+                if bool(action.get("unanswerable")):
+                    result.answer = answer
+                    result.gate = AntiHallucinationEngine.check(
+                        answer, self.ledger).to_dict()
+                    self._mark_plan_step("summarise", i)
+                    # "The data cannot answer this" is a claim ABOUT THE DATA,
+                    # and a run that measured none of it has not established
+                    # it. Without this line the branch is a door out of the
+                    # ledger check below: MEASURED, DABstep dev 70 answered
+                    # "yes … elevated monthly fraud levels" from an empty
+                    # ledger, and the same sentence re-filed with
+                    # `unanswerable=true` would be preserved verbatim under a
+                    # stop reason that calls it a finding. An honest
+                    # unanswerable run is not harmed — establishing that no
+                    # column records X is what `profile_dataset` and
+                    # `inspect_rows` do, and either one grounds.
+                    if self.ledger.has_grounding:
+                        result.stopped_reason = "unanswerable"
+                    else:
+                        result.stopped_reason = "ungrounded"
+                        result.stopped_detail = _UNGROUNDED_DETAIL
+                    break
+
+                # AN AMBIGUITY THE HARNESS FOUND MAY NOT BE RESOLVED IN SILENCE.
+                #
+                # MEASURED, DABstep task 49: the run held 2,955 fraud in 29,760
+                # NL transactions and 2,493 in 22,976 BE ones, ranked by the
+                # total, and finished on NL. The expected answer is BE, which
+                # leads per transaction. It did this in SIX steps — faster than
+                # the fifteen it once took to get it right, which is the wrong
+                # thing to get better at. A run that ends sooner on a worse
+                # answer has not improved; steps are cheap and being confidently
+                # wrong is not.
+                #
+                # So a detected total-vs-rate clash is a finish condition, not a
+                # footnote. The model may still choose the total — that is often
+                # the right answer — but it has to have SEEN the other one.
+                unresolved = self._unresolved_rate_choice(answer)
+                if unresolved and self._rate_refusals < MAX_GATE_REFUSALS:
+                    self._rate_refusals += 1
+                    observation = self._rate_choice_refusal(unresolved)
+                    history.append(
+                        f"[step {i}] finish\nthought: {thought}\n"
+                        f"result (REFUSED):\n{observation}"
+                    )
+                    continue
+
                 # THE FINISH GATE. The model's own words are checked against
                 # what was observed BEFORE the loop is allowed to end, because
                 # "looks done" is the only other signal available and it is the
@@ -1783,7 +3227,7 @@ class AgentLoop:
                     if self._gate_refusals < MAX_GATE_REFUSALS:
                         self._gate_refusals += 1
                         self._refused_finish = (answer, gate)
-                        observation = self._gate_refusal(unsupported)
+                        observation = self._gate_refusal(unsupported, answer)
                         history.append(
                             f"[step {i}] finish\nthought: {thought}\n"
                             f"result (REFUSED):\n{observation}"
@@ -1800,14 +3244,115 @@ class AgentLoop:
                     result.stopped_detail = self._unsupported_detail(unsupported)
                     break
 
+                # NOTHING WAS MEASURED, SO NOTHING CAN BE ASSERTED.
+                #
+                # The gate above reads the ANSWER; this reads the RUN. A bare
+                # proper noun or a short qualitative sentence yields no
+                # extractable claim, so `claims_checked` is 0, the gate calls
+                # the answer `vacuous`, and vacuous deliberately does not
+                # refuse — see `_unsupported_claims`, where that decision is
+                # correct and load-bearing: "I could not determine X" is
+                # vacuous too, and refusing it would finish only confident
+                # answers. The hole it leaves is the UNMEASURED assertion,
+                # which is textually indistinguishable from the modest one and
+                # structurally its opposite.
+                #
+                # Whether the run grounded anything needs no parsing. MEASURED,
+                # DABstep unseen 61: 3 steps, `run_python` only, ledger empty,
+                # answered "Martinis_Fine_Steakhouse" — filed `finished` /
+                # `complete`. MEASURED, DABstep dev 70: `read_file` +
+                # `run_python`, ledger empty, answered "yes … elevated monthly
+                # fraud levels" where the true answer was "Not Applicable" —
+                # a correct abstention turned into a confident error. Both ran
+                # only tools whose output is the model's own word (see
+                # `_MODEL_AUTHORING_TOOLS`), so neither had anything to stand
+                # on. `_partial_answer` already refuses the same shape on the
+                # partial door — "a run that grounded nothing has measured
+                # nothing" — and this is that rule on the door that ends with
+                # an answer.
+                #
+                # `has_grounding` is the registry's own definition, not a
+                # second list: a RESULT_BLOCK the harness re-derived grounds,
+                # so even the `run_python`-only run above had a reachable way
+                # to satisfy this, and `open_page` / `read_document` /
+                # `fetch_source` ground as EXTERNAL_SOURCE, so a run working
+                # from fetched material is not caught by it either. What stays
+                # ungrounded is the run that only ever read its own output
+                # back — which is the defect, stated exactly.
+                #
+                # IT SETTLES, IT DOES NOT REFUSE, and that is the whole design.
+                #
+                # The edit this would ask for — go and measure — is real, but
+                # it is not an edit to the ANSWER, which is all a finish
+                # refusal can ask for: the run is ungrounded whatever words it
+                # picks, so every revision returns the same verdict and the
+                # attempts go on rewording. That advice is worth giving BEFORE
+                # the run is spent, and that is where it now lives, in
+                # SYSTEM_RULES. Worse, a refusal makes two live harness texts
+                # false — SYSTEM_RULES and `_gate_refusal`'s third exit both
+                # promise that "I could not determine X" is not refused, and it
+                # is the sentence a model writes precisely when it has nothing
+                # — so the harness would refuse the answer it had just
+                # instructed the model to give. Both texts stay literally true
+                # below: this gate refuses nothing at all. It decides what the
+                # run is FILED AS, which is a fact the harness owns and the
+                # model does not.
+                #
+                # THE HONEST NON-ANSWER SURVIVES INTACT: it is returned to the
+                # user verbatim as `result.answer`, with its gate row. What it
+                # does not get is `finished` / `complete`, because a run that
+                # measured nothing did not answer the objective — it reported
+                # that it could not, which is a true thing to say and not a
+                # success to file.
+                grounded = self.ledger.has_grounding
                 result.answer = answer
-                result.stopped_reason = "finished"
+                result.stopped_reason = "finished" if grounded else "ungrounded"
+                if not grounded:
+                    result.stopped_detail = _UNGROUNDED_DETAIL
                 self._mark_plan_step("summarise", i)
                 result.gate = gate.to_dict()
                 # No `if not gate.safe` branch here any more: `safe` is exactly
                 # "no blocking verdict", the gate above refuses on precisely
                 # those, and `annotated()` returns the text unchanged anyway.
                 # A finished run is one that got past the gate.
+                # THE MEASURE THIS ANSWER RANKED BY, disclosed whichever way it
+                # went. Harness-written, appended after the model's words, not
+                # removable by anything the model can say.
+                #
+                # This is where the total-vs-rate clash ENDS, and it deliberately
+                # does not end with the harness picking. MEASURED, DABstep task
+                # 49: the aggregation reported that NL leads on total fraud and
+                # BE leads per transaction, the model was shown that, printed
+                # both sets of numbers, and answered NL. That is a defensible
+                # reading — "the most fraud" is a real question with a total
+                # answer — and the benchmark happens to want the other one.
+                #
+                # Tightening a prose check until the model flips would be
+                # writing an answer key into the product. What the harness owes
+                # the reader is the fact that the answer is measure-dependent
+                # and what the other measure gives. A reader can then disagree
+                # with it, which is the point.
+                standing = [
+                    c for c in self._rate_clashes
+                    if str(c.get("topByTotal", "")).lower() in (answer or "").lower()
+                ]
+                if standing:
+                    result.answer = (answer or "") + "\n\n---\n" + "\n".join(
+                        ["THIS ANSWER DEPENDS ON WHICH MEASURE WAS RANKED:"]
+                        + [f"  {c.get('note')}" for c in standing]
+                    )
+                    answer = result.answer
+
+                # PRECISION THE ANSWER DROPPED is NOT appended here, and that is
+                # a decision rather than an omission. A figure that states fewer
+                # digits than the record now says so in its own gate verdict
+                # (`_judge_numeric`), which travels beside the answer; when the
+                # figure is not merely rounded but mis-transcribed it blocks,
+                # and `_gate_refusal` puts the recorded value in front of the
+                # run with a turn left to fix it. Appending a harness footnote
+                # on top of that would mutate `result.answer` — the field this
+                # loop hands back verbatim — on runs that rounded correctly and
+                # did nothing wrong, to repeat a fact already carried twice.
                 if blocking:
                     # Written by the harness, appended after the model's words,
                     # and not removable by anything the model can say.
@@ -1819,14 +3364,162 @@ class AgentLoop:
                 break
 
             started = time.perf_counter()
-            observation, ok, error_class = self._execute(tool, action, i)
+            # HAS THIS ALREADY BEEN PROVEN NOT TO WORK?
+            #
+            # MEASURED across 131 runs: 44% contain a failed step and 14%
+            # repeat the SAME error class — 09B spent 17 of its 39 steps on one
+            # of them. `capabilities.ErrorClass` has always said which failures
+            # admit an unchanged retry ("retry semantics, not prose"), and
+            # nothing read it. `recovery.assess` does, off the run's own steps.
+            #
+            # Before `_execute`, because the value is in not spending the step.
+            recovery = _recovery.assess(
+                tool, action, _recovery.attempts_from_steps(result.steps))
+            if recovery.refuses:
+                observation, ok, error_class = recovery.note, False, "RefusedAsFutile"
+            else:
+                # WHOSE OUTPUT IS ANY NEW FILE? Decided by lineage, not by
+                # tool: files appearing while a model-authoring tool runs are
+                # the model's, and so are files a harness tool derives FROM one
+                # of those — a transform of a fabrication is a fabrication. A
+                # harness transform of an ORIGINAL dataset stays clean, which is
+                # the path the refusal below sends runs down.
+                _tainted_source = any(self._authored_by_the_model(_s)
+                                     for _s in self._source_of(action))
+                _before = (self._workspace_snapshot()
+                           if (tool in _MODEL_AUTHORING_TOOLS or _tainted_source)
+                           else None)
+                # Initialised on EVERY path: the grounding label below is read
+                # unconditionally, and a name bound only inside the branch that
+                # writes a file raises on every step that does not.
+                _declared_kind = None
+                observation, ok, error_class = self._execute(tool, action, i)
+                if _before is not None:
+                    _written = self._note_model_writes(_before)
+                    if _written:
+                        # The script becomes the file's PROCEDURE. Only
+                        # `run_python` has one: `write_file` puts bytes the model
+                        # typed straight onto disk, and re-running a literal is
+                        # not a verification of anything — so it is recorded with
+                        # an EMPTY procedure, which `verify` refuses.
+                        #
+                        # Recorded rather than skipped, because the record is
+                        # also what INVALIDATES the path's previous verdict. A
+                        # file built by an honest script kept its pass when the
+                        # model later overwrote it by hand: the replayer was
+                        # never told the bytes had changed, and the stale pass
+                        # then licensed every figure read out of the new ones.
+                        self._replayer.remember_procedure(
+                            _written,
+                            str(action.get("code") or "") if tool == "run_python" else "",
+                            i)
+                        # A DECLARED OUTPUT IS GROUNDED HERE, not one step later.
+                        #
+                        # MEASURED, DABstep 1273/1871/2697: three runs, twenty
+                        # steps each, ZERO grounded tool calls and an empty
+                        # ledger every time. Every route built for them ends in
+                        # "...then read the file back with a grounded tool", and
+                        # that extra step is the one no run ever takes. Five
+                        # rounds of saying it differently changed nothing.
+                        #
+                        # So the harness does the conversion instead of asking
+                        # for it. A script that NAMES its output has already
+                        # said which file carries the answer, and `replay` can
+                        # settle it now: re-run over the user's originals, check
+                        # it reproduces AND that the data took part. Nothing is
+                        # admitted that would not have been admitted a step
+                        # later -- the same verdict, asked at the moment the
+                        # file appears rather than waiting to be asked.
+                        # EVERY DATA FILE THE SCRIPT WROTE, not only a declared
+                        # one.
+                        #
+                        # MEASURED: with `output_path` offered in the schema,
+                        # 1273 used it and answered for the first time in six
+                        # runs -- and 1871 and 2697 ignored it and grounded
+                        # nothing, exactly as they ignored five earlier rounds
+                        # of advice. Every round that depended on the model
+                        # choosing the grounded route has failed for some runs;
+                        # every round where the harness did the work itself has
+                        # held. So the choice is removed: a script that writes a
+                        # data file has produced something citable, and the
+                        # harness settles whether it is citable without being
+                        # asked.
+                        #
+                        # `verify` caches per path, so a file read back later
+                        # costs nothing more, and a script writing several files
+                        # is judged once per file rather than once per mention.
+                        for _out in (_written if tool == "run_python" else []):
+                            if not str(_out).lower().endswith(_DATA_SUFFIXES):
+                                continue
+                            _v = self._verify_replay(_out)
+                            if _v is not None and getattr(_v, "admissible", False):
+                                self.ledger.add(Evidence(
+                                    kind=EvidenceKind.REPLAYED_DERIVATION,
+                                    content=f"{pathlib.Path(str(_out)).name}: {observation}",
+                                    ref_id=f"step-{i}:run_python",
+                                    meta=_v.as_meta(),
+                                ))
+                                # Held in a local: `step` does not exist yet at
+                                # this point in the loop, and reaching for it
+                                # here raises NameError on the first run that
+                                # declares an output -- which is every run this
+                                # change exists to help.
+                                _declared_kind = (
+                                    EvidenceKind.REPLAYED_DERIVATION.value)
+                # An escalation rides along with whatever happened. It is
+                # appended, not substituted: the tool's own error is the thing
+                # the model has to act on, and this only says it is circling.
+                if recovery.note and not ok:
+                    observation = f"{observation}\n\n{recovery.note}"
             step = Step(
                 index=i, thought=thought, tool=tool,
                 args={k: v for k, v in action.items() if k not in ("thought", "tool")},
                 observation=observation, ok=ok,
                 duration_sec=time.perf_counter() - started, error_class=error_class,
             )
+            if _declared_kind:
+                # Set once `step` exists. The evidence was already admitted
+                # above; this only labels the step that produced it.
+                step.grounding_kind = _declared_kind
             result.steps.append(step)
+            # WHAT THE TOOL SAID, before the harness says anything about it.
+            #
+            # Everything below may append advice to `observation` — a deadlock
+            # note, a nudge — and the ledger add further down records the
+            # observation as EVIDENCE. Without this line the harness's own prose
+            # enters the ledger as a measurement, which is both a grounding hole
+            # (a figure quoted in a note could be cited as measured) and a
+            # feedback loop: the note made an otherwise-identical profile
+            # distinct, that counted as progress, and the progress extended the
+            # ceiling of the run the note was complaining about. Measured: a
+            # re-profiling run climbed 8 -> 80 that way.
+            measured = observation
+            # DID THIS STEP LEARN ANYTHING? The same question `recovery` asks
+            # of a failed call, asked of a successful one.
+            #
+            # `result.steps[:-1]`: this step is already appended, and compared
+            # against itself every observation is a repeat of itself.
+            #
+            # BOTH CONSTANTS ARE PASSED, NOT IMPORTED THERE. They are this
+            # module's facts — how much of an observation the model is handed,
+            # and how many turns it keeps — and they are precisely what makes
+            # "you already have this" true or false. `recovery` holding its own
+            # copy would be a second definition of a prompt shape it cannot
+            # see, drifting the moment either is tuned.
+            #
+            # To `history`, never to `step.observation`, for the reason the
+            # block below gives — plus one of its own: the observation is the
+            # tool's real output and must arrive intact, or the model reads a
+            # blanked result as a request that failed and retries it.
+            _restated_note = (
+                _recovery.restated(
+                    tool, measured, result.steps[:-1],
+                    cap=MAX_OBSERVATION_CHARS, window=_HISTORY_KEEP,
+                ) if ok else "")
+            # The workspace files follow the conversation, not the run
+            # boundary. `persist` is a no-op unless something changed, so this
+            # costs nothing on the steps that taught the graph nothing.
+            self.graphs.persist()
 
             # Only successful observations from tools that MEASURE something
             # become grounding evidence. Every successful observation used to
@@ -1836,19 +3529,100 @@ class AgentLoop:
             # grounded the claim "the correlation is 0.9412". The ledger records
             # that bytes appeared, so the tools that can make bytes appear
             # without measuring anything must not feed it.
+            _provenance_note = ""
             if ok and tool in _GROUNDING_TOOLS:
-                self.ledger.add(Evidence(
-                    kind=_GROUNDING_TOOLS[tool],
-                    content=observation,
-                    ref_id=f"step-{i}:{tool}",
-                ))
-                step.grounding_kind = _GROUNDING_TOOLS[tool].value
+                # LINEAGE, NOT JUST CONTAINMENT. `resolve_in_project` asks
+                # whether a path stays inside the project; it never asks who
+                # wrote the file. Admission by tool name alone let a script
+                # write a CSV and a grounded tool read it back as a measurement
+                # — the write_file->read_file hole reopened with a different
+                # key, and this time the reading tool is in _GROUNDING_TOOLS by
+                # design. Measured on DABstep 1464: a 50-row intermediate the
+                # model invented, reported downstream with checksums.
+                #
+                # The refusal goes to `history`, never to `step.observation`:
+                # this step's tool is IN `_GROUNDING_TOOLS`, so `_partial_answer`
+                # would quote whatever is on its observation to the user under
+                # "Everything below was MEASURED by the harness".
+                if _tainted_source:
+                    # ONE QUESTION BEFORE THE REFUSAL: does the procedure that
+                    # made this file reproduce from the user's originals? If it
+                    # does, the figure follows from the data rather than from
+                    # the model, and it grounds at its own tier carrying the
+                    # script. If it does not, the refusal stands.
+                    #
+                    # Asked through `_provenance`, which is the SAME call
+                    # `_execute` made about this step when it admitted or
+                    # dropped the tool's own measurements. Two admission points
+                    # deciding separately is how this step came to refuse a read
+                    # and certify a ranking over the same file.
+                    _admit, _verdict = self._provenance(action)
+                    if _admit:
+                        self.ledger.add(Evidence(
+                            kind=EvidenceKind.REPLAYED_DERIVATION,
+                            content=measured,
+                            ref_id=f"step-{i}:{tool}",
+                            meta=_verdict.as_meta(),
+                        ))
+                        step.grounding_kind = EvidenceKind.REPLAYED_DERIVATION.value
+                        _provenance_note = (
+                            "REPLAYED: the harness re-ran the script that produced "
+                            f"'{self._named_source(action)}' over only the original "
+                            "files and got the same result, so figures read from it "
+                            "may be cited. The procedure is YOUR analysis and is "
+                            "recorded with the evidence — say what you computed, not "
+                            "merely what it came to.")
+                    else:
+                        self._refused_grounding.add(i)
+                        _provenance_note = self._laundering_refusal(
+                            tool, self._named_source(action))
+                        if _verdict is not None:
+                            _provenance_note += f"\nWHY NOT: {_verdict.detail}"
+                        logger.info("refused to ground %s on model-authored %s",
+                                    tool, self._named_source(action))
+                else:
+                    self.ledger.add(Evidence(
+                        kind=_GROUNDING_TOOLS[tool],
+                        # `measured`, never `observation`: see where captured.
+                        content=measured,
+                        ref_id=f"step-{i}:{tool}",
+                    ))
+                    step.grounding_kind = _GROUNDING_TOOLS[tool].value
             elif ok and tool == "run_python":
                 # The one honest route from a model-authored script to the
                 # ledger: a result block, re-derived from the raw file by a
                 # channel that never saw it, admitted only on agreement.
-                step.grounding_kind, note = self._ground_sandbox_result(observation, i)
-                step.observation = (step.observation + note)[:MAX_OBSERVATION_CHARS]
+                _kind, note = self._ground_sandbox_result(measured, i)
+                # NEVER DOWNGRADE A LABEL ALREADY EARNED. A declared
+                # `output_path` is grounded when the file appears, and this
+                # branch runs afterwards: assigning its None over that told the
+                # API and the UI the step measured nothing, while the ledger
+                # held the evidence. The two disagreeing is the defect, and the
+                # ledger is the one that is right.
+                if _kind or not step.grounding_kind:
+                    step.grounding_kind = _kind
+                # THE NOTE IS RESERVED FOR, NOT APPENDED AND HOPED FOR.
+                #
+                # This was `(observation + note)[:MAX_OBSERVATION_CHARS]`, which
+                # drops the note entirely once the script's own stdout reaches
+                # the cap — and that is exactly the run that needs it. A long
+                # script is a script that computed a lot of figures, and the
+                # note is the only thing telling the model none of them can be
+                # cited.
+                #
+                # MEASURED, alpha 02A: step 4 printed exactly 6000 characters,
+                # the cap, and carried NO grounding line; step 8 printed 3,709
+                # and carried one. The run then reported forty figures out of
+                # step 4 and was filed UNCERTIFIED on twenty-two blocking
+                # numeric verdicts, having never been told at the time that
+                # they were ungrounded. The warning was computed and thrown
+                # away by a slice.
+                #
+                # The body is what gets shortened, because the body is the
+                # model's own output and the note is the harness's verdict on
+                # it.
+                room = max(0, MAX_OBSERVATION_CHARS - len(note))
+                step.observation = step.observation[:room] + note
 
             # Emitted AFTER the grounding verdict is stamped on the step: the
             # streamed and persisted copies must carry the same groundingKind
@@ -1863,15 +3637,100 @@ class AgentLoop:
             if ok:
                 self._mark_plan_step(tool, i)
 
+            # WHAT HAS THIS RUN GOT TO SHOW? Asked every step, from the
+            # structures the run already keeps — a second record of its own
+            # progress would be one more thing to fall out of step with it.
+            #
+            # AFTER the ledger and the grounding block above, not before. Taken
+            # first, the snapshot could not see the evidence THIS step had just
+            # produced, so a script-only run that finally emitted an admissible
+            # result block was judged on the window that preceded it — and could
+            # be CUT on the exact step it started working.
+            _progress_window.append(_budget.snapshot(self))
+            _decision = _budget.reconsider(
+                cap=self.max_steps,
+                step_index=i + 1,
+                steps=result.steps,
+                now=_progress_window[-1],
+                window_start=_progress_window[-min(len(_progress_window), _budget.WINDOW + 1)],
+                since_change=_since_change,
+                last_nudge=_last_nudge,
+            )
+            # THE NOTE GOES TO `history`, NEVER TO `step.observation`.
+            #
+            # `step.observation` is the TOOL'S output. It feeds the evidence
+            # ledger, `on_step`, the persisted step, and `_partial_answer` —
+            # which quotes it to the user under "Everything below was MEASURED
+            # by the harness". Harness prose belongs in none of them, and this
+            # round already shipped one bug from putting it there. The note's
+            # only real audience is the model, and the model reads `history`.
+            _budget_note = ""
+            if _decision.changed:
+                logger.info("step ceiling %d -> %d: %s",
+                            self.max_steps, _decision.cap, _decision.reason)
+                self._budget_notes.append(_decision.reason)
+                _since_change = _progress_window[-1]
+                widened = _decision.cap > self.max_steps
+                self.max_steps = _decision.cap
+                if widened:
+                    # THE OTHER CEILING HAS TO MOVE TOO. `budget_for_steps`
+                    # exists precisely to stop two ceilings on one run
+                    # disagreeing about how big the run is — its docstring says
+                    # "the smaller one silently decides, and `max_steps` stops
+                    # meaning what it says". Raising the step ceiling without
+                    # this reintroduced that defect: the run would be told "the
+                    # ceiling goes to 46" and then stopped at `budget_exhausted`
+                    # by a token budget sized for 25. The call ceiling moves for
+                    # the same reason.
+                    self._raise_funding()
+                # A CUT IS A DEADLOCK, and a deadlock is where `moonshot`
+                # earns its place: the engine that only speaks once every
+                # conventional path is closed. Engaged, it hands the run a
+                # reframe to spend its remaining steps on. Declining, it
+                # returns the untried paths — which is the honest answer to
+                # "why can you not answer this", addressed to the user.
+                if not widened:
+                    _budget_note = self._deadlock_note(objective, _decision)
+            elif _decision.nudge:
+                # A WHOLE WINDOW WITH NOTHING TO SHOW, and no failure to blame
+                # it on. The per-step grounding note has already said "this
+                # script's output is your word, not a measurement" on every one
+                # of these steps and been ignored; saying it a ninth time in the
+                # same voice is not the fix. This is the same deadlock note the
+                # cut uses, because it is the same situation seen from the other
+                # side — and `_last_nudge` keeps it to once a window.
+                _last_nudge = i + 1
+                self._budget_notes.append(_decision.reason)
+                _budget_note = self._deadlock_note(objective, _decision)
+
             history.append(
                 f"[step {i}] {tool}\nthought: {thought}\nresult ({'ok' if ok else 'FAILED'}):\n"
-                f"{step.observation[:MAX_OBSERVATION_CHARS]}"
+                # The offset this read STARTED at, so the cut can name where the
+                # next one begins rather than where this window ends.
+                f"{delivered(step.observation, tool, int(action.get('offset') or 0), str(action.get('path') or ''))}"
+                + (f"\n\n{_provenance_note}" if _provenance_note else "")
+                + (f"\n\n{_restated_note}" if _restated_note else "")
+                + (f"\n\n{_budget_note}" if _budget_note else "")
             )
+        else:
+            # THE HARD CEILING. Reached only when `self.max_steps` was raised
+            # past `step_budget.HARD_CEILING` by a caller — the loop is bounded
+            # by the hard limit whatever the movable one says, so this is the
+            # bound that actually stopped the run and the one the write-up
+            # names.
+            self._settle_at_ceiling(result, _budget.HARD_CEILING)
 
         # Real accounting from the shared ledger, scoped to this run. Budget has
         # no snapshot(); a hasattr guard here would have silently reported {}.
         # `stopped_detail` is a separate field precisely so this line cannot
         # destroy it, which is what happened when the note lived in `usage`.
+        # The shadow workspace was scratch space for verifying a procedure, and
+        # every verdict it produced is already cached on the replayer. Left
+        # behind it is a `proj-xxx__replay` directory beside every project that
+        # ever grounded a derivation — not dangerous, since each replay wipes
+        # and rebuilds before use, but clutter nobody would recognise. Never
+        # raises: this runs on the way out.
+        self._replayer.cleanup()
         result.gate_refusals = self._gate_refusals
         if result.answer is None and self._refused_finish is not None:
             # The run died before the model could revise a refused answer. Report
@@ -1904,7 +3763,104 @@ class AgentLoop:
         # unless the user asked. See `_settle_pipeline`.
         if result.completed:
             self._settle_pipeline(result, objective)
+        self._record_workspace_state(objective, result=result)
         return result
+
+    # ------------------------------------------------------------------
+    # The workspace as files
+    # ------------------------------------------------------------------
+    def _record_workspace_state(
+        self, objective: str, *, result: Optional[LoopResult] = None
+    ) -> None:
+        """Write what this run knows as `.labrynn` files beside the data.
+
+        A workspace was a label on a row. Everything the run established lived
+        in SQLite and in memory, and the user saw a chat transcript — which is
+        the wrong shape for a product whose claim is that its conclusions can
+        be checked. State a reader cannot see is state they have to take on
+        trust.
+
+        Called TWICE: once before the loop, so a workspace has an intent and a
+        direction the moment it exists rather than only if it finishes; once
+        after, with what was found. Every write is `write_quietly` — these
+        files record the run, they are not a step in it, and losing the
+        analysis to protect the note about the analysis is the wrong trade.
+        """
+        from app.engines import workspace_files as wf
+
+        pid, run = self.project_id, self.run_id
+
+        if result is None:
+            # The root of the knowledge graph: what the user was read as
+            # asking. Everything else in that graph hangs off this, and `why()`
+            # walks back to it — so a run with no intent node can never answer
+            # "why does it say that?".
+            self.graphs.observe_intent(self.understanding, basis=f"run:{run}")
+            self.graphs.persist()
+            wf.write_quietly(pid, "user_intent", {
+                "objective": objective,
+                "dataset": self.dataset_path,
+                "max_steps": self.max_steps,
+                # The parsed reading of the request, where one exists — what the
+                # run believes it was asked, as distinct from the words used.
+                # `Understanding.to_dict()` already exists; a second
+                # serialiser here would be a copy that drifts from it.
+                "understanding": (self.understanding.to_dict()
+                                  if hasattr(self.understanding, "to_dict")
+                                  else self.understanding),
+            }, run_id=run)
+            if self.plan_steps:
+                wf.write_quietly(pid, "research_direction", {
+                    "steps": self.plan_steps,
+                    "hypotheses": self.pre_registration_report(),
+                }, run_id=run)
+            return
+
+        profiles = getattr(self.ledger, "_profiles", None)
+        if profiles:
+            wf.write_quietly(pid, "dataset_profile", {"datasets": profiles},
+                             run_id=run)
+        if result.answer:
+            self.graphs.observe_finding(
+                str(result.answer)[:160], step=len(result.steps))
+        self.graphs.persist(force=True)
+        wf.write_quietly(pid, "findings", {
+            "answer": result.answer,
+            "stopped_reason": result.stopped_reason,
+            "completed": result.completed,
+            "gate": result.gate,
+            "divergence": result.divergence,
+            "pre_registration": result.pre_registration,
+            "uncounted_tests": result.uncounted_tests,
+        }, run_id=run)
+        # The evidence is written as its own file rather than folded into
+        # findings, because it is the thing a reader checks the findings
+        # AGAINST. Two files, so one can be read beside the other.
+        wf.write_quietly(pid, "evidence", {
+            "items": [
+                {"kind": getattr(e.kind, "value", str(e.kind)),
+                 "ref": e.ref_id,
+                 "content": (e.content or "")[:4000],
+                 # THE META IS THE CHECKABLE HALF, and it was being dropped.
+                 #
+                 # A REPLAYED_DERIVATION carries the script that produced it,
+                 # and whether the figure reproduced AND depended on the user's
+                 # data. That procedure is the entire protection for this tier:
+                 # replay verifies the arithmetic and never the analysis, so a
+                 # reader checks the figure by reading the code that made it.
+                 # Persisting the kind without it wrote down "this was verified"
+                 # and threw away everything that says what was verified —
+                 # measured on DABstep 1273, whose evidence file recorded three
+                 # replayed derivations with `replayed: null` and no procedure.
+                 #
+                 # Every kind keeps its meta, not just this one: a leak flag, a
+                 # derivedFrom path and an OCR confidence are the same kind of
+                 # fact about an observation, and singling one out is how the
+                 # next tier gets forgotten.
+                 "meta": e.meta or {}}
+                for e in getattr(self.ledger, "_items", [])
+            ],
+        }, run_id=run)
 
     # ------------------------------------------------------------------
     # Budget headroom, and finishing with what is already established
@@ -1945,8 +3901,55 @@ class AgentLoop:
         # room to finish nor the notice it should have sent. The cheapest prompt
         # this loop can possibly send is the unconditional tools and nothing
         # else, which is a real lower bound rather than a guess at the real one.
-        prompt = self._last_prompt_tokens or preamble_tokens(_ALWAYS_REACHABLE)
-        return remaining, prompt + _OBSERVATION_GROWTH_TOKENS + answer
+        # Before call 1 there is nothing measured, so the fallback must be an
+        # UPPER bound. It was a lower one — `_ALWAYS_REACHABLE`, described as
+        # "the cheapest prompt this loop can possibly send" — and a reserve
+        # built on the cheapest possible call is short by however much the real
+        # call exceeds it. Measured: the floor is 4,526 and turn 1 of an
+        # ordinary run costs 6,054, so the turn-1 reserve was 1,528 short of
+        # the turn it existed to protect, and nothing caught it until the
+        # preamble grew and pushed the shortfall past the answer floor.
+        #
+        # `reachable_tools` is computable here — it reads the WORKSPACE, not
+        # any prompt — so turn 1 reserves against the set this run will
+        # actually send rather than against a bound in either direction.
+        if self._last_prompt_tokens:
+            prompt = self._last_prompt_tokens
+        else:
+            try:
+                prompt = preamble_tokens(reachable_tools(
+                    ACTION_SCHEMA["properties"]["tool"]["enum"],
+                    dataset_path=self.dataset_path,
+                    affordance_block="",
+                ))
+            except Exception:  # a reserve must never be the thing that raises
+                prompt = preamble_tokens(set(ACTION_SCHEMA["properties"]["tool"]["enum"]))
+        # MEASURED growth, floored at the constant — not the constant alone.
+        #
+        # `_OBSERVATION_GROWTH_TOKENS` assumes the prompt grows by exactly one
+        # capped observation per turn. That was true when HISTORY was the only
+        # block that grew. It no longer is: WHAT THIS WORKSPACE HOLDS grows as
+        # the run records hypotheses, models and findings, and recall grows with
+        # what there is to recall — so a turn can add an observation AND several
+        # state lines, and the reserve went 181 tokens short of the call it was
+        # protecting.
+        #
+        # Two sources of growth cannot be predicted by one constant, and adding
+        # a second constant for the state block would be the same mistake twice.
+        # `_prompt_growth` is what this run has actually observed between its
+        # own consecutive prompts; the constant stays as the floor, because a
+        # run whose first turns happened not to grow must still reserve for the
+        # observation that is certainly coming.
+        # `_GROWTH_MARGIN` because the growth is EXTRAPOLATED, not known. The
+        # reserve is taken before the next prompt is built, so the largest
+        # growth this run has seen is a lower bound on the next one, and a turn
+        # that grows more than every turn before it is exactly the turn the
+        # reserve has to survive. Measured at 1.0 the shortfall was 28 tokens on
+        # a 7,526 reserve — small, and still the difference between a finish
+        # turn that fits and a run that stops mid-sentence. Over-reserving costs
+        # unused budget; under-reserving costs the answer.
+        growth = max(int(self._prompt_growth * _GROWTH_MARGIN), _OBSERVATION_GROWTH_TOKENS)
+        return remaining, prompt + growth + answer
 
     def _last_step_notice(self, remaining: int, reserve: int) -> str:
         """Tell the model, in its observation stream, that this is the last one.
@@ -1967,8 +3970,330 @@ class AgentLoop:
             "reads is not."
         )
 
-    def _finish_partial(self, result: LoopResult, detail: str) -> bool:
+    def _raise_funding(self) -> None:
+        """Fund the steps the run was just promised.
+
+        Only ever upward, and only when the token ceiling was DERIVED from
+        `max_steps` in the first place. An explicit `max_tokens` is somebody
+        capping spend deliberately, and an engine that raises it has overruled a
+        decision it was not asked about — so that budget keeps its number and
+        the run stops where the operator said it would.
+        """
+        import dataclasses
+
+        tokens = self.budget.max_total_tokens
+        if self._tokens_were_derived:
+            tokens = max(tokens or 0, budget_for_steps(self.max_steps))
+        calls = max(
+            self.budget.max_calls or 0,
+            math.ceil(self.max_steps * MEASURED_CALLS_PER_STEP) + FINISH_CALLS,
+        )
+        self.budget = dataclasses.replace(
+            self.budget, max_total_tokens=tokens, max_calls=calls)
+
+    def _workspace_snapshot(self) -> dict[str, int]:
+        """Every file under the project, with its modification time.
+
+        Cheap by construction: a project workspace holds tens of files. Never
+        raises — a provenance check that kills runs is worse than the hole it
+        closes, so an unreadable workspace yields an empty snapshot, and an
+        empty `before` marks nothing (rather than marking everything).
+        """
+        try:
+            from app.engines import workspace_tools as wt
+
+            root = wt.resolve_in_project(self.project_id, ".")
+        except Exception:  # pragma: no cover - no workspace yet
+            return {}
+        out: dict[str, int] = {}
+        try:
+            for p in root.rglob("*"):
+                if p.is_file():
+                    try:
+                        out[str(p.resolve())] = p.stat().st_mtime_ns
+                    except OSError:
+                        continue
+        except Exception:  # pragma: no cover - a workspace being written to
+            return out
+        return out
+
+    def _note_model_writes(self, before: dict[str, int]) -> list[str]:
+        """Mark everything new or changed since `before` as the model's.
+
+        Returns those paths, so the caller can record WHICH script produced
+        them — a file that cannot be attributed to a procedure can never be
+        replayed, and would be refused forever for a reason nobody could see.
+
+        An empty `before` means the snapshot failed, and marking the entire
+        workspace on that basis would quarantine the user's own uploads.
+        """
+        if not before:
+            return []
+        written: list[str] = []
+        for path, mtime in self._workspace_snapshot().items():
+            if before.get(path) != mtime:
+                self._model_written.add(path)
+                written.append(path)
+        return written
+
+    def _authored_by_the_model(self, path: Any) -> bool:
+        """Is this path a file the run wrote for itself?
+
+        Resolved before comparing, because "data/x.csv" and an absolute path to
+        the same file are the same file, and a provenance check defeated by
+        spelling is not a provenance check.
+        """
+        if not path:
+            return False
+        try:
+            from app.engines import workspace_tools as wt
+
+            resolved = str(wt.resolve_in_project(self.project_id, str(path)).resolve())
+        except Exception:
+            try:
+                resolved = str(Path(str(path)).resolve())
+            except Exception:  # pragma: no cover - an unresolvable string
+                return False
+        return resolved in self._model_written
+
+    @staticmethod
+    def _source_of(action: dict[str, Any]) -> Any:
+        """The file a tool was pointed at. One reading, used by both callers.
+
+        EVERY SOURCE, not the first one. `join` names its right-hand file in
+        `ops[i]["right"]` -- a shipped argument with a `_need` on it in
+        `DataEngine.join`, not a hypothetical -- and reading only `path` let a
+        fabricated CSV be JOINED INTO the user's own file: the action named
+        `data/real.csv`, the gate admitted it, and the aggregate over the joined
+        frame banked a ranking with no provenance on any row. Measured: ok=True,
+        `has_grounding` True, "Merchant B has the highest invented fee" came
+        back GROUNDED off a file the model invented one step earlier.
+
+        A tool that names its input something this does not read is invisible to
+        the provenance check, so the rule is to read the keys that EXIST rather
+        than guess at ones that might. `right` exists.
+        """
+        primary = action.get("path") or action.get("dataset_path")
+        out: list[Any] = [action.get("path"), action.get("dataset_path")]
+        ops = action.get("ops") or action.get("operations") or []
+        if isinstance(ops, (list, tuple)):
+            # RESOLVED THE WAY THE OP RESOLVES IT. `DataEngine.join` reads
+            # `right` relative to the DATASET's directory, not the project root
+            # -- so a join naming "made_up.csv" beside "data/real.csv" means
+            # "data/made_up.csv". Reading it as a project-relative path finds
+            # nothing, the provenance check sees an unknown file, and the
+            # fabricated side of the join is admitted.
+            base = pathlib.PurePosixPath(str(primary or "")).parent
+            for op in ops:
+                if isinstance(op, dict) and op.get("right"):
+                    right = str(op["right"])
+                    out.append(str(base / right) if str(base) not in (".", "") else right)
+        return [x for x in out if x]
+
+    def _named_source(self, action: dict[str, Any]) -> str:
+        """What to CALL this action's input in a message to the model.
+
+        `_source_of` returns every source an action names, because the gate has
+        to judge all of them. A sentence needs one name, and joining them is how
+        a refusal stays true when a join brought in a second file.
+        """
+        return ", ".join(str(s) for s in self._source_of(action)) or "the file"
+
+    def _provenance(self, action: dict[str, Any]) -> tuple[bool, Optional[Any]]:
+        """MAY ANYTHING MEASURED DURING THIS STEP ENTER THE LEDGER? One answer.
+
+        Returns (admit, replay verdict or None). The verdict comes back because
+        the caller that admits the observation records the procedure alongside
+        it, and the caller that refuses quotes the reason.
+
+        THE DEFECT THIS EXISTS FOR. The taint decision and the laundering
+        refusal live in `run`, AFTER `_execute` has returned — and `_execute`
+        writes the ledger itself, so a step could be refused as a laundered
+        read and, in the same step, bank the ranking it computed over that same
+        file. `check("Merchant B has the highest invented fee")` then came back
+        SUPERLATIVE / GROUNDED off a CSV the model wrote, and `has_grounding`
+        carried the run past the zero-evidence floor. Two independently correct
+        fixes — refuse the read, record what the tool measured — composed into a
+        new laundering route.
+
+        Asking the question in one place is the fix; asking it twice at two call
+        sites is the duplication this codebase keeps paying for. Both askers are
+        cheap: `Replayer.verify` caches per file and drops the cached verdict
+        when a script rewrites it, so the sandbox re-run happens once per file
+        per version however many times this is called.
+        """
+        # ANY inadmissible source refuses the step. A frame built from one real
+        # file and one fabrication is a fabrication: the join carried the
+        # invented rows in, and nothing downstream can tell which side a figure
+        # came from.
+        verdict = None
+        for source in self._source_of(action):
+            if not self._authored_by_the_model(source):
+                continue
+            verdict = self._verify_replay(source)
+            # `admissible`, not `reproduced`: a script that types its numbers
+            # out as literals reproduces every time and reads nothing. See
+            # `replay.Verdict`.
+            if not (verdict is not None and verdict.admissible):
+                return False, verdict
+        return True, verdict
+
+    def _verify_replay(self, path: Any) -> Optional[Any]:
+        """Ask the replayer whether this file's procedure reproduces.
+
+        Returns None when the question cannot be asked at all — an unresolvable
+        path — which the caller treats as "refuse", because an unanswerable
+        provenance question is not a pass.
+
+        The sandbox entry point is handed in rather than imported by the
+        replayer, so the re-run goes through exactly the path the original
+        execution used. A replay that ran the code differently would be
+        evidence about a procedure nobody executed.
+        """
+        if not path:
+            return None
+        try:
+            from app.engines import workspace_tools as wt
+
+            resolved = str(wt.resolve_in_project(self.project_id, str(path)).resolve())
+        except Exception:
+            # ALREADY RESOLVED is the common case now. `_note_model_writes`
+            # reports absolute paths, and `resolve_in_project` rejects absolute
+            # input by design -- so returning None here made every
+            # harness-initiated verification unanswerable, which reads as
+            # "refuse" and silently disabled the whole automatic path.
+            try:
+                candidate = pathlib.Path(str(path)).resolve()
+                root = wt.resolve_in_project(self.project_id, ".").resolve()
+                candidate.relative_to(root)
+                resolved = str(candidate)
+            except Exception:
+                return None
+
+        def invoke(code: str, project_id: str) -> dict[str, Any]:
+            return self.registry.invoke(
+                "sandbox_execute_python", code=code, project_id=project_id)
+
+        try:
+            return self._replayer.verify(resolved, invoke)
+        except Exception:  # pragma: no cover - a replay must never kill a run
+            logger.debug("replay failed", exc_info=True)
+            return None
+
+    def _may_record(self, path: Any) -> bool:
+        """May anything READ OUT of this file be written down as observed?
+
+        One question, one owner. The loop asks it to decide the evidence ledger;
+        `_execute` asks it before writing the dependency graph, the knowledge
+        graph and the column universe. Those writes happen INSIDE the tool, so
+        they land before the loop's refusal is reached — measured: a refused
+        file's invented columns entered the persistent dependency graph as
+        nodes, and its profile entered the ledger's entity universe, on a step
+        the harness had already declined to ground.
+
+        A model-authored file may still qualify: if the procedure that produced
+        it reproduces AND its result depends on the user's data, it is evidence
+        at the replayed tier and its columns are as real as any other. Only an
+        unverified fabrication is refused here.
+        """
+        if not self._authored_by_the_model(path):
+            return True
+        verdict = self._verify_replay(path)
+        return bool(verdict is not None and getattr(verdict, "admissible", False))
+
+    def _laundering_refusal(self, tool: str, path: Any) -> str:
+        """Why this read is not evidence, and what would be.
+
+        A refusal that does not name the honest route is just an obstacle. Until
+        this round there was no honest route for a single computed number —
+        `aggregate` demanded a grouping column — so this message would have been
+        a dead end. It is not one now, and it says so explicitly.
+        """
+        return (
+            f"NOT GROUNDED: '{path}' was written by this run, so reading it back with "
+            f"{tool} measures what your own script decided, not what the data says. "
+            "The rows and figures above are fine for your own reasoning and CANNOT "
+            "support a figure in your final answer.\n"
+            # The route READ from `_CLAIM_ROUTES`, which is where the product's
+            # one answer to "how do I make a computed number citable" lives. It
+            # was typed out here as well, and a third copy of a route is a third
+            # thing to update when `transform_data` grows an argument.
+            "TO GROUND THIS: " + _CLAIM_ROUTES[ClaimKind.NUMERIC]
+        )
+
+    def _settle_at_ceiling(self, result: LoopResult, ceiling: int) -> None:
+        """The step ceiling, settled like every other door.
+
+        This door said "The work so far stands; the conclusion does not" and
+        then filed `run_status=failed`, `answer=None`, zero findings — the alpha
+        defect at the one exit `_finish_partial` was never wired to, and the
+        reason `max_steps_partial` existed in STOP_REASONS with no producer.
+
+        Nothing measured still reports plain `max_steps`: `_finish_partial`
+        returns False and absence stays a real value.
+
+        `ceiling` is passed rather than read off `self.max_steps` because there
+        are now two of them — the movable one the budget engine adjusts, and the
+        hard one that bounds the loop regardless — and a write-up that named the
+        wrong number would send the reader to raise a limit that was not the
+        constraint.
+        """
+        detail = (f"the step ceiling of {ceiling} was reached before the agent "
+                  "wrote a conclusion")
+        # WHY THAT NUMBER. A ceiling that moved and then reported itself as a
+        # bare figure is the misleading half of a movable budget: a run cut from
+        # 25 to 13 would say "the step ceiling of 13 was reached", sending the
+        # reader to raise a limit that was never the constraint — it stopped
+        # because it was circling, and the cut is the finding. The last note is
+        # the operative one; the earlier ones are superseded by it.
+        notes = getattr(self, "_budget_notes", None)
+        if notes:
+            detail = f"{detail}. {notes[-1]}"
+        if not self._finish_partial(result, detail, "max_steps"):
+            # NOTHING WAS MEASURED, so there is no partial result to write and
+            # this run stays a plain failure — `answer` None, status failed,
+            # zero findings. It still owes an account of itself.
+            result.stopped_detail = self._empty_handed(detail, result.steps)
+
+    def _empty_handed(self, detail: str, steps: list[Step]) -> str:
+        """Why a run with nothing to show has nothing to show.
+
+        Written into `stopped_detail`, which reaches the user through
+        `stopped_explanation` and the API's `usage["note"]` — deliberately NOT
+        through `answer`, because an answer is a result and this run has none.
+
+        Everything stated here is READ from what the run did. The tools are the
+        tools it called; "grounded nothing" is the ledger's own count; the
+        untried paths are moonshot's, recorded when it declined to reframe the
+        deadlock. Nothing is inferred about why the model worked the way it did,
+        because the harness does not know that and guessing would be the same
+        defect this file keeps finding in its own output.
+        """
+        parts = [detail]
+        used = sorted({s.tool for s in steps if s.ok})
+        if used:
+            parts.append(
+                f"It ran {len(steps)} step(s) using {', '.join(used)} and grounded "
+                "nothing: no measurement the harness could re-derive, so there is no "
+                "result to report rather than a result it is unsure of.")
+        unwalked = getattr(self, "_unwalked_paths", None)
+        if unwalked:
+            parts.append(
+                "Approaches that were available and never walked: "
+                + "; ".join(str(p) for p in unwalked) + ".")
+        parts.append(
+            "To get an answer here, the run needs either a measurement it can make "
+            "with a grounded tool (" + grounding_tool_list() + ") or "
+            "a result block naming the feature and target so the harness can re-derive "
+            "the figure from the file itself. If neither is possible with the data "
+            "attached, the question cannot be answered from it.")
+        return " ".join(parts)
+
+    def _finish_partial(self, result: LoopResult, detail: str, exit_reason: str) -> bool:
         """End the run with the work it has. Returns False if it has none.
+
+        `exit_reason` is REQUIRED and has no default: a default here is how the
+        budget door's name got stamped on every other door's failure.
 
         The alpha run measured a Simpson's-paradox reversal correctly and then
         filed `runStatus=failed`, `answer=None`, zero findings, because the
@@ -1981,18 +4306,31 @@ class AgentLoop:
         them. `stopped_reason` says exactly that, and `run_status` reports
         'partial' — not 'complete', because nothing answered the objective, and
         not 'failed', because something was established.
+
+        The reported reason NAMES THE DOOR (`schema_failure_partial`,
+        `budget_partial`, …) rather than blaming the budget for all of them:
+        "the model kept returning malformed output" and "you ran out of tokens"
+        need completely different things from the user, and the second sends
+        them to raise a ceiling that was never the constraint.
         """
-        answer = self._partial_answer(result.steps)
+        answer = self._partial_answer(result.steps, exit_reason)
         if not answer:
             return False
         result.answer = answer
         result.gate = AntiHallucinationEngine.check(answer, self.ledger).to_dict()
-        result.stopped_reason = "budget_partial"
+        result.stopped_reason = partial_reason(exit_reason)
         result.stopped_detail = detail
         return True
 
-    def _partial_answer(self, steps: list[Step]) -> Optional[str]:
+    def _partial_answer(self, steps: list[Step], exit_reason: str) -> Optional[str]:
         """What this run established, written up without a model.
+
+        `exit_reason` is REQUIRED here too, not only on `_finish_partial`. It
+        defaulted to "unknown", which has no STOP_REASONS entry, so that path
+        rendered the write-up's first line — the line cross-run memory carries
+        as the title — as "the run stopped at unknown first" and its remedy as
+        "for a reason it did not record." Only tests ever took the default,
+        which is exactly how the budget door's default survived the last round.
 
         Only steps in `_GROUNDING_TOOLS` are quoted, and `run_python` is
         excluded even where its result block was admitted: its observation is
@@ -2012,14 +4350,55 @@ class AgentLoop:
         — so a fixed boilerplate sentence here would make every budget-partial
         run in the store remember itself as the same run.
         """
-        measured = [s for s in steps if s.ok and s.tool in _GROUNDING_TOOLS]
+        # REVERTED, deliberately, and the reason is worth keeping.
+        #
+        # Three DABstep runs spent 25 steps each in `run_python` and returned
+        # `answer=None`, so I made this write up what had RUN when nothing had
+        # been measured. `test_a_ceiling_that_measured_nothing_is_still_a_plain
+        # _failure` refused it, and it was right: a run that grounded nothing
+        # has measured nothing — `run_python` output is the model's own
+        # assertion, which is the whole reason that tool is not a grounding
+        # tool — and dressing it as a partial result makes every dead run look
+        # like it produced something.
+        #
+        # The DABstep runs were not being robbed of a result. They did not have
+        # one. The answer there is to use grounded tools or to take more steps,
+        # not to lower what "result" means.
+        # AND THE TOOL NAME IS NOT ENOUGH ON ITS OWN.
+        #
+        # A grounding tool pointed at a file the model's own script wrote is
+        # REFUSED — the refusal goes to `history` and deliberately never to
+        # `step.observation`, so the step arrives here `ok`, with its tool in
+        # `_GROUNDING_TOOLS`, carrying an observation nothing marks. This quoted
+        # it to the user under "Everything below was MEASURED by the harness".
+        #
+        # That was survivable while a transform_data observation held only row
+        # counts, paths and op names — true of any file whoever wrote it. It now
+        # leads with the file's literal CELL VALUES, so the same gap prints
+        # invented figures to the user as harness measurements. The taint is
+        # known at the moment of refusal and nowhere afterwards, which is why
+        # the loop keeps it.
+        #
+        # `run_python` stays excluded even when its result block WAS
+        # independently re-derived and admitted: what would be quoted is still
+        # the script's own stdout, and generated source never leaves. That is
+        # `test_the_partial_answer_never_quotes_a_script_the_model_wrote`, and
+        # it is the reason this selects on `_GROUNDING_TOOLS` rather than on
+        # `grounding_kind`, which is true for that step.
+        measured = [s for s in steps
+                    if s.ok and s.tool in _GROUNDING_TOOLS
+                    and s.index not in self._refused_grounding]
         if not measured:
             return None
 
         parts = [
+            # NAMES THE DOOR. This said "the token budget ran out first" on
+            # every path, including the schema failure that produced it on task
+            # 01A of the re-run — a write-up whose first line, which is also the
+            # title cross-run memory carries, was simply untrue.
             f"PARTIAL RESULT — {len(measured)} measuring step(s) "
             f"({', '.join(sorted({s.tool for s in measured}))}) and no conclusion: "
-            "the token budget ran out first.",
+            f"the run stopped at {exit_reason} first.",
             "",
             "Everything below was MEASURED by the harness while the run was executing. It "
             "is not the agent's interpretation of those measurements, because the agent "
@@ -2045,7 +4424,7 @@ class AgentLoop:
             if v.get("verdict")
         ]
         if verdicts:
-            parts += ["ADJUDICATED BEFORE THE BUDGET RAN OUT", *verdicts, ""]
+            parts += ["ADJUDICATED BEFORE THE RUN STOPPED", *verdicts, ""]
 
         open_claims = [
             f"  • {r.get('hypothesis')}"
@@ -2058,9 +4437,30 @@ class AgentLoop:
             "  • No pre-registered hypothesis was left untested."
         ]
         parts.append(
-            "  • No conclusion was drawn from the measurements above. The run ran out of "
-            f"token budget first; {_RERUN_HIGHER_BUDGET}."
+            # The remedy is READ from the stop reason's own entry rather than
+            # written again here: a run that died on malformed model output was
+            # told to re-run with a higher maxTokens, which fixes nothing it
+            # had. For the budget door this still resolves to the same sentence
+            # (`STOP_REASONS['budget_partial']` carries `_RERUN_HIGHER_BUDGET`).
+            "  • No conclusion was drawn from the measurements above. "
+            + (STOP_REASONS.get(partial_reason(exit_reason))
+               or "The run stopped before one was written, for a reason it did not record.")
         )
+        # WHAT WOULD HAVE BEEN NEEDED. Only present when the run hit a deadlock
+        # and `moonshot` declined to reframe it — which it does by naming the
+        # conventional paths that exist and were never walked. "I could not
+        # answer" without saying what is missing is not a result, and until now
+        # that sentence was only ever said to the model.
+        unwalked = getattr(self, "_unwalked_paths", None)
+        if unwalked:
+            parts += [
+                "",
+                "WHAT WAS NOT TRIED",
+                "These are approaches this run had available and did not walk. They are "
+                "not findings and none of them was measured — they are what a further "
+                "run would do first.",
+                *[f"  • {path}" for path in unwalked],
+            ]
         return "\n".join(parts)
 
     # ------------------------------------------------------------------
@@ -2092,12 +4492,31 @@ class AgentLoop:
             return None, (
                 "\nGROUNDING: none. You wrote this script, so what it printed is your word, "
                 "not a measurement — nothing in this output can support a figure in your "
-                "final answer. Use test_hypothesis / profile_dataset / rank_signals, or "
-                "print a <<<LABRYNN_RESULT>>> block naming `feature` and `target` so the "
-                "harness can re-derive the statistic from the file itself.\n"
+                "final answer.\n"
+                # READ from `_CLAIM_ROUTES`, not restated. This note and the
+                # finish gate's refusal describe the SAME route, and the copy
+                # that is typed twice is the copy that comes to name a tool the
+                # other one has stopped recommending.
+                + _CLAIM_ROUTES[ClaimKind.NUMERIC]
+                + "\nThe tools that ground: " + grounding_tool_list() + ".\n"
             )
 
-        check = cross_check_measurement(block, self.dataset_path)
+        # RESOLVED against the project, not handed over relative.
+        #
+        # `self.dataset_path` is workspace-relative ("data/school_outcomes.csv")
+        # because every tool in this loop takes it that way. `audit_measurement`
+        # is a plain file reader with no project in scope, so it resolved that
+        # against the SERVER'S working directory and reported "Dataset file not
+        # found at data\school_outcomes.csv; cannot re-derive independently."
+        #
+        # That is the single strongest verification channel in the product —
+        # the only one that recomputes a figure without ever seeing the claim —
+        # and it was unavailable for every relative path, which is all of them.
+        # It failed OPEN and quietly: the run continued, the claim simply went
+        # uncorroborated, and the observation said so in a line nobody reads.
+        # Resolved here because this is the layer that knows the project.
+        check = cross_check_measurement(
+            block, self._resolved_dataset_path(), )
         if check.get("agrees") is True:
             self.ledger.add_test(
                 block,
@@ -2125,6 +4544,159 @@ class AgentLoop:
         target = str(result.get("target") or "").strip()
         return self._walk_forward.get(target) if target else None
 
+    @staticmethod
+    def _with_room_for(observation: str, note: str) -> str:
+        """Append `note` to `observation` so that the NOTE is what survives.
+
+        `history` keeps `observation[:MAX_OBSERVATION_CHARS]`, so appending and
+        hoping puts the note in the part that gets cut — and the observations
+        that trigger a deadlock are the longest kind, a script's whole stdout.
+        The note would reach the model precisely when it was least needed.
+
+        The observation is trimmed to what is left after the note, on whole
+        lines where possible, and the note is never itself truncated: a half
+        sentence of advice is worse than none.
+        """
+        marker = "\n[…observation trimmed to make room for the note below…]"
+        # THE MARKER COUNTS. Reserving room for the note and then appending a
+        # marker after the trim puts the total back over the cap, which is the
+        # same off-by-a-suffix this is meant to prevent.
+        room = max(0, MAX_OBSERVATION_CHARS - len(note) - len(marker) - 2)
+        if len(observation) <= room:
+            return f"{observation}\n\n{note}"
+        head = observation[:room]
+        cut = head.rfind("\n")
+        if cut > room // 2:
+            head = head[:cut]
+        return f"{head}{marker}\n\n{note}"
+
+    def _deadlock_note(self, objective: str, decision: Any) -> str:
+        """What to say when the budget gives up: a way out, or what is missing.
+
+        `moonshot` is the engine that only speaks when every conventional path
+        is closed, and its gate is cumulative — it stays silent while any
+        pre-registered step is unrun or any recorded hypothesis untested. That
+        silence is the useful half here: it comes back with `instead`, the list
+        of paths that exist and were never walked, which is exactly what a user
+        needs in order to know why this run cannot answer them.
+
+        Never raises. This runs at the worst moment a run has; a failure to
+        compose advice must not also take the write-up.
+        """
+        # THE HEADER IS THE TRUE ONE. "OUT OF ROAD" on a run that still has
+        # twenty steps is a false statement in the one message meant to make it
+        # change course, and a run told it is out of budget when it is not will
+        # reasonably rush to a conclusion it has not got.
+        header = ("OUT OF ROAD" if getattr(decision, "changed", False)
+                  else "NOTHING TO SHOW YET")
+        lines = [f"{header} — " + str(getattr(decision, "reason", ""))]
+        try:
+            from app.engines import moonshot as _moonshot
+
+            shot = _moonshot.consider(self.project_id, objective=objective)
+        except Exception:  # pragma: no cover - provider or store unavailable
+            logger.debug("moonshot unavailable at deadlock", exc_info=True)
+            return "\n".join(lines + [
+                "Write up what was established and say plainly what could not be "
+                "answered and why."])
+
+        if getattr(shot, "engaged", False):
+            lines.append(
+                "Every conventional path here is closed, so this is the one moment a "
+                "reframe is worth more than another attempt at the same thing:")
+            reframe = getattr(shot, "reframe", None)
+            if reframe is not None:
+                lines.append("  " + str(getattr(reframe, "statement", reframe))[:600])
+            for proposal in list(getattr(shot, "proposals", []) or [])[:2]:
+                lines.append("  - " + str(getattr(proposal, "idea", proposal))[:300])
+            lines.append(
+                "NOTHING HERE IS EVIDENCE and none of it may be reported as a finding. "
+                "If one of them can be MEASURED in the steps left, measure it; "
+                "otherwise say what you found and what you could not.")
+            return "\n".join(lines)
+
+        # Declined — and the refusal carries the answer the user needs.
+        because = str(getattr(shot, "because", "") or "")
+        instead = list(getattr(shot, "instead", []) or [])
+        # KEPT FOR THE WRITE-UP. Everything below this point is addressed to the
+        # model, and the model is the party that has just run out of steps to
+        # act on it. If it dies at the ceiling the harness writes the partial
+        # itself, and without this the user gets measurements and no statement
+        # of what was missing — which is the half of the deadlock this whole
+        # path exists to deliver.
+        self._unwalked_paths = [str(p)[:200] for p in instead[:5]]
+        if instead:
+            lines.append(
+                "There are conventional paths here that were never walked, so the "
+                "honest next move is one of them rather than a new idea:")
+            lines += [f"  - {str(path)[:200]}" for path in instead[:5]]
+        elif because:
+            lines.append(because[:400])
+        lines.append(
+            "If none of that is reachable in the steps left, FINISH: state what was "
+            "established, what was not, and what would be needed to answer the rest — "
+            "a named column, a wider date range, a file that was never attached. "
+            "\"I could not answer\" without saying what is missing is not a result.")
+        return "\n".join(lines)
+
+    def _unresolved_rate_choice(self, answer: str) -> list[dict[str, Any]]:
+        """Clashes this answer never acknowledges.
+
+        A total and a rate are different questions, and when they name
+        different winners the run has to pick one KNOWINGLY. The test is
+        deliberately generous: mentioning the other group anywhere in the
+        answer counts as having seen it. The aim is to stop a silent choice,
+        not to dictate which choice is made — "which region has the most
+        fraud" has a legitimate total answer, and a harness that insisted on
+        rates would be wrong exactly as often.
+        """
+        if not answer:
+            return []
+        said = answer.lower()
+        # NAMING THE OTHER GROUP IS NOT ENGAGING WITH THE OTHER MEASURE.
+        #
+        # MEASURED: the first version of this check asked only whether the
+        # rate-leader appeared in the answer. The run listed all four countries
+        # with fraud counts AND transaction totals, mentioned the rate-leader in
+        # that table, ranked by the count, and passed — a silent choice wearing
+        # a citation. The group was in view; the measure never was.
+        #
+        # So what is required is that the answer SAYS WHAT IT RANKED BY. It may
+        # still rank by the total — "which region has the most fraud" is a real
+        # question with a total answer — and an answer that states its measure
+        # passes whichever one it chose. The harness is not picking the answer,
+        # it is refusing to let the measure go unstated.
+        states_a_measure = bool(_MEASURE_STATED_RE.search(said))
+        out = []
+        for clash in self._rate_clashes:
+            by_total = str(clash.get("topByTotal") or "").lower()
+            by_rate = str(clash.get("topByRate") or "").lower()
+            if not by_total or not by_rate:
+                continue
+            if by_total in said and not states_a_measure:
+                out.append(clash)
+        return out
+
+    def _rate_choice_refusal(self, unresolved: list[dict[str, Any]]) -> str:
+        """Send it back, naming the other answer and what decides between them."""
+        lines = [
+            "NOT FINISHED — an ambiguity this run measured has been resolved without "
+            "being stated.",
+            "",
+        ]
+        for clash in unresolved:
+            lines.append(f"  {clash.get('note')}")
+        lines += [
+            "",
+            "Your answer names the group that leads on the TOTAL and never mentions the "
+            "one that leads on the RATE. Both are defensible answers to different "
+            "questions, so decide which the objective is asking for and SAY SO — name "
+            "the measure you ranked by, and say what the other one gives. Taking more "
+            "steps to settle this is the right trade; finishing sooner on the wrong "
+            "measure is not.",
+        ]
+        return "\n".join(lines)
+
     def _adjudicate_test(self, entry: dict[str, Any], result: dict[str, Any]) -> Any:
         """Judge one pre-registered hypothesis against what actually ran."""
         hyp = entry.get("structured")
@@ -2144,6 +4716,13 @@ class AgentLoop:
             return None
         self.adjudications[key] = verdict
         entry["verdict"] = verdict.to_dict()
+        # Into the KNOWLEDGE GRAPH, as the edge this verdict earns. The verdict
+        # string is looked up rather than branched on there, so a verdict added
+        # to `AdjudicationVerdict` becomes an edge the day it exists — the
+        # drift this codebase has paid for five times.
+        self.graphs.observe_verdict(
+            str(entry.get("hypothesis") or entry.get("claim") or key),
+            verdict, step=int(entry.get("first_tested_at_step") or 0))
         # Into the PROGRAM ledger, so this verdict is still answerable in six
         # months. A verdict that lives only in this run answers "what did the
         # test say"; the program answers "when did this stop being true", which
@@ -2273,6 +4852,33 @@ class AgentLoop:
             "feature": feature, "target": target, "p_value": p_value,
             "source": "test_hypothesis",
         })
+        # EVERY STRATUM IS A COMPARISON, and each one was counted as zero.
+        #
+        # `stratify_by` re-estimates the effect inside each level, which is the
+        # standard way to look at subgroups — and a single call over six regions
+        # is six chances for one of them to clear p < 0.05. The denominator saw
+        # one. So the Benjamini-Hochberg line printed beside the result was
+        # computed over a count that understated the tests actually performed,
+        # and understating a false-discovery correction is worse than not
+        # reporting one: it carries the authority of a correction while being
+        # the wrong number.
+        #
+        # MEASURED on `survey_wave`, whose whole trap is 6 x 5 x 4 = 120
+        # subgroup cells with no true effect anywhere in them — exactly the
+        # shape where an uncorrected subgroup scan finds something every time.
+        #
+        # Recorded with their own source so the MULTIPLICITY line can say where
+        # the denominator came from, and so a reader can tell a run that made
+        # one comparison from a run that made thirty.
+        for level in ((result.get("stratified") or {}).get("strata") or []):
+            focal = (level.get("focal") or {}) if isinstance(level, dict) else {}
+            if focal.get("p_value") is not None:
+                self.tests_run.append({
+                    "feature": feature, "target": target,
+                    "p_value": focal.get("p_value"),
+                    "source": "stratum",
+                    "level": level.get("level"),
+                })
         # Frozen on the FIRST test of this feature. Using the current step
         # instead would let a re-test move the bar a registration has to clear,
         # which is the loophole being closed.
@@ -2297,10 +4903,55 @@ class AgentLoop:
             "",
             f"MULTIPLICITY: {len(self.tests_run)} p-value(s) in the correction denominator "
             f"({sum(1 for t in self.tests_run if t.get('source') == 'test_hypothesis')} from "
-            f"test_hypothesis, {sum(1 for t in self.tests_run if t.get('source') != 'test_hypothesis')} "
+            f"test_hypothesis, "
+            # Named separately because a reader has to be able to tell a run
+            # that made one comparison from one that made thirty inside a
+            # single stratified call.
+            f"{sum(1 for t in self.tests_run if t.get('source') == 'stratum')} from strata, "
+            f"{sum(1 for t in self.tests_run if t.get('source') not in ('test_hypothesis', 'stratum'))} "
             "derived from rank_signals).",
             f"  Benjamini-Hochberg: {json.dumps(bh, default=str)[:600]}",
         ]
+        # WHAT THIS n COULD HAVE SEEN, on every null this harness reports.
+        #
+        # MEASURED, alpha 06B — a question entirely about power ("Sample there
+        # is small") answered with no statement of what was detectable. The
+        # sentence existed: `magnitude.minimum_detectable`. It reached a report
+        # only through the VERDICT line, which is appended only when a
+        # hypothesis was PRE-REGISTERED, and 06B never called
+        # `record_hypothesis`. A null's power is a property of its n, not of
+        # whether the model registered a claim first.
+        #
+        # Alpha and power are read back OUT of the returned dict rather than
+        # typed here, so this line can never state a threshold different from
+        # the one the number was computed at.
+        try:
+            from app.engines import magnitude as _magnitude
+
+            _mde = _magnitude.minimum_detectable(int(n_used or 0))
+            _p = float(p_value) if p_value is not None else None
+            if (_p is not None and _mde.get("value") is not None
+                    and _p >= float(_mde["alpha"])):
+                body.append(
+                    f"POWER: no significant effect at n = {n_used}. A correlation of about "
+                    f"{abs(float(_mde['value'])):.2f} or larger would have been detected at "
+                    f"alpha = {float(_mde['alpha']):g} with {float(_mde['power']):.0%} power; "
+                    "anything smaller this sample could not have seen. Say what WAS detectable "
+                    "— a null on an n this size is a limit of the sample, not a finding about "
+                    "the world."
+                )
+            elif _p is not None and _p >= 0.05 and _mde.get("reason"):
+                # n below the Fisher transform's floor. "Nothing was detectable"
+                # is a stronger statement than a missing line, not a weaker one.
+                body.append(
+                    f"POWER: no significant effect, and {_mde['reason']}. This sample could "
+                    "not have detected an effect of any size; report that rather than the null."
+                )
+        except (TypeError, ValueError):
+            pass
+        except Exception:  # pragma: no cover - a test must still return
+            logger.warning("power line unavailable", exc_info=True)
+
         uncounted = sum(int(u.get("detected_call_sites") or 0) for u in self.uncounted_tests)
         if uncounted:
             body.append(
@@ -2410,7 +5061,71 @@ class AgentLoop:
             f"{v.claim.text!r} ({v.verdict.value})" for v in unsupported
         )
 
-    def _gate_refusal(self, unsupported: list[Any]) -> str:
+    @staticmethod
+    def _quote_span(answer: str, claim: Any, window: int = 110) -> str:
+        """The offending text IN ITS SENTENCE, with the span marked.
+
+        MEASURED, alpha task 05A. A 6,500-character report with 153 grounded
+        figures was filed as UNCERTIFIED — the whole run reported as failed —
+        because of ONE ungrounded claim: the word "affected". The refusal named
+        the word and not its location, so the model had to find one common verb
+        somewhere in its own long answer and guess which use was meant. It
+        failed three times and the run died.
+
+        The span was on the claim the entire time. Quoting it turns a rewrite
+        of the whole answer into a one-word edit, which is what the fix
+        actually is.
+        """
+        span = getattr(claim, "span", None)
+        text = getattr(claim, "text", "")
+        if not answer or not isinstance(span, (tuple, list)) or len(span) != 2:
+            return repr(text)
+        start, end = int(span[0]), int(span[1])
+        if not (0 <= start < end <= len(answer)):
+            return repr(text)
+        # Sentence bounds, so the quote reads as prose rather than a slice cut
+        # through the middle of a word.
+        left = max(0, answer.rfind(".", 0, start) + 1, start - window)
+        right = min(len(answer), max(answer.find(".", end) + 1 or len(answer), end))
+        right = min(right, end + window)
+        lead = "…" if left > 0 else ""
+        tail = "…" if right < len(answer) else ""
+        return (f"{lead}{answer[left:start].lstrip()}>>>{answer[start:end]}<<<"
+                f"{answer[end:right].rstrip()}{tail}")
+
+    def _grounding_standing(self) -> str:
+        """Where this run actually stands, READ from the ledger, not inferred.
+
+        The refusal used to hand the model a conditional — "if no tool that
+        grounds has returned anything yet, measure before you answer" — about a
+        fact the harness holds and the model has to reconstruct from its own
+        scrollback. MEASURED, DABstep dev 2697: 33 `run_python` steps, a ledger
+        of two items, and the run resolved that conditional by abstaining.
+
+        Stated, it settles the choice between the exits below in the one case
+        where there is no choice: a run that has grounded nothing is filed
+        UNGROUNDED whatever it answers, so abstention buys it nothing either.
+        """
+        try:
+            grounded = self.ledger.has_grounding
+            figures = len(self.ledger.measured_numbers())
+            observations = len(self.ledger.items)
+        except Exception:  # pragma: no cover - a refusal may not raise
+            logger.debug("could not read ledger standing", exc_info=True)
+            return ""
+        if not grounded:
+            return (
+                "WHERE THIS RUN STANDS: nothing has entered the evidence ledger yet, so "
+                "EVERY figure you write will be refused here — and a run that grounded "
+                "nothing is filed UNGROUNDED whatever its answer says, modest or not. "
+                "Abstaining does not change that; measuring or dropping the claim does."
+            )
+        return (
+            f"WHERE THIS RUN STANDS: {observations} observation(s) in the ledger holding "
+            f"{figures} measured figure(s) — the claim(s) above are not among them."
+        )
+
+    def _gate_refusal(self, unsupported: list[Any], answer: str = "") -> str:
         """What the model is told when `finish` is refused, and what to do.
 
         A refusal that does not say what to do is a dead end, and this is the
@@ -2421,25 +5136,78 @@ class AgentLoop:
         The tool list is READ from `_GROUNDING_TOOLS`, never typed out. A
         hand-copied second list is how the model comes to be told about a tool
         that stopped grounding, or not told about one that started.
+
+        THE ASYMMETRY THIS MESSAGE HAS TO SURVIVE. Exit 1 costs steps and can
+        fail; exit 3 costs one sentence and is always accepted, because an
+        abstention makes no checkable claim and this gate only refuses claims.
+        That is a gradient toward abstaining, and MEASURED, DABstep dev 2697, it
+        ran downhill: refused once, then "Not Applicable" to a question whose
+        answer is "E:13.57".
+
+        The fix is NOT friction on exit 3 — an abstention the harness argued the
+        model out of is a confident guess, which is the failure this whole file
+        exists to prevent. It is to stop exit 1 being the vague one. Three things
+        this refusal knew and did not say now go in it: the ROUTE for the kind of
+        claim that failed (`_CLAIM_ROUTES`, not a list of every tool), what this
+        run has ALREADY grounded, and — when it has grounded nothing — the fact
+        that abstaining does not save it either, since such a run is filed
+        UNGROUNDED whatever its answer says. That last one is information, not
+        friction: it is the model choosing between two exits under a fact it was
+        previously left to infer.
         """
         lines = [
             "FINISH REFUSED by the evidence gate (the harness, not you). Your answer "
             f"contains {len(unsupported)} claim(s) that nothing this run measured supports:",
         ]
         for v in unsupported:
-            lines.append(f"  • {v.claim.text!r} — {v.verdict.value}: {v.reason}")
+            # The span, marked >>>like this<<<, not just the word. See
+            # `_quote_span`: naming a common verb without its location made one
+            # run rewrite its whole answer three times and then fail.
+            lines.append(
+                f"  • {v.verdict.value}: {v.reason}\n"
+                f"    HERE: {self._quote_span(answer, v.claim)}"
+            )
+        # WHAT WOULD GROUND THESE PARTICULAR CLAIMS — before the exits, because
+        # an exit list read without it is a choice between one vague option and
+        # two cheap ones.
+        #
+        # May be EMPTY, and then nothing is printed. A kind with no producer in
+        # this harness (causal, universal) has no route, and its judge's own
+        # reason — already listed above with the span — carries the edit that
+        # does resolve it. A route line invented to fill the gap would send the
+        # model back through this same refusal; see `_CLAIM_ROUTES`.
+        routes = grounded_routes_for(v.claim for v in unsupported)
+        if routes:
+            lines.append(
+                "WHAT WOULD MAKE "
+                + ("THIS CLAIM" if len(unsupported) == 1 else "THESE CLAIMS")
+                + " CITABLE IN THIS RUN:\n"
+                + "\n".join(f"  → {r}" for r in routes)
+            )
+        standing = self._grounding_standing()
+        if standing:
+            lines.append(standing)
+        # "by the route above" ONLY WHEN THERE IS ONE. A refusal whose claims
+        # are all causal/universal prints no route block, and pointing at a
+        # route that is not there is the incoherence this whole pass exists to
+        # remove — the model reads it, scrolls up, finds nothing, and takes the
+        # exit that needs no reading.
         lines.append(
             "WHAT TO DO — pick one per claim, then call finish again:\n"
-            "  1. MEASURE it. Run one of: "
-            + ", ".join(sorted(_GROUNDING_TOOLS))
+            + ("  1. MEASURE it, by the route above. Run one of: " if routes else
+               "  1. MEASURE what it rests on. Run one of: ")
+            + grounding_tool_list()
             + " — and cite the figure it returns, exactly as it returned it. A number you "
             "printed from your own script is your word, not a measurement, unless you emit "
             "a <<<LABRYNN_RESULT>>> block the harness re-derives.\n"
             "  2. DELETE the claim. If nothing here measured it, it is not a result of "
             "this run and the answer is better without it.\n"
-            "  3. SAY SO. 'I could not determine X from the available data' is a correct, "
-            "complete answer and this gate does not refuse it — it refuses unsupported "
-            "claims, not modest ones."
+            "  3. SAY SO. 'I could not determine X from the available data' is a correct "
+            "answer and this gate does not refuse it — it refuses unsupported claims, not "
+            "modest ones. Choose it because the data cannot answer the question, not "
+            "because option 1 looks like work: an abstention on an answerable question is "
+            "a wrong answer that reads as an honest one, and it is the failure this gate "
+            "is most likely to cause."
         )
         # The count is stated because the bound is real: an answer that cannot
         # get past this gate is reported to the user as UNCERTIFIED, never as
@@ -2452,18 +5220,76 @@ class AgentLoop:
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
-    def _save_trained_models(self, out: dict[str, Any]) -> None:
+    def _resolved_dataset_path(self) -> Optional[str]:
+        """This run's dataset as an ABSOLUTE path, for readers outside the loop.
+
+        Inside the loop a dataset is workspace-relative, because that is what
+        every tool takes and what keeps an absolute path off the wire. A module
+        that only reads the file — `verification_engine` — has no project in
+        scope and cannot do that resolution itself, so it must be handed one
+        that already resolves.
+
+        Returns None when there is no dataset or the path escapes the
+        workspace: the caller's contract already treats None as "this channel
+        is unavailable", which is the honest answer, and a path that fails
+        containment must never be opened just because a verifier asked.
+        """
+        raw = self.dataset_path
+        if not raw:
+            return None
+        # ALREADY ABSOLUTE: pass it through untouched.
+        #
+        # `resolve_in_project` is containment for paths the MODEL supplies, and
+        # it refuses anything outside the workspace — correctly. But
+        # `dataset_path` is supplied by the CALLER, and a caller that already
+        # holds an absolute path (every test fixture, and any embedding that
+        # points the loop at a file it owns) would have that path refused and
+        # the verification channel silently switched off. Which is the exact
+        # failure this method was added to fix, reintroduced from the other
+        # side: it returned None, and None means "channel unavailable".
+        if os.path.isabs(raw):
+            return raw
+        try:
+            return str(wt.resolve_in_project(self.project_id, raw))
+        except Exception:
+            logger.debug("could not resolve %r in %s", raw, self.project_id, exc_info=True)
+            return None
+
+    # ------------------------------------------------------------------
+    def _save_trained_models(
+        self,
+        out: dict[str, Any],
+        *,
+        decision: Any = None,
+        step_index: Optional[int] = None,
+    ) -> None:
         """Persist the tournament's rows so a trained model outlives the run.
 
         Before this, the agent hand-wrote sklearn in run_python, printed real
         ROC-AUCs, and persisted NOTHING — the run's own report claimed
         cross-validated modelling while the models table stayed empty.
+
+        `decision` is the consent gate's answer for THIS training call, taken a
+        few lines above the call site. It used to be used to branch and then
+        dropped, so nothing in the store ever linked a model back to the request
+        that caused it — see `provenance`. Passing it here rather than
+        re-deriving it keeps one decision per artifact: a second `consent.gate`
+        call at save time could answer differently from the one that authorised
+        the work, and the artifact would then carry a provenance its own
+        creation contradicts.
         """
         from app import store
+        from app.engines import provenance
 
         rows = out.get("models") or []
         if not rows:
             return
+        for row in rows:
+            if isinstance(row, dict):
+                provenance.stamp(
+                    row, step=step_index, run_id=self.run_id,
+                    decision=decision, tool="train_model",
+                )
         try:
             store.save_models(self.run_id, self.project_id, rows)
         except Exception:
@@ -2540,11 +5366,18 @@ class AgentLoop:
             ),
         )
         if self.save_pipeline or decision.granted:
-            self._promote_to_pipeline(result, objective)
+            # The gate's answer is CARRIED, not just branched on. It was
+            # computed for every promotion and discarded, so nothing in the
+            # store could tell a pipeline the user asked for from one a run
+            # built on its own initiative -- the distinction this gate exists
+            # to draw, thrown away the instant it was drawn.
+            self._promote_to_pipeline(result, objective, decision=decision)
             return
         result.pipeline_note = decision.offer
 
-    def _promote_to_pipeline(self, result: LoopResult, objective: str) -> None:
+    def _promote_to_pipeline(
+        self, result: LoopResult, objective: str, *, decision: Any = None
+    ) -> None:
         """Turn a finished investigation into something re-runnable, ON REQUEST.
 
         This is the product promise: design it once, run it repeatedly. It used
@@ -2571,6 +5404,15 @@ class AgentLoop:
                 dataset_path=self.dataset_path,
                 run_id=self.run_id,
                 skipped_out=dropped,
+                # `save_pipeline=True` reaches here with decision=None -- a
+                # caller asserting the user's ask from a channel this loop
+                # cannot see. The stamp then records WHEN and by WHAT and
+                # leaves `userAsked` unset, which is the honest answer: consent
+                # was given somewhere this loop did not witness.
+                provenance=provenance.stamp(
+                    {}, step=len(result.steps), run_id=self.run_id,
+                    decision=decision, tool="promote_to_pipeline",
+                )["provenance"],
             )
             result.pipeline_note = "saved as a re-runnable pipeline" + (
                 f" — but {len(dropped)} step(s) could not be made repeatable and were left out, "
@@ -2647,6 +5489,44 @@ class AgentLoop:
                     ),
                 })
         return out
+
+    def _multiplicity_standing(self) -> str:
+        """Where this run stands on multiple comparisons, as at this turn.
+
+        THE GAP THIS CLOSES, measured on alpha 10B. The per-step NOTE fires
+        whenever `run_python` contains a statistical call, and the AGGREGATE —
+        "at least N further tests ran outside this denominator, so the
+        false-discovery rate is UNDERSTATED" — is assembled only while
+        reporting another `test_hypothesis`. 10B ran one hypothesis test and
+        then three scripts, so the aggregate was never built, and the run wrote
+        its answer with thirteen uncounted tests behind it and nothing in front
+        of it saying so.
+
+        Returned as a standing block rather than an event, because the turn
+        that needs it is the one where the answer gets written, and that turn
+        may be many steps after the last test. Empty until there is something
+        true to say — a run with one test and no scripts sees nothing.
+        """
+        counted = len(self.tests_run)
+        uncounted = sum(int(u.get("detected_call_sites") or 0)
+                        for u in self.uncounted_tests)
+        if not counted and not uncounted:
+            return ""
+        lines = [f"MULTIPLE COMPARISONS: {counted} p-value(s) in this run's "
+                 f"correction denominator."]
+        if uncounted:
+            lines.append(
+                f"  At least {uncounted} further test(s) ran OUTSIDE it, in "
+                "scripts whose p-values are not machine-readable. The "
+                "false-discovery rate is therefore UNDERSTATED."
+            )
+            lines.append(
+                "  If your answer reports anything as significant, say that the "
+                "correction is incomplete and how many tests it omits. Reporting "
+                "an adjusted p-value while ignoring most of the tests is worse "
+                "than reporting none."
+            )
+        return "\n".join(lines)
 
     def pre_registration_report(self) -> list[dict[str, Any]]:
         """Every registration, with the ordering that decides whether it counts."""
@@ -2771,10 +5651,32 @@ class AgentLoop:
     def _next_action(
         self, objective: str, dataset_path: Optional[str], history: list[str]
     ) -> Optional[dict[str, Any]]:
-        """Ask the model for one action. Returns None if the layer could not answer."""
-        volatile = [f"OBJECTIVE: {objective}"]
+        """Ask the model for one action. Returns None if the layer could not answer.
+
+        Every block appended here is a `Section` carrying its own category, so
+        `ContextUsage` can report where the window went WITHOUT a second list
+        of "what a prompt contains" kept beside this function. That second list
+        is the defect this shape prevents: it drifts the moment either half
+        gains a block, and both halves keep working while it does.
+        """
+        volatile: list[Section] = [Section(CAT_OBJECTIVE, f"OBJECTIVE: {objective}")]
         if dataset_path:
-            volatile.append(f"DATASET: {dataset_path}")
+            volatile.append(Section(CAT_OBJECTIVE, f"DATASET: {dataset_path}"))
+
+        # WHAT THIS WORKSPACE HOLDS. Objects with identity, state and
+        # provenance, read from the store.
+        #
+        # What stood here was `WORKSPACE:` plus a file tree — a filename and a
+        # byte count. Every measured fact about those files reached the next
+        # turn only as the agent's own prose in HISTORY, capped at the last
+        # `_HISTORY_KEEP` turns, so by turn 12 "9,054 rows, target 'churned'"
+        # had scrolled out and nothing replaced it. Worse, only UNTESTED
+        # pre-registrations were rendered: a hypothesis this run had already
+        # refuted was invisible, and re-testing it cost a step that bought
+        # nothing. The store held all of it the whole time.
+        state = workspace_state.build(self.project_id, dataset_path=dataset_path or self.dataset_path)
+        if state:
+            volatile.append(Section(CAT_STATE, state))
 
         # Past `_HISTORY_KEEP` turns the window starts DROPPING turns, and what
         # they established leaves the prompt with no record that it existed.
@@ -2794,7 +5696,7 @@ class AgentLoop:
         # definition of "the context is full".
         handing_off = len(history) > _HISTORY_KEEP
         if handing_off:
-            volatile.append(build_handoff(
+            volatile.append(Section(CAT_HANDOFF, build_handoff(
                 self.project_id, self.run_id,
                 # REQUIRED, not optional. Steps are persisted as they happen but
                 # the pre-registration ledger is written only when the run ENDS,
@@ -2803,7 +5705,7 @@ class AgentLoop:
                 # re-registers -- claims this run already committed to. Same key
                 # and shape `save_run_state` persists, so there is one spelling.
                 live={"preRegistration": self.pre_registration_report()},
-            ).render())
+            ).render()))
 
         # Skipped once the handoff is in: it already carries the plan with
         # per-step status and the untested pre-registrations, from the same
@@ -2813,21 +5715,56 @@ class AgentLoop:
             # The plan is the spine: without it in the prompt, step 9 drifts off
             # the question step 1 was asked, and the pre-registered hypotheses
             # stop being the ones actually tested.
-            volatile.append("\n".join([
+            volatile.append(Section(CAT_PLAN, "\n".join([
                 "PLAN (pre-registered before this run; it is the spine you execute against):",
                 f"  approach: {getattr(self.plan, 'approach', '')}",
                 self.plan_progress(),
                 "Work the PENDING steps in order. If the evidence makes one pointless, say so "
                 "in your `thought` and move on — the divergence is recorded either way, so "
                 "skipping silently gains you nothing and costs the reader the reason.",
-            ]))
+            ])))
         registered = [r for r in self.registered.values() if not r.get("tested")]
         if registered and not handing_off:
-            volatile.append("\n".join(
+            volatile.append(Section(CAT_PLAN, "\n".join(
                 ["PRE-REGISTERED AND NOT YET TESTED:"]
                 + [f"  • {r['hypothesis']}\n    falsified if: {r['falsifier']}" for r in registered]
-            ))
-        volatile.append("WORKSPACE:\n" + wt.workspace_tree(self.project_id))
+            )))
+
+        # WHAT THIS WORKSPACE ALREADY ESTABLISHED that bears on THIS turn.
+        #
+        # `recall` was built, tested and never called — the twelfth
+        # complete-but-unwired mechanism found in this codebase. Everything the
+        # retriever indexed (findings, hypotheses, steps, messages, across every
+        # run of this project) was written and never read back, which made the
+        # whole index a write-only store.
+        #
+        # It is deliberately NOT a dump: `build_query` derives the subject from
+        # this turn's objective and the dataset's own column names, and the
+        # ladder drops anything that matched only on coinciding characters. A
+        # turn that names no subject recalls nothing, which is the correct
+        # amount for "hi".
+        try:
+            memory = _recall.recall(
+                self.project_id,
+                understanding=self.understanding,
+                objective=objective,
+                # The model object, so the recall budget is a fraction of THIS
+                # window rather than of the 32k conservative default.
+                llm=self.llm,
+            ).render()
+            if memory:
+                volatile.append(Section(CAT_RECALL, memory))
+        except Exception:  # recall must never be the reason a turn cannot run
+            logger.debug("recall failed for %s", self.project_id, exc_info=True)
+
+        # The file tree stays, BESIDE the state block rather than replaced by
+        # it. They answer different questions: the state block covers the
+        # objects the store knows about (datasets, models, pipelines), and the
+        # tree covers everything else on disk — the scripts this run wrote, the
+        # notes, the reports. Dropping it would leave `read_file` and
+        # `edit_file` with nothing to name, which is how a run loses the script
+        # it wrote two steps ago and writes it again.
+        volatile.append(Section(CAT_STATE, "FILES:\n" + wt.workspace_tree(self.project_id)))
 
         # BESIDE the handoff, not inside it, and emitted on EVERY turn including
         # the ones before a handoff exists.
@@ -2861,7 +5798,11 @@ class AgentLoop:
             llm=self.llm,
         )
         if affordances:
-            volatile.append(affordances)
+            volatile.append(Section(CAT_AFFORDANCES, affordances))
+
+        standing = self._multiplicity_standing()
+        if standing:
+            volatile.append(Section(CAT_AFFORDANCES, standing))
 
         if history:
             # Most recent last: the tail is what the next decision depends on.
@@ -2869,10 +5810,10 @@ class AgentLoop:
                 f" (the last {_HISTORY_KEEP} turns; everything older is in the "
                 "handoff above)" if handing_off else ""
             )
-            volatile.append(
-                f"HISTORY{older}:\n" + "\n\n".join(history[-_HISTORY_KEEP:])
-            )
-        volatile.append("Emit the next single action as JSON.")
+            volatile.append(Section(
+                CAT_HISTORY, f"HISTORY{older}:\n" + "\n\n".join(history[-_HISTORY_KEEP:])
+            ))
+        volatile.append(Section(CAT_INSTRUCTION, "Emit the next single action as JSON."))
 
         # THE STATIC PREAMBLE, derived for THIS turn rather than sent whole.
         # `affordances` is the input, which is why it is computed above and read
@@ -2899,21 +5840,86 @@ class AgentLoop:
         # the budget for the whole thing, so the reserve counts both halves or
         # it under-reserves by ~1,100 tokens and the answer is the thing that
         # does not fit.
-        self._last_prompt_tokens = preamble_tokens(reachable) + estimate_tokens(
-            prompt.volatile_text()
+        measured = preamble_tokens(reachable) + estimate_tokens(prompt.volatile_text())
+        if self._last_prompt_tokens:
+            self._prompt_growth = max(self._prompt_growth, measured - self._last_prompt_tokens)
+        self._last_prompt_tokens = measured
+
+        # WHERE THE WINDOW WENT, measured on the prompt that is about to be
+        # sent — not modelled, not estimated from a previous turn. Recomputed
+        # every turn because that is the only way it can be true: a panel
+        # refreshed on some other schedule reports the shape of a prompt that no
+        # longer exists.
+        #
+        # The wire schema is passed in separately because it is not a prompt
+        # block: the client attaches it to the request as a native
+        # structured-output field. The provider still bills it (measured: ~1,986
+        # tokens, about a third of a small prompt), so a panel that leaves it
+        # out under-reports by exactly that much.
+        self.context_usage = ContextUsage.measure(
+            prompt,
+            schema_tokens=estimate_tokens(json.dumps(schema)) if schema else 0,
+            llm=self.llm,
+            spend=run_spend(self.scope, self.budget),
         )
+        if self.context_usage.over_window:
+            # Reported, never raised. The provider is the authority on its own
+            # limit and refusing here on our own estimate would reject valid
+            # work over a counting error — but a run that silently walks into a
+            # truncated prompt is the failure that killed alpha task 01A.
+            logger.warning(
+                "context over window by ~%d tokens; largest: %s",
+                self.context_usage.over_window,
+                ", ".join(
+                    f"{c.title} {c.tokens}"
+                    for c in over_budget_categories(self.context_usage)
+                ),
+            )
 
         res = self.llm.complete(prompt, schema=schema, budget=self.budget)
-        if not res.ok or not isinstance(res.data, dict):
-            self._last_reason = res.reason
-            logger.info("Agent loop halted: %s", res.reason)
+        data = res.data
+        # A SINGLE-ELEMENT LIST IS THE ACTION, WRAPPED.
+        #
+        # The action schema is an `anyOf` of per-tool objects, and providers
+        # sometimes satisfy that by returning `[{...}]` rather than `{...}` —
+        # this codebase has already seen it once as
+        # `$: expected type ['object'], got list`. The model chose a tool and
+        # filled its arguments; an array around it is a serialisation quirk,
+        # not a failure, and throwing the run away for it discards a decision
+        # that was correct.
+        #
+        # Exactly one element, never more: two actions in one response is a
+        # model emitting more than the one action per turn this loop allows,
+        # and silently taking the first would hide that.
+        if res.ok and isinstance(data, list) and len(data) == 1 and isinstance(data[0], dict):
+            logger.info("unwrapped a single-element action array from the provider")
+            data = data[0]
+
+        if not res.ok or not isinstance(data, dict):
+            # NEVER an empty reason. `res.reason` is set on the failure paths,
+            # but `ok` with a non-dict payload is a SUCCESS path — so this
+            # logged "Agent loop halted:" with nothing after it, `classify_stop`
+            # saw no reason and defaulted to `model_unavailable`, and a run
+            # died reporting a provider outage that had not happened.
+            self._last_reason = res.reason or (
+                f"the model layer returned {type(data).__name__} where one action "
+                f"object was required"
+                + (f" ({len(data)} items)" if isinstance(data, list) else "")
+            )
+            logger.info("Agent loop halted: %s", self._last_reason)
             return None
-        return res.data
+        return data
 
     # ------------------------------------------------------------------
     @contextmanager
     def _detached_evidence(self):
         """Run tools whose results may NOT become this run's evidence.
+
+        TWO CALLERS, one sentence. A subagent runs under this because its work
+        is not this run's; `_execute` runs a provenance-refused step under it
+        because a measurement over a file the model invented is not evidence
+        either. Both need the SAME seven fields, which is why they are listed
+        here once instead of at each site.
 
         A subagent holds the parent's `_execute`, and `_execute` writes the
         parent's run state directly (`self.ledger.add_profile(...)`,
@@ -2951,6 +5957,37 @@ class AgentLoop:
             for f in fields:
                 setattr(self, f, saved[f])
 
+    def _declare_spent_tests(
+        self, source: str, step_index: int, detached: dict[str, Any], detail: str
+    ) -> None:
+        """Record multiplicity this run cannot count but which was still spent.
+
+        ONE WRITER, because there are now two spenders and they were drifting.
+        A subagent's tests are excluded from the denominator because they were
+        measured against evidence this run never saw; a REFUSED step's are
+        excluded because its evidence was thrown away. Different reasons, same
+        obligation — an FDR figure that quietly ignores spent tests is
+        understated, which is the one direction it must never be wrong in.
+
+        MEASURED: the refused caller read `refused["ledger"]` and dropped
+        `tests_run` and `uncounted_tests` on the floor, so a model could spend
+        unlimited tests against files it authored and the run reported a
+        denominator of zero for them. Detached is not the same as never
+        happened.
+        """
+        sites = len(detached["tests_run"]) + sum(
+            int(u.get("detected_call_sites") or 0) for u in detached["uncounted_tests"]
+        )
+        if not sites:
+            return
+        self.uncounted_tests.append({
+            "source": source,
+            "step": step_index,
+            "detected_call_sites": sites,
+            "counted_in_denominator": False,
+            "detail": detail.format(sites=sites),
+        })
+
     def _declare_subagent_tests(
         self, name: str, step_index: int, detached: dict[str, Any]
     ) -> None:
@@ -2962,32 +5999,98 @@ class AgentLoop:
         direction it must never be wrong in. Declared, never counted: "outside
         the denominator" and "did not happen" are different facts.
         """
-        sites = len(detached["tests_run"]) + sum(
-            int(u.get("detected_call_sites") or 0) for u in detached["uncounted_tests"]
-        )
-        if not sites:
-            return
-        self.uncounted_tests.append({
-            "source": f"subagent:{name}",
-            "step": step_index,
-            "detected_call_sites": sites,
-            "counted_in_denominator": False,
-            "detail": (
-                f"The {name} subagent ran {sites} statistical test(s)/call site(s) in its own "
-                "context. None entered this run's Benjamini-Hochberg denominator — they were "
-                "measured against evidence this run never saw — so the correction reported "
-                "here is a floor, not a count."
-            ),
-        })
+        self._declare_spent_tests(
+            f"subagent:{name}", step_index, detached,
+            f"The {name} subagent ran {{sites}} statistical test(s)/call site(s) in its own "
+            "context. None entered this run's Benjamini-Hochberg denominator — they were "
+            "measured against evidence this run never saw — so the correction reported "
+            "here is a floor, not a count.")
 
     # ------------------------------------------------------------------
     def _execute(
         self, tool: str, action: dict[str, Any], step_index: int = 0
     ) -> tuple[str, bool, Optional[str]]:
+        """Run one tool, and let it write this run's state only if provenance allows.
+
+        THE ONE GATE. A tool records what it measured rather than only what it
+        printed — a grouped aggregate is a ranking, a lead-lag covers N periods,
+        a transform created these columns — and that intent is right: the figure
+        is in the tool's own output, not in the prose the model reads back. But
+        the writes went straight to `self.ledger` from inside the dispatch,
+        which runs BEFORE `run` decides whose file this was. A step could be
+        refused as a laundered read of a model-authored CSV and bank a ranking
+        over that same CSV in the same breath, and `has_grounding` then carried
+        the run past the zero-evidence floor on the ranking it had just refused.
+
+        ASKED FIRST, NOT AFTER. The question `_provenance` answers is about the
+        file and the steps already taken — who wrote it, does its procedure
+        replay — so nothing in this step's execution can change the answer, and
+        asking before the dispatch means the refusal can take away the STATE the
+        tool writes into rather than trying to unpick the writes afterwards.
+
+        REFUSED MEANS IT WRITES INTO A VOID, via the same `_detached_evidence`
+        the subagent runs under: seven fields, "the results of this may NOT
+        become this run's evidence", already enumerated in one place. That
+        matters beyond the ledger — `test_hypothesis` over a refused file also
+        appends a p-value to the Benjamini-Hochberg denominator and ADJUDICATES
+        a pre-registered hypothesis, and a verdict reached over a fabricated
+        file was being written to the knowledge graph and to the persistent
+        program ledger ("still answerable in six months"). Detaching
+        `registered` empties the lookup those side effects hang off, so they
+        never fire. Staging only the ledger left that half of the same defect
+        open.
+
+        Nothing is asked of the `ledger.add` / `add_test` / `tests_run.append`
+        calls inside the dispatch, which is the point: one added next round is
+        gated because it is inside, not because whoever wrote it remembered a
+        rule. A second copy of the taint test per call site is the duplication
+        this codebase keeps being bitten by.
+
+        THE COLUMN NAMES SURVIVE THE REFUSAL, and only the names — see
+        `EvidenceLedger.learn_columns`. Dropping them made the entity gate deny
+        the existence of a column the harness had just read off disk, which
+        blocks a claim with no figure in it at all.
+
+        Returns (observation, ok, error_class), unchanged: every branch returns
+        the REAL result, because a model told its broken script worked will
+        build on sand. A refused step still reports itself honestly to the
+        model; what it may not do is leave a trace the answer can cite. The
+        detachment does cost that step accurate cross-step bookkeeping in its
+        own prose (its MULTIPLICITY line counts only itself), which is the right
+        side to be wrong on for a step whose measurements are being thrown away.
+        """
+        admit, verdict = self._provenance(action)
+        if not admit:
+            with self._detached_evidence() as refused:
+                observation, ok, error_class = self._dispatch(tool, action, step_index)
+            self.ledger.learn_columns(refused["ledger"].known_columns_original())
+            self._declare_spent_tests(
+                f"refused:{tool}", step_index, refused,
+                "{sites} statistical test(s) were run against a file this run "
+                "authored and refused to ground. Their p-values are not in the "
+                "Benjamini-Hochberg denominator — the evidence was discarded — but "
+                "they were spent, so the correction reported here is a floor.")
+            if refused["ledger"].items:
+                logger.info("refused %s evidence measured over model-authored %s",
+                            tool, self._named_source(action))
+            return observation, ok, error_class
+        # Where this step's rows start, so the ones it adds can be stamped with
+        # the replay that licensed them. `verdict` is None for an ordinary file
+        # the model never touched, and there is nothing to disclose about that.
+        mark = len(self.ledger.items) if verdict is not None else None
+        observation, ok, error_class = self._dispatch(tool, action, step_index)
+        if mark is not None:
+            self.ledger.disclose_provenance(mark, verdict.as_meta())
+        return observation, ok, error_class
+
+    def _dispatch(
+        self, tool: str, action: dict[str, Any], step_index: int = 0
+    ) -> tuple[str, bool, Optional[str]]:
         """Run one tool. Returns (observation, ok, error_class).
 
-        Every branch returns the REAL result. A failure returns the real error,
-        because a model that is told its broken script worked will build on sand.
+        Called only by `_execute`, which stages whatever this writes to
+        `self.ledger` — do not call it directly, or a tool's measurements enter
+        the run's evidence without anything having asked who wrote the file.
         """
         pid = self.project_id
         try:
@@ -3006,7 +6109,7 @@ class AgentLoop:
                         kind=action.get("kind"),
                         title=action.get("title"),
                         capability=action.get("capability"),
-                        args=action.get("args") or {},
+                        args=pairs_to_mapping(action.get("args")) or {},
                         needs=action.get("needs") or [],
                         credentials=action.get("credentials") or [],
                         node_id=action.get("node_id"),
@@ -3036,8 +6139,30 @@ class AgentLoop:
                 return json.dumps(out, indent=2, default=str), True, None
 
             if tool == "read_file":
-                out = wt.read_file(pid, str(action.get("path") or ""))
-                return (out.get("content") or out.get("note") or ""), True, None
+                try:
+                    offset = int(action.get("offset") or 0)
+                except (TypeError, ValueError):
+                    # A junk offset must not lose the read. Reading from the
+                    # start is what the model would have got anyway, and the
+                    # cut marker will name the offset that works.
+                    offset = 0
+                raw = str(action.get("path") or "")
+                path, repaired, found_offset = _repaired_path(pid, raw)
+                if found_offset is not None and not action.get("offset"):
+                    offset = found_offset
+                out = wt.read_file(pid, path, offset=offset)
+                body = (out.get("content") or out.get("note") or "")
+                if repaired:
+                    # SAY WHAT WAS REPAIRED. Silently accepting a malformed
+                    # argument teaches nothing and hides a real defect; the read
+                    # still happens because losing a step to FileNotFoundError
+                    # teaches nothing either.
+                    body = (f"[read the file named at the start of that path. The "
+                            f"argument also carried {raw[len(path):].strip()[:90]!r}, "
+                            f"which is not part of a filename — `path` takes the file "
+                            f"and `offset` takes an integer, as separate fields.]\n"
+                            + body)
+                return body, True, None
 
             if tool == "write_file":
                 path = str(action.get("path") or "")
@@ -3081,7 +6206,16 @@ class AgentLoop:
                     f"--- stdout ---\n{(res.get('stdout') or '').strip()}\n"
                 )
                 if not res.get("success"):
-                    body += f"--- stderr ---\n{(res.get('stderr') or '').strip()}\n"
+                    stderr = (res.get("stderr") or "").strip()
+                    body += f"--- stderr ---\n{stderr}\n"
+                    remedy = _sandbox_remedy(stderr, code)
+                    if remedy:
+                        # The traceback says WHAT broke; this says what to do
+                        # about it. A model that has to infer the quoting rule
+                        # from `ValueError: Invalid format specifier` spends
+                        # another step guessing, and the step it lost was the
+                        # one publishing a measurement it had already computed.
+                        body += f"--- how to fix it ---\n{remedy}\n"
 
                 # A test run here spends the same false-discovery budget as one
                 # run through test_hypothesis, but produces no p-value this
@@ -3119,7 +6253,36 @@ class AgentLoop:
 
                 path = str(action.get("path") or "")
                 out = self.registry.invoke("dataset_profile", file_path=str(wt.resolve_in_project(pid, path)))
-                self.ledger.add_profile(out)
+                # NOTHING IS RECORDED FROM A FILE THE HARNESS WILL REFUSE. The
+                # observation is still returned in full — the run may read its
+                # own working file and reason about it — but its columns do not
+                # join the entity universe and its shape does not become a fact
+                # about the data.
+                _record = self._may_record(path)
+                if _record:
+                    self.ledger.add_profile(out)
+                # The columns, and the file they came from, into the dependency
+                # graph. A project with three uploads and a join has columns
+                # whose provenance differs, and "which source is this number
+                # standing on" is unanswerable without the source node.
+                if _record:
+                    self.graphs.observe_tool("profile_dataset", out, step=step_index,
+                                             dataset=path or self.dataset_path or "")
+                # The profiler's own target guess names the thing the graph is
+                # read AGAINST. Without a target, `drivers_of` has nothing to
+                # rank towards and the graph is an undirected pile of pairs.
+                # `targetCandidate` — MEASURED against `dataset_profile`'s own
+                # output, not guessed. Three plausible spellings were tried
+                # here first and none of them was the real one, which produced
+                # a graph with no target and therefore no ranking at all.
+                _guess = out.get("targetCandidate")
+                if _record and isinstance(_guess, str) and _guess:
+                    # GATED WITH THE REST. A target names what the whole graph is
+                    # read against, so taking it from a file the harness refused
+                    # is the most consequential of these writes, not the least:
+                    # every later ranking is oriented towards a column that only
+                    # exists because a script invented it.
+                    self.graphs.set_target(_guess, basis=f"step-{step_index}:profile_dataset")
                 # STORE it, not just ledger it. `affordances._ordering` reads the
                 # STORED profile — it is what decides between "these rows are
                 # ordered in time, here is the column" and "nothing here knows
@@ -3144,10 +6307,48 @@ class AgentLoop:
                 from app.engines import dataset_nature as _dn
 
                 nature = _dn.describe(wt.resolve_in_project(pid, path))
-                return (
-                    json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
-                    + "\n\n" + nature.as_prompt_block()
-                )[:MAX_OBSERVATION_CHARS], True, None
+                # A COLUMN OF LISTS CHANGES WHAT CODE IS VALID AGAINST IT.
+                #
+                # MEASURED, DABstep 1273/1305: `fees.json` holds lists in three
+                # columns, and five scripts in a row treated them as scalars —
+                # `unhashable type: 'list'` from a groupby, `'list' object has
+                # no attribute 'items'` — until the step budget ran out. The
+                # profile now NAMES those columns; this says what to do with
+                # them, because knowing a cell holds a list and knowing that
+                # `==` will not match inside it are different things.
+                #
+                # Appended only when such a column exists, so it costs nothing
+                # on the ordinary file that has none.
+                nested = [
+                    str(c.get("name") if isinstance(c, dict) else getattr(c, "name", ""))
+                    for c in (out.get("columns") or [])
+                    if (c.get("type") if isinstance(c, dict)
+                        else getattr(c, "type", "")) == "nested"
+                ]
+                note = ""
+                if nested:
+                    note = (
+                        "\n\nCOLLECTION COLUMNS: " + ", ".join(repr(n) for n in nested)
+                        + " hold a LIST in each cell, not a value. `==`, `groupby`, "
+                        "`merge` and `nunique` all fail or silently match nothing on "
+                        "them. To select rows whose list CONTAINS x use "
+                        "`df[df[col].apply(lambda v: x in (v or []))]`; to get one row "
+                        "per element use `df.explode(col)` first. An EMPTY list is "
+                        "usually 'applies to all', not 'applies to none' — check the "
+                        "documentation before treating it as a filter."
+                    )
+                # RESERVED FOR, NOT APPENDED AND HOPED FOR.
+                #
+                # The profile JSON was clipped to the full budget and the blocks
+                # after it added on, so on a wide file the JSON consumed
+                # everything and the notes were cut off — exactly the run that
+                # needs them, since a 1000-row 12-column profile is where the
+                # collection columns live. `_ground_sandbox_result` learned this
+                # already; the same arithmetic belongs here.
+                tail = "\n\n" + nature.as_prompt_block() + note
+                room = max(0, MAX_OBSERVATION_CHARS - len(tail))
+                body = json.dumps(out, indent=2, default=str)[:room]
+                return (body + tail)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "rank_signals":
                 path = str(action.get("path") or "")
@@ -3201,7 +6402,234 @@ class AgentLoop:
                     ops=ops,
                     output_path=str(action.get("output_path") or "") or None,
                 )
-                return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+                # SAY WHAT TO CALL IT NEXT TIME.
+                #
+                # `outputPath` is absolute, and every tool in this loop takes a
+                # workspace-relative path — absolute ones are refused by
+                # containment and never leave the API anyway. So the agent read
+                # `C:\...\workspace\proj\data\supplier_spend.csv`, could not use
+                # it, guessed `supplier_spend.csv`, and got "dataset path does
+                # not exist" because the file was written beside its source in
+                # `data/`. Measured: that one guess broke three of eight runs in
+                # a single batch (08A, 08B, 09B), each of them then thrashing on
+                # a file it had just successfully created.
+                #
+                # The tool that writes a file is the only thing that knows where
+                # it went. Telling the caller is its job.
+                out = dict(out)
+                out["readBackAs"] = _relative_to_workspace(pid, out.get("outputPath"))
+                # THE DERIVED COLUMNS JOIN THE ENTITY UNIVERSE.
+                #
+                # `EvidenceLedger.known_columns()` was fed by `add_profile` and
+                # by nothing else, so a column this run CREATED did not exist as
+                # far as the gate was concerned. Measured on alpha task 05A:
+                # seventeen blocking verdicts, every one of them
+                # "no column named 'hosp_per_100k' exists in the attached
+                # dataset" — about columns `derive` had just produced and
+                # `inspect_rows` had just read back. The run was filed
+                # UNCERTIFIED for citing its own work.
+                #
+                # That defeats the whole point of a grounding transform: naming
+                # the column you derived is the only way to report it, and the
+                # gate refused the name. Recorded here rather than inside the
+                # capability because the ledger belongs to the run, not to the
+                # tool.
+                derived = [str(c) for c in (out.get("columns") or [])]
+                if derived:
+                    self.ledger.add(Evidence(
+                        kind=EvidenceKind.DATASET_PROFILE,
+                        content=(f"{out['readBackAs']} has columns: "
+                                 + ", ".join(derived)),
+                        ref_id=f"step-{step_index}:transform_data",
+                        meta={"columns": derived, "derivedFrom": path},
+                    ))
+                # A GROUPED AGGREGATE IS A RANKING OVER CANDIDATES, and until
+                # this line the harness would compute one and then refuse to let
+                # the answer name the largest group.
+                #
+                # `_judge_superlative` grounds on `meta["ranking"]`, whose only
+                # producer was `rank_signals` — and `rank_signals` ranks FEATURES
+                # by association with a `target` column, which is not the shape of
+                # "which merchant charges the most". So the commonest question
+                # there is had no grounded route at all: the applicable tool did
+                # not ground and the grounding tool did not apply. That is the
+                # refusal machinery declining an answerable question, which costs
+                # the product its honesty claim from the other side.
+                #
+                # An aggregate WITH a `by` puts one row per surviving group in one
+                # table, every group measured the same way — the thing the judge's
+                # own reason asks for ("only the tested candidate can be
+                # described, not its rank among untested ones"). Two or more
+                # groups: one group is not an order. `by == []` is the whole-frame
+                # scalar (see `_unwrap_whole_frame`) and is NOT a ranking.
+                #
+                # "EVERY CANDIDATE" MEANS EVERY ROW IN THE FILE, so a call that
+                # SELECTED rows away is not ranking the population.
+                #
+                # MEASURED: ops=[filter merchant in [A,B], aggregate by merchant]
+                # over a 4-merchant frame whose true maximum is C certified
+                # "Merchant B has the highest fee of any merchant" — a false
+                # superlative over two of four candidates. The old ceiling note
+                # here said the scope was the model's problem because
+                # `rowsBefore` is in the observation; it is not, because the
+                # SENTENCE is what the judge sees, and "the highest X" is a claim
+                # about everything.
+                #
+                # `selecting_ops` ASKS THE VERBS, not the row counts, and the
+                # difference is the whole fix — see its note in `data_engine`.
+                # Row-count arithmetic (`rowsBefore < rowsIn` against the last
+                # aggregate) was tried first and was wrong in both directions:
+                # it refused a two-stage roll-up and a dedupe, which drop
+                # nothing, and it passed both `[aggregate, filter]` — same
+                # filter, moved one position later — and `[filter, outer join,
+                # aggregate]`, where the join put the count back.
+                #
+                # The test is ROWS SELECTED, not candidates dropped: filtering to
+                # one year keeps every merchant and still changes what was
+                # measured about each from "its fee" to "its 2023 fee", which is
+                # not what an unscoped superlative says.
+                #
+                # `rank_signals` needs no such check: there the caller names the
+                # candidate set in the call, so the scope is the caller's.
+                _selected = _selecting_ops(out.get("operations") or [])
+                _grouped = next(
+                    (s for s in reversed(out.get("operations") or [])
+                     if s.get("op") == "aggregate"
+                     and isinstance(s.get("detail"), dict)
+                     and (s["detail"].get("by") or [])
+                     and int(s.get("rowsAfter") or 0) >= 2),
+                    None,
+                )
+                # AND IT HAS TO BE THE TABLE THAT WAS WRITTEN. The scan takes
+                # the LAST grouped aggregate, which on `[aggregate by merchant,
+                # aggregate]` is not the final op: the file on disk held one row
+                # and no merchant column, while the evidence sentence said it
+                # "holds one row per merchant — 4 group(s)". Evidence that
+                # describes a file nobody wrote is worse than no evidence.
+                if _grouped and (
+                    int(_grouped["rowsAfter"]) != int(out.get("rowsOut") or 0)
+                    or not set(_grouped["detail"]["by"]) <= set(out.get("columns") or [])
+                ):
+                    _grouped = None
+                if _grouped and not _selected:
+                    _by = [str(c) for c in _grouped["detail"]["by"]]
+                    self.ledger.add(Evidence(
+                        kind=EvidenceKind.DATASET_PROFILE,
+                        content=(
+                            f"{out['readBackAs']} holds one row per "
+                            + "/".join(_by)
+                            + f" — {int(_grouped['rowsAfter'])} group(s), each measured by "
+                            + ", ".join(
+                                f"{k}={v}" for k, v in
+                                (_grouped["detail"].get("agg") or {}).items()
+                            )
+                            + ", so the order over these candidates is recorded"
+                        ),
+                        ref_id=f"step-{step_index}:transform_data:ranking",
+                        meta={
+                            "ranking": True, "columns": _by,
+                            # WHO IS IN THE TABLE AND WHO WON IT. `_judge_superlative`
+                            # read neither, so a ranking BY COUNTRY licensed every
+                            # merchant superlative in the run, and a ranking whose
+                            # top group is C certified "merchant A is the highest"
+                            # — A being the minimum. Both figures were already in
+                            # hand here; only the recording was missing.
+                            **_ranking_labels(
+                                out.get("result"), _by,
+                                _grouped["detail"].get("agg") or {},
+                            ),
+                        },
+                    ))
+                out["note"] = (
+                    f"Wrote {out['readBackAs']!r}. Pass THAT to path/dataset_path in later "
+                    "steps — an absolute path is refused."
+                )
+                if _grouped and _selected:
+                    # The exit, next to the refusal. A subset ranking is a real
+                    # answer to a SCOPED question; what it cannot do is certify
+                    # "the highest of any X", and the model can only know that
+                    # from here.
+                    #
+                    # It names the OPS, because the previous wording ("the rows
+                    # that survived the earlier op(s)") was printed over
+                    # pipelines that had dropped nothing and told the model to
+                    # remove ops that were not there.
+                    #
+                    # ponytail: ceiling, and the reason this exit is worth
+                    # printing rather than special-casing. A filter that drops
+                    # NULLS is the honest clean, and it is refused here like any
+                    # other selection. MEASURED on a 40-row frame with two null
+                    # fees: `[filter "fee == fee", aggregate by merchant]` is
+                    # refused, and the exit this note offers — the same call
+                    # without the filter — produces the IDENTICAL table
+                    # (A 10.0, B 11.0, C 90.0, D 12.0; a groupby mean skips NaN
+                    # by itself) and earns the stamp. So the cost is one
+                    # re-run, not a lost answer. Upgrade path: let `filter`
+                    # report whether the rows it removed had a value in the
+                    # aggregated column at all.
+                    out["note"] += (
+                        f" This table orders {int(_grouped['rowsAfter'])} group(s) over the "
+                        f"rows left by {', '.join(sorted(set(_selected)))}, not all "
+                        f"{int(out.get('rowsIn') or 0)} in the file, so it is NOT recorded as "
+                        "a ranking: 'the highest of any ...' is a claim about all of them and "
+                        "will be refused. Aggregate WITHOUT those row-selecting ops to earn "
+                        "that sentence, or say which subset the figure is over. Summarising "
+                        "ops — a second aggregate, a pivot, a resample, a dedupe — keep every "
+                        "candidate and do not cost you the ranking."
+                    )
+                # A TOTAL AND A RATE ARE DIFFERENT QUESTIONS, and they have
+                # different answers whenever the groups are different sizes.
+                #
+                # MEASURED, DABstep task 49: the run had 2,955 fraud in 29,760 NL
+                # transactions and 2,493 in 22,976 BE ones, ranked by the total,
+                # and answered NL. The expected answer is BE, which leads on
+                # fraud PER TRANSACTION. Both numbers were in hand.
+                #
+                # LED WITH, not left in the JSON. `rate_disagreements` already
+                # lands in `operations[].detail`, nested two levels down in a
+                # body that is truncated at MAX_OBSERVATION_CHARS — present in
+                # the way a thing is present when nobody reads it, which is the
+                # defect this whole line exists to answer.
+                # `detail` is whatever the op returned, and not every op returns
+                # a dict — `derive` returns a string, so `(detail or {}).get(...)`
+                # raised AttributeError and turned every derive into a failed
+                # step. Second time today an op's free-form `detail` has been
+                # read as a mapping; the shape has to be checked, not assumed.
+                clashes = [
+                    d for step in out.get("operations", [])
+                    if isinstance(step.get("detail"), dict)
+                    for d in step["detail"].get("rate_disagreements") or []
+                ]
+                self._rate_clashes.extend(clashes)
+                # TRUNCATION CUTS FROM THE END, so what the run cannot continue
+                # without goes at the FRONT.
+                #
+                # `transform_dataset` puts `result` first for exactly this
+                # reason, and then this branch appended `readBackAs` and `note`
+                # — the path back to the file it just wrote — at the BACK, where
+                # a long `operations` or a wide result evicts them first. The
+                # run then guesses the filename, which broke 08A, 08B and 09B.
+                # `data_engine.RESULT_PREVIEW_CHARS` bounds the preview; this
+                # bounds what a bound cannot reach, because `operations` and the
+                # column list have no cap of their own.
+                #
+                # Ordered by what a NEXT step needs: the figure, where the rows
+                # went, how to say it, how many there were. `operations` and the
+                # column list are the record of what happened and are the right
+                # things to lose when something has to go.
+                _head = ("result", "resultNote", "readBackAs", "note",
+                         "outputPath", "rowsOut")
+                out = {**{k: out[k] for k in _head if k in out},
+                       **{k: v for k, v in out.items() if k not in _head}}
+                body = json.dumps(out, indent=2, default=str)
+                if clashes:
+                    lead = "\n".join(
+                        ["TOTAL vs RATE — these disagree, so the question decides the answer:"]
+                        + [f"  {c['note']}" for c in clashes]
+                        + [""]
+                    )
+                    body = lead + body[:max(0, MAX_OBSERVATION_CHARS - len(lead))]
+                return body[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "train_model":
                 # A TRAINED MODEL PERSISTS, so the user has to have asked for it.
@@ -3232,7 +6660,9 @@ class AgentLoop:
                     # point of the catalogue reporting declines.
                     family=str(action.get("family") or "") or None,
                 )
-                self._save_trained_models(out)
+                # `_d` is the gate that authorised this model. It is handed on
+                # rather than discarded, so the stored row records WHY it exists.
+                self._save_trained_models(out, decision=_d, step_index=step_index)
                 # The out-of-sample record, kept for the adjudicator. It is
                 # produced here and nowhere else, so a hypothesis tested LATER
                 # in the same run is judged against it; one tested earlier is
@@ -3254,6 +6684,9 @@ class AgentLoop:
                         False, "InvalidArguments",
                     )
                 key = feature or f"h{len(self.registered) + 1}"
+                # The hypothesis as a node, so a verdict has something to
+                # attach to and `why()` has a middle to walk through.
+                self.graphs.observe_hypothesis(hypothesis, step=step_index)
                 # Stored as a STRUCTURE, not as prose. The falsifier used to be
                 # a string the harness printed back at the model and never
                 # compared to anything; `Hypothesis` carries the claimed
@@ -3565,6 +6998,17 @@ class AgentLoop:
                 legacy["pearson_r" if numeric else "welch_f"] = (
                     diag.get("pearson_r") if numeric else diag.get("welch_f")
                 )
+                # THE EFFECT SIZE, which `anova_diagnostics` computes and this
+                # dict used to drop. `legacy` is what reaches the adjudicator
+                # and the program ledger, so a test was being filed with its p
+                # and its F and no measure of HOW BIG the thing was — and a
+                # six-month trajectory of p-values says nothing about whether
+                # the effect ever mattered. MEASURED, alpha 10B: the report
+                # printed omega-squared = -0.0006 and the stored record had no
+                # effect size in it at all.
+                for key in ("eta_squared", "omega_squared"):
+                    if diag.get(key) is not None:
+                        legacy[key] = diag[key]
                 return self._finish_test(
                     result=legacy, feature=feature, target=target, p_value=p_value,
                     n_used=int(len(pair)), step_index=step_index,
@@ -3639,6 +7083,54 @@ class AgentLoop:
                 # hypothesis actually has.
                 cross = out.get("cross_correlation") or {}
                 pre = out.get("precedence") or {}
+                # HOW MANY PERIODS THE ROWS SPAN — the evidence `_judge_temporal`
+                # reads, and until this line `test_precedence` did not record it.
+                #
+                # THE DEFECT THIS CLOSES: `time_points` had exactly one producer,
+                # the ordered branch of `test_hypothesis`. So the tool whose ONLY
+                # subject is order in time could not license a sentence about
+                # order in time — a run answered "fraud rises through the
+                # quarter", was refused for an unhedged temporal claim, was told
+                # by the refusal to run test_precedence, ran it, and was refused
+                # identically. `add_test` below cannot carry it: it deliberately
+                # strips `time_points` out of a result dict, because that key
+                # licenses a claim CLASS and a result dict can be parsed from
+                # model stdout. So it is stamped as the harness's own evidence,
+                # the same way and for the same reason as in `test_hypothesis`.
+                #
+                # STAMPED ONLY IF `order_by` IS A CLOCK, and counted off that
+                # clock's periods rather than off `nunique()`.
+                #
+                # `order_by` is MODEL-SUPPLIED and the only check above it is
+                # "is that a column", so the first version of this stamp read
+                # any identifier as periods: on a 300-row cross-section,
+                # `order_by='merchant_id'` recorded 300 time points and
+                # certified "fee levels rose steadily over the period" against a
+                # file that records no time at all — the auto-detect branch
+                # forty lines up refuses that same file, and the caller-supplied
+                # path walked around its guard.
+                #
+                # `order_kind` is THE canonical detector, the same one
+                # `dataset_nature` runs to produce the verdict that branch
+                # reads, applied here to the column the caller named — so both
+                # paths answer "is there a clock" the same way, and neither is a
+                # second opinion about the file. Its `n_periods` is what makes
+                # the stamped number mean periods.
+                #
+                # The lead-lag itself still runs: ordering rows by a column the
+                # caller names is a question the caller may ask. It is the
+                # TEMPORAL CLAIM CLASS that a non-clock does not license.
+                _clock = _de.order_kind(df[order_by])
+                if _clock:
+                    self.ledger.add(Evidence(
+                        kind=EvidenceKind.DATASET_PROFILE,
+                        content=(
+                            f"the rows are ordered by {order_by} and cover "
+                            f"{int(_clock['n_periods'])} distinct time points"
+                        ),
+                        ref_id=f"step-{step_index}:order",
+                        meta={"time_points": int(_clock["n_periods"])},
+                    ))
                 # The HEADLINE numbers, not the whole object. `out` carries a
                 # 25-entry rho profile; admitting all of it would widen the
                 # grounding pool by two dozen incidental correlations, which is
@@ -3696,6 +7188,17 @@ class AgentLoop:
                     )
                 if out.get("caveat"):
                     body.append(f"CAVEAT: {out['caveat']}")
+                if not _clock:
+                    # Said here because the model cannot see the ledger: the
+                    # rows were ordered as asked, and NOTHING about periods was
+                    # recorded, so a temporal sentence will be refused and the
+                    # refusal would otherwise point back at this same tool.
+                    body.append(
+                        f"NO CLOCK: the rows were ordered by {order_by} as asked, but its "
+                        "values are not times, so this run records no time points and a "
+                        "sentence about change over time will not ground. This result is "
+                        f"about the order {order_by} imposes, nothing more."
+                    )
                 body += [
                     "",
                     "Precedence is NOT causation. Report this as timing, and say what "
@@ -3718,13 +7221,205 @@ class AgentLoop:
                 nature = _dn.describe(resolved)
                 if nature.leakage is not None and (not target or target == nature.target):
                     out = nature.leakage
+                    target = target or (nature.target or "")
                 else:
                     import pandas as _pd
                     from app.engines.verification_engine import screen_leakage as _screen
 
                     profile = self.registry.invoke("dataset_profile", file_path=str(resolved))
                     out = _screen(profile, frame=_pd.read_csv(resolved), target=target or None)
+                # Leaking columns into the dependency graph. Without this tier a
+                # column downstream of the target ranks top as a "driver" — it
+                # predicts the target almost perfectly and is worthless as a
+                # handle on it.
+                if target:
+                    self.graphs.observe_tool("screen_leakage", out, step=step_index,
+                                             target=target)
+                    self.graphs.set_target(target, basis=f"step-{step_index}:screen_leakage")
                 return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+
+            if tool == "inspect_rows":
+                path = str(action.get("path") or "")
+                if not path:
+                    return (
+                        "inspect_rows needs 'path' — the file to read rows from.",
+                        False, "InvalidArguments",
+                    )
+                out = self.registry.invoke(
+                    "inspect_rows",
+                    dataset_path=str(wt.resolve_in_project(pid, path)),
+                    sort_by=str(action.get("sort_by") or "") or None,
+                    columns=list(action.get("columns") or []) or None,
+                    # Highest first by default: a listing is nearly always
+                    # "which are the worst", and defaulting the other way makes
+                    # the common case an argument the model has to remember.
+                    descending=bool(action.get("descending", True)),
+                    limit=int(action.get("limit") or 20),
+                )
+                if out.get("status") != "ok":
+                    # A mistyped column is a bad ARGUMENT, not the measurement
+                    # "this file is empty" — the `rank_signals` bare-`[]` defect
+                    # again. Reported FAILED so the model fixes the input.
+                    return (
+                        f"inspect_rows: {out.get('status')} — {out.get('detail') or ''}",
+                        False, "InvalidArguments",
+                    )
+                # READING A COLUMN BACK IS A DEMONSTRATION THAT IT EXISTS.
+                #
+                # The `transform_data` branch above already teaches the entity
+                # universe the columns it WRITES, and its comment names this
+                # tool as the other half of the same measurement — columns
+                # "`derive` had just produced and `inspect_rows` had just read
+                # back". Only the writing half was wired up.
+                #
+                # MEASURED, alpha 08A: six blocking verdicts, all
+                # "no column named 'otif_drop' exists in the attached dataset",
+                # on a column step 26 had just read out of a real file. The
+                # run built it with `run_python` rather than `transform_data`,
+                # so nothing registered it and the gate refused the run for
+                # citing what it had demonstrably read.
+                #
+                # The rule is about the FILE, not the tool that made it: a
+                # column present in a file this run just read exists, however
+                # it got there.
+                seen = [str(c) for c in (out.get("columns") or [])]
+                if seen:
+                    self.ledger.add(Evidence(
+                        kind=EvidenceKind.DATASET_PROFILE,
+                        content=f"{path} has columns: " + ", ".join(seen),
+                        ref_id=f"step-{step_index}:inspect_rows",
+                        meta={"columns": seen, "readFrom": path},
+                    ))
+                return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+
+            if tool == "query_graph":
+                # No required arguments: with neither a target nor a column
+                # this reports what the investigation left open, which is a
+                # real answer and the one a model with no specific question
+                # needs.
+                column = str(action.get("column") or "").strip()
+                target = str(action.get("target") or "").strip()
+                why = str(action.get("why") or "").strip()
+                dep, know = self.graphs.dependency, self.graphs.knowledge
+                body: list[str] = []
+                if why:
+                    # "Why does it say that?" is a PATH — from what the user
+                    # asked, through the questions and tests it turned into, to
+                    # the sentence in question. The chain existed and nothing
+                    # could walk it.
+                    hits = know.find(why)
+                    if not hits:
+                        body.append(
+                            f"Nothing in this investigation's record matches {why!r}. "
+                            "That is not the finding that it is unsupported — it means "
+                            "no node carries that wording. Quote it more exactly."
+                        )
+                    else:
+                        node = hits[0]
+                        chains = know.why(node.id)
+                        body.append(f"HOW {node.label!r} WAS ARRIVED AT:")
+                        if not chains:
+                            body.append(
+                                "  Nothing connects it to anything the user asked. It is "
+                                "in the record with no chain behind it, which is itself "
+                                "worth reporting."
+                            )
+                        for chain in chains[:3]:
+                            readable = [
+                                (know.graph.node(n).label if know.graph.node(n) else n)
+                                for n in chain
+                            ]
+                            body.append("  " + "\n    -> ".join(readable))
+                elif column:
+                    out = dep.what_if(column)
+                    body.append(json.dumps(out, indent=2, default=str)[:4000])
+                elif target:
+                    rows = dep.drivers_of(target)
+                    if not rows:
+                        body.append(
+                            f"Nothing measured bears on {target!r} yet. This is not the "
+                            "finding that it has no drivers — nothing has looked. Run "
+                            "map_relationships on the file first."
+                        )
+                    else:
+                        usable = [r for r in rows if r.get("usable")]
+                        if not usable:
+                            # Every row is leaked, quarantined or checked-and-
+                            # not-real. That is a FINDING, and printing it as a
+                            # ranked list invites acting on whichever
+                            # disqualified column happens to sit at the top.
+                            body.append(
+                                f"NO USABLE HANDLE ON {target!r} HAS BEEN FOUND. Every "
+                                f"column measured against it so far is disqualified — "
+                                "leaked, quarantined, or checked and found not real. "
+                                "This is a finding, not a ranking: do not act on the "
+                                "order below."
+                            )
+                        else:
+                            body.append(f"WHAT BEARS ON {target!r}, best-evidenced first:")
+                        body.append(json.dumps(rows, indent=2, default=str)[:4000])
+                else:
+                    targets = [n.label for n in dep.graph.nodes
+                               if (n.attrs or {}).get("isTarget")]
+                    body.append(
+                        f"DEPENDENCY GRAPH: {len(dep.graph)} column(s)/source(s), "
+                        f"{len(dep.graph.edges)} measured relation(s). "
+                        f"Target(s) named so far: {targets or 'none'}."
+                    )
+                    open_qs = [n.label for n in know.unanswered()]
+                    body.append(
+                        "OPEN QUESTIONS raised and never answered: "
+                        + (json.dumps(open_qs) if open_qs else "none recorded")
+                    )
+                    thin = know.standing_on_one_source()
+                    if thin:
+                        body.append(
+                            "RESTING ON ONE EXTERNAL SOURCE: "
+                            + json.dumps(thin, default=str)[:1500]
+                        )
+                body.append(
+                    "\nThese are what this project has already MEASURED, and they are "
+                    "CONTEXT rather than evidence: a figure here may come from an earlier "
+                    "run whose measurements are not in this run's ledger. Re-measure "
+                    "anything you intend to report. No edge here asserts causation."
+                )
+                return "\n".join(body)[:MAX_OBSERVATION_CHARS], True, None
+
+            if tool == "map_relationships":
+                path = str(action.get("path") or "")
+                if not path:
+                    return (
+                        "map_relationships needs 'path' — the dataset to map. It takes no "
+                        "target: it measures every usable pair, which is the point of it.",
+                        False, "InvalidArguments",
+                    )
+                out = self.registry.invoke(
+                    "map_relationships",
+                    dataset_path=str(wt.resolve_in_project(pid, path)),
+                )
+                if out.get("status") != "ok":
+                    # An unreadable file, or fewer than two columns that vary,
+                    # is a bad ARGUMENT — not the measurement "these columns are
+                    # independent". Reported as FAILED so the model fixes the
+                    # input rather than concluding there is nothing here, which
+                    # is the `rank_signals` bare-`[]` defect in a new costume.
+                    return (
+                        f"NOT MAPPED: {out.get('reason') or 'no reason reported'}",
+                        False, "InvalidArguments",
+                    )
+                self.graphs.observe_tool(
+                    "map_relationships", out, step=step_index,
+                    dataset=self.dataset_path or "")
+                # The summary leads. An empty `map` is a RESULT (the columns
+                # look independent of one another) and the sentence saying so
+                # has to arrive before a JSON body whose `map: []` reads, to a
+                # model scanning it, exactly like a tool that did not run. The
+                # body still follows in full because the per-pair n, the
+                # `survives` three-state and `budget.skipped_conditioning` are
+                # what stop an edge being over-read, and because this is the
+                # observation the answer gate will cite figures back out of.
+                body = out["summary"] + "\n\n" + json.dumps(out, indent=2, default=str)
+                return body[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "fetch_source":
                 from app.engines import acquire
@@ -4014,7 +7709,30 @@ class AgentLoop:
                     )
                 return "\n".join(body)[:MAX_OBSERVATION_CHARS], True, None
 
-            return f"Unknown tool {tool!r}.", False, "InvalidArguments"
+            if not str(tool or "").strip():
+                # A MISSING tool is not an unknown one, and "Unknown tool ''"
+                # tells the model nothing it can act on. `tool` is required on
+                # every branch of the action schema, so an empty one means the
+                # schema was bypassed — a text-extraction fallback after the
+                # structured attempts failed — and the action never named a
+                # move at all. Observed once in a run that then lost the step.
+                return (
+                    "No tool was named in that action. Every action needs `tool` plus that "
+                    "tool's own arguments. Callable this turn: "
+                    + ", ".join(sorted(reachable_tools(
+                        ACTION_SCHEMA["properties"]["tool"]["enum"],
+                        dataset_path=self.dataset_path, affordance_block="",
+                    ))),
+                    False, "InvalidArguments",
+                )
+            return (
+                f"Unknown tool {tool!r}. Callable this turn: "
+                + ", ".join(sorted(reachable_tools(
+                    ACTION_SCHEMA["properties"]["tool"]["enum"],
+                    dataset_path=self.dataset_path, affordance_block="",
+                ))),
+                False, "InvalidArguments",
+            )
 
         except CapabilityError as e:
             return f"{type(e).__name__}: {e.message}\nremediation: {e.remediation}", False, e.error_class.value

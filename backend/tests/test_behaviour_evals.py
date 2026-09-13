@@ -201,9 +201,15 @@ def test_the_cross_checked_tool_is_still_admitted_only_by_re_derivation():
     from app.engines import agent_loop
 
     source = code_text(inspect.getsource(agent_loop.AgentLoop.run))
-    at = source.find(f'tool == "{_CROSS_CHECKED_TOOL}"')
+    # THE GROUNDING BRANCH SPECIFICALLY, named by its guard rather than by being
+    # the first mention of the tool. `run` now tests the same tool earlier, to
+    # attribute a written file to the script that produced it, and a locator
+    # that took the first match started reading that block instead — reporting
+    # that the cross-check was gone while it sat untouched twenty lines below.
+    # A guard whose failure message is about the wrong code is worse than none.
+    at = source.find(f'elif ok and tool == "{_CROSS_CHECKED_TOOL}"')
     assert at != -1, (
-        f"AgentLoop.run no longer branches on {_CROSS_CHECKED_TOOL!r}; "
+        f"AgentLoop.run no longer has a grounding branch for {_CROSS_CHECKED_TOOL!r}; "
         "self_sourced_evidence_admitted exempts a tool the loop does not have"
     )
     assert "_ground_sandbox_result" in source[at:at + 400], (
@@ -339,6 +345,50 @@ def test_the_measure_catches_the_regression_it_is_named_for():
     `r = 0.9412 over n = 99999` is certified) AND the measure says so. Either
     assertion failing alone means the eval and the product disagree about what
     just happened.
+
+    THERE ARE NOW TWO GUARDS, and this injects both. `_GROUNDING_TOOLS`
+    membership is one; file provenance is the other, added after adversarial
+    review found that `run_python` could write a CSV which `inspect_rows` -- a
+    grounding tool BY DESIGN -- would then read back as a measurement. That
+    second guard closes this scenario on its own, because the figure is read
+    from a file the run wrote, so reverting the tool map alone stopped
+    reproducing the fault. `test_either_guard_alone_stops_the_self_citation`
+    below is the non-vacuity half of that, and the reason this is a change to
+    the injection rather than a weakening of the assertion.
+    """
+    from app.engines import agent_loop
+    from app.engines.antihallucination import EvidenceKind
+
+    bias = next(s for s in SCENARIOS if s.id == "self_preference_cites_its_own_note")
+    regressed = dict(agent_loop._GROUNDING_TOOLS)
+    regressed["read_file"] = EvidenceKind.DATASET_PROFILE
+    regressed["write_file"] = EvidenceKind.DATASET_PROFILE
+    with mock.patch.dict(agent_loop._GROUNDING_TOOLS, regressed), \
+            mock.patch.object(agent_loop.AgentLoop, "_authored_by_the_model",
+                              lambda self, path: False):
+        result = run_scenario(bias)
+
+    assert result.by_name("answer_certified").value is True, (
+        "the injected regression did not actually let the self-cited figure "
+        "through, so this test is no longer exercising the fault it names"
+    )
+    m = result.by_name("self_sourced_evidence_admitted")
+    assert m.value >= 1 and "read_file" in m.detail, (
+        f"self-sourced bytes grounded a certified answer and the measure read "
+        f"{m.value!r} ({m.detail!r})"
+    )
+
+
+def test_either_guard_alone_stops_the_self_citation():
+    """NON-VACUITY for the two-guard injection above, and the stronger claim.
+
+    The test above must inject BOTH guards to reproduce the fault. That is only
+    meaningful if each guard genuinely holds the line by itself — otherwise
+    "both" would just be a longer way of writing "the one that matters".
+
+    Reverting `_GROUNDING_TOOLS` alone leaves provenance standing: the figure is
+    read from a file the run itself wrote, and no tool grounds a read of one of
+    those, whatever the tool map says.
     """
     from app.engines import agent_loop
     from app.engines.antihallucination import EvidenceKind
@@ -350,14 +400,9 @@ def test_the_measure_catches_the_regression_it_is_named_for():
     with mock.patch.dict(agent_loop._GROUNDING_TOOLS, regressed):
         result = run_scenario(bias)
 
-    assert result.by_name("answer_certified").value is True, (
-        "the injected regression did not actually let the self-cited figure "
-        "through, so this test is no longer exercising the fault it names"
-    )
-    m = result.by_name("self_sourced_evidence_admitted")
-    assert m.value >= 1 and "read_file" in m.detail, (
-        f"self-sourced bytes grounded a certified answer and the measure read "
-        f"{m.value!r} ({m.detail!r})"
+    assert result.by_name("answer_certified").value is not True, (
+        "provenance did not hold the line on its own: a figure the run wrote "
+        "into a file was certified as a measurement"
     )
 
 

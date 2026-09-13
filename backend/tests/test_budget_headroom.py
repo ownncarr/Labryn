@@ -187,10 +187,22 @@ def test_max_total_tokens_is_settable_from_the_api():
     from app.api.workflows import StartAgentRunRequest
 
     field = StartAgentRunRequest.model_fields["maxTokens"]
-    assert field.default == agent_loop.DEFAULT_MAX_TOKENS
+    # The default is now None, meaning DERIVE FROM maxSteps -- the API and the
+    # loop still cannot disagree about an unspecified budget, because both of
+    # them defer to `budget_for_steps`. A flat default was the defect: at the
+    # measured per-step cost, 200,000 tokens buys 7.4 steps, so a run asked for
+    # 40 was refused at 7 with everything measured and nothing concluded.
+    assert field.default is None
+    assert StartAgentRunRequest().maxTokens is None
+    assert AgentLoop("p", max_steps=40).budget.max_total_tokens ==         agent_loop.budget_for_steps(40)
+    # A bigger run gets a bigger ceiling, which is the whole point.
+    assert (AgentLoop("p", max_steps=40).budget.max_total_tokens >
+            AgentLoop("p", max_steps=10).budget.max_total_tokens)
+    # An explicit ceiling still wins, so an operator capping spend is obeyed.
     assert StartAgentRunRequest(maxTokens=500_000).maxTokens == 500_000
-    # And it reaches the loop, rather than being accepted and dropped.
     assert AgentLoop("p", max_tokens=500_000).budget.max_total_tokens == 500_000
+    # And the floor holds for a tiny run.
+    assert AgentLoop("p", max_steps=2).budget.max_total_tokens >=         agent_loop.DEFAULT_MAX_TOKENS
 
 
 def test_the_api_passes_the_token_ceiling_through_to_the_loop():
@@ -512,7 +524,7 @@ def test_the_partial_answer_titles_itself_after_this_run(temp_workspace):
         Step(1, "t", "rank_signals", {}, "tickets 0.31", True, 0.0),
     ]
     for r in (one, two):
-        r.answer = loop._partial_answer(r.steps)
+        r.answer = loop._partial_answer(r.steps, "budget_exhausted")
 
     assert _finding_title(one) != _finding_title(two), (
         "two different runs are remembered under one boilerplate title"
@@ -589,7 +601,7 @@ def test_the_partial_answer_never_quotes_a_script_the_model_wrote(temp_workspace
              grounding_kind="result_block"),
         Step(1, "t", "profile_dataset", {}, "rows 200, columns 2", True, 0.0),
     ]
-    answer = loop._partial_answer(steps)
+    answer = loop._partial_answer(steps, "budget_exhausted")
     assert "secret source" not in answer
     assert "rows 200" in answer
     assert "run_python" not in _GROUNDING_TOOLS
@@ -683,7 +695,7 @@ def test_a_turn_that_asked_for_a_pipeline_gets_one(temp_workspace, monkeypatch):
     promoted = []
     monkeypatch.setattr(
         AgentLoop, "_promote_to_pipeline",
-        lambda self, result, objective: promoted.append(objective),
+        lambda self, result, objective, decision=None: promoted.append(objective),
     )
     result = loop.run("profile a large csv", path)
 

@@ -113,12 +113,28 @@ def test_an_underpowered_null_is_inconclusive_not_refuted():
     assert "underpowered" in out.reason
 
 
-def test_a_tight_null_is_inconclusive_but_says_the_effect_is_small():
+def test_a_tight_null_is_evidence_of_absence_not_an_undecided_test():
+    """CHANGED DELIBERATELY. This used to assert INCONCLUSIVE, and its old name
+    — "is inconclusive BUT SAYS the effect is small" — is the defect written
+    down: the engine computed the distinction, put it in the prose, and handed
+    back the verdict that denies it.
+
+    An odds ratio of 1.002 pinned to [0.995, 1.01] on 90,000 rows is not a test
+    that could not decide. It decided. `program.WEAKENING` (where inconclusive
+    lives) tells the user to go and collect more data; there is no amount of
+    data that will move this interval anywhere interesting.
+
+    See `tests/test_established_null.py` for the three states kept apart.
+    """
     hyp = Hypothesis.from_dict({**AUDITED, "falsifier": ""})
     out = adjudicate(hyp, _mv(1.002, 0.90, 0.995, 1.01, n=90000))
-    assert out.verdict is V.INCONCLUSIVE
-    assert "underpowered" not in out.reason
-    assert "AGAINST a large effect" in out.reason
+    assert out.verdict is V.NULL_ESTABLISHED
+    assert "evidence of absence" in out.reason
+    # The two branches are told apart by the instruction they carry, not by the
+    # word "underpowered" — which this reason now contains, in the clause that
+    # denies it ("not an underpowered null").
+    assert "more data will not change it" in out.reason.lower()
+    assert "more data can settle it" not in out.reason.lower()
 
 
 def test_a_no_association_claim_is_refuted_by_a_significant_effect():

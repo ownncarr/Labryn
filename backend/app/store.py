@@ -12,6 +12,7 @@ Concurrency notes:
 """
 import json
 import logging
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -146,6 +147,7 @@ CREATE TABLE IF NOT EXISTS pipelines (
     dropped     TEXT,        -- steps promotion could not make repeatable, and why
     graph       TEXT,        -- the node graph the user designed; steps is its flattening
     config      TEXT,        -- run behaviour; absent = stateless (see pipeline_config)
+    provenance  TEXT,        -- WHY it exists: the turn that asked (see engines/provenance)
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (pipeline_id, version)
 );
@@ -440,6 +442,13 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # the graph existed keep running through exactly the same executor and a
     # graph-less row is a valid row, not a broken one.
     ("pipelines", "graph", "TEXT"),
+    # WHY this pipeline exists: the step that created it and, when a consent
+    # gate ran, whether the user actually asked. `consent.gate` computed that
+    # for every promotion and discarded it, so nothing in the store could tell
+    # the pipeline a user requested from one a run built on its own initiative
+    # -- the exact distinction the gate exists to draw. Tri-state on read:
+    # absent means nobody recorded it, never "they did not ask".
+    ("pipelines", "provenance", "TEXT"),
     # Per-pipeline run configuration: stateless vs standing, and what a run is
     # permitted to change. Absent means stateless, so adding this could not
     # give an already-saved pipeline permission it never had.
@@ -746,11 +755,110 @@ def run_steps(run_id: str) -> list[dict[str, Any]]:
     history interleaved. Anything reasoning about a single workflow must scope
     to that workflow.
     """
+    if read_jsonl():
+        pid = _project_of_run(run_id)
+        if pid:
+            from app.engines import run_log
+            # File ORDER is execution order: `seq` in the transcript is assigned
+            # at append time, so the records are already in the order they
+            # happened. Re-sorting on the step's own `seq` would reintroduce the
+            # interleaving this function's docstring exists to prevent.
+            return [r["body"] for r in run_log.records_of_type(pid, run_id, "step")]
     with connect() as conn:
         rows = conn.execute(
             "SELECT payload FROM steps WHERE run_id = ? ORDER BY seq, rowid", (run_id,)
         ).fetchall()
     return [_loads(r["payload"]) for r in rows if r["payload"]]
+
+
+# ---------------------------------------------------------------------------
+# The JSONL mirror — Phase 3 of the SQLite->JSONL migration
+# ---------------------------------------------------------------------------
+#: Off by default. Dual-write is a phase, not a feature: it exists so the
+#: encoding problems (datetimes, NULL vs absent, the JSON columns already
+#: stored as text) surface while NOTHING depends on the answer. Turning it on
+#: is a decision, and leaving it on by accident is how a half-migrated
+#: workspace ends up on a user's disk.
+MIRROR_TO_JSONL = os.getenv("LABRYNN_MIRROR_JSONL", "").strip().lower() in (
+    "1", "true", "yes", "on")
+
+#: Records that belong to a PROJECT rather than to any one run. `messages` is
+#: the chat log and `socratic` is a per-project journal; neither has a run to
+#: file under, and inventing one would make the transcript lie about what
+#: produced it. A reserved stream is honest: it is plainly not a run id.
+PROJECT_STREAM = "_project"
+
+#: Phase 5: read from the transcripts instead of SQLite. Writes still go to
+#: BOTH, which is what makes this the last reversible point — if a read path is
+#: wrong, clear the flag and no data has been lost.
+#:
+#: Separate from `MIRROR_TO_JSONL` on purpose. Reading JSONL without mirroring
+#: to it is incoherent, so `read_jsonl()` requires both rather than letting a
+#: half-set environment serve empty results as though the workspace were empty.
+READ_FROM_JSONL = os.getenv("LABRYNN_READ_JSONL", "").strip().lower() in (
+    "1", "true", "yes", "on")
+
+
+def read_jsonl() -> bool:
+    """Whether reads should come from the transcripts.
+
+    Both flags, always. A process reading JSONL that never wrote any would
+    report every workspace as empty — which is indistinguishable, to a user,
+    from having lost their work.
+    """
+    return READ_FROM_JSONL and MIRROR_TO_JSONL
+
+
+def _project_records(project_id: str, type: str) -> list[dict[str, Any]]:
+    """Every record of one type across ALL of a project's streams.
+
+    A project's steps live in one transcript per run plus the `_project`
+    stream, so a project-scoped read is a gather rather than a single file.
+    Bounded to one project's directory — the listing path, which is the one
+    with a measured incident behind it, still reads `index.json` and never
+    comes through here.
+    """
+    from app.engines import run_log
+
+    out: list[dict[str, Any]] = []
+    for entry in run_log.runs(project_id):
+        out.extend(r["body"] for r in run_log.records_of_type(
+            project_id, entry["run"], type))
+    return out
+
+
+def _project_of_run(run_id: str) -> Optional[str]:
+    """Which project owns a run.
+
+    The transcripts are keyed by project and `run_steps` is given only a run
+    id, so the mapping has to come from somewhere. It comes from `runs`, which
+    is NOT on the move list and stays in SQLite — the index that makes the
+    file layout addressable.
+    """
+    with connect() as conn:
+        row = conn.execute("SELECT project_id FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return row["project_id"] if row else None
+
+
+def _mirror(project_id: str, run_id: str, type: str, body: Any,
+            parent: Optional[str] = None, source: Optional[str] = None) -> None:
+    """Append one record to the JSONL mirror. NEVER raises.
+
+    SQLite is authoritative for the whole of Phase 3, so a mirror failure must
+    cost the mirror and nothing else. A dual-write that can take down the
+    authoritative write is strictly worse than not dual-writing: it adds a way
+    to lose data to a migration whose entire purpose is not losing data.
+    """
+    if not MIRROR_TO_JSONL:
+        return
+    try:
+        from app.engines import run_log
+
+        run_log.append(project_id, run_id or PROJECT_STREAM, type, body,
+                       parent=parent, source=source)
+    except Exception as e:  # pragma: no cover - defensive by design
+        logger.warning("JSONL mirror failed for %s/%s %s: %s",
+                       project_id, run_id, type, e)
 
 
 # ---------------------------------------------------------------------------
@@ -762,6 +870,8 @@ def append_step(run_id: str, project_id: str, seq: int, step: dict[str, Any]) ->
             "INSERT OR REPLACE INTO steps (id, run_id, project_id, seq, payload) VALUES (?, ?, ?, ?, ?)",
             (step.get("id") or f"{run_id}-{seq}", run_id, project_id, seq, _dumps(step)),
         )
+    _mirror(project_id, run_id, "step", step,
+            source=step.get("id") or f"{run_id}-{seq}")
 
 
 def save_finding(run_id: str, project_id: str, finding: dict[str, Any]) -> None:
@@ -770,6 +880,7 @@ def save_finding(run_id: str, project_id: str, finding: dict[str, Any]) -> None:
             "INSERT OR REPLACE INTO findings (id, run_id, project_id, payload) VALUES (?, ?, ?, ?)",
             (finding.get("id"), run_id, project_id, _dumps(finding)),
         )
+    _mirror(project_id, run_id, "finding", finding, source=finding.get("id"))
 
 
 def save_hypotheses(run_id: str, project_id: str, hypotheses: list[dict[str, Any]]) -> None:
@@ -783,9 +894,20 @@ def save_hypotheses(run_id: str, project_id: str, hypotheses: list[dict[str, Any
                 if h.get("id")
             ],
         )
+    for h in hypotheses:
+        if h.get("id"):
+            _mirror(project_id, run_id, "hypothesis", h, source=h.get("id"))
 
 
 def project_steps(project_id: str) -> list[dict[str, Any]]:
+    if read_jsonl():
+        # Sorted by the STEP's `seq`, not by file order, because that is what
+        # SQLite does here — and `seq` restarts at 0 for each run, so this
+        # interleaves a multi-run project's history. That is pre-existing
+        # behaviour (`run_steps` documents it as the reason it exists), and
+        # parity means reproducing it rather than quietly improving it.
+        return sorted(_project_records(project_id, "step"),
+                      key=lambda b: b.get("seq", 0) if isinstance(b, dict) else 0)
     with connect() as conn:
         rows = conn.execute(
             "SELECT payload FROM steps WHERE project_id = ? ORDER BY seq", (project_id,)
@@ -985,6 +1107,8 @@ def retracted_finding_ids(project_id: str) -> set[str]:
 
 
 def project_hypotheses(project_id: str) -> list[dict[str, Any]]:
+    if read_jsonl():
+        return _project_records(project_id, "hypothesis")
     with connect() as conn:
         rows = conn.execute(
             "SELECT payload FROM hypotheses WHERE project_id = ?", (project_id,)
@@ -1042,6 +1166,7 @@ def save_plan(
             "INSERT OR IGNORE INTO plans (id, project_id, run_id, payload) VALUES (?, ?, ?, ?)",
             (pid, project_id, run_id, _dumps(plan)),
         )
+    _mirror(project_id, run_id, "plan", plan, source=pid)
     return pid
 
 
@@ -1136,6 +1261,10 @@ def append_message(
             (mid, project_id, role, content, step_id, _dumps(offered)),
         )
         row = conn.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
+    _mirror(project_id, PROJECT_STREAM, "message",
+            {"id": mid, "role": role, "content": content,
+             "step_id": step_id, "offered": offered},
+            parent=step_id, source=mid)
     return _message_row(row)
 
 
@@ -1181,17 +1310,32 @@ def clear_messages(project_id: str) -> int:
 def save_socratic(project_id: str, kind: str, payload: dict[str, Any]) -> None:
     import uuid as _uuid
 
+    sid = f"soc-{_uuid.uuid4().hex[:12]}"
     with connect() as conn:
         # No auto-create: this used to INSERT a project row named after its own
         # id, so writing against a stale id conjured a workspace the user never
         # made and could not recognise in the switcher.
         conn.execute(
             "INSERT INTO socratic (id, project_id, kind, payload) VALUES (?, ?, ?, ?)",
-            (f"soc-{_uuid.uuid4().hex[:12]}", project_id, kind, _dumps(payload)),
+            (sid, project_id, kind, _dumps(payload)),
         )
+    # `id` FIRST, and always. A transcript record that cannot be traced back to
+    # the row that produced it cannot be reconciled against it — the id used to
+    # be minted inline here and discarded, and the Phase 4 reconciler reported
+    # every socratic entry as unmatchable because of it.
+    _mirror(project_id, PROJECT_STREAM, "socratic",
+            {"kind": kind, **payload} if isinstance(payload, dict)
+            else {"kind": kind, "payload": payload}, source=sid)
 
 
 def latest_socratic(project_id: str, kind: str) -> Optional[dict[str, Any]]:
+    if read_jsonl():
+        # Derived from the journal rather than re-querying: "the latest" and
+        # "the sequence" disagreeing about order is exactly the bug the rowid
+        # tiebreak exists to prevent, and two implementations is how they come
+        # to disagree.
+        journal = socratic_journal(project_id, kind)
+        return journal[-1] if journal else None
     with connect() as conn:
         row = conn.execute(
             "SELECT payload FROM socratic WHERE project_id = ? AND kind = ? "
@@ -1199,6 +1343,82 @@ def latest_socratic(project_id: str, kind: str) -> Optional[dict[str, Any]]:
             (project_id, kind),
         ).fetchone()
     return _loads(row["payload"]) if row else None
+
+
+def socratic_journal(project_id: str, kind: str) -> list[dict[str, Any]]:
+    """The whole journal for one kind, oldest first.
+
+    `latest_socratic` answers "the most recent entry" and `program.py` needs the
+    SEQUENCE, which that cannot express — so it opened `connect()` itself and
+    wrote the scan inline. That is the seam this function exists to close:
+    `socratic` is on the list of tables that move to JSONL, and a caller holding
+    its own SQL is a caller the migration has to find and rewrite.
+
+    The `rowid` tiebreak is load-bearing and is why this is not a plain
+    ORDER BY: `created_at` has one-second resolution, entries written inside the
+    same second are otherwise unordered, and their order is the entire point of
+    a journal. Any storage this moves to has to preserve insertion order for the
+    same reason.
+    """
+    if read_jsonl():
+        from app.engines import run_log
+        out: list[dict[str, Any]] = []
+        for rec in run_log.records_of_type(project_id, PROJECT_STREAM, "socratic"):
+            body = rec.get("body")
+            if isinstance(body, dict) and body.get("kind") == kind:
+                # `kind` is a column, not part of the payload. It is added on
+                # the way in so the record is self-describing, and taken off on
+                # the way out so both stores return the same dict.
+                out.append({k: v for k, v in body.items() if k != "kind"})
+        return out
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM socratic WHERE project_id = ? AND kind = ? "
+            "ORDER BY created_at ASC, rowid ASC",
+            (project_id, kind),
+        ).fetchall()
+    # ONE BAD ROW COSTS ONE ENTRY, never the journal. `program.py` held this
+    # rule at its own call site and the refactor has to carry it here rather
+    # than leave it behind: a single unparseable payload taking down the whole
+    # trajectory is how a run loses every recorded verdict because one of them
+    # was written by a crashed process.
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            payload = _loads(r["payload"])
+        except (TypeError, ValueError):
+            logger.warning("unparseable socratic payload in %s/%s; skipped",
+                           project_id, kind)
+            continue
+        if isinstance(payload, dict):
+            out.append(payload)
+    return out
+
+
+def messages_awaiting_index(project_id: str, doc_version: int) -> list[dict[str, Any]]:
+    """Messages with no current entry in the `mem` index, oldest first.
+
+    The other real bypass. `retriever.py` held this anti-join itself, and
+    `messages` is on the move list while `mem`/`mem_fts` explicitly are not —
+    so this is the exact seam where the two storage layers will meet. Keeping
+    the query here means the migration rewrites one function rather than
+    hunting a JOIN out of the retriever.
+
+    Returned as plain dicts rather than `sqlite3.Row`: a Row is a cursor-shaped
+    object, and handing one across this boundary is how a caller comes to depend
+    on the storage engine through the back door.
+    """
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT s.id AS id, s.role AS role, s.content AS content, "
+            "COALESCE(strftime('%s', s.created_at), strftime('%s','now')) AS ts "
+            "FROM messages s WHERE s.project_id = ? AND NOT EXISTS ("
+            "  SELECT 1 FROM mem m WHERE m.project_id = s.project_id "
+            "  AND m.kind = 'message' AND m.ref_id = s.id AND m.doc_version >= ?)",
+            (project_id, doc_version),
+        ).fetchall()
+    return [{"id": r["id"], "role": r["role"], "content": r["content"],
+             "ts": float(r["ts"])} for r in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -1329,6 +1549,11 @@ def save_gate_result(
             "VALUES (?, ?, ?, ?)",
             (gid, project_id, finding_id, _dumps(payload)),
         )
+    # `parent` is the finding this verdict judges. A gate result read without
+    # the claim it was rendered on is not evidence of anything.
+    _mirror(project_id, PROJECT_STREAM, "gate_result",
+            {"id": gid, "finding_id": finding_id, **(payload if isinstance(payload, dict) else {})},
+            parent=finding_id, source=gid)
 
 
 def project_gate_results(project_id: str) -> list[dict[str, Any]]:
@@ -1364,7 +1589,7 @@ def next_pipeline_version(pipeline_id: str) -> int:
 def save_pipeline(
     pipeline_id: str, project_id: str, name: str, version: int, steps: list[dict[str, Any]],
     dropped: Optional[list[str]] = None, graph: Optional[dict[str, Any]] = None,
-    config: Optional[dict[str, Any]] = None,
+    config: Optional[dict[str, Any]] = None, provenance: Optional[dict[str, Any]] = None,
 ) -> None:
     """Persist one pipeline version.
 
@@ -1381,10 +1606,10 @@ def save_pipeline(
         # made and could not recognise in the switcher.
         conn.execute(
             "INSERT OR REPLACE INTO pipelines "
-            "(pipeline_id, version, project_id, name, steps, dropped, graph, config) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "(pipeline_id, version, project_id, name, steps, dropped, graph, config, provenance) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (pipeline_id, version, project_id, name, _dumps(steps), _dumps(dropped),
-             _dumps(graph), _dumps(config)),
+             _dumps(graph), _dumps(config), _dumps(provenance)),
         )
 
 
@@ -1415,6 +1640,10 @@ def get_pipeline(pipeline_id: str, version: Optional[int] = None) -> Optional[di
         # tell them apart will offer to edit a graph that was never designed.
         "graph": _loads(row["graph"]) if "graph" in row.keys() else None,
         "config": _loads(row["config"]) if "config" in row.keys() else None,
+        # Absent on every row written before this column existed. That is
+        # "nobody recorded it", which `provenance.user_asked` reports as None --
+        # NOT as "the user did not ask". Opposite facts about an artifact.
+        "provenance": _loads(row["provenance"]) if "provenance" in row.keys() else None,
         "created_at": row["created_at"],
     }
 
@@ -1509,6 +1738,10 @@ def save_pipeline_run(run_id: str, pipeline_id: str, project_id: str, payload: d
             "VALUES (?, ?, ?, ?)",
             (run_id, pipeline_id, project_id, _dumps(payload)),
         )
+    _mirror(project_id, run_id, "pipeline_run",
+            {"id": run_id, "pipeline_id": pipeline_id,
+             **(payload if isinstance(payload, dict) else {"payload": payload})},
+            source=run_id)
 
 
 def pipeline_runs(pipeline_id: str, limit: int = 50) -> list[dict[str, Any]]:

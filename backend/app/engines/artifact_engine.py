@@ -72,8 +72,29 @@ class ArtifactEngine:
     EXPORTABLE = ("data", "datasets", "experiments", "models", "plots", "reports")
 
     def get_file_tree(self) -> list[dict[str, Any]]:
-        """Returns the exportable file tree of the project workspace."""
-        tree = []
+        """The project's file tree: its research state, then its artifacts.
+
+        The `.labrynn` files come FIRST and are not in a folder, because they
+        are what the project IS — what was asked, what the data turned out to
+        be, which direction was taken, what it concluded. The six folders below
+        are what it produced.
+
+        They are listed here and refused by `/download`, and that is not an
+        inconsistency: `EXPORTABLE` names folders, these sit at the root, so
+        `boundaries.export_lane` already returns None for every one of them.
+        Visible, readable, not removable — the constraint holding by
+        construction rather than by a rule someone has to remember.
+        """
+        from app.engines import workspace_files
+
+        tree: list[dict[str, Any]] = []
+        state_files = workspace_files.listing(self.project_id)
+        if state_files:
+            tree.append({
+                "folder": "research state",
+                "files": state_files,
+                "exportable": False,
+            })
         for folder_name, folder_path in self.dirs.items():
             if folder_name not in self.EXPORTABLE:
                 continue
@@ -89,5 +110,6 @@ class ArtifactEngine:
             tree.append({
                 "folder": folder_name,
                 "files": files,
+                "exportable": True,
             })
         return tree

@@ -36,6 +36,7 @@ from app.engines.llm.client import (
     CompletionResult,
     LabrynnLLM,
     PromptPlan,
+    Section,
     reset_breaker,
     unavailable,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "LabrynnLLM",
     "ModelCapabilities",
     "PromptPlan",
+    "Section",
     "TokenLedger",
     "TokenUsage",
     "capabilities_for",

@@ -2,15 +2,6 @@ from typing import Any, Optional, TypedDict
 from pydantic import BaseModel, Field
 
 
-class HypothesisState(BaseModel):
-    id: str
-    statement: str
-    rationale: str
-    status: str = "untested"  # "untested" | "supported" | "refuted"
-    confidence: float = 0.5
-    tested_in_step_id: Optional[str] = None
-
-
 class LabrynnState(TypedDict):
     """The central LangGraph State for the Labrynn Research Harness."""
 

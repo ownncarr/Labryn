@@ -260,7 +260,11 @@ def test_a_refutation_survives_a_re_test_on_a_convenient_subset():
     assert first.verdict.value == "refuted" and first.blocks
 
     second = adjudicate(hyp, _result(1.02, 0.41, 96))
-    assert second.verdict.value == "inconclusive", "report what the re-test found"
+    # `null_established`, not `inconclusive`: OR 1.02 on [0.918, 1.122] is
+    # inside this module's own 1.25 materiality factor, so the re-test measured
+    # a precise absence rather than failing to decide. What this test is about
+    # is unchanged — the earlier refutation still stands and still blocks.
+    assert second.verdict.value == "null_established", "report what the re-test found"
     assert second.blocks, "but it must not erase the refutation"
     assert second.standing_verdict == "refuted"
     assert second.headline().startswith("REFUTED")

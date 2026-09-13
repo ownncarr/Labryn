@@ -95,10 +95,10 @@ def test_every_model_persisting_capability_is_in_all_six_name_sets(registry):
             assert tool in _GROUNDING_TOOLS, (
                 f"{tool} trains a model and cannot ground a claim about one"
             )
-            # The sixth set: the branch in `_execute` that actually runs it.
+            # The sixth set: the branch in `_execute`'s dispatch that runs it.
             # A name in the enum with no branch returns "Unknown tool".
-            assert f'tool == "{tool}"' in code_text(inspect.getsource(AgentLoop._execute)), (
-                f"{tool} has no branch in agent_loop._execute"
+            assert f'tool == "{tool}"' in code_text(inspect.getsource(AgentLoop._dispatch)), (
+                f"{tool} has no branch in agent_loop._dispatch"
             )
 
 

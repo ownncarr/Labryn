@@ -38,7 +38,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app import store
-from app.engines import boundaries, workspace_tools as wt
+from app.engines import boundaries, provenance as _provenance, workspace_tools as wt
 from app.engines.artifact_engine import ArtifactEngine
 from app.engines.capabilities import CapabilityError
 from app.engines.model_engine import ModelArtifactError, score_with_artifact
@@ -160,6 +160,11 @@ def _public_pipeline(record: dict[str, Any]) -> dict[str, Any]:
         "steps": [_public_step(s) for s in record["steps"]],
         "droppedStepCount": len(dropped),
         "droppedSteps": dropped,
+        # WHY this pipeline exists. `whyItExists` is empty for every row saved
+        # before provenance was recorded -- which is "nobody wrote it down",
+        # NOT "the user did not ask", and the two must not render alike.
+        "provenance": record.get("provenance"),
+        "whyItExists": _provenance.describe(record),
         "completeness": (
             "Every step of the investigation is in this pipeline." if not dropped else
             f"{len(dropped)} step(s) of the investigation could not be made repeatable and are "

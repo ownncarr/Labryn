@@ -9,6 +9,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .env
+# EVERY .env VARIANT, not just the canonical name. `.env.bak` sat untracked
+# beside it carrying a live GEMINI_API_KEY, and one `git add -A` would have
+# published it — the rule above matched the file nobody had, and missed the
+# one on disk.
+.env.*
+!.env.example
 
 # The SQLite store, after it moved OUT of workspace/ to put it beyond a
 # sandboxed script's relative reach. workspace/ was the only rule covering it,

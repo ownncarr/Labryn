@@ -830,9 +830,13 @@ class StartAgentRunRequest(BaseModel):
     #: raise it, so a run that died at `budget_exhausted` left the user with no
     #: action: raising maxSteps just bought more steps against the same wall.
     #: The default is the loop's own constant, so the two cannot disagree.
-    maxTokens: int = Field(
-        default=agent_loop_module.DEFAULT_MAX_TOKENS, ge=1_000, le=2_000_000
-    )
+    #: None = DERIVE IT FROM maxSteps, which is the default and the honest one:
+    #: the caller already said how big the run should be. A flat default here
+    #: is the defect `budget_for_steps` documents -- 200,000 tokens buys 7.4
+    #: steps at the measured per-step cost, so a request for 40 was refused at
+    #: 7 and the run stopped with everything measured and nothing concluded.
+    #: An explicit integer still wins, so an operator capping spend is obeyed.
+    maxTokens: int | None = Field(default=None, ge=1_000, le=4_000_000)
     #: Plan first, and pre-register the plan. Off only for a bare tool loop.
     plan: bool = True
     #: Execute an ALREADY-FILED plan (the one chat showed the user). Building a
@@ -902,7 +906,7 @@ async def run_agent_execution(
     max_steps: int,
     make_plan: bool,
     plan_id: str | None = None,
-    max_tokens: int = agent_loop_module.DEFAULT_MAX_TOKENS,
+    max_tokens: int | None = None,
     understanding: Any = None,
 ):
     """Run AgentLoop for a project, streaming and persisting every step.
@@ -976,6 +980,16 @@ async def run_agent_execution(
             emit(project_id, "step_created", {"step": client_step(record)}), loop
         )
         asyncio.run_coroutine_threadsafe(emit_tasks(project_id, run_id), loop)
+        # The context panel, refreshed on the same beat as the step that moved
+        # it. `agent` is bound below this definition and resolved at CALL time,
+        # which is always after the assignment -- the first step cannot fire
+        # before the loop it belongs to exists.
+        usage = getattr(agent, "context_usage", None)
+        if usage is not None:
+            asyncio.run_coroutine_threadsafe(
+                emit(project_id, "context_usage_updated",
+                     {"contextUsage": usage.to_dict()}), loop
+            )
 
     try:
         agent = AgentLoop(
@@ -1066,6 +1080,9 @@ async def run_agent_execution(
             # read is the same as no refusal (house rule 6).
             "pipelineId": result.pipeline_id,
             "pipelineNote": result.pipeline_note,
+            # The final shape of the window, so a client that joined late or
+            # reloaded still gets the panel rather than an empty one.
+            "contextUsage": result.context_usage,
         })
     except BaseException as e:
         # Same reason as the graph path above: cancellation is a BaseException,

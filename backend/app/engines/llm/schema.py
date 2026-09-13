@@ -151,6 +151,78 @@ def to_wire_schema(
 
 
 # ---------------------------------------------------------------------------
+# FREE-FORM MAPS. The one shape the closed-object profile cannot carry.
+# ---------------------------------------------------------------------------
+#
+# THE DEFECT, measured on alpha 05B. `agg` was declared the honest way for a
+# column -> function map:
+#
+#     "agg": {"type": "object", "description": "column -> function"}
+#
+# An object whose keys are DATA has no `properties`, and `to_wire_schema` gives
+# every object a `properties` key -- so what reached the provider was
+#
+#     "agg": {"type": "object", "properties": {}}
+#
+# which does not mean "any object". It means "an object with no permitted
+# fields", and a decoder honouring it emits `{}`. `_need` reads `{}` as absent
+# and refuses the op. The model is then told it forgot an argument it did send,
+# fixes nothing because nothing was broken on its side, and sends it again:
+# 05B burned TWELVE consecutive `transform_data` steps this way, two of them
+# announcing "with a correctly formatted agg dictionary". It could not win.
+#
+# The same shape is on `map` (astype/rename) and on `args`, and `args` is the
+# tell: the comment above it in ACTION_SCHEMA records this exact bug being
+# found and fixed once already, by DECLARING the key. Declaring it got the key
+# through and left its contents being emptied one level down. This is that bug
+# at the layer it actually lives on.
+#
+# So a free-form map travels as an ARRAY OF PAIRS, which the profile can
+# express exactly, and is folded back to a dict on arrival.
+
+#: The wire form of a column -> value map. `value` is a string because every
+#: free-form map in this system maps a name to a name ("sum", "numeric",
+#: "churned"); a map needing richer values wants a real schema, not this.
+def mapping_schema(description: str) -> dict[str, Any]:
+    return {
+        "type": "array",
+        "description": description + " Send one {column, value} entry per pair.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "column": {"type": "string", "description": "the key."},
+                "value": {"type": "string", "description": "what it maps to."},
+            },
+            "required": ["column", "value"],
+        },
+    }
+
+
+def pairs_to_mapping(value: Any) -> Any:
+    """Fold a [{column, value}, ...] list back into a dict. Idempotent.
+
+    Anything that is not that shape is returned UNCHANGED -- a provider that
+    can carry a real map still sends a dict, and this must not mangle it. The
+    engines therefore accept both forms and neither has to know which provider
+    answered.
+    """
+    if not isinstance(value, list) or not value:
+        return value
+    out: dict[str, Any] = {}
+    for item in value:
+        if not isinstance(item, dict):
+            return value
+        keys = set(item)
+        if not ({"column", "value"} <= keys) or not (keys <= {"column", "value"}):
+            return value
+        column = item["column"]
+        if not isinstance(column, str):
+            return value
+        out[column] = item["value"]
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Deterministic repair: free, no tokens, fixes most tier-3/4 failures.
 # Always tried BEFORE spending a billed re-ask.
 # ---------------------------------------------------------------------------

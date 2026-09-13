@@ -162,6 +162,8 @@ const EVENTS = [
   // claims to be "every event name emitted by app/api/workflows.py" and was
   // tied to nothing, so it had already drifted once.
   'training_progress',
+  // The context panel: where the model's window went on the last call.
+  'context_usage_updated',
   'connected',
   'error',
   'an_event_nobody_has_added_yet',

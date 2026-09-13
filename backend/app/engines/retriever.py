@@ -98,6 +98,33 @@ STOPWORD_MIN_DOCS = 10    # ...but only once the corpus is big enough to tell
 MAX_INDEXED_CHARS = 20000  # ponytail: hard cap per field; a 20k+ stdout loses its
                            # tail from the index. Chunk rows if that ever bites.
 
+# Version of the DOCUMENT SHAPE `_DOC_BUILDERS` produces. Bump it whenever a
+# builder changes what it puts in title/body/keywords/payload, because `_sync`'s
+# anti-join is by (project_id, kind, ref_id): without a version, a row indexed
+# by an older builder is never looked at again and `rebuild()` only re-shadows
+# the same stale `mem.body` into FTS. That is not hypothetical -- v0 indexed a
+# step's `codeSnippet` into the searchable body, so removing it from `_step_doc`
+# closed the leak for new rows and left every existing database handing back
+# generated source. Bumping this re-reads the stored payload and rewrites the row.
+#   0 -> 1: `codeSnippet`/`agentAction` out of a step's body AND out of the
+#           stored payload.
+DOC_VERSION = 1
+
+# Keys never copied into `mem.payload`. `search()` returns the stored payload
+# verbatim on every hit (see the envelope built in `search`), so a key left here
+# is handed to every consumer of retrieval. Generated source is never shown in
+# this product -- tests/test_no_code_leaves.py records the router version of the
+# same bug -- and `agentAction` carries the code a second time under `args`.
+# `_step_doc` keeps code out of the INDEXED text; this keeps it out of the
+# ENVELOPE, which is the other half of the same door.
+REDACTED_PAYLOAD_KEYS = ("codeSnippet", "agentAction")
+
+# The status a hypothesis carries when NOTHING has tested it yet. Exported
+# because a reader of the row has to tell "a gate looked and said no" from "no
+# gate has looked", and inventing a verdict for the second is a fabrication.
+# One definition, set here, read by `app.engines.recall`.
+UNTESTED_STATUS = "untested"
+
 # Tokens keep ._-/: so `torch.nn.functional`, `ERR_SSL_MISMATCH` and `run_id=3f2a`
 # survive as single terms. Default unicode61 would shred them into noise.
 _TOKENIZE = "unicode61 remove_diacritics 0 tokenchars '._-/:'"
@@ -148,6 +175,7 @@ CREATE TABLE IF NOT EXISTS mem (
     ident       TEXT NOT NULL DEFAULT '',
     enriched    INTEGER NOT NULL DEFAULT 0,
     payload     TEXT,
+    doc_version INTEGER NOT NULL DEFAULT 0,
     UNIQUE(project_id, kind, ref_id)
 );
 CREATE INDEX IF NOT EXISTS idx_mem_project ON mem(project_id, created_at DESC);
@@ -213,6 +241,15 @@ def _ensure(conn: sqlite3.Connection) -> bool:
             return cached
         conn.executescript(_SCHEMA)
         try:
+            # `CREATE TABLE IF NOT EXISTS` is a no-op on a store that already
+            # has `mem`, so a column added after the first release reaches an
+            # existing database only through here. Default 0 = "indexed by a
+            # builder older than DOC_VERSION", which is what makes `_sync`
+            # re-read those rows exactly once.
+            conn.execute("ALTER TABLE mem ADD COLUMN doc_version INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # already there
+        try:
             conn.executescript(_FTS_SCHEMA)
             has_fts = True
         except sqlite3.OperationalError as exc:
@@ -225,7 +262,12 @@ def _ensure(conn: sqlite3.Connection) -> bool:
 
 
 def rebuild() -> None:
-    """Repair FTS/content drift. A desynced index is a silent recall hole."""
+    """Repair FTS/content drift. A desynced index is a silent recall hole.
+
+    This re-shadows `mem` into the FTS tables; it does NOT re-read the stored
+    payloads, so it cannot fix a row whose `mem.body` was built by an older
+    document builder. That is `sync_project`'s `DOC_VERSION` pass.
+    """
     with store.connect() as conn:
         if not _ensure(conn):
             return
@@ -278,7 +320,7 @@ def _finding_doc(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hypothesis_doc(payload: dict[str, Any]) -> dict[str, Any]:
-    status = payload.get("status") or "untested"
+    status = payload.get("status") or UNTESTED_STATUS
     confidence = payload.get("confidence")
     return {
         "title": _clean(payload.get("statement"))[:200],
@@ -301,10 +343,19 @@ def _step_doc(payload: dict[str, Any]) -> dict[str, Any]:
     stdout = payload.get("stdout")
     return {
         "title": _clean(payload.get("title")),
+        # `codeSnippet` used to be indexed here, and that made this table a new
+        # exfiltration path for generated source: `search()` returns `snippet()`
+        # over `body`, so a query matching a variable name handed back the
+        # program that produced the result. The product rule is that code is
+        # never shown (tests/test_no_code_leaves.py records the router version of
+        # this same bug), and an index is not an exception to it. Nothing is lost
+        # for retrieval either: the STDOUT is the measurement, the code is the
+        # means, and matching a step on its code recalls how something was done
+        # rather than what was found. The stored PAYLOAD is the other half of
+        # this door (`REDACTED_PAYLOAD_KEYS`), and DOC_VERSION is what carries
+        # both halves back onto rows an older builder already wrote.
         "body": " ".join(
-            _clean(v)
-            for v in (payload.get("description"), stdout, payload.get("codeSnippet"))
-            if v
+            _clean(v) for v in (payload.get("description"), stdout) if v
         ),
         "keywords": _clean(payload.get("type")),
         "ident": " ".join(str(v) for v in (payload.get("id"), payload.get("type")) if v),
@@ -591,6 +642,54 @@ def _mmr(hits: list[dict[str, Any]], k: int) -> list[dict[str, Any]]:
     return selected
 
 
+# ONE upsert for both write paths. `_remember` (orchestrator writes) and
+# `_insert` (the `_sync` anti-join) used to carry their own copy of this column
+# list; the second one silently omitted `run_id` and did nothing on conflict,
+# which is how a stale document survived every re-sync.
+_MEM_UPSERT = (
+    "INSERT INTO mem (project_id, run_id, kind, ref_id, created_at, source, "
+    "confidence, status, title, body, keywords, ident, payload, doc_version) "
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+    "ON CONFLICT(project_id, kind, ref_id) DO UPDATE SET "
+    # COALESCE, not excluded.run_id: the sync path knows no run, and overwriting
+    # a run-scoped row with NULL would lose which run wrote it.
+    "run_id=COALESCE(excluded.run_id, mem.run_id), "
+    "source=excluded.source, confidence=excluded.confidence, "
+    "status=excluded.status, title=excluded.title, body=excluded.body, "
+    "keywords=excluded.keywords, ident=excluded.ident, payload=excluded.payload, "
+    "doc_version=excluded.doc_version"
+)
+
+
+def _mem_row(
+    project_id: str,
+    run_id: Optional[str],
+    kind: str,
+    ref_id: str,
+    created_at: float,
+    doc: dict[str, Any],
+    payload: dict[str, Any],
+) -> tuple:
+    """Parameters for `_MEM_UPSERT`, with the payload redacted on the way in."""
+    stored = {k: v for k, v in payload.items() if k not in REDACTED_PAYLOAD_KEYS}
+    return (
+        project_id,
+        run_id,
+        kind,
+        ref_id,
+        created_at,
+        doc["source"],
+        doc["confidence"],
+        doc["status"],
+        doc["title"],
+        doc["body"],
+        doc["keywords"],
+        doc["ident"],
+        json.dumps(stored, default=str),
+        DOC_VERSION,
+    )
+
+
 class ResearchMemoryRetriever:
     """Project-scoped lexical memory over the SQLite store.
 
@@ -622,27 +721,15 @@ class ResearchMemoryRetriever:
                 (project_id, project_id),
             )
             conn.execute(
-                "INSERT INTO mem (project_id, run_id, kind, ref_id, created_at, source, "
-                "confidence, status, title, body, keywords, ident, payload) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
-                "ON CONFLICT(project_id, kind, ref_id) DO UPDATE SET "
-                "run_id=excluded.run_id, source=excluded.source, confidence=excluded.confidence, "
-                "status=excluded.status, title=excluded.title, body=excluded.body, "
-                "keywords=excluded.keywords, ident=excluded.ident, payload=excluded.payload",
-                (
+                _MEM_UPSERT,
+                _mem_row(
                     project_id,
                     run_id,
                     kind,
                     ref_id,
                     created_at if created_at is not None else time.time(),
-                    doc["source"],
-                    doc["confidence"],
-                    doc["status"],
-                    doc["title"],
-                    doc["body"],
-                    doc["keywords"],
-                    doc["ident"],
-                    json.dumps(payload, default=str),
+                    doc,
+                    payload,
                 ),
             )
 
@@ -658,11 +745,35 @@ class ResearchMemoryRetriever:
 
     def sync_project(self, project_id: str) -> int:
         """Index anything written straight to the store (steps, messages, and
-        findings persisted by the API layer) that memory has not seen yet.
+        findings persisted by the API layer) that memory has not seen yet, or
+        that it saw through an older `DOC_VERSION` of the document builders.
 
         Without this, retrieval would only ever see what flowed through
         index_finding/index_hypothesis — and the API writes findings by a
         different path than the orchestrator does.
+
+        WHY THERE IS NO WRITE-TIME `index_step` / `index_message`
+        --------------------------------------------------------
+        This anti-join IS the indexing for both, and `search(sync=True)` runs it
+        before every query, so a step or a message is indexed at the latest by
+        the first read that could return it. Measured on the live store: `mem`
+        already holds step and message rows, written by nothing but this.
+
+        Adding a write-time hook in `store.append_step` / `append_message` would
+        be a SECOND path that indexes the same rows, and the two would then have
+        to agree about what a step's document looks like forever — the one fact
+        enumerated twice that this codebase keeps paying for. It would also
+        change the cost profile in the wrong direction: this pass is a single
+        idempotent anti-join amortised over a read that was going to happen
+        anyway, against one connection per append on the hot write path.
+
+        STEPS ARE INDEXED, THEIR CODE IS NOT. A step's `stdout` is a real
+        measurement and worth recalling ("pearson r = -0.2376" is the answer to
+        a question someone will ask again); its `codeSnippet` is the means, and
+        `_step_doc` keeps it out of the index for the reason recorded there.
+        That guarantee is only as good as the RE-index: rows written before that
+        rule existed still carry the code, which is why the anti-join below is
+        by (ref_id, doc_version) and not by ref_id alone.
         """
         with store.connect() as conn:
             _ensure(conn)
@@ -673,13 +784,18 @@ class ResearchMemoryRetriever:
         # (hundreds of rows); add a per-project watermark if it ever shows up.
         indexed = 0
         for kind, table in (("finding", "findings"), ("hypothesis", "hypotheses"), ("step", "steps")):
+            # `m.doc_version >= ?` is what makes this a RE-index and not just
+            # an index: a row written by an older builder fails the EXISTS and
+            # is read again. Without it the anti-join is "have I ever seen this
+            # id", and a document-shape fix never reaches a database that
+            # already exists.
             rows = conn.execute(
                 f"SELECT s.id AS id, s.payload AS payload, "
                 f"COALESCE(strftime('%s', s.created_at), strftime('%s','now')) AS ts "
                 f"FROM {table} s WHERE s.project_id = ? AND NOT EXISTS ("
                 f"  SELECT 1 FROM mem m WHERE m.project_id = s.project_id "
-                f"  AND m.kind = ? AND m.ref_id = s.id)",
-                (project_id, kind),
+                f"  AND m.kind = ? AND m.ref_id = s.id AND m.doc_version >= ?)",
+                (project_id, kind, DOC_VERSION),
             ).fetchall()
             for row in rows:
                 try:
@@ -692,18 +808,15 @@ class ResearchMemoryRetriever:
                 self._insert(conn, project_id, kind, str(row["id"]), doc, payload, float(row["ts"]))
                 indexed += 1
 
-        rows = conn.execute(
-            "SELECT s.id AS id, s.role AS role, s.content AS content, "
-            "COALESCE(strftime('%s', s.created_at), strftime('%s','now')) AS ts "
-            "FROM messages s WHERE s.project_id = ? AND NOT EXISTS ("
-            "  SELECT 1 FROM mem m WHERE m.project_id = s.project_id "
-            "  AND m.kind = 'message' AND m.ref_id = s.id)",
-            (project_id,),
-        ).fetchall()
-        for row in rows:
+        # Through the store. `messages` MOVES to JSONL and `mem`/`mem_fts` do
+        # not, so this anti-join is the exact point where the two storage
+        # layers will meet — and it belongs on the store side of that line,
+        # where the migration rewrites one function instead of hunting a JOIN
+        # out of the retriever.
+        for row in store.messages_awaiting_index(project_id, DOC_VERSION):
             payload = {"id": row["id"], "role": row["role"], "content": row["content"]}
             doc = _message_doc(row["role"], row["content"] or "", str(row["id"]))
-            self._insert(conn, project_id, "message", str(row["id"]), doc, payload, float(row["ts"]))
+            self._insert(conn, project_id, "message", str(row["id"]), doc, payload, row["ts"])
             indexed += 1
         return indexed
 
@@ -717,25 +830,10 @@ class ResearchMemoryRetriever:
         payload: dict[str, Any],
         created_at: float,
     ) -> None:
-        conn.execute(
-            "INSERT INTO mem (project_id, kind, ref_id, created_at, source, confidence, status, "
-            "title, body, keywords, ident, payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(project_id, kind, ref_id) DO NOTHING",
-            (
-                project_id,
-                kind,
-                ref_id,
-                created_at,
-                doc["source"],
-                doc["confidence"],
-                doc["status"],
-                doc["title"],
-                doc["body"],
-                doc["keywords"],
-                doc["ident"],
-                json.dumps(payload, default=str),
-            ),
-        )
+        # DO UPDATE, not DO NOTHING: `_sync` now also selects rows whose stored
+        # document is older than DOC_VERSION, and DO NOTHING would leave every
+        # one of them exactly as the older builder wrote it.
+        conn.execute(_MEM_UPSERT, _mem_row(project_id, None, kind, ref_id, created_at, doc, payload))
 
     # -- read path ----------------------------------------------------------
     def search(

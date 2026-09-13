@@ -371,3 +371,32 @@ export interface Project {
   synthesis?: ResearchSynthesis;
 }
 
+
+/** How a run ENDED, as the harness reports it on `workflow_completed`.
+ *
+ * The backend ships all of this and the client used to drop every field: the
+ * completion handler closed the socket and set the workspace to `ready`,
+ * whatever had actually happened. So a run that hit its step ceiling having
+ * grounded nothing — `runStatus: 'failed'`, with a written explanation of what
+ * was missing — was indistinguishable on screen from one that answered.
+ *
+ * The backend's own comment beside that emit names the rule this broke: "A
+ * refusal nobody can read is the same as no refusal."
+ */
+export interface RunOutcome {
+  /** `complete`, `partial`, `failed` — NOT the same question as "did the
+   *  stream end". A run can end tidily and still have established nothing. */
+  runStatus: string | null;
+  /** The door the run left by: `finished`, `max_steps`, `ungrounded`,
+   *  `uncertified`, `unanswerable`, `budget_exhausted`, … */
+  stoppedReason: string | null;
+  /** One sentence naming the cause, plus whatever the harness recorded about
+   *  it — for an ungrounded run, what it would have needed in order to answer. */
+  stoppedExplanation: string | null;
+  stepCount: number | null;
+  findingCount: number | null;
+  /** Present when the run could have been saved as a re-runnable pipeline, or
+   *  says why it could not. */
+  pipelineId?: string | null;
+  pipelineNote?: string | null;
+}

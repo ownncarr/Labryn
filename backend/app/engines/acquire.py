@@ -1013,15 +1013,6 @@ def find_all(query: str, project_id: str) -> tuple[list[Candidate], list[Candida
     return verified, failed
 
 
-def find_and_attach(query: str, project_id: str) -> tuple[Optional[Candidate], list[Candidate]]:
-    """Backwards-compatible single-result wrapper over :func:`find_all`."""
-    verified, failed = find_all(query, project_id)
-    best = (
-        max(verified, key=lambda c: int(c.profile.get("rowCount") or 0)) if verified else None
-    )
-    return best, verified + failed
-
-
 # ---------------------------------------------------------------------------
 # Propose, then fetch on approval
 # ---------------------------------------------------------------------------

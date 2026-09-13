@@ -28,6 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from app.config import settings
+
 # Conservative window used when nothing tells us what the model can take.
 # Deliberately NOT a lookup keyed on model name: guessing 200k from the string
 # "claude" is version sniffing, and it over-fills the window of whatever model
@@ -69,11 +71,43 @@ _WINDOW_ATTRS = ("max_input_tokens", "context_window", "max_context_tokens", "n_
 
 
 def detect_window(llm: Any = None) -> tuple[int, str]:
-    """Capability detection: ask the model object, never its name."""
+    """How much room this model has, and where the number came from.
+
+    Resolution order, most specific first:
+
+      1. the llm OBJECT's own attribute -- a caller holding a configured client
+         is the authority on that client;
+      2. `settings.CONTEXT_WINDOW_TOKENS` -- the operator's explicit override,
+         above the registry because an operator running a 128k deployment of a
+         1M-window model id has to be able to say so;
+      3. the capability registry for the ACTIVE provider/model;
+      4. the conservative default.
+
+    Steps 2 and 3 are new, and without them this function could only ever
+    return step 4. None of the LangChain chat classes set any of `_WINDOW_ATTRS`,
+    so every window in the product was 32,000 regardless of what was running --
+    and since the sub-budgets are fractions of this, every one of them was
+    sized for 3% of a 1M window. Never name-sniffing: step 3 is a lookup in a
+    vendored table keyed on the resolved id, not `if "gemini" in model`.
+    """
     for attr in _WINDOW_ATTRS:
         value = getattr(llm, attr, None)
         if isinstance(value, int) and value > 0:
             return value, f"llm.{attr}"
+
+    override = getattr(settings, "CONTEXT_WINDOW_TOKENS", 0)
+    if isinstance(override, int) and override > 0:
+        return override, "settings.CONTEXT_WINDOW_TOKENS"
+
+    try:
+        from app.engines.llm.capabilities import active_window_tokens
+
+        window, why = active_window_tokens()
+        if window:
+            return window, why
+    except Exception:  # capability lookup must never break budgeting
+        pass
+
     return DEFAULT_WINDOW_TOKENS, "conservative default (model window unknown)"
 
 
@@ -988,7 +1022,9 @@ class _Candidate:
     tokens: int
     priority: int
     position: str
-    order: int
+    #: Render order. Float so a section can be slotted BETWEEN two existing ones
+    #: without renumbering every other.
+    order: float
     shrink: Optional[Callable[[int], Optional[str]]] = None
     pointer: str = ""  # what the caller is told when the section is cut
 

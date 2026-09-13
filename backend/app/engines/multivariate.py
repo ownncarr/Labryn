@@ -1326,6 +1326,30 @@ def association_strength(df: "pd.DataFrame", a: str, b: str) -> Optional[float]:
         return None
 
 
+def is_identifier_like(series: "pd.Series", rows: int) -> bool:
+    """A column that is (nearly) unique per row AND is not a measurement: it
+    associates with everything and explains nothing.
+
+    Extracted from :func:`confounder_candidates` so `relationships.py` screens
+    columns by the SAME rule rather than carrying a second copy of the
+    threshold. Two copies of a cut-off is how one of them drifts.
+
+    UNIQUENESS ALONE WAS WRONG, and it was wrong where it hurt most. Every value
+    of a CONTINUOUS column is distinct by construction, so the count-only rule
+    classified `price`, `latency_ms` and every float measurement in the file as
+    an identifier -- which meant `confounder_candidates` could never return a
+    continuous confounder, the exact variable most likely to be driving both
+    sides of a pair. Measured on c ~ N(0,1) with a = c + e and b = 2c + e:
+    `confounder_candidates(df, 'a', 'b')` returned [] and the spurious pair went
+    unchallenged. Non-integral values are the discriminator, because an
+    identifier is a label (ints, hashes, codes) and a measurement is not.
+    """
+    if int(series.nunique(dropna=True)) < max(20, int(0.9 * rows)):
+        return False
+    values = pd.to_numeric(series, errors="coerce").dropna()
+    return not (len(values) and bool(((values % 1) != 0).any()))
+
+
 def confounder_candidates(
     source: Union[str, Path, "pd.DataFrame"],
     feature: str,
@@ -1353,9 +1377,7 @@ def confounder_candidates(
     for column in df.columns:
         if column in (feature, target):
             continue
-        # An identifier is unique per row: it associates with everything and
-        # explains nothing.
-        if int(df[column].nunique(dropna=True)) >= max(20, int(0.9 * len(df))):
+        if is_identifier_like(df[column], len(df)):
             continue
         with_feature = association_strength(df, column, feature)
         with_target = association_strength(df, column, target)
@@ -1374,12 +1396,3 @@ def confounder_candidates(
     return out[:limit]
 
 
-class MultivariateEngine:
-    """Class facade, matching how the rest of app/engines is imported."""
-
-    adjusted_association = staticmethod(adjusted_association)
-    association_strength = staticmethod(association_strength)
-    confounder_candidates = staticmethod(confounder_candidates)
-    stratified_association = staticmethod(stratified_association)
-    check_sign_reversal = staticmethod(check_sign_reversal)
-    analyse = staticmethod(analyse)

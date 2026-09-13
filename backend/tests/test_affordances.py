@@ -532,7 +532,10 @@ def test_the_block_reaches_the_parents_prompt(workspace, monkeypatch):
     assert "ALPHA_KEY" in block, "the parent's prompt never got the affordance block"
     # Beside the handoff, and after the workspace tree it interprets.
     joined = "\n".join(seen["volatile"])
-    assert joined.index("WORKSPACE:") < joined.index(affordances.HEADER[:20])
+    # `FILES:` was called `WORKSPACE:` until the state block took that name.
+    # The ordering being pinned is the same one: the listing of what is on
+    # disk, then the block that says what having it makes possible.
+    assert joined.index("FILES:") < joined.index(affordances.HEADER[:20])
 
 
 def test_the_budget_tracks_the_window_instead_of_being_a_constant(workspace):

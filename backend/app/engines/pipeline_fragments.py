@@ -140,6 +140,19 @@ class Fragment:
     provides: list[str] = field(default_factory=list)
     #: Modules the runtime supplies. The fragment's source has no `import`.
     needs: list[str] = field(default_factory=list)
+    #: HOW to supply them: one entry per import this fragment's source
+    #: references, as `{"module", "alias"}` or `{"from", "name", "alias"}`.
+    #:
+    #: `needs` names the module and stops there, so a fragment using
+    #: `pd.DataFrame(...)` said "pandas" and nothing recorded that the name to
+    #: bind was `pd`. A runtime would have had to assume the conventional
+    #: alias, which is a convention rather than a fact about this script — and
+    #: assuming it is how a replay silently runs different code from the one
+    #: that was promoted.
+    #:
+    #: The SOURCE still carries no import. That is the property this module
+    #: exists for and it is unchanged; this is the metadata beside it.
+    imports: list[dict[str, str]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -149,6 +162,7 @@ class Fragment:
             "requires": list(self.requires),
             "provides": list(self.provides),
             "needs": list(self.needs),
+            "imports": [dict(i) for i in self.imports],
         }
 
 
@@ -242,6 +256,8 @@ def decompose(code: str, *, dataset_binding: str = "df") -> list[Fragment]:
 
     needs: list[str] = []
     aliases: set[str] = set()
+    #: bound name -> how to bind it. See `Fragment.imports`.
+    import_specs: dict[str, dict[str, str]] = {}
     body: list[ast.stmt] = []
 
     for stmt in tree.body:
@@ -256,7 +272,9 @@ def decompose(code: str, *, dataset_binding: str = "df") -> list[Fragment]:
                     )
                 if root not in needs:
                     needs.append(root)
-                aliases.add(alias.asname or root)
+                bound = alias.asname or root
+                aliases.add(bound)
+                import_specs[bound] = {"module": alias.name, "alias": bound}
             continue
         if isinstance(stmt, ast.ImportFrom):
             root = (stmt.module or "").split(".")[0]
@@ -268,7 +286,11 @@ def decompose(code: str, *, dataset_binding: str = "df") -> list[Fragment]:
             if root not in needs:
                 needs.append(root)
             for alias in stmt.names:
-                aliases.add(alias.asname or alias.name)
+                bound = alias.asname or alias.name
+                aliases.add(bound)
+                import_specs[bound] = {
+                    "from": stmt.module or "", "name": alias.name, "alias": bound,
+                }
             continue
         body.append(stmt)
 
@@ -325,7 +347,13 @@ def decompose(code: str, *, dataset_binding: str = "df") -> list[Fragment]:
             source=ast.unparse(stmt),
             requires=requires,
             provides=sorted(stored),
+            # The module list belongs to the RUN, not to a stage — the runtime
+            # composes the fragments into one execution with one namespace, so
+            # declaring them once is both correct and what this module always
+            # intended. `imports` rides along with `needs` for the same reason:
+            # it is the same fact, with the binding name attached.
             needs=list(needs) if i == 1 else [],
+            imports=list(import_specs.values()) if i == 1 else [],
         ))
         available |= stored
 

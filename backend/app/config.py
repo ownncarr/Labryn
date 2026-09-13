@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     DEFAULT_MODEL: str = "gpt-4o"
     USE_MOCK_FALLBACK: bool = True
+    #: Override the model's input window, in tokens. 0 = ask the model and the
+    #: capability registry (the normal case). Set this only when the deployment
+    #: differs from the model id -- a 128k-capped proxy in front of a 1M model,
+    #: or a deliberately smaller window to cut spend. It wins over the registry
+    #: because the operator knows their own deployment; it does NOT win over a
+    #: client object that reports its own window.
+    CONTEXT_WINDOW_TOKENS: int = 0
 
     # Harness limits
     DEFAULT_MAX_RAM_MB: int = 1024

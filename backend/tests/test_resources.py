@@ -260,7 +260,7 @@ def test_every_write_tool_the_loop_has_is_classified():
 
     from app.engines import agent_loop
 
-    src = inspect.getsource(agent_loop.AgentLoop._execute)
+    src = inspect.getsource(agent_loop.AgentLoop._dispatch)
     branches = {
         line.split('"')[1] for line in src.splitlines() if 'if tool == "' in line
     }
@@ -268,7 +268,7 @@ def test_every_write_tool_the_loop_has_is_classified():
     # already exists, so it never introduces a dataset — named here rather than
     # omitted, so this reads as a decision and not an oversight.
     introduces = (branches & {"write_file", "transform_data"})
-    assert introduces, "the loop's write branches were not found — has _execute moved?"
+    assert introduces, "the loop's write branches were not found — has _dispatch moved?"
 
     missing = introduces - set(R.WRITE_TOOLS)
     assert not missing, (

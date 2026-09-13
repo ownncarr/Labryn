@@ -47,6 +47,30 @@ _REQUIREMENTS_SCHEMA: dict[str, Any] = {
 }
 
 
+#: A field whose VALUE is the statement that it has no value.
+#:
+#: `_REQUIREMENTS_SCHEMA` makes all seven keys required, non-nullable strings —
+#: deliberately, because an absent key would arrive as null and be silently
+#: read as "Unspecified", a fabricated spec wearing a model's badge. The cost
+#: is that a model with nothing to say writes a SENTENCE saying so, and
+#: "Not specified in the objective" is then an ordinary string like any other.
+#:
+#: MEASURED: it went straight into a data search as
+#: "Revenue Analysis Region Not specified in the objective". This is a fact
+#: about English negation, not a list of product terms — there is no registry
+#: of ways to say "I don't know" to derive it from.
+_ABSENCE_RE = re.compile(
+    r"\b(?:not\s+(?:specified|stated|given|provided|available|applicable)"
+    r"|unspecified|unstated|unknown|none|n/?a)\b",
+    re.I,
+)
+
+
+def _states_its_own_absence(value: str) -> bool:
+    """Is this field's value a way of saying the field is empty?"""
+    return bool(_ABSENCE_RE.search(str(value)))
+
+
 class DatasetSourcingError(RuntimeError):
     """Raised when the foundry has no real source data to build a dataset from.
 
@@ -221,6 +245,7 @@ class DatasetSynthesisEngine:
         objective: str,
         project_id: Optional[str] = None,
         custom_requirements: Optional[dict[str, Any]] = None,
+        acquire_if_missing: bool = True,
     ) -> DatasetSynthesisResponse:
         """Build an ML-ready dataset from the project's real source files.
 
@@ -237,6 +262,20 @@ class DatasetSynthesisEngine:
             req = req.model_copy(update=custom_requirements)
 
         sources = cls.discover_sources(proj_id)
+        if not sources and acquire_if_missing:
+            # GO AND GET SOME. `acquire` has fetched, verified and provenanced
+            # real published files since it was written — and this engine, whose
+            # whole job is building datasets, never called it. A project with
+            # nothing uploaded was told to upload something, while the machinery
+            # to find a real source for the stated requirement sat unused one
+            # import away.
+            #
+            # Never invents rows: `acquire.download` + `verify` admit a file
+            # only if it really parsed, and every one carries its URL and
+            # licence into the lineage below.
+            cls._acquire_sources(proj_id, req, objective)
+            sources = cls.discover_sources(proj_id)
+
         if not sources:
             raise DatasetSourcingError(
                 "No source data available for this project. The Data Foundry builds datasets "
@@ -280,7 +319,7 @@ class DatasetSynthesisEngine:
                 requirements=req,
             )
 
-        combined, transformations, resolutions = cls._combine(frames)
+        combined, transformations, resolutions = cls._combine_safely(frames)
         combined, clean_transforms, validations = cls._clean_and_validate(combined)
         transformations.extend(clean_transforms)
 
@@ -290,7 +329,45 @@ class DatasetSynthesisEngine:
 
         profile = DataEngine.profile_file(csv_path)
 
+        # THE REST OF THE SPECIFICATION, acted on rather than filed.
+        #
+        # `derived_metrics` and `validation_criteria` were computed by the
+        # requirements call, written into the lineage, and never used: 3 of 3
+        # metrics uncomputed and 3 of 3 criteria unchecked on the measured run.
+        # `dataset_spec` computes what the data can answer and says plainly
+        # what it cannot — a criterion it could not check reads `not_checked`,
+        # never `holds`.
+        from app.engines import dataset_spec
+
+        combined, metric_results = dataset_spec.compute_metrics(
+            combined, getattr(req, "derived_metrics", []) or [])
+        checks = dataset_spec.check_criteria(
+            combined, getattr(req, "validation_criteria", []) or [])
+        for metric in metric_results:
+            transformations.append(
+                f"METRIC {metric.asked!r}: "
+                + (f"computed as {metric.column!r}" if metric.column
+                   else metric.reason or "not computed"))
+        for check in checks:
+            validations.append(f"{check.outcome.upper()} — {check.criterion}: {check.detail}")
+
+        satisfied, unsatisfied = cls._requirement_coverage(req, combined)
+        if unsatisfied:
+            # Into the transformations too, because that is the list a reader
+            # actually reads. A spec silently unmet is the failure this whole
+            # comparison exists to surface.
+            transformations.append(
+                "NOT SATISFIED: the derived specification asked for "
+                + ", ".join(f"'{f}'" for f in unsatisfied)
+                + " and no source supplies them. The dataset below is what the "
+                "attached sources support, which is less than was asked for."
+            )
+
         lineage_report = DatasetLineageReport(
+            satisfied_features=satisfied,
+            unsatisfied_features=unsatisfied,
+            metrics=[m.to_dict() for m in metric_results],
+            checks=[c.to_dict() for c in checks],
             dataset_name=out_name,
             created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
             total_records=int(len(combined)),
@@ -318,6 +395,128 @@ class DatasetSynthesisEngine:
     # -------------------------------------------------------------------------
     # REAL TRANSFORMATIONS
     # -------------------------------------------------------------------------
+    @classmethod
+    def search_query(cls, req: DatasetRequirements, objective: str) -> str:
+        """What to go looking for, built from the SPEC rather than the sentence.
+
+        The objective is prose — "help me understand why churn is rising". The
+        requirements are the machine's reading of it, naming the domain, the
+        entity and the window, and those are the words a data search needs.
+        Falling back to the raw objective when the spec is empty, because a
+        weak query beats no query.
+        """
+        parts = [
+            str(getattr(req, "target_domain", "") or ""),
+            str(getattr(req, "entity_type", "") or ""),
+            str(getattr(req, "temporal_window", "") or ""),
+        ]
+        parts = [p for p in parts if p and not _states_its_own_absence(p)]
+        query = " ".join(parts).strip()
+        return query or objective
+
+    @classmethod
+    def _acquire_sources(
+        cls, project_id: str, req: DatasetRequirements, objective: str
+    ) -> list[str]:
+        """Fetch real published files for this specification.
+
+        Never raises: acquisition is best-effort, and a project with no sources
+        must still reach the `DatasetSourcingError` below with its requirements
+        attached — that error is what tells the user exactly what to supply.
+        """
+        try:
+            from app.engines import acquire
+        except Exception:  # pragma: no cover - acquisition unavailable
+            logger.warning("acquisition unavailable", exc_info=True)
+            return []
+        query = cls.search_query(req, objective)
+        try:
+            verified, failed = acquire.find_all(query, project_id)
+        except Exception:  # pragma: no cover - transport
+            logger.warning("acquisition failed for %r", query, exc_info=True)
+            return []
+        logger.info(
+            "acquisition for %r: %d verified, %d failed", query, len(verified), len(failed)
+        )
+        return [getattr(c, "url", "") for c in verified]
+
+    @staticmethod
+    def _normalise(name: str) -> str:
+        """A column name reduced to its letters, for comparing specs to reality.
+
+        A spec says `revenue_amount`; a file has `Revenue Amount`, `revenue`, or
+        `amount_revenue`. Exact matching would report every one of those as
+        missing and the coverage figure would be noise.
+        """
+        return re.sub(r"[^a-z0-9]+", "", str(name).lower())
+
+    @classmethod
+    def _requirement_coverage(
+        cls, req: DatasetRequirements, df: pd.DataFrame
+    ) -> tuple[list[str], list[str]]:
+        """Which required features the built dataset carries, and which it does not.
+
+        MEASURED before this existed: asked to explain revenue per region over
+        time, the engine derived `region_id`, `region_name`, `date_or_timestamp`
+        and `revenue_amount`, built a dataset with NONE of them, and reported
+        success. The specification was computed and then used only as
+        decoration in the lineage.
+
+        Matching is deliberately generous — normalised, then containment either
+        way — because the alternative is a coverage figure that is mostly false
+        negatives, which nobody would trust and everybody would ignore. A
+        generous match that occasionally over-credits is still the difference
+        between "4 of 4 missing" and silence.
+        """
+        wanted = [str(f) for f in (getattr(req, "required_features", None) or [])]
+        if not wanted:
+            return [], []
+        have = {cls._normalise(c): str(c) for c in df.columns}
+        satisfied, unsatisfied = [], []
+        for feature in wanted:
+            norm = cls._normalise(feature)
+            hit = norm in have or any(
+                norm and (norm in existing or existing in norm) for existing in have
+            )
+            (satisfied if hit else unsatisfied).append(feature)
+        return satisfied, unsatisfied
+
+    @classmethod
+    def _combine_safely(
+        cls, frames: list[tuple[Path, pd.DataFrame]]
+    ) -> tuple[pd.DataFrame, list[str], list[EntityResolutionRecord]]:
+        """Combine sources through `dataset_combine`, which refuses a fan-out.
+
+        MEASURED on the version this replaces: two files sharing a `region`
+        column that was NOT unique on the right produced
+
+            input  revenue total 300.0  (2 rows)
+            output revenue total 700.0  (5 rows)
+
+        and the lineage recorded "2 -> 5 rows" as if that were a fact about the
+        data. `data_engine.join` has refused exactly this since it was written
+        — "a bigger, wrong frame that every downstream statistic is computed
+        over" — and this module had its own merge that checked nothing and
+        joined on whichever column name the two files happened to share first.
+
+        A source left out with its reason attached is strictly better than a
+        frame whose totals are wrong in a way no profile would reveal.
+        """
+        from app.engines import dataset_combine
+
+        result = dataset_combine.combine(frames)
+        transformations = [str(d) for d in result.decisions]
+        resolutions = [
+            EntityResolutionRecord(
+                raw_entity=d.source,
+                canonical_entity=frames[0][0].name,
+                matched_sources=[frames[0][0].name, d.source],
+                join_key=d.key,
+            )
+            for d in result.decisions if d.action == "join"
+        ]
+        return result.frame, transformations, resolutions
+
     @classmethod
     def _combine(
         cls, frames: list[tuple[Path, pd.DataFrame]]

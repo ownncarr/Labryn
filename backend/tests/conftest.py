@@ -71,7 +71,30 @@ def _restore_active_model_state():
 
 
 #: Line prefixes that start a comment in Python, TypeScript or JSX.
-COMMENT_STARTS = ("//", "/*", "*", "*/", "{/*", "#")
+#:
+#: `*` is NOT here, and that is deliberate — see `_is_comment`. It is the JSDoc
+#: continuation marker, and treating it as a bare prefix silently deleted every
+#: PYTHON line beginning with `*`: dict unpacking (`**{...}`), a `*args`
+#: continuation, a starred unpack in a call. The stripped source then either
+#: failed to parse — `ast.parse` raising "closing parenthesis '}' does not
+#: match" on a guard that had nothing to do with the change — or, far worse,
+#: parsed cleanly with a line missing, so a guard scanning for a forbidden
+#: string could not see it.
+COMMENT_STARTS = ("//", "/*", "*/", "{/*", "#")
+
+
+def _is_comment(stripped: str) -> bool:
+    """Is this stripped line a comment in any of the languages we scan?
+
+    The JSDoc continuation is handled separately from `COMMENT_STARTS` because
+    it needs to look at what FOLLOWS the star. A continuation is `*` alone or
+    `* text`; Python's unpacking is `**{` or `*args` — never a star followed by
+    a space. That one space is the whole discriminator, and without it this
+    helper removes real code.
+    """
+    if stripped.startswith(COMMENT_STARTS):
+        return True
+    return stripped == "*" or stripped.startswith("* ")
 
 
 def code_lines(src: str) -> list[str]:
@@ -111,7 +134,7 @@ def code_lines(src: str) -> list[str]:
                 if tail:
                     out.append(tail)
             continue
-        if stripped.startswith(COMMENT_STARTS):
+        if _is_comment(stripped):
             # A single-line block comment opens and closes here; a multi-line
             # one does not, and only that second case starts a span.
             if stripped.startswith(("/*", "{/*")) and "*/" not in stripped:

@@ -643,6 +643,62 @@ def _columns_from(dataset_summary: Optional[str]) -> Optional[list[str]]:
     return names or None
 
 
+#: A plain imperative asking for a model to be trained.
+#:
+#: MEASURED, alpha 13A: "Train me a default model on this and tell me honestly
+#: whether the score is trustworthy" was classified as asking for no artifact,
+#: so the consent gate withheld and `train_model` answered with a catalogue of
+#: families instead of a model. The run reported no accuracy and no
+#: out-of-sample number — the two things the sentence asks for by name.
+#:
+#: A BACKSTOP, never a replacement: it can only ADD the consent the classifier
+#: missed, and only on an unambiguous imperative. Creating artifacts nobody
+#: asked for is precisely what the consent gate exists to prevent, so this is
+#: written to under-fire rather than over-fire — a hypothetical, a question or
+#: a negation must not reach it.
+_IMPERATIVE_TRAIN_RE = re.compile(
+    r"(?<!don't )(?<!do not )(?<!never )"
+    r"\b(?:train|fit|build)\s+(?:me\s+)?(?:an?|the|another|a\s+new)?\s*"
+    r"(?:\w+\s+){0,3}?model\b",
+    re.I,
+)
+
+#: Frames that make the same words a QUESTION or a SUPPOSITION rather than an
+#: instruction. Checked over the whole turn, because "if" and "would" bind
+#: loosely and a lookbehind cannot reach them.
+_NOT_AN_INSTRUCTION_RE = re.compile(
+    r"\b(?:if\s+(?:we|you|i)\b|would\s+(?:a|it|you)\b|should\s+(?:we|i)\b|"
+    r"do\s+not|don't|never|without)\b",
+    re.I,
+)
+
+
+def _asked_to_train(text: str) -> bool:
+    """True only for a plain instruction to train a model."""
+    if not text:
+        return False
+    if _NOT_AN_INSTRUCTION_RE.search(text):
+        return False
+    return bool(_IMPERATIVE_TRAIN_RE.search(text))
+
+
+def _settle_asks_to_create(d: dict, text: str) -> str:
+    """What the turn asks to have created: the classifier, then the backstop.
+
+    Narrowed to the kinds the product actually has. A model that answers with
+    something else is reporting a kind we cannot create, and the honest reading
+    of that is "no artifact", not a guess at which.
+    """
+    said = str(d.get("asks_to_create") or "").strip().lower()
+    if said in _CREATABLE:
+        return said
+    # Only ever ADDS. A turn the classifier already read as asking for a
+    # dataset or a pipeline is left exactly as it read it.
+    if not said and _asked_to_train(text):
+        return "model"
+    return ""
+
+
 def understand(
     message: str,
     *,
@@ -735,9 +791,10 @@ def understand(
         # Narrowed to the kinds the product actually has. A model that
         # answers with something else is reporting a kind we cannot create, and
         # the honest reading of that is "no artifact", not a guess at which.
-        asks_to_create=(str(d.get("asks_to_create") or "").strip().lower()
-                        if str(d.get("asks_to_create") or "").strip().lower()
-                        in _CREATABLE else ""),
+        # The classifier's answer, with one backstop: a plain imperative to
+        # train a model is consent even when it came back empty. See
+        # `_asked_to_train` — it can only ADD, never withdraw.
+        asks_to_create=_settle_asks_to_create(d, text),
         asks_to_fetch_data=bool(d.get("asks_to_fetch_data")),
         asks_to_export_pipeline=(target == "pipeline"),
         export_target=target,

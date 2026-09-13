@@ -12,6 +12,7 @@ import type {
   OperationalConstraints,
   ResearchProgramState,
   ResearchSynthesis,
+  RunOutcome,
   SocraticFraming,
 } from '@/types/labryn';
 
@@ -242,7 +243,11 @@ export function connectWorkflowSSE(
     onActionOptions?: (options: DynamicActionOption[], models: ModelExperiment[]) => void;
     onSynthesis?: (synthesis: ResearchSynthesis) => void;
     onResearchState?: (state: ResearchProgramState) => void;
-    onComplete?: () => void;
+    /** The run ENDED, and how. The outcome is passed because dropping it made
+     *  a failed run look like a finished one: this handler set the workspace to
+     *  `ready` whatever had happened, so `ungrounded`, `uncertified` and
+     *  `max_steps` all rendered as success. */
+    onComplete?: (outcome: RunOutcome) => void;
     /** The backend reported a problem with the RUN. */
     onError?: (err: unknown) => void;
     /** The transport dropped and we are retrying. */
@@ -340,7 +345,20 @@ export function connectWorkflowSSE(
           // and reports a completed investigation as a lost connection.
           done = true;
           source?.close();
-          callbacks.onComplete?.();
+          // READ THE PAYLOAD. The harness ships how the run ended — the door it
+          // left by, the status, and a written explanation — and this used to
+          // discard all of it and report `ready`.
+          const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+          const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : null);
+          callbacks.onComplete?.({
+            runStatus: str(data.runStatus),
+            stoppedReason: str(data.stoppedReason),
+            stoppedExplanation: str(data.stoppedExplanation),
+            stepCount: num(data.finalStepsCount),
+            findingCount: num(data.findingsCount),
+            pipelineId: str(data.pipelineId),
+            pipelineNote: str(data.pipelineNote),
+          });
         } else if (eventType === 'error' && callbacks.onError) {
           // A sentence, or nothing. The store renders this with `String(err)`,
           // so an object arriving here reached the transcript as
@@ -1735,4 +1753,55 @@ export async function fetchKnowledgeAPI(projectId: string): Promise<KnowledgeBas
           : `What Labrynn has read could not be reached — is the backend running on ${BACKEND}?`,
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// The workspace as files.
+// ---------------------------------------------------------------------------
+
+/** One file in a project workspace. */
+export interface WorkspaceFile {
+  name: string;
+  path: string;
+  size: number;
+  /** Present only on `.labrynn` files: which piece of research state this is. */
+  kind?: string;
+  written?: string | null;
+  run?: string | null;
+  exportable?: boolean;
+}
+
+/**
+ * One folder of a project workspace.
+ *
+ * `exportable` is stated BY THE SERVER, never inferred here from the folder
+ * name or the file suffix. Which files may leave Labrynn is a product rule
+ * enforced in `boundaries.export_lane`, and a client that re-derives it is a
+ * second copy of that rule that will eventually disagree with the first — and
+ * the way it disagrees is a download button that 403s.
+ */
+export interface WorkspaceFolder {
+  folder: string;
+  files: WorkspaceFile[];
+  exportable: boolean;
+}
+
+/** The file tree of a project workspace: research state first, then artifacts. */
+export async function fetchWorkspaceFilesAPI(projectId: string): Promise<WorkspaceFolder[]> {
+  const res = await fetch(`${BACKEND}/api/workspace/${projectId}/files`);
+  if (!res.ok) throw new Error(`The workspace files could not be read (HTTP ${res.status}).`);
+  return cleanDeep<WorkspaceFolder[]>(await res.json());
+}
+
+/** The text of one workspace file, for preview. */
+export async function fetchWorkspaceFileAPI(
+  projectId: string,
+  path: string,
+): Promise<{ filename: string; path: string; content: string; sizeBytes: number; truncated: boolean }> {
+  const res = await fetch(
+    `${BACKEND}/api/workspace/${projectId}/file?path=${encodeURIComponent(path)}`,
+  );
+  if (res.status === 415) throw new Error('This file is not previewable as text.');
+  if (!res.ok) throw new Error(`That file could not be read (HTTP ${res.status}).`);
+  return cleanDeep(await res.json());
 }

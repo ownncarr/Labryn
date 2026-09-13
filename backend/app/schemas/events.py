@@ -60,6 +60,12 @@ class StreamEvent(BaseModel):
         # (`model_engine.PROGRESS_KINDS`), because a fit with no iterations must
         # say so rather than render as 0%.
         "training_progress",
+        # `context_usage.ContextUsage` -- where the model's window went on the
+        # call just made, by category, plus the run's cumulative spend. Emitted
+        # per step rather than once at the end: a panel that only appears when
+        # the run is over cannot tell anyone WHY it filled up, which is the
+        # whole question it exists to answer.
+        "context_usage_updated",
     ]
     data: dict[str, Any] = Field(default_factory=dict)
 

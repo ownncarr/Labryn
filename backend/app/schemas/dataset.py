@@ -1,13 +1,43 @@
 from typing import Any, Literal
 from pydantic import BaseModel, Field
 
-ColumnDataType = Literal["numeric", "categorical", "datetime", "boolean", "text"]
+#: `nested` is a column whose CELLS hold collections — a list of codes, a dict
+#: of attributes. Ordinary in JSON and impossible in a CSV, which is why it was
+#: missing.
+#:
+#: MEASURED, DABstep tasks 1273 and 1305. `fees.json` has three of them
+#: (`account_type`, `merchant_category_code`, `aci`) and the PROFILER ITSELF
+#: crashed on the file: `_infer_column_type` called `series.nunique()`, which
+#: hashes values, and a list is unhashable. So no profile could be produced, the
+#: run was never told the cells were lists, and it wrote five scripts that
+#: treated them as scalars — dying on `unhashable type: 'list'` and
+#: `'list' object has no attribute 'items'` until the step budget ran out.
+#:
+#: A column of lists changes what code is valid against it, so naming the type
+#: is what lets a caller write the right code the first time.
+ColumnDataType = Literal[
+    "numeric", "categorical", "datetime", "boolean", "text", "nested"
+]
 
 
 class ColumnProfile(BaseModel):
     name: str
     type: ColumnDataType
     sampleValues: list[Any] = Field(default_factory=list)
+    #: EVERY distinct value, for a column with few enough of them to list.
+    #:
+    #: `sampleValues` is five rows off the top, which answers "what does this
+    #: look like" and not "what values exist". The anti-hallucination gate
+    #: needs the second question: a categorical LEVEL is part of the entity
+    #: universe, and a run naming one is making a true statement about the
+    #: data.
+    #:
+    #: MEASURED, alpha 13B: `app_channel` holds exactly three levels —
+    #: branch, broker, web — and its first five rows are
+    #: ['web','broker','web','web','web']. A correct answer about branch
+    #: applications was refused with "no column named 'branch' exists". The
+    #: profiler had computed distinctCount=3 and carried none of them.
+    levels: list[str] = Field(default_factory=list)
     nullCount: int = 0
     distinctCount: int = 0
     min: float | None = None
@@ -71,6 +101,29 @@ class DatasetLineageReport(BaseModel):
     # defaulted to flattering constants nobody computed.
     validations: list[str] = Field(default_factory=list)
     requirements: DatasetRequirements | None = None
+    #: WHICH of `requirements.required_features` the built dataset actually
+    #: carries, and which it does not.
+    #:
+    #: MEASURED before this existed: asked to "explain revenue per region over
+    #: time", the engine derived a spec naming `region_id`, `region_name`,
+    #: `date_or_timestamp` and `revenue_amount`, produced NONE of them, and
+    #: reported success. The spec was computed, written into the lineage as
+    #: decoration, and never compared to the result — so a dataset that met
+    #: none of its requirements was indistinguishable from one that met them
+    #: all.
+    satisfied_features: list[str] = Field(default_factory=list)
+    unsatisfied_features: list[str] = Field(default_factory=list)
+    #: What became of the rest of the specification. `derived_metrics` and
+    #: `validation_criteria` were asked for, written into this report, and never
+    #: acted on — 3 of 3 and 3 of 3 respectively on the measured run. Each entry
+    #: says what was computed or measured, or why it could not be.
+    #:
+    #: A criterion nobody could check reads `not_checked`, NEVER `holds`: this
+    #: report exists to be trusted, and "we could not check this" and "this is
+    #: fine" are opposite statements to a reader deciding whether to use the
+    #: data.
+    metrics: list[dict[str, Any]] = Field(default_factory=list)
+    checks: list[dict[str, Any]] = Field(default_factory=list)
     markdown_documentation: str = ""
 
 

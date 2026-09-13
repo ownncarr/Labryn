@@ -1,0 +1,445 @@
+"""What to do when a step fails — enforced, rather than described.
+
+THE MEASUREMENT THAT PRODUCED THIS MODULE. Across the 131 recorded runs in the
+alpha harness:
+
+    44%  of runs contain at least one failed step
+    14%  of runs repeat the SAME error class
+    120  of 191 total failures are argument errors
+     17  steps of 09B's 39 went to one repeating error
+     11  of 29 in 08B; 11 of 34 in 05B
+
+Nothing in the loop noticed. A step failed, the observation carried the error
+and a sentence of remediation, the model sent the same shape again, and the
+budget drained. On the worst runs that is nearly half the run spent re-failing.
+
+WHY THIS IS NOT A NEW POLICY. `capabilities.ErrorClass` has always said exactly
+what a caller should do, in its own docstring — "retry semantics, not prose":
+
+    RETRYABLE_TRANSIENT     same args, after backoff
+    RETRYABLE_MODIFIED      corrected args only
+    TERMINAL_PERMANENT      replan; never retry
+    CAPABILITY_UNAVAILABLE  degrade honestly; NOT a failure
+
+`RETRYABLE_MODIFIED` means, in as many words, that re-sending the same
+arguments cannot work. That is the class 120 of those 191 failures carry, and
+re-sending the same arguments is exactly what happened. The classification was
+computed on every single error and then discarded — the dominant defect in this
+codebase — and this module is the thing that finally reads it.
+
+So the rule here is not invented. It is the enum's own contract:
+
+    an identical call that already failed with a non-transient class
+    IS NOT EXECUTED AGAIN
+
+which costs nothing when the model was going to succeed anyway, and refuses
+only what the taxonomy already declared futile.
+
+WHAT IT DELIBERATELY DOES NOT DO. It does not retry on the model's behalf, does
+not repair arguments, and does not decide the run is over. Repair belongs to
+whoever owns the schema; ending a run belongs to the loop. This module answers
+one question — "has this exact thing already been proven not to work?" — and
+says what changed and what must change. A recovery engine that silently fixed
+calls would hide the model's confusion instead of correcting it, and the next
+turn would be planned on a false picture of what the tools accept.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Iterable, Optional, Sequence
+
+from app.engines.capabilities import ErrorClass
+
+logger = logging.getLogger(__name__)
+
+
+#: How many times an identical call may be repeated when the failure really is
+#: transient. The taxonomy says "same args, after backoff" for this class, so
+#: repetition is CORRECT here and must not be refused on the first recurrence —
+#: a flaky network that fails twice and succeeds on the third attempt is the
+#: case this allowance exists for. Beyond it, the transience is not transient.
+MAX_TRANSIENT_ATTEMPTS = 3
+
+#: How many failures of the same (tool, error class) — with DIFFERENT arguments
+#: each time — before the loop is told it is circling. Different arguments are
+#: evidence of effort, so this is looser than the identical-call rule and only
+#: ever escalates the message; it never refuses.
+SIMILAR_FAILURES_BEFORE_ESCALATION = 2
+
+
+class Response(str, Enum):
+    """What the loop should do with a call it is about to make."""
+
+    PROCEED = "proceed"    # nothing here has been proven futile; run it
+    ESCALATE = "escalate"  # run it, but say plainly that this is circling
+    REFUSE = "refuse"      # do not run it; the taxonomy says it cannot work
+
+
+#: The loop's `_execute` returns a few hand-rolled error strings beside the
+#: `ErrorClass` values that `CapabilityError` carries, so the vocabulary
+#: reaching this module is mixed. They are mapped here, ONCE, with the reason
+#: for each — and `tests/test_recovery.py` reads the literals straight out of
+#: `agent_loop`'s source and fails if one appears that is not mapped, so the
+#: two cannot drift apart in silence.
+LEGACY_ERROR_CLASSES = {
+    # "the arguments you sent are not acceptable" is the definition of
+    # RETRYABLE_MODIFIED: correctable, but never by sending them again.
+    "InvalidArguments": ErrorClass.RETRYABLE_MODIFIED,
+    # A consent gate declined. Re-asking with the same call cannot grant it.
+    "NotRequested": ErrorClass.TERMINAL_PERMANENT,
+    # Genuinely ambiguous — a script that raised may raise for a reason the
+    # next attempt fixes, or may be deterministic. Treated as transient, which
+    # is the FORGIVING reading: it buys MAX_TRANSIENT_ATTEMPTS before refusing
+    # rather than refusing at once.
+    "ExecutionFailed": ErrorClass.RETRYABLE_TRANSIENT,
+    # THIS MODULE'S OWN VERDICT, written back onto the step it refused.
+    #
+    # MEASURED end-to-end: without it, a refusal recorded `RefusedAsFutile`,
+    # `classify` returned None for it, and the next identical call read "the
+    # last attempt had unknown retry semantics" and was ALLOWED THROUGH. The
+    # engine flip-flopped — refuse, execute, refuse, execute — and recovered
+    # half the steps it should have.
+    "RefusedAsFutile": ErrorClass.TERMINAL_PERMANENT,
+}
+
+
+def classify(error_class: Optional[str]) -> Optional[ErrorClass]:
+    """The `ErrorClass` behind whatever string the loop recorded.
+
+    Returns None for an unrecognised class, and every caller treats None as
+    "no opinion" — an unknown failure must never be refused on a guess.
+    """
+    if not error_class:
+        return None
+    try:
+        return ErrorClass(str(error_class))
+    except ValueError:
+        return LEGACY_ERROR_CLASSES.get(str(error_class))
+
+
+def fingerprint(tool: str, args: Any) -> str:
+    """A stable identity for "this exact call".
+
+    Sorted keys so argument ORDER is not mistaken for a different call, and the
+    loop's own bookkeeping fields dropped so a re-send that differs only in the
+    model's commentary is correctly seen as identical — `thought` in particular
+    changes every turn and would otherwise make every repeat look novel.
+    """
+    payload: Any = args
+    if isinstance(args, dict):
+        payload = {k: v for k, v in args.items() if k not in ("thought", "tool")}
+    try:
+        blob = json.dumps(payload, sort_keys=True, default=str)
+    except Exception:  # pragma: no cover - default=str makes this near-impossible
+        blob = repr(payload)
+    return hashlib.sha256(f"{tool}\x00{blob}".encode("utf-8")).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """One call that already failed."""
+
+    tool: str
+    fingerprint: str
+    error_class: Optional[str]
+    step: int
+    detail: str = ""
+
+    @property
+    def kind(self) -> Optional[ErrorClass]:
+        return classify(self.error_class)
+
+
+@dataclass(frozen=True)
+class Recovery:
+    """The verdict on a call the loop is about to make."""
+
+    response: Response
+    note: str = ""
+    identical: int = 0          # prior failures of this EXACT call
+    similar: int = 0            # prior failures of this tool with this class
+    kind: Optional[ErrorClass] = None
+    blocked_steps: tuple = field(default_factory=tuple)
+
+    @property
+    def refuses(self) -> bool:
+        return self.response is Response.REFUSE
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "response": self.response.value,
+            "identical": self.identical,
+            "similar": self.similar,
+            "errorClass": self.kind.value if self.kind else None,
+            "blockedSteps": list(self.blocked_steps),
+            "note": self.note,
+        }
+
+
+def _field(step: Any):
+    """Read one field off a `Step` or off a plain dict.
+
+    Both shapes reach this module — the harness passes objects, the tests pass
+    dicts — and every walker here needs the same two lines to cope. One copy,
+    because two would default to empty on a shape change and never raise.
+    """
+    if isinstance(step, dict):
+        return step.get
+    return lambda k, d=None, _s=step: getattr(_s, k, d)
+
+
+def attempts_from_steps(steps: Iterable[Any]) -> list[Attempt]:
+    """The failure history, DERIVED from the run's own steps.
+
+    No separate ledger: the loop already records every step with its tool, its
+    arguments and its error class, and a second copy of that would be one more
+    thing to drift. Accepts either `Step` objects or plain dicts so the harness
+    and the tests can both feed it.
+    """
+    out: list[Attempt] = []
+    for s in steps or []:
+        get = _field(s)
+        if get("ok", True):
+            continue
+        tool = str(get("tool", "") or "")
+        if not tool:
+            continue
+        out.append(Attempt(
+            tool=tool,
+            fingerprint=fingerprint(tool, get("args", {}) or {}),
+            error_class=get("error_class", None),
+            step=int(get("index", 0) or 0),
+            detail=str(get("observation", "") or "")[:400],
+        ))
+    return out
+
+
+def assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
+    """Should this call be made?
+
+    Consulted BEFORE execution, because the whole value is in not spending a
+    step on a call the taxonomy already proved cannot work.
+    """
+    fp = fingerprint(tool, args)
+    identical = [a for a in history if a.tool == tool and a.fingerprint == fp]
+    same_tool = [a for a in history if a.tool == tool]
+
+    if identical:
+        steps = tuple(a.step for a in identical)
+        # THE STRONGEST SIGNAL AMONG THEM, not the most recent one.
+        #
+        # A call proven futile stays futile: a later attempt whose class is
+        # weaker or unreadable cannot un-prove what an earlier one established.
+        # Reading only `identical[-1]` made the engine flip-flop in exactly
+        # that way — a refusal recorded a class the map did not know, the next
+        # identical call saw "unknown" and ran, and half the steps this exists
+        # to save were spent anyway.
+        non_transient = [a for a in identical
+                         if a.kind is not None and a.kind is not ErrorClass.RETRYABLE_TRANSIENT]
+        kind = non_transient[-1].kind if non_transient else identical[-1].kind
+        # The taxonomy's own words. TRANSIENT is the one class where repeating
+        # the same call is the CORRECT response, so it gets an allowance.
+        if kind is ErrorClass.RETRYABLE_TRANSIENT:
+            if len(identical) < MAX_TRANSIENT_ATTEMPTS:
+                return Recovery(
+                    Response.ESCALATE, identical=len(identical), similar=len(same_tool),
+                    kind=kind, blocked_steps=steps,
+                    note=(
+                        f"RETRY {len(identical) + 1} of {MAX_TRANSIENT_ATTEMPTS}: this exact "
+                        f"{tool} call already failed at step {steps[-1]} with a transient "
+                        "error, which is the one kind worth repeating unchanged. If it fails "
+                        "again, the failure is not transient and the approach has to change."
+                    ),
+                )
+            return Recovery(
+                Response.REFUSE, identical=len(identical), similar=len(same_tool),
+                kind=kind, blocked_steps=steps,
+                note=(
+                    f"NOT RUN. This exact {tool} call has now failed {len(identical)} times "
+                    f"(steps {', '.join(str(s) for s in steps)}), which is the limit for a "
+                    "failure treated as transient. It is not transient. Change the approach "
+                    "rather than the timing — a different tool, different arguments, or say "
+                    "plainly that this cannot be done and why."
+                ),
+            )
+        if kind is None:
+            # An unrecognised class is not refused on a guess; it is named.
+            return Recovery(
+                Response.ESCALATE, identical=len(identical), similar=len(same_tool),
+                kind=None, blocked_steps=steps,
+                note=(
+                    f"REPEAT: this exact {tool} call already failed at step {steps[-1]}, with "
+                    "an error whose retry semantics are not classified. Nothing about the "
+                    "call has changed, so expect the same result unless you change it."
+                ),
+            )
+        # RETRYABLE_MODIFIED, TERMINAL_PERMANENT, CAPABILITY_UNAVAILABLE: all
+        # three mean the identical call cannot succeed. This is the 120-of-191
+        # case, and the step is saved rather than spent.
+        return Recovery(
+            Response.REFUSE, identical=len(identical), similar=len(same_tool),
+            kind=kind, blocked_steps=steps,
+            note=_refusal_note(tool, kind, steps, identical[-1]),
+        )
+
+    similar = [a for a in same_tool if a.kind is not None]
+    if len(similar) >= SIMILAR_FAILURES_BEFORE_ESCALATION:
+        classes = sorted({a.kind.value for a in similar if a.kind})
+        return Recovery(
+            Response.ESCALATE, identical=0, similar=len(similar),
+            kind=similar[-1].kind, blocked_steps=tuple(a.step for a in similar),
+            note=(
+                f"CIRCLING: {tool} has now failed {len(similar)} times this run "
+                f"({', '.join(classes)}), each time with different arguments. The arguments "
+                "are not the problem. Either this tool cannot answer the question and "
+                "another one has to, or the question needs restating — say which, rather "
+                "than trying a third shape."
+            ),
+        )
+    return Recovery(Response.PROCEED, similar=len(same_tool))
+
+
+def _refusal_note(tool: str, kind: ErrorClass, steps: tuple, last: Attempt) -> str:
+    """Why this identical call is not being run, in the taxonomy's own terms."""
+    where = ", ".join(str(s) for s in steps)
+    reason = {
+        ErrorClass.RETRYABLE_MODIFIED: (
+            "that failure class means the call is correctable but ONLY by changing the "
+            "arguments — sending them again cannot produce a different result"
+        ),
+        ErrorClass.TERMINAL_PERMANENT: (
+            "that failure is permanent; no repetition of it will succeed"
+        ),
+        ErrorClass.CAPABILITY_UNAVAILABLE: (
+            "the capability is not available in this run, which repeating will not change"
+        ),
+    }.get(kind, "that failure class does not admit an unchanged retry")
+    tail = last.detail.strip()
+    return (
+        f"NOT RUN — this is byte-for-byte the {tool} call that already failed at step {where}, "
+        f"and {reason}. No step was spent on it.\n"
+        f"What failed last time: {tail}\n"
+        "Change the arguments, use a different tool, or state that this cannot be done."
+    )
+
+
+
+# ---------------------------------------------------------------------------
+# THE SAME QUESTION, ASKED OF A SUCCESS
+# ---------------------------------------------------------------------------
+# MEASURED, DABstep 2697: 25 steps, no answer, and five of them spent on one
+# file — four `read_file` calls and a `run_python` written to print part of it
+# back.
+#
+# WHAT THOSE STEPS ACTUALLY WERE, and the reason this function is small.
+# `workspace_tools.read_file` returned that manual whole: 22,126 characters,
+# far inside its 200,000-byte ceiling, untruncated. The LOOP then delivered
+# `observation[:MAX_OBSERVATION_CHARS]` — 6,000 of those characters, ending
+# inside section 5.1.2, with nothing saying it had been cut. The run's own step
+# descriptions are the tell: "Read sections 5 to 10", "Read the rest of
+# manual.md starting from section 5.1.2". That is not a model re-reading what
+# it holds. That is a model reaching for 73% of a document it was never given,
+# down the only road left open to it.
+#
+# So the fix for 2697 is not here. It is `agent_loop.delivered` announcing the
+# cut and `read_file(path, offset)` making the rest reachable. What is left for
+# this function is the genuine case: a step that handed back, in full, bytes
+# the model already has in front of it. That is the case `step_budget.Progress`
+# and `snapshot` key by IDENTITY for — re-measuring is not progress — applied
+# to what a tool hands back rather than to the evidence ledger.
+#
+# WHY IT LIVES BESIDE `assess`. Same question, different answer to "did it
+# work?": `assess` reads the failure history and asks whether this exact call
+# was already proven futile; this asks whether this exact OUTPUT was already
+# delivered. A second module owning "this run is doing the same thing again"
+# is the duplication this codebase keeps paying for.
+
+#: Shortest observation worth comparing. Below it, two steps agreeing is
+#: coincidence rather than a repeat — "ok", a row count, a bare path recur for
+#: no reason at all — and a step that returned less than this cost little to
+#: spend anyway. A floor, not a measured constant.
+MIN_RESTATEMENT_CHARS = 200
+
+
+def _content_key(text: str) -> str:
+    """Identity of an observation's BYTES.
+
+    Hashed and not compared by path or by call: the same file reached by two
+    spellings is the same bytes and is a repeat, while a file the run WROTE
+    between two reads is genuinely new and is not. Only what came back can tell
+    those apart, so only what came back is keyed.
+    """
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def restated(
+    tool: str, content: str, steps: Sequence[Any], cap: int, window: int,
+) -> str:
+    """"You are looking at this twice", or "" when the step delivered something new.
+
+    THREE CONDITIONS, AND EACH ONE IS A CLAIM THE NOTE MAKES.
+
+    1. BYTE-EQUAL, NOT CONTAINED. Equality of what was delivered, via hash.
+       Containment — "this output appears inside an earlier one" — was tried and
+       is wrong twice over: `run_python`'s observation is wrapped in an
+       `exit_ok=... --- stdout ---` preamble, so a script printing part of a file
+       is never a substring of the read that fetched it and the case containment
+       was reached for is the case it misses; and a file EDITED down to a prefix
+       of itself is contained by its own older copy, so a run verifying a
+       truncation it just made would be told nothing had changed at the moment
+       something demonstrably had.
+
+    2. NEITHER SIDE WAS CUT. `cap` is the caller's `MAX_OBSERVATION_CHARS`.
+       Above it the model was handed a prefix, so a re-read is how it reaches
+       the remainder — legitimate, now answerable with `read_file`'s `offset`,
+       and never something to call uninformative. Comparing stored observations
+       instead of delivered ones is what made the previous version of this
+       assert "this run already held every byte of it" about 6,000 characters of
+       a 22,126-character file.
+
+    3. THE EARLIER STEP IS STILL IN THE PROMPT. `window` is `_HISTORY_KEEP`.
+       Past it the turn is dropped from the prompt and its content is gone —
+       the handoff re-derives objective, plan and dead ends, not file contents
+       — so fetching those bytes again is the only way to have them. "You
+       already read this at step 1" is actionable advice only while step 1 is
+       still on the page; said about an evicted turn it points the model at
+       something it cannot reach.
+
+    INFORMATION, NEVER A REFUSAL. The step ran and its output is handed back
+    whole — a harness that silently deduplicated it would leave the model
+    reading an empty result, concluding its request failed, and retrying: one
+    step saved and two spent.
+    """
+    body = str(content or "")
+    if not (MIN_RESTATEMENT_CHARS <= len(body) <= cap):
+        return ""
+    key = _content_key(body)
+    # Only the turns the next prompt will actually carry. `steps` excludes the
+    # step being judged and the prompt's window includes it, so the visible
+    # prior turns are one fewer than `window`.
+    visible = list(steps or [])[-max(0, window - 1):]
+    for s in visible:
+        get = _field(s)
+        prior = str(get("observation", "") or "")
+        if not get("ok", True) or len(prior) > cap or _content_key(prior) != key:
+            continue
+        where = int(get("index", 0) or 0)
+        prior_tool = str(get("tool", "") or "an earlier step")
+        return (
+            f"ALREADY IN FRONT OF YOU: this {tool} returned, byte for byte, what step "
+            f"{where}'s {prior_tool} returned — and step {where} is still in the HISTORY "
+            "above. Nothing was refused and the output is real; it is a second copy of "
+            "something you already have, so the step bought no information and a third "
+            "copy will buy none either."
+            + (" If you were after a part of this file you have NOT seen, it was cut: "
+               "read_file(path, offset=N) continues past the cut, and re-reading from "
+               "the start returns this same prefix."
+               if tool == "read_file" else
+               " If something is missing, it is not in here — it has to come from "
+               "somewhere else.")
+        )
+    return ""
