@@ -86,6 +86,7 @@ from app.engines.context_usage import (
 from app.engines import affordances as _affordances
 from app.engines import consent
 from app.engines import provenance
+from app.engines import reproduce as _reproduce
 from app.engines import selfcontradiction as _selfcontradiction
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
@@ -943,6 +944,10 @@ ACTION_SCHEMA: dict[str, Any] = {
                 # are not in this run's ledger either. `_detached_evidence` is
                 # where that is enforced, and where the reason is written down.
                 "delegate",
+                # THE PAPER PROTOCOL. Reachable only where a document is (the
+                # affordance block names it, see `reachable_tools`), so it
+                # costs the preamble nothing in a run with no paper in it.
+                "reproduce",
                 "summarise", "finish",
             ],
             "description": "The tool to invoke, or 'finish' when the objective is answered.",
@@ -1056,6 +1061,61 @@ ACTION_SCHEMA: dict[str, Any] = {
             "type": "string",
             "enum": list(_subagent.SPECS),
             "description": "For delegate: which subagent to run.",
+        },
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "quantity": {"type": "string"},
+                    "claimed": {"type": "number"},
+                    "method": {"type": "array", "items": {"type": "string"}},
+                    "tolerance": {"type": "number"},
+                    "unit": {"type": "string"},
+                    "source": {"type": "string"},
+                    "beats": {"type": "string"},
+                    "parts": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["id", "quantity", "claimed", "method", "tolerance"],
+            },
+            "description": (
+                "For reproduce: the figures THE PAPER states, registered BEFORE you "
+                "compute anything. Each needs `method` — the paper's own procedure "
+                "for that figure, step by step, in enough detail to write as code — "
+                "and `tolerance`, the absolute slack the paper's own precision "
+                "allows (88.64% claims four figures, so 0.005). `unit` earns free "
+                "range checks (%, proportion, accuracy, p_value, correlation, "
+                "count). `parts` names the claim ids that must sum to this one. "
+                "`beats` names the baseline this figure is claimed to beat."
+            ),
+        },
+        "results": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "value": {"type": "number"},
+                    "artifact": {"type": "string"},
+                    "infeasible": {"type": "string"},
+                    "tried": {"type": "array", "items": {"type": "string"}},
+                    "trivial": {"type": "number"},
+                    "variant": {"type": "string"},
+                },
+                "required": ["id"],
+            },
+            "description": (
+                "For reproduce: what running the paper's method produced. `value` is "
+                "the figure YOU measured — the harness compares it to the registered "
+                "claim and decides the verdict; you never write the verdict. "
+                "`artifact` instead means you evaluated the AUTHORS' published model "
+                "rather than re-training (reported as artifact_confirmed, not "
+                "reproduced). `infeasible` instead means it cannot run here — say "
+                "what was measured ('no CUDA device', 'corpus is 180GB'). `variant` "
+                "re-submits a claim under a DIFFERENT defensible choice ('rows with "
+                "no recorded sex kept') to test whether the verdict survives it."
+            ),
         },
         "also": {
             "type": "array",
@@ -1735,6 +1795,18 @@ SYSTEM_RULES = [
     # enum without breaking `test_tool_contract`. Saying what it is beats
     # offering it blank; the real fix is to rename the planner's action, which is
     # a change in a file this one does not own.
+    # SHORT, because a workspace holding a paper pays for this on every call.
+    # The reasoning behind each verdict lives in `reproduce.py`, which is where
+    # a reader who needs it will be; the prompt carries what the model must do.
+    # Same trade `delegate` made when it became reachable, and the ceiling in
+    # `test_prompt_compression` is NOT moved for it.
+    "  reproduce(claims, results)   — CHECK A PAPER AGAINST ITS OWN METHOD. Register "
+    "each figure it states — value, the paper's procedure for it, the tolerance its "
+    "precision allows — BEFORE computing; then submit what that procedure gave. THE "
+    "HARNESS decides each verdict, so a figure reached by a route the paper never "
+    "states is `underspecified` however well it matches. What cannot run here is "
+    "`infeasible` with the reason; the authors' own published weights evaluated "
+    "instead are `artifact_confirmed`",
     "  summarise(answer)             — the same thing as finish(answer), under the name "
     "the plan uses for its last step. There is no reason to prefer it: call finish",
     "",
@@ -2162,20 +2234,49 @@ def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
 
     A property whose only tools are one-liners this turn loses its description,
     because the thing it was explaining is not in the prompt either.
+
+    AND ITS NESTED SHAPE, for the same reason and on the same condition. The
+    rule above keeps EVERY property and drops only prose, which was right while
+    every argument was a scalar. A structured argument breaks that: `claims`
+    declares nine sub-properties and `results` six, and all fifteen rode in the
+    wire schema of every call in every workspace -- including the ones with no
+    paper in them, where the tool that takes them is not reachable and its
+    specification is not in the prompt. Measured: the two of them took the
+    per-call preamble from 8,638 tokens to 8,959 against a ceiling of 8,640.
+    `ops`, `also`, `headers`, `params` and `credentials` were paying the same
+    tax more quietly.
+
+    THE TOP-LEVEL KEY AND ITS TYPE STILL SURVIVE, which is the part the four
+    comments in ACTION_SCHEMA are about: a key that is not declared is dropped
+    by a validating provider, and `args`, `name`, `query`, `slug` and
+    `value_key` each reached `_execute` empty that way. Nothing here removes a
+    key. What it removes is the INNER detail of a key belonging to a tool this
+    prompt does not describe -- and a model cannot fill in a structured
+    argument for a tool it was not offered, so the detail has nothing to
+    inform.
     """
     reachable = set(reachable)
     out = json.loads(json.dumps(ACTION_SCHEMA))
     for prop, spec in out["properties"].items():
-        description = spec.get("description")
-        if not description:
-            continue
         keep = prop in _TURN_PROPERTIES or bool(
             PROPERTY_OWNERS.get(prop, set()) & reachable
         )
+        description = spec.get("description")
+        if description:
+            if keep:
+                spec["description"] = _clip(description)
+            else:
+                spec.pop("description", None)
         if keep:
-            spec["description"] = _clip(description)
-        else:
-            spec.pop("description", None)
+            continue
+        # An `enum` is a machine constraint and stays wherever it is, nested or
+        # not -- dropping one would change what the model may emit, which is
+        # the line this whole function does not cross.
+        if "enum" not in json.dumps(spec.get("items") or {}):
+            spec.pop("items", None)
+        if "enum" not in json.dumps(spec.get("properties") or {}):
+            spec.pop("properties", None)
+            spec.pop("required", None)
     return _as_union(out, reachable)
 
 
@@ -2233,6 +2334,14 @@ REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     "web_search": ("query",),
     "publish_signal": ("slug", "value_key", "path"),
     "delegate": ("subagent", "objective"),
+    # EMPTY, and that is the honest declaration. `reproduce` needs `claims` OR
+    # `results` and this table is a conjunction -- there is no way to say
+    # "either" in it, and marking both required would forbid the two-turn shape
+    # the protocol is built on (register early, submit later). Declared rather
+    # than omitted so the drift guard in `test_required_args` stays meaningful:
+    # the tool IS in the table, and what it says is that no single argument is
+    # unconditionally needed.
+    "reproduce": (),
     "finish": ("answer",),
     "summarise": ("answer",),
 }
@@ -3402,6 +3511,22 @@ class AgentLoop:
                 # the reader is the fact that the answer is measure-dependent
                 # and what the other measure gives. A reader can then disagree
                 # with it, which is the point.
+                # THE REPRODUCTION VERDICT GOES ON THE ANSWER, because it is
+                # the answer: a run whose objective was "reproduce this paper"
+                # has not reported anything until it says which claims did.
+                # Appended by the HARNESS from the protocol, so the summary a
+                # reader sees cannot disagree with the adjudication.
+                _protocol = _reproduce.load(self.project_id)
+                if _protocol.claims:
+                    _sections = [
+                        _reproduce.report(_protocol),
+                        _reproduce.checks_report(
+                            _reproduce.consistency_checks(_protocol)),
+                    ]
+                    result.answer = (answer or "") + "\n\n---\n" + "\n\n".join(
+                        x for x in _sections if x)
+                    answer = result.answer
+
                 standing = [
                     c for c in self._rate_clashes
                     if str(c.get("topByTotal", "")).lower() in (answer or "").lower()
@@ -7956,6 +8081,185 @@ class AgentLoop:
                         "again only if the rest of the run leaves room; otherwise "
                         "do that work here.")
                 return "\n\n".join(parts), True, None
+
+            if tool == "reproduce":
+                # REPRODUCTION IS A PROTOCOL, not a comparison the analysis
+                # writes about itself. See `reproduce.py`: measured across five
+                # papers, the run computed whatever the data would yield until
+                # something resembled the paper, never ran the paper's actual
+                # method, and wrote the literal string "EXACT MATCH" on eight
+                # rows without comparing anything.
+                #
+                # Registering and reporting are ONE tool because they are one
+                # protocol, and splitting them would let a run submit results
+                # against claims it never registered.
+                claims_in = action.get("claims") or []
+                results_in = action.get("results") or []
+                if not claims_in and not results_in:
+                    return (
+                        "reproduce needs 'claims' (the figures the paper states, with "
+                        "the paper's own method for each and a tolerance, registered "
+                        "BEFORE you compute) or 'results' (what running that method "
+                        "produced). The harness decides every verdict from the two; "
+                        "there is no argument for writing one yourself.",
+                        False, "InvalidArguments",
+                    )
+                protocol = _reproduce.load(pid)
+                registered: list[str] = []
+                for raw in claims_in:
+                    if not isinstance(raw, dict):
+                        continue
+                    try:
+                        claim = _reproduce.Claim(
+                            id=str(raw.get("id") or "").strip(),
+                            quantity=str(raw.get("quantity") or "").strip(),
+                            claimed=float(raw.get("claimed")),
+                            method=tuple(str(x) for x in (raw.get("method") or [])),
+                            tolerance=abs(float(raw.get("tolerance") or 0.0)),
+                            unit=str(raw.get("unit") or "").strip(),
+                            source=str(raw.get("source") or "").strip(),
+                            beats=str(raw.get("beats") or "").strip(),
+                            parts=tuple(str(x) for x in (raw.get("parts") or [])),
+                            # PRE-REGISTRATION IS ONLY A PROPERTY IF THE ORDER
+                            # IS RECORDED. The harness stamps the step; a model
+                            # cannot backdate a claim to before the result.
+                            registered_at_step=step_index,
+                        )
+                    except (TypeError, ValueError):
+                        return (
+                            f"a claim needs a numeric 'claimed': got "
+                            f"{raw.get('claimed')!r} for {raw.get('id')!r}.",
+                            False, "InvalidArguments",
+                        )
+                    if not claim.id or not claim.quantity:
+                        return (
+                            "every claim needs an 'id' and a 'quantity' — the id is "
+                            "how a result is matched back to it, and the quantity is "
+                            "how a reader finds it in the paper.",
+                            False, "InvalidArguments",
+                        )
+                    # PRE-REGISTRATION IS ONLY WORTH ANYTHING IF IT IS FIXED.
+                    # Re-registering a claim that already has a result would let
+                    # a tolerance be widened until the gap fits inside it, which
+                    # is the precise failure `Claim.tolerance` exists to prevent
+                    # -- and it would be invisible, because the protocol would
+                    # then read as though the wider tolerance had been there all
+                    # along.
+                    if claim.id in protocol.attempts:
+                        prior = protocol.by_id(claim.id)
+                        return (
+                            f"{claim.id!r} already has a result, so it cannot be "
+                            "registered again. Its claimed value and tolerance were "
+                            f"fixed at step {getattr(prior, 'registered_at_step', '?')}"
+                            + (f" (claimed {prior.claimed:g}, tolerance "
+                               f"{prior.tolerance:g})" if prior else "")
+                            + " and changing either now would mean the run chose the "
+                            "target after seeing the answer. If the paper states a "
+                            "DIFFERENT figure you had not registered, give it its own "
+                            "id — two claims, both adjudicated.",
+                            False, "InvalidArguments",
+                        )
+                    protocol.claims = [c for c in protocol.claims if c.id != claim.id]
+                    protocol.claims.append(claim)
+                    registered.append(claim.id)
+
+                computed: dict[str, Any] = {}
+                special: dict[str, Any] = {}
+                variants: list[Any] = []
+                trivials: list[tuple[str, Optional[float], str]] = []
+                for raw in results_in:
+                    if not isinstance(raw, dict):
+                        continue
+                    cid = str(raw.get("id") or "").strip()
+                    if protocol.by_id(cid) is None:
+                        return (
+                            f"no claim {cid!r} was registered, so there is nothing to "
+                            "compare that result against. Register the paper's figure "
+                            "and its method first — a result with no pre-registered "
+                            "claim is a number, not a reproduction.",
+                            False, "InvalidArguments",
+                        )
+                    value = raw.get("value")
+                    value = float(value) if isinstance(value, (int, float)) else None
+                    if isinstance(raw.get("trivial"), (int, float)):
+                        trivials.append((
+                            cid, float(raw["trivial"]),
+                            str(raw.get("variant") or "").strip() or "a cheap baseline",
+                        ))
+                        continue
+                    if str(raw.get("variant") or "").strip():
+                        variants.append(_reproduce.Variant(
+                            cid, str(raw["variant"]).strip(), value))
+                        continue
+                    if str(raw.get("infeasible") or "").strip():
+                        special[cid] = (
+                            "infeasible", str(raw["infeasible"]).strip(),
+                            # WHAT WAS ACTUALLY TRIED. Without it `diagnose`
+                            # hands back the routes that remain instead of a
+                            # verdict: one failure is not evidence that a paper
+                            # cannot be checked here.
+                            tuple(str(x) for x in (raw.get("tried") or [])),
+                        )
+                    elif str(raw.get("artifact") or "").strip():
+                        special[cid] = ("artifact", str(raw["artifact"]).strip(), value)
+                    else:
+                        computed[cid] = value
+
+                if computed or special:
+                    protocol.adjudicate_all(computed)
+                    for cid, info in special.items():
+                        claim = protocol.by_id(cid)
+                        if claim is None:
+                            continue
+                        if info[0] == "infeasible":
+                            protocol.attempts[cid] = _reproduce.diagnose(
+                                claim, info[1], tried=info[2])
+                        else:
+                            protocol.attempts[cid] = _reproduce.from_artifact(
+                                claim, info[2], info[1])
+                _reproduce.save(pid, protocol)
+
+                body: list[str] = []
+                if registered:
+                    body.append(
+                        f"REGISTERED at step {step_index}: {', '.join(registered)}. "
+                        "These are now fixed — the claimed values and the tolerances "
+                        "cannot be changed once a result is in, which is what makes "
+                        "a match mean anything."
+                    )
+                    thin = [c.quantity for c in protocol.claims
+                            if c.id in registered and not c.implementable]
+                    if thin:
+                        # SAID NOW, not at the end. A method too thin to
+                        # implement is worth knowing before the run spends
+                        # steps trying to implement it.
+                        body.append(
+                            "NO IMPLEMENTABLE METHOD STATED for: " + "; ".join(thin)
+                            + ". Each will report `underspecified` however the numbers "
+                            "come out — a figure reached by a route the paper never "
+                            "described establishes nothing about the paper. If the "
+                            "paper does describe the procedure, register it in full; "
+                            "if it does not, that is the finding."
+                        )
+                if computed or special:
+                    body.append(_reproduce.report(protocol))
+                    body.append(_reproduce.checks_report(
+                        _reproduce.consistency_checks(protocol)))
+                if variants:
+                    body.append(_reproduce.checks_report(
+                        _reproduce.fragility(protocol, variants)))
+                if trivials:
+                    # DOES THE METHOD EARN ITS COMPLEXITY? Cheap, needs no
+                    # hardware, and it asks what an exact reproduction never
+                    # does: a trivial model that already reaches the paper's
+                    # figure means the method is doing no work. See
+                    # `reproduce.contribution`.
+                    body.append(_reproduce.checks_report([
+                        _reproduce.contribution(protocol.by_id(cid), value, label)
+                        for cid, value, label in trivials
+                        if protocol.by_id(cid) is not None
+                    ]))
+                return ("\n\n".join(x for x in body if x), True, None)
 
             if tool == "knowledge_context":
                 # Deliberately NOT in _GROUNDING_TOOLS, and this comment is here

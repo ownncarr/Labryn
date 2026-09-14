@@ -172,6 +172,106 @@ def _contradictions(rows: list[dict[str, Any]]) -> list[str]:
     return out
 
 
+#: Any word that states a VERDICT about two values -- whether they agree or
+#: whether they do not. Wider than `_EXACTNESS` on purpose: this set is used to
+#: ask whether a verdict was COMPUTED AT ALL, and a hardcoded "Match" is exactly
+#: as uncomputed as a hardcoded "EXACT MATCH".
+_VERDICT = re.compile(
+    r"\b(exact(ly)?|identical|equal|same|match(es|ed)?|mis-?match|agree(s|ment)?|"
+    r"consistent|differ(s|ent|ence)?|disagree(s)?|close|within|pass(ed|es)?|"
+    r"fail(ed|s)?|ok|yes|no|true|false)\b", re.IGNORECASE)
+
+
+def uncomputed_verdicts(
+    real: list[dict[str, Any]], perturbed: list[dict[str, Any]]
+) -> list[str]:
+    """Verdict columns that did NOT move when the values they judge did.
+
+    A COMPUTED VERDICT CANNOT STAY STILL. If a column says "these two agree"
+    and the two numbers beside it change under perturbed inputs, a verdict
+    derived from them must flip. One that does not was never derived: it is a
+    string the script types on every row.
+
+    THIS IS THE CASE `Replayer.invariant_cells` DELIBERATELY SKIPS, and the
+    skip is right for what that function asks. A wholly-constant column there
+    is a label -- `paper_value` transcribed from the paper, a `unit`, a
+    `metric` name -- and naming those would bury the real findings. But a
+    wholly-constant column whose values are VERDICTS is not a label; it is a
+    claim about every row, made once.
+
+    MEASURED on the Gorman 2014 reproduction: the `match` column held the
+    literal string "EXACT MATCH" on all eight rows it was written for -- typed
+    into the script eight times, never once computed. One of those rows compared
+    330 against 324, which the single-table check caught. The other seven were
+    right by luck: the figures happened to agree, so nobody could tell the
+    verdict had not been calculated. Under perturbed inputs every recomputed
+    value moved and the verdict column did not move at all.
+
+    Requires the same shape, and requires that some non-verdict value ACTUALLY
+    MOVED -- otherwise the inputs did not reach this file at all, which is a
+    different and more serious finding that `derived=False` already reports.
+    """
+    try:
+        return _uncomputed_verdicts(real, perturbed)
+    except Exception:  # pragma: no cover - defensive
+        logger.debug("could not check the verdict column", exc_info=True)
+        return []
+
+
+def _uncomputed_verdicts(
+    real: list[dict[str, Any]], perturbed: list[dict[str, Any]]
+) -> list[str]:
+    if (not real or not perturbed or len(real) != len(perturbed)
+            or not isinstance(real[0], dict) or not isinstance(perturbed[0], dict)):
+        return []
+    columns = [c for c in real[0].keys() if c in perturbed[0]]
+    if not columns:
+        return []
+
+    verdict_columns = [
+        col for col in columns
+        if all(_VERDICT.search(str(r.get(col) or "")) for r in real)
+        and any(str(r.get(col) or "").strip() for r in real)
+    ]
+    if not verdict_columns:
+        return []
+
+    # SOMETHING HAS TO HAVE MOVED. A file that is identical throughout did not
+    # read the inputs at all, and `derived=False` says so far more plainly than
+    # a note about one column would.
+    moved = any(
+        _number(r.get(col)) is not None
+        and str(r.get(col)).strip() != str(p.get(col)).strip()
+        for col in columns if col not in verdict_columns
+        for r, p in zip(real, perturbed)
+    )
+    if not moved:
+        return []
+
+    out: list[str] = []
+    for col in verdict_columns:
+        if all(str(r.get(col) or "").strip() == str(p.get(col) or "").strip()
+               for r, p in zip(real, perturbed)):
+            values = sorted({str(r.get(col) or "").strip() for r in real})
+            shown = values[0] if len(values) == 1 else f"{len(values)} fixed values"
+            out.append(f"{col}={shown!r}")
+    return out[:MAX_NAMED]
+
+
+def verdict_note(columns: list[str]) -> str:
+    """The sentence for `uncomputed_verdicts`, or "" when there is nothing."""
+    if not columns:
+        return ""
+    return (
+        "\n\nA VERDICT IN IT WAS NEVER COMPUTED. " + ", ".join(columns)
+        + " did not change at all when every input was perturbed, while the "
+        "figures it passes judgement on did. A verdict derived from two values "
+        "has to move when they move, so this one was not derived from them — it "
+        "is a string written on every row. Whether the rows happen to agree or "
+        "not, nothing in this file CHECKED that they do."
+    )
+
+
 def note(rows: list[dict[str, Any]]) -> str:
     """The sentence for an observation, or "" when the table agrees with itself."""
     found = contradictions(rows)

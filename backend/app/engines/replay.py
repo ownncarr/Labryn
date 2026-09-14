@@ -372,6 +372,7 @@ class Replayer:
         # QUESTION, and a leftover from the previous file would name cells of
         # one output on the verdict of another.
         self._last_invariant: list[str] = []
+        self._last_uncomputed: list[str] = []
         same = self._same_without_inputs(procedure, target, want, invoke)
         if same is True:
             return self._record(path, Verdict(
@@ -399,6 +400,7 @@ class Replayer:
         # beside the ones that were not. What was missing was never the refusal;
         # it was that nobody could tell which was which.
         invariant = list(getattr(self, "_last_invariant", []) or [])
+        uncomputed = list(getattr(self, "_last_uncomputed", []) or [])
         detail = ("re-run from the original files in a clean workspace and produced the "
                   "same bytes, and produced different bytes when the data was changed")
         if invariant:
@@ -410,9 +412,13 @@ class Replayer:
                 "A figure that did not come from the data is not a reproduction "
                 "of anything, whatever the column it sits in is called"
             )
+        if uncomputed:
+            from app.engines import selfcontradiction as _sc
+
+            detail += "." + _sc.verdict_note(uncomputed).strip()
         return self._record(path, Verdict(
             True, detail, procedure.code, procedure.step,
-            invariant_cells=invariant))
+            invariant_cells=invariant + uncomputed))
 
     def _same_without_inputs(
         self, procedure: Procedure, target: Path, want: str, invoke: Any
@@ -462,6 +468,14 @@ class Replayer:
             # `invariant_cells`: a whole-file "yes" says nothing about a column
             # that is computed for some rows and typed for others.
             self._last_invariant = self.invariant_cells(target, produced)
+            # AND WHETHER THE VERDICT WAS COMPUTED AT ALL. `invariant_cells`
+            # skips a WHOLLY constant column, correctly -- a `paper_value`
+            # transcribed from the paper is supposed to stand still. But a
+            # wholly constant column of VERDICTS is not a label, it is a claim
+            # about every row made once, and a verdict derived from two moving
+            # values cannot itself stand still. Measured: a `match` column
+            # holding the literal "EXACT MATCH" on all eight rows.
+            self._last_uncomputed = self._uncomputed_verdicts(target, produced)
         return got == want
 
     # ------------------------------------------------------------------
@@ -547,6 +561,32 @@ class Replayer:
                 if len(out) >= Replayer.MAX_INVARIANT_NAMED:
                     return out
         return out
+
+    @staticmethod
+    def _uncomputed_verdicts(real: Path, perturbed: Path) -> list[str]:
+        """Verdict columns that stood still while the values moved.
+
+        Delegates the question of "what IS a verdict column" to
+        `selfcontradiction`, which already owns that vocabulary for the
+        single-table check. A second copy of it here would drift the first time
+        either is tuned.
+        """
+        import csv as _csv
+
+        from app.engines import selfcontradiction as _sc
+
+        try:
+            if real.suffix.lower() not in (".csv", ".tsv"):
+                return []
+            delim = "\t" if real.suffix.lower() == ".tsv" else ","
+            with open(real, newline="", encoding="utf-8", errors="replace") as fh:
+                a = list(_csv.DictReader(fh, delimiter=delim))
+            with open(perturbed, newline="", encoding="utf-8", errors="replace") as fh:
+                b = list(_csv.DictReader(fh, delimiter=delim))
+        except Exception:  # pragma: no cover - unreadable output
+            logger.debug("could not compare verdict columns", exc_info=True)
+            return []
+        return _sc.uncomputed_verdicts(a, b)
 
     def _record(self, path: str, verdict: Verdict) -> Verdict:
         self.verdicts[path] = verdict

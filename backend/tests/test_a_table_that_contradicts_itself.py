@@ -157,3 +157,83 @@ def test_the_note_is_empty_when_the_table_agrees():
     assert sc.note(_rows(("Total N", "344", "344", "EXACT MATCH"))) == ""
     assert "CONTRADICTS ITSELF" in sc.note(
         _rows(("Isotope N", "330", "324", "EXACT MATCH")))
+
+
+# ---------------------------------------------------------------------------
+# A verdict that was never computed at all
+# ---------------------------------------------------------------------------
+"""The seven rows that were right by luck.
+
+`contradictions` catches a verdict that is DEMONSTRABLY false -- 330 against
+324 marked EXACT MATCH. It cannot catch a verdict that is never computed and
+happens to be right, and on the Gorman 2014 reproduction that was seven of the
+eight rows: `match` held the literal string "EXACT MATCH" every time, typed into
+the script, and the figures happened to agree.
+
+`Replayer.invariant_cells` skips a wholly-constant column, correctly: a
+`paper_value` transcribed from the paper is SUPPOSED to stand still. A wholly
+constant column of VERDICTS is not a label though -- it is a claim about every
+row, made once -- and a verdict derived from two moving values cannot itself
+stand still.
+"""
+
+
+def test_a_hardcoded_verdict_is_named():
+    real = _rows(
+        ("Total N", "344", "344", "EXACT MATCH"),
+        ("Adelie N", "152", "152", "EXACT MATCH"),
+        ("Isotope N", "330", "324", "EXACT MATCH"),
+    )
+    perturbed = _rows(
+        ("Total N", "344", "201", "EXACT MATCH"),
+        ("Adelie N", "152", "88", "EXACT MATCH"),
+        ("Isotope N", "330", "77", "EXACT MATCH"),
+    )
+    found = sc.uncomputed_verdicts(real, perturbed)
+
+    assert found == ["match='EXACT MATCH'"], found
+    assert "never computed" in sc.verdict_note(found).lower()
+
+
+def test_a_computed_verdict_moves_and_is_left_alone():
+    """NON-VACUITY, and the whole basis of the check: a verdict calculated from
+    two values FLIPS when they change. Silence here is what makes the finding
+    above mean something."""
+    real = _rows(("Total N", "344", "344", "Match"),
+                 ("Adelie N", "152", "152", "Match"))
+    perturbed = _rows(("Total N", "344", "201", "Mismatch"),
+                      ("Adelie N", "152", "88", "Mismatch"))
+    assert sc.uncomputed_verdicts(real, perturbed) == []
+
+
+def test_a_hardcoded_soft_verdict_is_caught_too():
+    """A typed "Match" is exactly as uncomputed as a typed "EXACT MATCH", and
+    the single-table check cannot see it at all -- rounding makes it legitimate
+    there."""
+    real = _rows(("a", "0.95", "0.9576", "Match"), ("b", "0.96", "0.9653", "Match"))
+    perturbed = _rows(("a", "0.95", "0.2011", "Match"), ("b", "0.96", "0.4400", "Match"))
+    assert sc.uncomputed_verdicts(real, perturbed) == ["match='Match'"]
+
+
+def test_a_file_that_did_not_move_at_all_says_nothing_here():
+    """`derived=False` reports that far more plainly, and it refuses the file
+    outright -- a note about one column would bury the real finding."""
+    real = _rows(("a", "1", "1", "Match"))
+    assert sc.uncomputed_verdicts(real, real) == []
+
+
+def test_a_label_column_is_not_mistaken_for_a_verdict():
+    """`paper_value` and `unit` stand still and are supposed to. Only a column
+    whose every value READS as a verdict qualifies."""
+    real = [{"metric": "Adelie N", "paper_value": "152", "recomputed": "152",
+             "unit": "count"}]
+    perturbed = [{"metric": "Adelie N", "paper_value": "152", "recomputed": "88",
+                  "unit": "count"}]
+    assert sc.uncomputed_verdicts(real, perturbed) == []
+
+
+@pytest.mark.parametrize("a,b", [
+    ([], []), (None, None), ([{"m": "Match"}], []), ([{"m": "Match"}], [{"x": "1"}]),
+])
+def test_the_verdict_check_never_raises(a, b):
+    assert isinstance(sc.uncomputed_verdicts(a, b), list)

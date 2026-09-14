@@ -403,6 +403,52 @@ _TYPE_SUFFIX = {
     "application/x-parquet": ".parquet",
 }
 
+#: Model artifact extensions, split by WHETHER LOADING THEM EXECUTES CODE.
+#:
+#: WHY THIS ROUTE EXISTS AT ALL. A paper whose contribution is a trained model
+#: often cannot be re-trained here -- no GPU, or a corpus larger than the disk
+#: ceiling -- and the reproduction that stops there has told the user nothing
+#: they can act on. Most such papers PUBLISH the fitted artifact, and evaluating
+#: it answers a real question: is the reported figure true of the model they
+#: released? Until this existed, `_safe_name` refused `.safetensors`, `.pt`,
+#: `.joblib` and `.onnx` alike, so the "fetch their published weights" advice
+#: written into the infeasible verdict pointed at a door the harness could not
+#: open. Advice that cannot be taken is worse than no advice.
+#:
+#: SAFE means the format is data and loading it cannot run code.
+_ARTIFACT_SAFE_SUFFIXES = (".safetensors", ".onnx", ".npz", ".npy", ".h5", ".gguf")
+#: EXECUTING means the format is a pickle in some costume, and loading it runs
+#: whatever the file says to run. `torch.load`, `joblib.load` and
+#: `pickle.load` are arbitrary code execution against bytes fetched off the
+#: internet -- a materially different risk from running code the model wrote,
+#: which the sandbox docstring already calls trusted-by-the-operator.
+#:
+#: ALLOWED, AND SAID OUT LOUD. Refusing them outright would block the ordinary
+#: case (an sklearn estimator in a paper's supplement, which is how most
+#: non-deep papers ship a model), so they are fetchable and every fetch of one
+#: is recorded and reported as executing-on-load. The decision a user gets to
+#: make is only theirs to make if they are told it exists.
+_ARTIFACT_EXECUTING_SUFFIXES = (".pt", ".pth", ".pkl", ".pickle", ".joblib", ".bin")
+
+
+def artifact_suffix(url: str, content_type: str = "") -> tuple[str, bool]:
+    """(extension, executes_on_load) for a model artifact, or ("", False).
+
+    The path decides here, not the served type: a weights host serves
+    `application/octet-stream` for every format it has, so the content type
+    cannot tell a safetensors file from a pickle -- and that distinction is the
+    one that matters.
+    """
+    tail = urlparse(url).path.rsplit("/", 1)[-1].lower()
+    for suffix in _ARTIFACT_SAFE_SUFFIXES:
+        if tail.endswith(suffix):
+            return suffix, False
+    for suffix in _ARTIFACT_EXECUTING_SUFFIXES:
+        if tail.endswith(suffix):
+            return suffix, True
+    return "", False
+
+
 #: Content type -> extension for DOCUMENTS. Kept separate from `_TYPE_SUFFIX`
 #: because the two answer different questions: that one says which PARSER reads
 #: the rows, this one says which reader `extract` should use, and a caller that
@@ -557,6 +603,13 @@ def _safe_name(url: str, content_type: str = "", sample: bytes = b"") -> str:
         doc = document_suffix(url, content_type)
         if doc:
             return f"{stem}{doc}"[:120]
+        # A PUBLISHED MODEL is a real answer too -- see `artifact_suffix`. It is
+        # not rows, so `fetch_source` still refuses it, but the caller that
+        # stores bytes without parsing them must be able to keep it, or the
+        # "evaluate their published weights" route is advice with no door.
+        artifact, _executes = artifact_suffix(url, content_type)
+        if artifact:
+            return f"{stem}{artifact}"[:120]
         # THE BYTES GET THE LAST WORD, when there are any. See `sniff_suffix`:
         # the path is a guess and the content type is a claim, and a publisher
         # that offers neither is common rather than exotic.
@@ -919,6 +972,14 @@ def _unreadable(path: str) -> AcquisitionError:
     from pathlib import Path as _Path
 
     suffix = _Path(str(path)).suffix.lower()
+    if suffix and suffix in (_ARTIFACT_SAFE_SUFFIXES + _ARTIFACT_EXECUTING_SUFFIXES):
+        return AcquisitionError(
+            f"That is a {suffix} MODEL ARTIFACT, not a dataset: it has no rows. "
+            "Store it with fetch_api(url), then load and score it with run_python "
+            "against the same data the paper used. A figure it produces confirms "
+            "the number the authors reported WITHOUT re-running their training, "
+            "which is a weaker claim than reproducing the method and a real one."
+        )
     if suffix and suffix in _document_suffixes():
         return AcquisitionError(
             f"That is a {suffix} DOCUMENT, not a dataset: it has no rows, so it "

@@ -485,13 +485,22 @@ def _documents(r: _Reading, project_id: str, listing: Any) -> None:
         text=(
             "  • DOCUMENTS HERE THAT ARE NOT ROWS: " + ", ".join(docs[:5])
             + (f" (+{len(docs) - 5} more)" if len(docs) > 5 else "")
-            + ". read_document(path) reads them and reports, per page, whether the text "
+            + ". reproduce(claims=...) is how a PAPER gets checked: register the "
+            "figures it states, with the paper's own method for each and the "
+            "tolerance its precision allows, BEFORE computing anything — then "
+            "submit what the method produced and the harness decides each verdict. "
+            "read_document(path) reads them and reports, per page, whether the text "
             "came from a text layer or from OCR and how confident that was — so a number "
             "lifted out of a scan arrives with the chance it is an OCR error attached to "
             "it. A data dictionary is usually one of these, and it is what says what a "
             "column MEANS, which no statistic can tell you." + long_text
         ),
-        tools=("read_document",),
+        # `reproduce` is named here and NOWHERE ELSE, which is what keeps it
+        # out of the preamble of every run that has no paper in it: a tool is
+        # reachable when this block names it (see `reachable_tools`), so the
+        # reproduction protocol costs prompt budget exactly in the workspaces
+        # that hold a document to reproduce.
+        tools=("read_document", "reproduce"),
         # NO `delegate` CLAUSE HERE, deliberately. `delegate` is in
         # `_ALWAYS_REACHABLE`, so its full specification and the subagent
         # catalogue -- which already says `literature` returns "CHECKED CLAIMS
