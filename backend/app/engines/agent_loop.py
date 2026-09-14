@@ -291,6 +291,88 @@ def _tool_from_args(action: dict, dataset_path: str = "") -> str:
     return fits[0] if len(fits) == 1 else ""
 
 
+def _tool_branch(tool: str, dataset_path: str = "") -> Optional[tuple[set, set]]:
+    """One tool's (accepted, required) argument names, off the wire schema."""
+    reachable = reachable_tools(
+        ACTION_SCHEMA["properties"]["tool"]["enum"],
+        dataset_path=dataset_path, affordance_block="",
+    )
+    for branch in (compressed_action_schema(reachable).get("anyOf") or []):
+        props = branch.get("properties") or {}
+        enum = ((props.get("tool") or {}).get("enum") or [])
+        if enum == [tool]:
+            return (
+                {k for k in props if k not in ("tool", "thought")},
+                {k for k in (branch.get("required") or []) if k not in ("tool", "thought")},
+            )
+    return None
+
+
+def _tool_named_in_payload(action: Optional[dict], dataset_path: str = "") -> str:
+    """The tool the model named in a key that is not `tool`. Else "".
+
+    MEASURED, BLADE `reading` on gpt-oss-20b, identically in 4 of 4 runs. The
+    model emitted a harmony envelope addressed `to=read_page` around the body
+
+        {"action": "read_file", "path": "data/codebook.md"}
+
+    and `client._structured` fills a missing `tool` from the envelope, so the
+    call ran as `read_page` and was refused: "read_page needs 'url'". It then
+    tried the same call again, then put the path in `url` (refused -- not
+    https), then invented a raw.githubusercontent URL (404), and the run died
+    at its step ceiling having measured nothing. Six steps, zero measurements,
+    on a file sitting in the workspace.
+
+    THE MODEL HAD SAID WHICH TOOL IT WANTED. `read_file` is in the tool enum,
+    the one argument it supplied is `path`, and `path` is exactly what
+    `read_file` requires and `read_page` does not accept. Every fact needed to
+    route it correctly was in the payload and was discarded -- the same defect
+    `_tool_from_args` was written for, arriving through a different door.
+
+    WHY `action` IS NOT SPECIAL-CASED. Any key may carry it: models put the
+    tool name in `name`, `action`, `function` and `kind` depending on which API
+    they were trained against. So the VALUE is what is read, against the tool
+    enum, and no key list can go stale. `action` genuinely belongs to
+    `design_pipeline` and `outliers`, whose values are `show`/`add_node`/... and
+    `clip`/`remove`/`flag` -- none of which is a tool name, so a real one is
+    never mistaken for a declaration.
+
+    UNIQUE OR NOTHING, and the residue must fit: two names, or a name whose
+    tool cannot run on what is left, returns "" and the refusal stands.
+    """
+    args = meaningful_args(action)
+    enum = set(ACTION_SCHEMA["properties"]["tool"]["enum"])
+    named = {str(v) for k, v in args.items() if k != "tool" and str(v) in enum}
+    if len(named) != 1:
+        return ""
+    candidate = next(iter(named))
+    branch = _tool_branch(candidate, dataset_path)
+    if branch is None:
+        return ""
+    accepted, required = branch
+    residue = {k for k, v in args.items() if str(v) not in named}
+    return candidate if residue <= accepted and required <= residue else ""
+
+
+def _tool_that_can_run(action: Optional[dict], tool: str, dataset_path: str = "") -> str:
+    """`tool`, or a tool the payload names when `tool` CANNOT run as called.
+
+    Only fires when the declared tool CANNOT run as called, so a working call
+    is never re-routed. Two ways it cannot: an argument it requires is absent,
+    or it is not in the schema this turn at all.
+
+    THE SECOND CASE IS THE MEASURED ONE and the first version of this missed it
+    -- `read_page` returns no branch here, so a `branch is None` early return
+    handed back the very tool that could not run. "Not offered this turn" is
+    the strongest possible evidence a call will not work, not a reason to stop
+    looking.
+    """
+    branch = _tool_branch(tool, dataset_path)
+    if branch is not None and branch[1] <= set(meaningful_args(action)):
+        return tool
+    return _tool_named_in_payload(action, dataset_path) or tool
+
+
 def _obs(obj: Any) -> str:
     """A tool result as the MODEL receives it -- the one place that decides.
 
@@ -3596,6 +3678,13 @@ class AgentLoop:
             inferred_tool = ""
             if not tool:
                 tool = inferred_tool = _tool_from_args(action, self.dataset_path)
+            else:
+                # A tool that cannot run as called, when the payload names one
+                # that can. The declared name arrives from the harmony envelope
+                # as readily as from the JSON, and the two disagree.
+                routed = _tool_that_can_run(action, tool, self.dataset_path)
+                if routed != tool:
+                    tool = inferred_tool = routed
             thought = str(action.get("thought") or "")
 
             # `summarise` is what `finish` does. The planner can plan it, so the

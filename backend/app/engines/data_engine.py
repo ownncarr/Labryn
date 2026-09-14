@@ -1581,15 +1581,19 @@ def pandas_for(operations: Iterable[dict[str, Any]]) -> tuple[list[str], list[st
     gaps: list[str] = []
     for step in operations or []:
         name = str((step or {}).get("op") or "").strip()
-        emit = _EMITTERS.get(name)
-        if emit is None:
+        # NOT named `emit`: that is the streaming vocabulary, and
+        # `test_stream_contract` scans for calls of that name to keep every SSE
+        # event name literal. A local here reads to that scan as a sixth
+        # dynamic emitter and fails a guard that is doing its job.
+        write = _EMITTERS.get(name)
+        if write is None:
             gaps.append(
                 f"the '{name}' step is not in the code: "
                 + UNEMITTED_OPS.get(name, "no emitter and not a known op")
             )
             continue
         try:
-            lines.append(emit(step))
+            lines.append(write(step))
         except Exception as exc:
             gaps.append(f"the '{name}' step could not be written out: {exc}")
     return lines, gaps

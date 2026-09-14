@@ -362,15 +362,43 @@ def _quotable(url: str) -> str:
     key in front of the model. `credentials.py` rule 4 (a value is never handed
     to a model) had no equivalent on this path. The scheme, host and path are
     kept: they are what the operator has to look at to fix the refusal.
+
+    THE STRING IS NEVER HANDED BACK RAW. It used to be, whenever the address
+    carried no scheme -- `shown = str(url)` -- and TWO faults came out of that
+    one line.
+
+      * REDACTION BYPASS. `urlparse` puts a schemeless string entirely in
+        `path`, so `api.example/search?key=SECRET` has no `.query` to strip and
+        was quoted in full: the operator's key, in front of the model and in
+        the browser transcript. The whole purpose of this function, defeated by
+        a missing "https://".
+      * DOUBLING. `shown` already held the whole string, and `parsed.path` was
+        then appended to it, so a refusal read
+        `Refused 'data/codebook.mddata/codebook.md'` -- MEASURED, BLADE
+        `reading`, where an agent passed a workspace path to `read_page` and
+        was shown an address that does not exist.
+
+    So the address is rebuilt from PARSED PIECES on every path, and a schemeless
+    string is reparsed as `//rest` to make its host, path and query separate
+    before any of them is printed.
     """
-    parsed = urlparse(url)
-    shown = f"{parsed.scheme}://{parsed.hostname or ''}" if parsed.scheme else str(url)
+    raw = str(url)
+    parsed = urlparse(raw)
+    if not parsed.scheme and not parsed.netloc:
+        parsed = urlparse("//" + raw)
+    authority = parsed.hostname or ""
     if parsed.port:
-        shown += f":{parsed.port}"
-    shown += parsed.path or ""
+        authority += f":{parsed.port}"
+    shown = f"{parsed.scheme}://{authority}" if parsed.scheme else authority
+    path = parsed.path or ""
+    # `user:pw@host/x` parses as SCHEME `user`, which leaves the credentials in
+    # `path` where `hostname` never sees them. Cut at the last `@`.
+    if "@" in path:
+        path = "…@" + path.rsplit("@", 1)[1]
+    shown += path
     if parsed.query or parsed.fragment:
         shown += "?…"                      # said, so nobody reports the wrong address
-    return shown or str(url)
+    return shown or "(an address that did not parse)"
 
 
 def _check_url(url: str) -> str:
