@@ -60,8 +60,37 @@ class ArtifactEngine:
                 script_lines.append(code)
                 script_lines.append("")
 
+        # AND THE ANALYSIS ITSELF, when the run performed one.
+        #
+        # Without this the script stops at the derivations: it rebuilds the
+        # frame and then says nothing about what was done to it. A reader
+        # reproducing a result needs the model that produced the result, and a
+        # reviewer needs to see which column played which role -- neither is
+        # recoverable from prose, and both are already in the steps.
+        #
+        # `analysis_spec` reads them off; anything it could not recover it names
+        # rather than invents, so the script carries those notes verbatim.
+        from app.engines import analysis_spec
+
+        spec = analysis_spec.from_steps(steps, dataset_path)
+        if spec is not None:
+            script_lines += [
+                "",
+                "# =====================================================================",
+                "# THE ANALYSIS THIS RUN PERFORMED",
+                f"# over {spec.frame_path}",
+            ]
+            script_lines += [f"#   {v}" for v in spec.variables]
+            script_lines += [f"#   NOT RECOVERED: {g}" for g in spec.gaps]
+            script_lines += [
+                "# =====================================================================",
+                "",
+                spec.transform_code,
+                spec.model_code,
+            ]
+
         out_path = self.dirs["scripts"] / "reproduce_pipeline.py"
-        with open(out_path, "w") as f:
+        with open(out_path, "w", encoding="utf-8") as f:
             f.write("\n".join(script_lines))
         return str(out_path)
 

@@ -1473,6 +1473,127 @@ _OPS = {
 
 OP_NAMES = tuple(sorted(list(_OPS) + ["join"]))
 
+
+# ---------------------------------------------------------------------------
+# The ops, as pandas anyone can run.
+#
+# A run that transformed its data through this engine can say WHAT it did --
+# the op log records it -- but not hand anyone code that does it. That matters
+# wherever the result has to leave the engine: a reproduction script, an export,
+# a reviewer who wants to check a filter rather than take its word for it.
+#
+# EVERY EMITTER IS A MIRROR OF THE OP DIRECTLY ABOVE IT and is written to be
+# read beside it. What is NOT emitted is as deliberate as what is: an op whose
+# pandas equivalent is only approximately right would produce code that runs,
+# looks correct, and reproduces a different frame -- strictly worse than a line
+# saying the step could not be exported. So the unsupported ones are NAMED.
+#
+# `test_every_op_is_either_emitted_or_named` asserts these two sets cover
+# `OP_NAMES` exactly, so an op added tomorrow fails that test rather than
+# silently vanishing from every script this produces.
+# ---------------------------------------------------------------------------
+
+def _emit_select(op) -> str:
+    return f"df = df[{list(_need(op, 'columns', 'column names to keep'))!r}]"
+
+
+def _emit_drop(op) -> str:
+    return f"df = df.drop(columns={list(_need(op, 'columns', 'column names to drop'))!r})"
+
+
+def _emit_rename(op) -> str:
+    return f"df = df.rename(columns={dict(_need_mapping(op, 'map', 'old->new'))!r})"
+
+
+def _emit_filter(op) -> str:
+    # `_py_literals` is what the op itself runs, so a JSON `true` becomes the
+    # same `True` here as it does there rather than a query that fails.
+    return f"df = df.query({_py_literals(str(_need(op, 'query', 'a query')))!r})"
+
+
+def _emit_dedupe(op) -> str:
+    subset = list(op.get("subset")) if op.get("subset") else None
+    return (f"df = df.drop_duplicates(subset={subset!r}, "
+            f"keep={str(op.get('keep', 'first'))!r})")
+
+
+def _emit_sort(op) -> str:
+    return (f"df = df.sort_values(by={list(_need(op, 'by', 'column(s)'))!r}, "
+            f"ascending={op.get('ascending', True)!r}).reset_index(drop=True)")
+
+
+def _emit_derive(op) -> str:
+    name = str(_need(op, "name", "the new column's name")).strip()
+    expression = str(_need(op, "expression", "arithmetic over existing columns"))
+    # `.eval` is pandas' own reader for the same arithmetic `_safe_arithmetic`
+    # accepts, and `replace([inf, -inf], nan)` mirrors the op's own handling --
+    # without it a division by zero reaches a mean as inf and takes every
+    # downstream figure with it, silently.
+    return (f"df[{name!r}] = df.eval({expression!r})\n"
+            f"df[{name!r}] = df[{name!r}].replace([float('inf'), float('-inf')], None)")
+
+
+#: op name -> a function returning the pandas that reproduces it.
+_EMITTERS = {
+    "select": _emit_select,
+    "drop": _emit_drop,
+    "rename": _emit_rename,
+    "filter": _emit_filter,
+    "dedupe": _emit_dedupe,
+    "sort": _emit_sort,
+    "derive": _emit_derive,
+}
+
+#: Ops deliberately NOT emitted, each with the reason a mirror would be wrong.
+#: This is not a backlog -- it is the list of places where "we could not export
+#: this step" is the honest output.
+UNEMITTED_OPS = {
+    "astype": "its per-column coercions record how many values became null, "
+              "which a plain .astype() does not reproduce",
+    "impute": "the fill VALUES are measured from the data at run time, so "
+              "re-running the strategy on a different frame fills differently",
+    "encode": "one-hot column names depend on the categories present, and it "
+              "refuses high-cardinality columns rather than widening",
+    "scale": "the centre and spread are fitted parameters; re-fitting them "
+             "elsewhere is a different transform with the same name",
+    "outliers": "its bounds are fitted, and flag/remove/clip are three "
+                "different frames",
+    "pivot": "its column flattening is this engine's convention, not pandas'",
+    "resample": "it coerces and drops unparseable dates first, and that drop "
+                "is part of the result",
+    "aggregate": "weighted means, row_counts and multi-stage rollups have no "
+                 "single-expression equivalent",
+    "match_rules": "reading a blank cell as an UNSET constraint is this "
+                   "engine's semantics and has no pandas equivalent at all",
+    "join": "its right-hand side is a file resolved inside the project, which "
+            "a standalone script has no way to locate",
+}
+
+
+def pandas_for(operations: Iterable[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """An op log as runnable pandas, plus what could not be expressed.
+
+    Returns ``(lines, gaps)``. Every op is in exactly one of them -- an op that
+    produced neither would be a step that vanished from the script without
+    anyone being told, which is the whole failure this is written to avoid.
+    """
+    lines: list[str] = []
+    gaps: list[str] = []
+    for step in operations or []:
+        name = str((step or {}).get("op") or "").strip()
+        emit = _EMITTERS.get(name)
+        if emit is None:
+            gaps.append(
+                f"the '{name}' step is not in the code: "
+                + UNEMITTED_OPS.get(name, "no emitter and not a known op")
+            )
+            continue
+        try:
+            lines.append(emit(step))
+        except Exception as exc:
+            gaps.append(f"the '{name}' step could not be written out: {exc}")
+    return lines, gaps
+
 #: Ops whose output rows STAND FOR their input rows rather than being a
 #: selection of them. Every input row is folded into some output row, so the
 #: population the result describes is still the whole file.
@@ -2020,7 +2141,24 @@ def _screen_values(series: pd.Series) -> pd.Series:
 _YEAR_LO, _YEAR_HI = 1800, 2200
 
 #: Units whose only evidence is a range, so they must earn it. See above.
-_AMBIGUOUS_UNITS = ("year", "epoch_seconds", "epoch_millis")
+#:
+#: `parsed` is here because it is the MOST ambiguous of them: it means every
+#: earlier, stricter reader declined the column and `pd.to_datetime(...,
+#: format="mixed")` was asked to guess at free text. A guess that succeeds is
+#: not evidence -- pandas succeeds on a great deal that is not a date.
+#:
+#: MEASURED, BLADE `reading`. `page_id` holds '1-1','1-2','2-1','2-2','3-1',
+#: '3-2' -- six page labels. Every one parses, as the first and second of
+#: January, February and March in the YEAR 1. Coverage 1.00, six distinct
+#: values, so every gate above passed and `_earned_clock` waved it through
+#: because "parsed" was not on this tuple. A randomised cross-sectional reading
+#: experiment was then analysed as a time series: Newey-West standard errors,
+#: effective n cut from 264 to 222.93, on an axis that does not exist.
+#:
+#: Nothing new is asked of it. `_YEAR_LO`/`_YEAR_HI` are declared directly
+#: above and were already the test for a plausible calendar year; they were
+#: simply never applied to this branch.
+_AMBIGUOUS_UNITS = ("year", "epoch_seconds", "epoch_millis", "parsed")
 
 #: The smallest step between two distinct clock readings that is a calendar
 #: unit rather than a counter increment.
@@ -2042,6 +2180,18 @@ def _earned_clock(unit: str, vals: "pd.Series", monotone_frac: float) -> bool:
     """
     if unit not in _AMBIGUOUS_UNITS:
         return True
+    if unit == "parsed":
+        # A GUESSED DATE MUST LAND IN A PLAUSIBLE CALENDAR. This is the same
+        # window the `year` branch below enforces, and the asymmetry is
+        # deliberate: that branch also demands monotonicity and repetition
+        # because a bare integer has NOTHING but its range to go on, where a
+        # parsed string at least had date-shaped text. So the range alone is
+        # asked of it -- and `_YEAR_HI` rather than `_future_year()`, because a
+        # real table may legitimately carry a future date (a contract end, a
+        # maturity, a scheduled delivery) and refusing those would cost a
+        # working temporal analysis to catch a case this window already catches.
+        years = pd.Series(vals).dt.year
+        return bool(years.between(_YEAR_LO, _YEAR_HI).all())
     v = np.sort(np.unique(vals.to_numpy(dtype="int64")))
     if v.size < 2:
         return False

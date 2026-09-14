@@ -218,6 +218,29 @@ def _repaired_path(project_id: str, raw: str) -> tuple[str, bool, Optional[int]]
     return best, True, found
 
 
+def meaningful_args(action: Optional[dict]) -> dict[str, Any]:
+    """The arguments of a call that actually SAY something.
+
+    `{"path": "data/x.csv", "pattern": ""}` and `{"path": "data/x.csv"}` are the
+    same call. An empty string, an empty list and a null are how a model spells
+    "I am not using this argument" when a schema declares it, so treating them
+    as content makes two identical calls look different.
+
+    THE BUG THIS FIXES, MEASURED on the BLADE `reading` task. Five of a run's
+    six steps were `list_files` over the same workspace. The first three carried
+    a stray `{"value_key": ""}` and the attempt ledger correctly marked them
+    `x3`; the fourth carried `{"url": ""}` instead -- a different key, same
+    empty value, same call -- which started a NEW entry at `x1` and took the
+    repeat warning off the board exactly when it was needed. The run then spent
+    its last steps re-listing a directory it had already listed four times.
+
+    `_tool_from_args` had this predicate inline and the ledger had none, which
+    is how they disagreed. One definition, two callers.
+    """
+    return {k: v for k, v in (action or {}).items()
+            if k not in ("tool", "thought") and v not in (None, "", [], {})}
+
+
 def _tool_from_args(action: dict, dataset_path: str = "") -> str:
     """The tool an action's ARGUMENTS name, when exactly one fits. Else "".
 
@@ -244,8 +267,7 @@ def _tool_from_args(action: dict, dataset_path: str = "") -> str:
     the refusal is still there for that case. `thought` is ignored because every
     branch declares it, so it discriminates nothing.
     """
-    supplied = {k for k, v in (action or {}).items()
-                if k not in ("tool", "thought") and v not in (None, "", [], {})}
+    supplied = set(meaningful_args(action))
     if not supplied:
         return ""
     reachable = reachable_tools(
@@ -5684,8 +5706,9 @@ class AgentLoop:
             tool = str(step.tool or "")
             if not tool or tool in ("read_file", "finish"):
                 continue
-            args = {k: v for k, v in (step.args or {}).items()
-                    if k not in ("thought", "tool")}
+            # `meaningful_args`, so a call that changes only an EMPTY argument
+            # stays the same call and keeps its repeat count. See that helper.
+            args = meaningful_args(step.args)
             try:
                 label = json.dumps(args, sort_keys=True, default=str)
             except Exception:
