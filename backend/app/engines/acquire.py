@@ -35,6 +35,7 @@ FastAPI callers must run them off the event loop:
 from __future__ import annotations
 
 import hashlib
+import itertools as _itertools
 import ipaddress
 import logging
 import os
@@ -119,6 +120,29 @@ TOTAL_BUDGET_SEC = 45.0
 #: live discovery run died on "that link doesn't say what kind of file it is",
 #: and every World Bank indicator was permanently unreachable.
 ALLOWED_SUFFIXES = (".csv", ".tsv", ".json", ".jsonl", ".parquet", ".zip")
+
+#: Suffixes that are a DOCUMENT rather than a dataset -- something `extract` can
+#: read but `pandas` cannot. DERIVED from `extract.SUPPORTED_SUFFIXES`, the set
+#: that defines what "readable document" means in this product, so a reader
+#: added there becomes fetchable here without anybody remembering to come back.
+#:
+#: WHY THERE HAS TO BE A ROUTE AT ALL. There was none: `fetch_source` refuses
+#: anything that does not parse into rows, `fetch_api` refused any content type
+#: not in `_TYPE_SUFFIX`, `open_page` reads HTML, and `read_document` only reads
+#: a file already on disk. So "here is a link to a paper, reproduce it" was
+#: impossible -- not hard, impossible, with no sentence anywhere admitting it.
+#: Measured against a real paper URL: both acquisition doors answered "that link
+#: doesn't say what kind of file it is" for a `200 application/pdf`.
+#:
+#: `.zip` is deliberately NOT re-listed: it is already an ALLOWED suffix and a
+#: zip of a PDF is not a document, it is an archive whose contents decide.
+def _document_suffixes() -> tuple[str, ...]:
+    """Document suffixes, read from the extractor. Deferred: `extract` imports
+    nothing from here, but keeping the import inside the function keeps the two
+    modules independent at import time."""
+    from app.engines.extract import SUPPORTED_SUFFIXES
+
+    return tuple(x for x in SUPPORTED_SUFFIXES if x not in ALLOWED_SUFFIXES)
 
 #: Suffixes that are a dataset once unpacked, mapped to nothing else — kept
 #: separate from ALLOWED_SUFFIXES so `_unpack` and the profiler do not have to
@@ -379,8 +403,130 @@ _TYPE_SUFFIX = {
     "application/x-parquet": ".parquet",
 }
 
+#: Content type -> extension for DOCUMENTS. Kept separate from `_TYPE_SUFFIX`
+#: because the two answer different questions: that one says which PARSER reads
+#: the rows, this one says which reader `extract` should use, and a caller that
+#: wants a dataset must be able to refuse a document without refusing both.
+_DOCUMENT_TYPE_SUFFIX = {
+    "application/pdf": ".pdf",
+    "application/x-pdf": ".pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+    "application/vnd.ms-excel.sheet.macroenabled.12": ".xlsm",
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/tiff": ".tif",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+}
 
-def _safe_name(url: str, content_type: str = "") -> str:
+
+def document_suffix(url: str, content_type: str = "") -> str:
+    """The document extension these bytes deserve, or "" if they are not one.
+
+    The SERVED TYPE wins over the URL path, for the reason `_safe_name` records:
+    a path is a guess about the bytes and a content type is the server's own
+    statement about them. A publisher's PDF link commonly carries no extension
+    at all -- `article/file?id=10.1371/...&type=printable` is a real one -- so
+    the path check alone would refuse most papers on the web.
+    """
+    served = _DOCUMENT_TYPE_SUFFIX.get(
+        (content_type or "").split(";")[0].strip().lower())
+    if served:
+        return served
+    tail = urlparse(url).path.rsplit("/", 1)[-1].lower()
+    for suffix in _document_suffixes():
+        if tail.endswith(suffix):
+            return suffix
+    return ""
+
+
+#: Delimiters worth testing, and the extension each implies. Order matters
+#: only for a tie, which `sniff_suffix` refuses anyway.
+_DELIMITERS = ((",", ".csv"), ("\t", ".tsv"), (";", ".csv"), ("|", ".csv"))
+
+#: Lines the sniffer looks at. Enough to see a consistent column count; short
+#: enough that a 2 KB probe sample always contains them.
+_SNIFF_LINES = 5
+
+
+def sniff_suffix(sample: bytes) -> str:
+    """Which parser these BYTES want. "" when they do not say.
+
+    WHY THE BYTES AND NOT THE PATH. `_safe_name` decided from the URL path and
+    the served content type, and refused when neither was informative. UCI --
+    the canonical host for benchmark datasets, cited by a large share of every
+    ML paper written -- serves `adult.data` with NO content type and an
+    extension nothing recognises, so one of the most reproduced datasets in the
+    field was unobtainable. Measured: a run read Kohavi 1996 correctly, pulled
+    its claimed accuracies out of the paper, and then failed three times over to
+    fetch the data it had just identified.
+
+    The bytes were already there and already thrown away: `probe` streams
+    `PROBE_BYTES` and reads only the headers. A path is a guess about content; a
+    content type is the server's claim about it; the content is the content.
+
+    REFUSES A TIE, and that is the point of counting rather than pattern
+    matching. A line with three commas and three tabs identifies nothing, and
+    guessing between them picks a parser that splits the file wrongly and
+    reports a row count -- which is worse than refusing, because it succeeds.
+    Consistency across lines is required for the same reason: one comma in one
+    prose line is not a column.
+    """
+    if not sample:
+        return ""
+    # Parquet says so in four bytes, before any text decoding.
+    if sample[:4] == b"PAR1":
+        return ".parquet"
+    try:
+        text = sample.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        try:
+            text = sample.decode("utf-8", errors="ignore")
+        except Exception:  # pragma: no cover - decode with ignore cannot raise
+            return ""
+    stripped = text.lstrip()
+    if not stripped:
+        return ""
+    # JSON before delimiters: a JSON array of objects is full of commas.
+    if stripped[0] == "{":
+        # One object per line is JSONL; one object spanning lines is JSON. The
+        # difference decides which reader runs, so it is not guessed: a second
+        # `{` starting a later line is the evidence.
+        lines = [ln for ln in stripped.splitlines() if ln.strip()]
+        if len(lines) > 1 and lines[1].lstrip().startswith("{"):
+            return ".jsonl"
+        return ".json"
+    if stripped[0] == "[":
+        return ".json"
+
+    # A TRUNCATED SAMPLE ends mid-line, and that last partial line has fewer
+    # delimiters than the real one -- which reads as inconsistency and refuses a
+    # perfectly good CSV. Dropping it costs nothing: the count is over what
+    # remains.
+    lines = [ln for ln in stripped.splitlines() if ln.strip()]
+    if len(lines) > 1:
+        lines = lines[:-1]
+    lines = lines[:_SNIFF_LINES]
+    if not lines:
+        return ""
+
+    winners = []
+    for delim, suffix in _DELIMITERS:
+        counts = [ln.count(delim) for ln in lines]
+        # At least one separator, the SAME number on every line, and that is
+        # what "delimited" means. A single column is not detectable this way and
+        # must not be guessed at.
+        if counts[0] >= 1 and len(set(counts)) == 1:
+            winners.append((counts[0], suffix))
+    if len(winners) != 1:
+        # Nothing matched, or several did and the file identifies itself as
+        # none of them.
+        return ""
+    return winners[0][1]
+
+
+def _safe_name(url: str, content_type: str = "", sample: bytes = b"") -> str:
     """A filename WE choose, derived from the URL path and the served type.
 
     Never taken from Content-Disposition: that is attacker-controlled text and
@@ -403,10 +549,26 @@ def _safe_name(url: str, content_type: str = "") -> str:
 
     suffix = _TYPE_SUFFIX.get((content_type or "").split(";")[0].strip().lower())
     if not suffix:
-        # Unknown type AND an unhelpful path: refuse rather than guess a parser.
+        # A DOCUMENT is a real answer here, not an unknown type. It is not a
+        # dataset and `fetch_source` will still refuse it for having no rows,
+        # but the bytes are readable and the caller that stores bytes without
+        # parsing them should be able to keep them. Without this branch there
+        # was no way to get a paper from a URL onto disk at all.
+        doc = document_suffix(url, content_type)
+        if doc:
+            return f"{stem}{doc}"[:120]
+        # THE BYTES GET THE LAST WORD, when there are any. See `sniff_suffix`:
+        # the path is a guess and the content type is a claim, and a publisher
+        # that offers neither is common rather than exotic.
+        sniffed = sniff_suffix(sample)
+        if sniffed:
+            return f"{stem}{sniffed}"[:120]
+        # Nothing identified it -- not the path, not the server, not the bytes.
+        # Refuse rather than guess a parser.
         raise AcquisitionError(
-            "That link doesn't say what kind of file it is, and the URL doesn't "
-            "end in a data extension I can read."
+            "That link doesn't say what kind of file it is, the URL doesn't end "
+            "in a data extension I can read, and its first bytes are not "
+            "delimited text, JSON or parquet either."
         )
     return f"{stem}{suffix}"[:120]
 
@@ -494,7 +656,15 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
                         f"That file is larger than the {MAX_BYTES // (1024 * 1024)} MB limit."
                     )
 
-                name = _safe_name(current, ctype)
+                # THE FIRST CHUNK, PULLED BEFORE NAMING. The name selects the
+                # parser, so it has to be decided before the file is opened --
+                # and for a publisher that serves no content type under an
+                # unrecognised extension, the bytes are the only thing that can
+                # decide it. Chained back below so nothing is lost: this reads
+                # the stream one chunk early, it does not read it twice.
+                _stream = r.iter_bytes(1 << 16)
+                _first = next(_stream, b"")
+                name = _safe_name(current, ctype, sample=_first)
                 ceiling = _ceiling_for(name)
                 if declared and declared.isdigit() and int(declared) > ceiling:
                     raise AcquisitionError(
@@ -509,7 +679,7 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
                 written = 0
                 try:
                     with open(target, "wb") as fh:
-                        for chunk in r.iter_bytes(1 << 16):
+                        for chunk in _itertools.chain([_first], _stream):
                             written += len(chunk)
                             # Enforced WHILE streaming: a server that lies in
                             # content-length still cannot fill the disk.
@@ -738,7 +908,27 @@ def _unreadable(path: str) -> AcquisitionError:
     table, and pandas says so as "dictionary update sequence element...". That is
     a true statement about a dataframe and useless to the person who asked for
     population figures.
+
+    A DOCUMENT GETS THE ROUTE, not just the refusal. `fetch_source` is the
+    obvious door to try for "here is a link to a paper", and it is the wrong
+    one — a paper has no rows, so it can only ever say no. Saying no without
+    naming the door that works leaves the caller with a true sentence and
+    nowhere to go, which is the failure mode this codebase calls out
+    everywhere else: a refusal names the edit that would lift it.
     """
+    from pathlib import Path as _Path
+
+    suffix = _Path(str(path)).suffix.lower()
+    if suffix and suffix in _document_suffixes():
+        return AcquisitionError(
+            f"That is a {suffix} DOCUMENT, not a dataset: it has no rows, so it "
+            "cannot be attached as a source and nothing measured from it would "
+            "be a measurement of data. The route that works is two steps — "
+            'fetch_api(url) stores the bytes with their provenance, then '
+            "read_document(path) reads it and writes its full text out for you "
+            "to read. A figure the document CLAIMS is a claim; to compare "
+            "against it you still have to find the data and measure it."
+        )
     return AcquisitionError(
         "That file downloaded, but it is not in a tabular shape I can read "
         "(it parsed as data, but not as rows and columns)."
@@ -1090,8 +1280,18 @@ def probe(url: str) -> Candidate:
                     # No range support: content-length IS the whole file.
                     declared = r.headers.get("content-length")
                     size = int(declared) if declared and declared.isdigit() else 0
+                # The sample this function already asked for. It was streamed
+                # and discarded: the probe read the headers and never looked at
+                # the body it had requested a range of.
+                _sample = b""
                 try:
-                    name = _safe_name(str(r.url), ctype)
+                    for _chunk in r.iter_bytes(PROBE_BYTES):
+                        _sample = _chunk
+                        break
+                except Exception:  # pragma: no cover - body unavailable
+                    _sample = b""
+                try:
+                    name = _safe_name(str(r.url), ctype, sample=_sample)
                 except AcquisitionError as e:
                     cand.error = str(e)
                     return cand

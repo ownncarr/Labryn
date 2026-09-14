@@ -315,13 +315,29 @@ SCREEN = SubagentSpec(
 SPECS: dict[str, SubagentSpec] = {s.name: s for s in (LITERATURE, ADVERSARY, SCREEN)}
 
 
-def catalogue() -> str:
+def catalogue(short: bool = False) -> str:
     """The subagent list as the parent's system prompt states it.
 
     Derived from SPECS so the prompt cannot come to advertise a subagent that
     does not exist, or describe one differently from this file.
+
+    `short` keeps the first sentence of each purpose and nothing else. It exists
+    because `delegate` is now always reachable, so this text is paid for on
+    EVERY call of every run rather than only on turns an affordance surfaced it
+    — and the full form is 607 characters, enough to push the preamble past the
+    compression budget `test_prompt_compression` holds. The names and what each
+    is FOR survive the trim, which is what the prompt has to carry; the argument
+    for why each earns its place stays in this module, where a reader looking
+    for it can find it.
     """
-    return "\n".join(f"    {s.name} — {s.purpose}" for s in SPECS.values())
+    def line(spec: SubagentSpec) -> str:
+        purpose = spec.purpose.strip()
+        if short:
+            head, sep, _rest = purpose.partition(". ")
+            purpose = head + "." if sep else purpose
+        return f"    {spec.name} — {purpose}"
+
+    return "\n".join(line(s) for s in SPECS.values())
 
 
 # ----------------------------------------------------------------------

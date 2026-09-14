@@ -84,6 +84,22 @@ REPLAYABLE = frozenset({
     # withdrawal nobody re-authorised.
     "external_api_fetch",
     "signal_publish",
+    # THE ACQUISITION AND THE PAPER. A pipeline that cannot re-fetch its own
+    # source cannot reproduce anything: handed to someone else it reads a file
+    # that is not on their disk. Both vetted in the sense membership here means:
+    #
+    #   `source_fetch` has the same reach as `external_api_fetch` above and a
+    #   narrower one in practice -- one URL, through the same
+    #   `acquire._check_url` (https only, every resolved address publicly
+    #   routable), carrying no credential, and REFUSING anything that does not
+    #   parse into rows, so a login wall answering 200 cannot become a source.
+    #
+    #   `document_read` touches no network at all. It reads a file already in
+    #   the workspace and writes its text beside it, and is capped per page and
+    #   per document, so next year's 400-page edition cannot turn a scheduled
+    #   run into an unbounded one -- it reports what it stopped short of.
+    "source_fetch",
+    "document_read",
     # Searching and reading, unattended. Both are vetted for repeat execution
     # in the sense that matters here: they write nothing, they carry no
     # credential, every address goes through `acquire._check_url`, robots.txt
@@ -1480,6 +1496,27 @@ class PipelineEngine:
             # would be indistinguishable from a write to anything else.
             targets = _write_targets(literal)
             written = _written_paths(literal)
+            # WHAT THE RUN SAW THIS STEP WRITE, added to what its arguments
+            # imply. `_write_targets` reads `*output_path` arguments and scans
+            # generated code, which covers every tool that is TOLD where to
+            # write and no tool that DECIDES. `source_fetch` names the file
+            # after the URL and `document_read` after the source stem, so their
+            # outputs were invisible here and every later step that read one was
+            # refused as a stale read: a paper reproduction promoted to a
+            # pipeline that read the paper, fetched the data, and dropped all 21
+            # analysis steps. Reported by the tool that wrote it rather than
+            # re-derived from its naming rule, which would be a second copy of
+            # that rule and the one that drifts.
+            reported = {
+                _norm_path(str(x)) for x in (raw.get("produced") or [])
+                if isinstance(x, str) and str(x).strip()
+            }
+            if reported:
+                targets |= reported
+                # Only an output the step does not also READ regenerates on
+                # replay -- the same rule `_written_paths` applies, applied to
+                # the same question.
+                written |= reported - _read_targets(literal)
             bound = {k: _bind_dataset(v, dataset_path) for k, v in literal.items()}
             label = str(raw.get("thought") or "")[:160]
             binds = ["DATASET"] if any(
@@ -1960,6 +1997,16 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
                                           "output_path": "output_path"}),
     "train_model": ("model_train", {"path": "dataset_path", "target": "target"}),
     "fetch_api": ("external_api_fetch", {"url": "url"}),
+    # THE TWO STEPS A REPRODUCTION BEGINS WITH, and both were missing. A run
+    # that read a paper, worked out which dataset the authors used, fetched it
+    # and reproduced their figures promoted to a pipeline holding the analysis
+    # and neither the download nor the paper -- so on anyone else's machine its
+    # first analysis step reads a file that is not there. `fetch_api` and
+    # `read_page` were here and these were not, which made the omission look
+    # deliberate; it was that `fetch_source` and `read_document` called
+    # `acquire` and `extract` directly and had no capability to map to.
+    "fetch_source": ("source_fetch", {"url": "url"}),
+    "read_document": ("document_read", {"path": "path"}),
     "web_search": ("web_search", {"query": "query"}),
     "read_page": ("web_read_page", {"url": "url"}),
     "knowledge_context": ("knowledge_context", {}),
@@ -1980,6 +2027,11 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
 #: validated at design time and failed when the schedule fired.
 _NEEDS_PROJECT = frozenset({
     "sandbox_execute_python", "model_train", "external_api_fetch", "signal_publish",
+    # Both write into the workspace -- the fetched file into `<project>/data`,
+    # the extracted text beside the source -- and both DECLARE `project_id` as
+    # required, so omitting it here would fail the invoke rather than write to
+    # the wrong place.
+    "source_fetch", "document_read",
 })
 
 #: Capabilities that record WHICH run produced their result. Deliberately the

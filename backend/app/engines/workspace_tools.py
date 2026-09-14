@@ -135,6 +135,23 @@ def resolve_in_project(project_id: str, relative_path: str) -> Path:
     return resolved
 
 
+def relative_in_project(project_id: str, path: str | Path) -> str:
+    """The workspace-relative spelling of `path`. The counterpart of
+    :func:`resolve_in_project`, which has existed alone since the beginning.
+
+    Every tool that hands a path back hands back an ABSOLUTE one, and every
+    tool that takes a path wants a relative one, so each caller that had to
+    cross that gap did its own `Path(...).name` or `relative_to` -- which is
+    right only for a file in the project root and quietly wrong for anything
+    under `data/`. Forward slashes, because that is the spelling the agent is
+    shown and the spelling the other tools accept.
+
+    A path outside the project comes back unchanged rather than raising: this is
+    used to LABEL things, and a label is not the place to fail a run.
+    """
+    return _rel(project_id, Path(str(path)))
+
+
 def _rel(project_id: str, path: Path) -> str:
     try:
         return str(path.relative_to(project_root(project_id))).replace("\\", "/")
@@ -308,8 +325,26 @@ def edit_file(
 # LIST / GLOB
 # ---------------------------------------------------------------------------
 def list_files(project_id: str, pattern: str = "**/*") -> dict[str, Any]:
-    """List workspace files matching a glob, newest first."""
+    """List workspace files matching a glob, newest first.
+
+    THE PATTERN IS STRIPPED, and that is not cosmetic. A model emitted `"* "`
+    -- one trailing space -- and `fnmatch` correctly matched nothing, so a
+    workspace holding a paper and its extracted text reported `count: 0,
+    files: []`. That answer is indistinguishable from an empty project, and the
+    run believed it: it went on to re-download the dataset with a script and
+    re-derive every intermediate, which put all of it under
+    `_authored_by_the_model` and got every single measurement refused. 39 steps,
+    nothing grounded, because of a space. Whitespace around a glob can never be
+    meaningful -- no file name in this workspace starts or ends with one -- so
+    there is nothing to lose by removing it and a whole run to lose by not.
+
+    `matchedNothing` is the other half. A pattern that excludes everything and a
+    directory that contains nothing are different facts and were returning the
+    same shape; the caller now gets told which one it is, and what the project
+    actually holds.
+    """
     root = project_root(project_id)
+    pattern = (pattern or "").strip() or "**/*"
     entries: list[dict[str, Any]] = []
 
     resolved_root = root.resolve()
@@ -341,13 +376,23 @@ def list_files(project_id: str, pattern: str = "**/*") -> dict[str, Any]:
 
     entries.sort(key=lambda e: e["modified"], reverse=True)
     truncated = len(entries) > MAX_LIST_ENTRIES
-    return {
+    out = {
         "root": str(root),
         "pattern": pattern,
         "count": len(entries),
         "truncated": truncated,
         "files": entries[:MAX_LIST_ENTRIES],
     }
+    if not entries:
+        # EMPTY BECAUSE OF THE PATTERN, or empty because the project is. Counted
+        # only in this branch, so the ordinary call pays nothing for it.
+        total = sum(
+            1 for q in root.rglob("*")
+            if q.is_file() and _contained(project_id, q, resolved_root)
+        )
+        out["projectFileCount"] = total
+        out["matchedNothing"] = bool(total)
+    return out
 
 
 #: Ceilings for `search_files`. A regex over a workspace is the one tool a model

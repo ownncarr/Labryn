@@ -71,6 +71,36 @@ logger = logging.getLogger("labrynn.extract")
 # generous enough for a real regulator's report and small enough that a 900-page
 # scanned archive cannot hold an API worker (or a token budget) hostage.
 
+#: How wide a gap between two glyphs has to be before it counts as a SPACE,
+#: as a fraction of the font size. pdfplumber's default is an absolute 3 points,
+#: and on a two-column journal PDF at ~9pt that is wider than the real word gap,
+#: so the words run together: measured on Gorman et al. 2014, pages 5-7 came out
+#: with 74 alphabetic runs of 24+ characters -- whole sentences like
+#: "Sizedimorphismindicesarealsoreportedforeachstructuralparameter" -- and 9.4%
+#: of the text was spaces. That text is what the agent reads and what every
+#: regex it writes has to match, and it is also what lands in the CSV of a
+#: recovered table, which is how a column came to be called
+#: "Parameterlikelihood".
+#:
+#: A RATIO, not a point value, because the right gap depends on the font size:
+#: 2 points is correct for 9pt body text and wrong for a 6pt footnote or a 20pt
+#: heading, and a document has all three. Calibrated in both directions -- glued
+#: runs AND words broken apart -- across 0.10-0.20 and a fixed 1-2pt:
+#:
+#:   default     74 glued   25 lone letters   9.4% spaces
+#:   0.20         4 glued   41 lone letters  13.5% spaces   <- the knee
+#:   0.15         4 glued   51 lone letters  13.7% spaces
+#:   0.10         4 glued   51 lone letters  13.7% spaces
+#:
+#: Below 0.20 the glue does not improve and the splitting gets worse, so 0.20 is
+#: where the curve turns. The extra lone letters are not damage: they are `a`,
+#: `w`, `r` and `R` -- the article, and the paper's own symbols for AICc weight
+#: and r-squared -- which the tolerance correctly separates out of `w=0.37`. The
+#: 4 runs that survive are not a spacing problem at all: they are ROTATED text
+#: from sideways figure captions, which comes out in reverse character order
+#: ("gnisusetamitse..."), and no tolerance fixes that.
+TEXT_X_TOLERANCE_RATIO = 0.20
+
 #: A PDF is parsed into this process. pdfminer's memory use grows with page
 #: complexity, not just size, so the cap is well under what the machine has.
 MAX_FILE_BYTES = 64 * 1024 * 1024
@@ -212,6 +242,9 @@ class Document:
     #: extraction was started on a project's behalf.
     projectId: Optional[str] = None
     notes: list[str] = field(default_factory=list)
+    #: page number -> character offset in the text file `to_text_file` wrote.
+    #: Empty until it has been written. See `to_text_file` for why it exists.
+    pageOffsets: dict[int, int] = field(default_factory=dict)
 
     @property
     def text(self) -> str:
@@ -949,7 +982,8 @@ def _extract_pdf(path: Path, doc: Document, deadline: float) -> Document:
             started = time.monotonic()
 
             try:
-                text = (page.extract_text() or "").strip()
+                text = (page.extract_text(
+                    x_tolerance_ratio=TEXT_X_TOLERANCE_RATIO) or "").strip()
             except Exception as e:  # pragma: no cover - malformed page
                 doc.pages.append(Page(n, UNREAD, note=f"the page could not be parsed: {e}"))
                 continue
@@ -1297,11 +1331,105 @@ def to_dataset(document: Document, *, project_id: Optional[str] = None) -> Optio
     return str(target)
 
 
+def to_text_file(document: Document, *, project_id: Optional[str] = None) -> Optional[str]:
+    """Write the document's full text to a file. Returns the path, or None.
+
+    WHY THIS EXISTS. `SUMMARY_TEXT_CHARS` below used to end with the sentence
+    "the full text is on the Document if it needs it", and nothing could get at
+    it: `read_document` returns a dict, the dict has no text in it, and the
+    Document is dropped on the way out. So a 14-page paper read at 0.99
+    confidence off a clean text layer reached the agent as 4,800 characters of
+    metadata about HOW it had been read, plus a table preview. Measured on
+    Gorman et al. 2014: 65,850 characters extracted, 0 delivered, and
+    `truncated` reported False the whole time, because from the extractor's side
+    nothing WAS truncated. The agent recomputed every statistic in the paper
+    correctly and left the "paper claimed" column of its own comparison table
+    empty in all 108 rows, because it had never been shown a single claim.
+
+    A FILE, NOT A BIGGER OBSERVATION. `read_file` already pages through a file
+    of any size and already tells the agent the exact JSON to emit to continue
+    from where it stopped. Returning 65k characters into a 6,000-character
+    observation slot would truncate at the same place with none of that
+    machinery; writing the text down means a paper is read the way every other
+    long file in the workspace is read, and costs the prompt nothing.
+
+    Lands beside the source rather than in `data/`: a paper's prose is not a
+    dataset, and a text file sitting in `data/` invites the profiler and the
+    dataset-selection logic to treat it as one.
+    """
+    text = document.text
+    if not text:
+        # Nothing was read, or every page was blank. An empty file would say
+        # "the paper is empty" rather than "there was nothing to write".
+        return None
+
+    src = Path(document.path)
+    pid = project_id or document.projectId
+    if pid:
+        from app.engines import workspace_tools as wt
+
+        out_dir = wt.project_root(pid)
+    else:
+        out_dir = src.parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    stem = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in src.stem)[:60] or "document"
+    target = out_dir / f"{stem}-text.txt"
+    # PAGE MARKERS, because a figure's page is how a reader checks it against
+    # the PDF, and because the summary states per-page confidence — a claim
+    # lifted from page 9 can only be weighed against "page 9 was OCR at 0.55"
+    # if the text says which page it came from.
+    parts = []
+    #: page number -> character offset of that page's marker in the file.
+    #: WHY THIS TRAVELS BACK. The text file is read through the agent's
+    #: 6,000-character observation window, so a 108,000-character paper is
+    #: EIGHTEEN `read_file` steps if it is read front to back -- and a run
+    #: gets around thirty steps in total. Measured: a 6-page paper cost
+    #: SEVEN sequential reads out of fourteen steps before the run gave up,
+    #: having spent half its budget on paging and never reaching the data it
+    #: had correctly identified it needed.
+    #:
+    #: An offset per page turns reading into SEEKING: `read_file(path,
+    #: offset=N)` lands on the page the results table is on. These are exact
+    #: byte-for-byte positions computed while the file is being written, not
+    #: a heuristic about where headings are -- a heading detector over
+    #: extracted PDF text produced 36 candidates for a 6-page paper,
+    #: including the authors' postal address.
+    offsets: dict[int, int] = {}
+    written = 0
+    for page in document.pages:
+        if not page.text:
+            continue
+        # An OCR page says so IN THE TEXT, at the point of use. The summary
+        # states the WEAKEST page's confidence; that is the right headline
+        # and the wrong thing to weigh one figure by, because a reader who
+        # has paged as far as page 9 no longer has the summary in front of
+        # them and cannot tell which kind of page this figure came off.
+        mark = f"[page {page.number}]"
+        if page.method == OCR:
+            mark = (f"[page {page.number} - OCR at {page.confidence:.2f}: "
+                    "figures below are TRANSCRIBED, not read from a text layer]")
+        block = f"{mark}\n{page.text}"
+        # The offset of the MARKER, which is where this page begins. The
+        # separator below is added between blocks, so it is counted for
+        # every block after the first.
+        offsets[page.number] = written + (2 if parts else 0)
+        written += len(block) + (2 if parts else 0)
+        parts.append(block)
+    with open(target, "w", encoding="utf-8", newline="") as fh:
+        fh.write("\n\n".join(parts))
+    logger.info("Wrote %d chars of %s text to %s", len(text), src.name, target)
+    document.pageOffsets = offsets
+    return str(target)
+
+
 # ---------------------------------------------------------------------------
 # Context block
 # ---------------------------------------------------------------------------
-#: Characters of body text in the summary. The agent gets the shape of the
-#: document and its figures here; the full text is on the Document if it needs it.
+#: Characters of body text in the summary. A PREVIEW, and it says so: the whole
+#: text is written to a file by `to_text_file` and named in the summary, because
+#: a sentence pointing at an object the caller cannot reach is how this went
+#: wrong before.
 SUMMARY_TEXT_CHARS = 1200
 
 
@@ -1399,7 +1527,12 @@ def read_document(path: str | Path, *, project_id: Optional[str] = None) -> dict
     """Read one document and say, in one dict, what came of it.
 
     Returns {ok, path, kind, method, confidence, pageCount, pagesRead,
-    datasetPath, tableCount, summary, error}. `summary` is
+    textPath, textChars, datasetPath, tableCount, summary, error}.
+
+    `textPath` is the file the document's FULL text was written to, and
+    `textChars` how much there is of it. Read it with `read_file`, which pages.
+    Without this the caller got a description of a document it could not read —
+    see `to_text_file` for what that cost. `summary` is
     :func:`summarise_for_context` — the block that carries "page 4 was OCR at
     0.55, treat every figure on it as unverified" into whatever reads this. A
     caller that drops it turns a lead back into a fact.
@@ -1412,7 +1545,17 @@ def read_document(path: str | Path, *, project_id: Optional[str] = None) -> dict
     BLOCKING. `await asyncio.to_thread(read_document, path, project_id=pid)`.
     """
     doc = extract(path, project_id=project_id)
+    # WRITTEN, then named in the return. Extracting the text and dropping it was
+    # the whole defect; see `to_text_file`.
+    text_path = to_text_file(doc, project_id=project_id) if doc.ok else None
     return {
+        "textPath": text_path or "",
+        "textChars": len(doc.text),
+        "pageOffsets": dict(doc.pageOffsets),
+        # Which pages have a table on them. A paper's RESULTS are in its
+        # tables, so this plus the offsets above is a direct route to the
+        # figures rather than a walk through the prose.
+        "tablePages": sorted({t.page for t in doc.tables}),
         "ok": doc.ok,
         "path": doc.path,
         "kind": doc.kind,

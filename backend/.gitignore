@@ -21,3 +21,11 @@ __pycache__/
 # so for a while `git add -A` would have committed the live 5 MB database --
 # every project, message, finding and gate verdict -- into the repository.
 .labrynn/
+
+# Papers downloaded for reproduction testing, and the scratch runners that
+# drive them. The PDFs are third-party journal articles -- not ours to
+# redistribute -- and megabytes of binary besides; the runners hardcode project
+# ids and exist to be edited between runs, so they are scaffolding, not source.
+_papers/
+_observe_run.py
+_repro_run.py

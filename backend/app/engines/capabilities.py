@@ -1638,6 +1638,7 @@ def _external_api_fetch(
     """
     import datetime
     import hashlib
+    import itertools as _itertools
 
     import httpx
 
@@ -1722,8 +1723,14 @@ def _external_api_fetch(
                         ),
                     )
                 ctype = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
+                # Same reason as the acquisition path: a platform that serves
+                # no content type is common, and this capability's whole job is
+                # to keep the bytes. Pulled one chunk early and chained back
+                # below, not read twice.
+                _stream = response.iter_bytes(1 << 16)
+                _first = next(_stream, b"")
                 try:
-                    name = acquire._safe_name(url, ctype)
+                    name = acquire._safe_name(url, ctype, sample=_first)
                 except acquire.AcquisitionError as e:
                     raise ExecutionFailed(
                         str(e), capability_id="external_api_fetch",
@@ -1739,7 +1746,7 @@ def _external_api_fetch(
                 written = 0
                 try:
                     with open(target_path, "wb") as handle:
-                        for chunk in response.iter_bytes(1 << 16):
+                        for chunk in _itertools.chain([_first], _stream):
                             written += len(chunk)
                             # Enforced WHILE streaming: a platform that lies in
                             # content-length still cannot fill the disk.
@@ -2102,6 +2109,79 @@ def _knowledge_context(project_id: str) -> dict[str, Any]:
         "claims": kb.for_context(project_id),
         "withheld": kb.withheld(project_id),
     }
+
+
+def _source_fetch(url: str, project_id: str) -> dict[str, Any]:
+    """Fetch one URL as a DATASET: verified to parse into rows, with provenance.
+
+    WHY THIS IS A CAPABILITY AND NOT JUST A TOOL. Only tools in
+    `pipeline_engine._TOOL_TO_CAPABILITY` can become steps of a saved pipeline,
+    and `fetch_source` was not in it -- it called `acquire.fetch_source`
+    directly and so had no capability to map to. The consequence is the whole
+    product promise: a run that reads a paper, works out which dataset the
+    authors used, fetches it and reproduces their figures promoted to a
+    pipeline containing the ANALYSIS and not the ACQUISITION. Handed to anyone
+    else, that pipeline reads a file that is not on their machine. "One click
+    to reproduce" cannot skip the step that brings the data in.
+
+    RAISES rather than returning ok=False. `acquire.fetch_source` reports
+    failure in its return value, which is right for the agent loop -- the model
+    reads the reason and picks another URL. It is wrong inside a pipeline: a
+    replay whose source step returned ok=False and did not raise would run
+    every downstream step against whatever file happened to be on disk from the
+    last run, and report success on stale data. That is the exact failure
+    `_stale_data_paths` exists to refuse at design time, arriving at run time
+    instead.
+    """
+    from app.engines import acquire
+
+    out = acquire.fetch_source(url, project_id)
+    if not out.get("ok"):
+        raise ExecutionFailed(
+            f"nothing was attached from {url}: "
+            f"{out.get('error') or 'no reason reported'}",
+            capability_id="source_fetch",
+            remediation=(
+                "Check the URL serves a file that parses into rows -- a landing page "
+                "or a login wall does not. A publisher that has moved the file needs "
+                "the new URL, not a retry."
+            ),
+        )
+    return out
+
+
+def _document_read(path: str, project_id: str) -> dict[str, Any]:
+    """Read a PDF/DOCX/XLSX/scan and write its full text and tables out.
+
+    In the pipeline table for the same reason as `source_fetch`: a paper
+    reproduction BEGINS by reading the paper, and a pipeline that omits that
+    step starts from an extracted text file the recipient does not have.
+
+    Raises on failure, and for the same reason: downstream steps read the text
+    file this writes, and a silent failure leaves them reading the previous
+    run's copy of it.
+    """
+    from app.engines import extract as _extract
+    from app.engines import workspace_tools as _wt
+
+    try:
+        resolved = str(_wt.resolve_in_project(project_id, path))
+    except _wt.WorkspacePathError as e:
+        raise InvalidArguments(
+            str(e), capability_id="document_read",
+            remediation="Name the document by a path relative to the workspace root.",
+        ) from None
+    out = _extract.read_document(resolved, project_id=project_id)
+    if not out.get("ok"):
+        raise ExecutionFailed(
+            f"could not read {path}: {out.get('error') or 'no reason reported'}",
+            capability_id="document_read",
+            remediation=(
+                "Confirm the file is at that path in this workspace and is one of the "
+                "document kinds this reads. An encrypted PDF cannot be opened."
+            ),
+        )
+    return out
 
 
 def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
@@ -2531,6 +2611,82 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         # either: fetching the same URL tomorrow is meant to return tomorrow's
         # numbers, and claiming otherwise would licence caching a live series.
         read_only=False, destructive=False, idempotent=False, tier="L2",
+    ))
+
+    registry.register(Capability(
+        id="source_fetch",
+        name="Attach a dataset from a URL",
+        summary="Download one URL, verify it parses into rows, and attach it with its citation.",
+        description=(
+            "Downloads the URL, REFUSES it unless it parses into rows, and attaches it to "
+            "the workspace's data directory with a provenance record: the url, the fetch "
+            "time, the byte count, a sha256, and the licence the publisher declared "
+            "verbatim (empty means the publisher stated none, which is UNKNOWN and not "
+            "permissive). Use this rather than downloading inside a script: a file a "
+            "script fetched has no recorded origin, so nothing measured from it can "
+            "ground a finding, and every figure derived from it is refused. The "
+            "verification is not a formality -- a landing page or a login wall returns "
+            "200 and is not a dataset, and attaching it would put an HTML file where the "
+            "rest of the run expects rows."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "url": {"type": "string",
+                        "description": "The exact URL of the FILE, not of the page "
+                                       "describing it."},
+                "project_id": {"type": "string",
+                               "description": "Project whose data/ directory receives the "
+                                              "file. Supplied by the run."},
+            },
+            "required": ["url", "project_id"],
+        },
+        output_type="AttachedSource",
+        fn=_source_fetch,
+        # `sandbox` for the writable-workspace half, exactly as
+        # `external_api_fetch` declares it, and NOT `dataset`: this capability
+        # exists to bring the first dataset in, so requiring one would make it
+        # unavailable in the only workspace that needs it.
+        requires=Requires(sandbox=True, network=True),
+        # Writes a file. Not idempotent: re-fetching a live series tomorrow is
+        # meant to return tomorrow's numbers, and claiming otherwise would
+        # licence caching it.
+        read_only=False, destructive=False, idempotent=False, tier="L2",
+    ))
+
+    registry.register(Capability(
+        id="document_read",
+        name="Read a document",
+        summary="Extract a PDF/DOCX/XLSX/scan to text and tables, with per-page confidence.",
+        description=(
+            "Reads the document page by page and reports, for each, whether the text came "
+            "off a text layer or out of OCR and how confident that was -- so a figure "
+            "lifted from a scan arrives with the chance it is a transcription error "
+            "attached to it. Writes the FULL text to a .txt file beside the source, with "
+            "page markers, because the summary describes the document and is not the "
+            "document; read that file to find out what it SAYS. Any unambiguous table is "
+            "also written as a CSV. Nothing here is a measurement of the user's data: a "
+            "figure a paper claims is a claim, and reproducing it means measuring the "
+            "data yourself."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "path": {"type": "string",
+                         "description": "Workspace-relative path of the document."},
+                "project_id": {"type": "string",
+                               "description": "Project the document belongs to. Supplied "
+                                              "by the run."},
+            },
+            "required": ["path", "project_id"],
+        },
+        output_type="ReadDocument",
+        fn=_document_read,
+        # Writes the text file and any table CSV into the workspace.
+        requires=Requires(sandbox=True),
+        # Idempotent: the same bytes extract to the same text, and a caller
+        # re-reading a document should not be charged for a fresh decision.
+        read_only=False, destructive=False, idempotent=True, tier="L1",
     ))
 
     registry.register(Capability(

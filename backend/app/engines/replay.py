@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import shutil
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -152,6 +153,32 @@ class Verdict:
     #: path below fails before the question is asked, and a verdict that is
     #: already `reproduced=False` must not claim to have measured it.
     derived: Optional[bool] = True
+    #: Cells that did NOT move under perturbed inputs, inside a column that
+    #: DID. Empty when the question was not asked, or when nothing stood still.
+    #:
+    #: WHY WHOLE-FILE DEPENDENCE IS NOT ENOUGH. `derived` is one bit about a
+    #: whole file, and a comparison table is not one thing: it is a column of
+    #: figures the run computed beside a column of figures the paper claimed.
+    #: A script that computes four rows from the data and TYPES the other four
+    #: as literals changes under perturbation -- the computed four move -- so it
+    #: passes as derived, and the typed four are then reported with the same
+    #: standing as the measured ones.
+    #:
+    #: MEASURED on Raschka 2018: the run fetched iris, genuinely recomputed the
+    #: holdout accuracies (0.95 -> 0.9576), the bootstrap probability (0.632 ->
+    #: 0.6321) and the McNemar figure (0.996 -> 0.997, correctly flagged as a
+    #: mismatch with the paper's own text) -- and in the same CSV wrote four
+    #: rows from a table the paper CITES from Hawkins 2003, whose data it never
+    #: had, with the paper's own values in the "labrynn_value" column and
+    #: "Match" beside them. Nothing was wrong with the replay. The file
+    #: reproduced and did depend on the data. Nobody could see which four
+    #: figures had never been computed.
+    #:
+    #: NAMED, NOT REFUSED, and the distinction is the whole point: in a
+    #: comparison table a `paper_value` column is SUPPOSED to be invariant, and
+    #: so are units and labels. Invariance is not a defect, it is a fact, and
+    #: the defect was that the fact was invisible.
+    invariant_cells: list[str] = field(default_factory=list)
 
     @property
     def admissible(self) -> bool:
@@ -171,6 +198,7 @@ class Verdict:
             "producedAtStep": self.step,
             "procedure": self.code[:4000],
             "detail": self.detail,
+            "notDerivedCells": list(self.invariant_cells),
         }
 
 
@@ -192,6 +220,18 @@ class Replayer:
     #: resolved output path -> verdict, so a file is replayed once per run and
     #: not once per read.
     verdicts: dict[str, Verdict] = field(default_factory=dict)
+    #: ONE REPLAY AT A TIME. `_seed_shadow` builds a directory whose name is
+    #: fixed per project and deletes whatever is already there, because a
+    #: leftover from a previous replay is the contamination this detects. That
+    #: is right for one replay and destructive for two: parallel delegation put
+    #: two subagents through `verify` at once, and the second's rmtree took the
+    #: first's seeded originals out from under a script that was mid-run. The
+    #: loser reports `reproduced=False` -- a file that replays perfectly refused
+    #: as unreproducible, which is the confidently-wrong direction.
+    #: ponytail: one lock for all replays. Per-thread shadow roots would let
+    #: them overlap, at the cost of teaching `cleanup` every name in use.
+    _lock: Any = field(
+        default_factory=threading.RLock, repr=False, compare=False)
 
     # ------------------------------------------------------------------
     def remember_originals(self, root: Path) -> None:
@@ -228,6 +268,11 @@ class Replayer:
 
     # ------------------------------------------------------------------
     def verify(self, path: str, invoke: Any) -> Verdict:
+        """Serialise replays; see `_lock`. The work is in `_verify`."""
+        with self._lock:
+            return self._verify(path, invoke)
+
+    def _verify(self, path: str, invoke: Any) -> Verdict:
         """Re-run the recorded procedure from the originals; compare the bytes.
 
         `invoke` is the caller's sandbox entry point, passed in rather than
@@ -323,6 +368,10 @@ class Replayer:
         # the second re-run could not be performed at all, and reading that as
         # "the data took part" admits a fabrication on a sandbox hiccup — after
         # the first replay has already passed, so nothing downstream looks twice.
+        # Cleared first: this is instance state carrying the ANSWER TO THIS
+        # QUESTION, and a leftover from the previous file would name cells of
+        # one output on the verdict of another.
+        self._last_invariant: list[str] = []
         same = self._same_without_inputs(procedure, target, want, invoke)
         if same is True:
             return self._record(path, Verdict(
@@ -338,11 +387,32 @@ class Replayer:
                 "user's data could not be determined — the second re-run could "
                 "not be performed, and an unasked question is not a pass",
                 procedure.code, procedure.step, derived=None))
+        # THE FILE DEPENDS ON THE DATA. That is `derived=True` and it is the
+        # right answer about the FILE -- and a comparison table is not one
+        # thing. Any cell that stood still while its own column moved is named
+        # on the verdict: see `invariant_cells` for the measured case where four
+        # figures copied out of a paper the run had no data for sat in the
+        # "labrynn_value" column, marked Match, behind a sound replay.
+        #
+        # Still `derived=True`, deliberately. The file IS a derivation and
+        # refusing it would throw away the figures that were genuinely computed
+        # beside the ones that were not. What was missing was never the refusal;
+        # it was that nobody could tell which was which.
+        invariant = list(getattr(self, "_last_invariant", []) or [])
+        detail = ("re-run from the original files in a clean workspace and produced the "
+                  "same bytes, and produced different bytes when the data was changed")
+        if invariant:
+            detail += (
+                ". NOT EVERY VALUE IN IT WAS COMPUTED, though: "
+                + "; ".join(invariant)
+                + " stayed identical when every input was changed, so the data "
+                "cannot have decided them — they were asserted by the script. "
+                "A figure that did not come from the data is not a reproduction "
+                "of anything, whatever the column it sits in is called"
+            )
         return self._record(path, Verdict(
-            True,
-            "re-run from the original files in a clean workspace and produced the "
-            "same bytes, and produced different bytes when the data was changed",
-            procedure.code, procedure.step))
+            True, detail, procedure.code, procedure.step,
+            invariant_cells=invariant))
 
     def _same_without_inputs(
         self, procedure: Procedure, target: Path, want: str, invoke: Any
@@ -381,12 +451,103 @@ class Replayer:
             # A crash on perturbed data is evidence the script reads it closely,
             # so this one IS an answer: not independent.
             return False
-        got = digest(shadow_root / self._relative(target))
+        produced = shadow_root / self._relative(target)
+        got = digest(produced)
         if got is None:
             return None
+        if got != want:
+            # The file DID move, so it depends on the data -- and this is the
+            # one moment both versions exist on disk together, which is the
+            # only moment the finer question can be asked. See
+            # `invariant_cells`: a whole-file "yes" says nothing about a column
+            # that is computed for some rows and typed for others.
+            self._last_invariant = self.invariant_cells(target, produced)
         return got == want
 
     # ------------------------------------------------------------------
+    #: Cells named at most. A file of 200 constant cells is one fact, not 200,
+    #: and the sentence has to stay readable.
+    MAX_INVARIANT_NAMED = 12
+
+    @staticmethod
+    def invariant_cells(real: Path, perturbed: Path) -> list[str]:
+        """Cells that did NOT move when every input was perturbed, inside a
+        column that DID. Values the data cannot have decided.
+
+        Both files are already on disk when this runs -- the real output, and
+        the output of the same script over altered inputs -- and the existing
+        check only asked whether their digests differed. This asks WHERE.
+
+        A COLUMN THAT IS WHOLLY CONSTANT IS NOT REPORTED, and that exclusion is
+        the whole design. In a reproduction table a `paper_value` column is
+        SUPPOSED to be invariant, and so are `claim`, `unit` and every label:
+        naming those would bury the signal in exactly the rows that are
+        correct. What cannot be innocent is a column that moves for some rows
+        and not others -- a figure computed for four rows and TYPED for four
+        more, in the column a reader takes to be Labrynn's own measurement.
+
+        MEASURED on Raschka 2018. The run fetched iris and genuinely recomputed
+        the holdout accuracies (0.95 -> 0.9576), the bootstrap probability
+        (0.632 -> 0.6321) and a McNemar figure (0.996 -> 0.997, correctly
+        flagged as disagreeing with the paper's own text). In the same CSV it
+        wrote four rows from a table the paper CITES from Hawkins 2003 -- whose
+        data it never had -- putting the paper's own values in the
+        `labrynn_value` column with "Match" beside them. The replay was sound:
+        the file reproduced AND depended on the data, because the four real
+        computations moved. `derived` is one bit about a whole file, and a
+        comparison table is not one thing.
+
+        Requires the same shape. A perturbation that changes the row count
+        means the rows no longer correspond, and comparing position 4 with
+        position 4 across two different groupings would name computed values as
+        literals -- accusing a real measurement, which is worse than silence.
+
+        Never raises: this runs inside a provenance decision, and a malformed
+        CSV must not refuse a file that replayed.
+        """
+        import csv as _csv
+
+        try:
+            if real.suffix.lower() not in (".csv", ".tsv"):
+                return []
+            delim = "\t" if real.suffix.lower() == ".tsv" else ","
+            with open(real, newline="", encoding="utf-8", errors="replace") as fh:
+                a = list(_csv.reader(fh, delimiter=delim))
+            with open(perturbed, newline="", encoding="utf-8", errors="replace") as fh:
+                b = list(_csv.reader(fh, delimiter=delim))
+        except Exception:  # pragma: no cover - unreadable output
+            logger.debug("could not compare outputs cell by cell", exc_info=True)
+            return []
+
+        if len(a) < 2 or len(a) != len(b):
+            return []
+        header = [h.strip() for h in a[0]]
+        if not header or header != [h.strip() for h in b[0]]:
+            return []
+
+        out: list[str] = []
+        for col, name in enumerate(header):
+            pairs = [
+                (r_a[col], r_b[col])
+                for r_a, r_b in zip(a[1:], b[1:])
+                if col < len(r_a) and col < len(r_b)
+            ]
+            if len(pairs) < 2:
+                continue
+            same = [i for i, (x, y) in enumerate(pairs) if x == y]
+            if not same or len(same) == len(pairs):
+                # Nothing stood still, or EVERYTHING did -- a label column.
+                continue
+            label = name or f"column {col + 1}"
+            for i in same:
+                # Named by the row's first cell where there is one, because
+                # "row 7" means nothing to a reader of the table.
+                key = (a[1 + i][0] or f"row {i + 1}") if a[1 + i] else f"row {i + 1}"
+                out.append(f"{label}={pairs[i][0]!r} (row {key!r})")
+                if len(out) >= Replayer.MAX_INVARIANT_NAMED:
+                    return out
+        return out
+
     def _record(self, path: str, verdict: Verdict) -> Verdict:
         self.verdicts[path] = verdict
         return verdict
@@ -401,6 +562,78 @@ class Replayer:
             return str(target.resolve().relative_to(self._project_root().resolve()))
         except Exception:
             return target.name
+
+    #: Where the acquisition layer records what it downloaded. A file listed
+    #: here arrived through `fetch_source` / `fetch_api` / `open_page`, which
+    #: means its URL, size, sha256 and licence are on the record.
+    PROVENANCE_FILE = "data/.provenance.json"
+
+    def seeded_files(self) -> dict[str, str]:
+        """Every file a replay may seed: the user's own, plus ACQUISITIONS.
+
+        WHY ACQUISITIONS COUNT. `originals` is a snapshot taken before the run's
+        first step, which is the right definition of "the user's own files" and
+        the wrong definition of "data this run did not invent". A paper
+        reproduction has no dataset at step 0 by construction: the agent reads
+        the paper, works out which dataset the authors used, and fetches it —
+        and that file then arrives at step 9 with a URL, a size, a sha256 and a
+        licence recorded against it, which is a STRONGER provenance record than
+        an uploaded file has, since nobody hashes an upload.
+
+        Left out of the seed, it was treated as something the run made up. So
+        every statistic derived from it failed to replay — the shadow workspace
+        did not contain the input the script reads — and a reproduction is
+        ENTIRELY derivation: source data in, the paper's method applied,
+        statistics out. Measured on Gorman et al. 2014: the dataset was fetched
+        correctly and grounded, and then `recomputed_stats.csv`,
+        `recomputed_summary.csv` and `recomputed_table.csv` were each refused
+        as model-authored, three times over, because the one file they all read
+        was missing from the replay. The run ended with nothing established.
+
+        READ FROM THE RECORD, not from a list maintained beside it. The
+        acquisition layer already writes every download to `PROVENANCE_FILE`;
+        enumerating the four acquisition tools here instead would be a second
+        list, and the copy that drifts the first time a fifth door is added.
+
+        The user's own files win a collision: an upload is the more direct claim
+        on "this is the user's", and a re-download to the same name should not
+        silently replace it in the seed.
+        """
+        seeded = dict(self.originals)
+        try:
+            import json
+
+            record = self._project_root() / self.PROVENANCE_FILE
+            if not record.is_file():
+                return seeded
+            entries = json.loads(record.read_text(encoding="utf-8")) or {}
+        except Exception:  # pragma: no cover - unreadable or malformed record
+            logger.debug("could not read the acquisition record", exc_info=True)
+            return seeded
+
+        # ONE SPELLING FOR THE COMPARISON. `remember_originals` keys off
+        # `str(Path.relative_to(root))`, which on Windows is "data\\d.csv",
+        # and the key built below is "data/d.csv". Compared raw they never
+        # match, so an upload and a same-named download both entered the dict
+        # and both copied to the same destination -- the download landing last
+        # and silently replacing the user's own file in the seed, which is the
+        # one thing this function must not do. Caught by
+        # `test_an_upload_still_wins_its_own_name`.
+        def _key(rel: str) -> str:
+            return rel.replace(chr(92), "/").lstrip("./").lower()
+
+        taken = {_key(rel) for rel in seeded}
+        root = self._project_root()
+        for name in entries:
+            # The record is keyed by file name within `data/`.
+            rel = f"data/{name}"
+            if _key(rel) in taken:
+                continue
+            src = root / rel
+            if src.is_file():
+                seeded[rel] = digest(src) or ""
+                taken.add(_key(rel))
+        return seeded
 
     def _seed_shadow(
         self, target: Path, perturb: bool = False
@@ -424,7 +657,7 @@ class Replayer:
             shutil.rmtree(shadow_root, ignore_errors=True)
         shadow_root.mkdir(parents=True, exist_ok=True)
         (shadow_root / self._relative(target)).parent.mkdir(parents=True, exist_ok=True)
-        for rel in self.originals:
+        for rel in self.seeded_files():
             src = root / rel
             if not src.is_file():
                 continue

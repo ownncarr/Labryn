@@ -52,8 +52,10 @@ import os
 import pathlib
 from pathlib import Path
 import re
+import threading
 import time
 import uuid
+from concurrent import futures
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
@@ -1054,6 +1056,24 @@ ACTION_SCHEMA: dict[str, Any] = {
             "enum": list(_subagent.SPECS),
             "description": "For delegate: which subagent to run.",
         },
+        "also": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "subagent": {"type": "string", "enum": list(_subagent.SPECS)},
+                    "objective": {"type": "string"},
+                },
+                "required": ["subagent", "objective"],
+            },
+            "description": (
+                "For delegate: FURTHER subagents to run AT THE SAME TIME as the one in "
+                "`subagent`, each {subagent, objective}. They run concurrently and cost "
+                "one step between them instead of one each. Only use it for jobs that do "
+                "not depend on each other — each sees none of this conversation and none "
+                "of the others' work."
+            ),
+        },
         "first": {
             "type": "boolean",
             "description": "True when this is the FIRST node of the pipeline.",
@@ -1685,15 +1705,22 @@ SYSTEM_RULES = [
     # The catalogue is `subagent.SPECS` read out loud. A hand-written second
     # description here is the one that goes stale, and it is the one the model
     # is trained on.
-    "  delegate(subagent, objective)  — hand a self-contained job to a subagent that runs "
-    "in its OWN context and returns a SUMMARY. Use it when the work would otherwise flood "
+    "  delegate(subagent, objective, also)  — hand a self-contained JOB to a subagent that runs "
+    "in its own context and returns a summary. Use it when the work would otherwise flood "
     "this conversation with material you do not need to keep (papers, every column of a "
-    "wide file), or when the job is to grade something you produced — you are not a "
-    "reliable judge of your own finding, which is why the adversary never sees your "
-    "reasoning. It costs several times what a tool call costs, so delegate a JOB, not a "
-    "question. The subagent sees none of this conversation: state the whole task. Its "
-    "summary is NOT a measurement and grounds nothing — to cite a number, measure it here.",
-    _subagent.catalogue(),
+    "wide file), or to grade something you produced — you are not a reliable judge of your "
+    "own finding. It costs several times a tool call, so delegate a job, not a question. "
+    "The subagent sees none of this conversation: state the whole task. Its summary "
+    "grounds nothing — to cite a number, measure it here. `also` runs further subagents "
+    "CONCURRENTLY with the first, for jobs that do not depend on each other: three "
+    "independent hypotheses screened at once cost one step, not three.",
+    # THE SHORT FORM, because this is now paid for on every call. `delegate`
+    # moved into `_ALWAYS_REACHABLE`, and the full 607-char catalogue there
+    # pushed the preamble past the compression budget. The names and what each
+    # is FOR are what the prompt must carry; the reasoning behind each stays in
+    # `subagent.py`. Still DERIVED from SPECS, so the prompt cannot advertise a
+    # subagent that does not exist.
+    _subagent.catalogue(short=True),
     "  finish(answer, unanswerable)  — the answer, and the end of the run. Set "
     "unanswerable=true when the data CANNOT answer the question — a column that "
     "does not exist, a period not covered, a premise the data does not contain. "
@@ -1748,7 +1775,19 @@ SYSTEM_RULES = [
 
 #: Tools with NO precondition. They work on an empty workspace, on turn 1, on
 #: every turn, so their full specification is always worth its tokens.
-_ALWAYS_REACHABLE = frozenset({"run_python", "read_file", "write_file", "finish"})
+#:
+#: `delegate` IS ONE OF THEM, and its absence here was a defect rather than a
+#: judgement. It is in no dataset set either and no affordance names it, so the
+#: 803-line subagent engine was unreachable from the model on every turn of
+#: every run -- three subagents that could never be called. The refusal branch
+#: in `_execute` carries `subagent.catalogue()` in its error text for exactly
+#: that reason, which is a workaround for a tool that is never in context, and
+#: it only fires once the model has somehow guessed the tool exists.
+#:
+#: The cost is real and is accepted: the catalogue is ~600 chars on every call
+#: rather than a headline. A capability the model cannot see costs its whole
+#: implementation instead, which is the worse bill.
+_ALWAYS_REACHABLE = frozenset({"run_python", "read_file", "write_file", "finish", "delegate"})
 
 #: The measurement spine: tools that need rows in front of them, and that a
 #: dataset alone makes actionable. Fully specified only when this run actually
@@ -2373,6 +2412,16 @@ class Step:
     #: result block the harness independently re-derived, and does not when it
     #: merely printed. A lookup by tool name cannot tell those apart.
     grounding_kind: Optional[str] = None
+    #: Workspace-relative files this step WROTE, as the tool that wrote them
+    #: reported. Needed by pipeline promotion, which otherwise re-derives a
+    #: step's outputs from its arguments -- and cannot, for a tool that chooses
+    #: its own output name. `fetch_source` names the file after the URL and
+    #: `read_document` after the source stem, so promotion saw the later steps
+    #: reading files no earlier step appeared to write, called them stale reads
+    #: and dropped them: a paper reproduction promoted to a pipeline that read
+    #: the paper and fetched the data and then did none of the analysis.
+    #: REPORTED, not guessed. The capability already returns the path it wrote.
+    produced: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2382,6 +2431,7 @@ class Step:
             "observation": self.observation, "ok": self.ok,
             "durationSec": round(self.duration_sec, 3), "errorClass": self.error_class,
             "groundingKind": self.grounding_kind,
+            "produced": list(self.produced),
         }
 
 
@@ -2818,6 +2868,9 @@ class AgentLoop:
         #: script that writes a file it does not mention is exactly the case a
         #: self-reported list would miss.
         self._model_written: set[str] = set()
+        #: Files the CURRENT step wrote, as the dispatching tool reported them.
+        #: Reset before each `_execute`; read into `Step.produced` after.
+        self._step_produced: list[str] = []
         #: Records which script produced which file, and re-runs it from the
         #: user's originals when something wants to cite its output. See
         #: `app/engines/replay.py` for what a reproduction does and does not
@@ -2888,20 +2941,36 @@ class AgentLoop:
         # the harness answered "PRE-REGISTERED: yes" — turning the one check
         # that distinguishes a prediction from a story into a rubber stamp the
         # model could grant itself at will.
-        self.registered: dict[str, dict[str, Any]] = {}
+        # PER-THREAD OVERRIDES for the seven fields below, so two delegations
+        # can run at once without eating each other's state.
+        #
+        # MEASURED, and the reason this exists: `_detached_evidence` used to
+        # SWAP these fields on `self` and put them back on exit. That is correct
+        # for one caller and destructive for two — with A and B detached at the
+        # same time, A restores the true parent state and B then restores what
+        # IT saved, which is A's detached ledger. The parent is left holding a
+        # subagent's ledger permanently. Reproduced directly: a parent whose
+        # ledger held one real observation ended a two-thread run holding
+        # subagent A's, with its own evidence gone and nothing raised.
+        #
+        # A lock would have serialised the delegations and bought nothing. A
+        # thread-local overlay makes the detachment private to the thread that
+        # asked for it, which is what "its own context" has to mean.
+        self._tls = threading.local()
+        self._registered: dict[str, dict[str, Any]] = {}
         # Step index at which each feature was FIRST tested. Frozen on the first
         # test so a later re-test cannot move the bar a registration must clear.
-        self.first_test_step: dict[str, int] = {}
+        self._first_test_step: dict[str, int] = {}
         # Every p-value this run has spent, for multiplicity correction. Reporting
         # a raw p after twenty tests is how false discoveries are manufactured.
-        self.tests_run: list[dict[str, Any]] = []
+        self._tests_run: list[dict[str, Any]] = []
         # Tests that happened somewhere the denominator cannot see them.
-        self.uncounted_tests: list[dict[str, Any]] = []
+        self._uncounted_tests: list[dict[str, Any]] = []
         # Only what the harness actually observed may ground the final answer.
-        self.ledger = EvidenceLedger()
+        self._ledger = EvidenceLedger()
         # Verdicts, keyed the same way `self.registered` is. Written by
         # `adjudicate` after every test; read by `finish` and by the report.
-        self.adjudications: dict[str, Any] = {}
+        self._adjudications: dict[str, Any] = {}
         # `finish` is refused ONCE when a pre-registered hypothesis stands
         # refuted. A second refusal would be a trap, not a guard.
         self._finish_bounced = False
@@ -2921,7 +2990,7 @@ class AgentLoop:
         # for exactly this and, until this field existed, with no producer
         # anywhere in the product. Keyed by target so a model of `revenue`
         # cannot downgrade a hypothesis about `churn`.
-        self._walk_forward: dict[str, dict[str, Any]] = {}
+        self._walk_forward_store: dict[str, dict[str, Any]] = {}
 
         # The plan is the pre-registration and the spine. Its hypotheses are
         # registered at step -1: they were on the record before the loop ran a
@@ -3393,6 +3462,11 @@ class AgentLoop:
                 # unconditionally, and a name bound only inside the branch that
                 # writes a file raises on every step that does not.
                 _declared_kind = None
+                # WHAT THIS STEP WROTE, as the tool reports it. Reset here and
+                # read into the Step below, so a tool that chooses its own
+                # output name can still say what that name was. See
+                # `Step.produced`.
+                self._step_produced = []
                 observation, ok, error_class = self._execute(tool, action, i)
                 if _before is not None:
                     _written = self._note_model_writes(_before)
@@ -3481,6 +3555,9 @@ class AgentLoop:
                 # Set once `step` exists. The evidence was already admitted
                 # above; this only labels the step that produced it.
                 step.grounding_kind = _declared_kind
+            # Same reason it is applied here and not in the constructor: the
+            # dispatch has to have run first.
+            step.produced = list(self._step_produced)
             result.steps.append(step)
             # WHAT THE TOOL SAID, before the harness says anything about it.
             #
@@ -5399,7 +5476,13 @@ class AgentLoop:
                 # The FULL arguments, not step.to_dict() — that truncates a long
                 # string arg to 400 chars for display, and a pipeline saved from
                 # truncated source is a pipeline of syntax errors.
-                [{"tool": s.tool, "args": s.args, "ok": s.ok, "thought": s.thought}
+                # `produced` travels with the step. Promotion works out a
+                # step's outputs from its ARGUMENTS, which cannot work for a
+                # tool that names its own output -- so every later step that
+                # read one of those files looked like a stale read and was
+                # dropped. See `Step.produced`.
+                [{"tool": s.tool, "args": s.args, "ok": s.ok, "thought": s.thought,
+                  "produced": list(s.produced)}
                  for s in result.steps],
                 dataset_path=self.dataset_path,
                 run_id=self.run_id,
@@ -5911,6 +5994,72 @@ class AgentLoop:
         return data
 
     # ------------------------------------------------------------------
+    #: The seven fields a delegation detaches, and the private attribute each
+    #: really lives in. One table, read by the properties below and by
+    #: `_detached_evidence`, so the two cannot come to disagree about what is
+    #: isolated -- which is exactly the drift that would leave one field shared
+    #: and silently corrupt the parent.
+    _DETACHABLE = {
+        "ledger": "_ledger",
+        "tests_run": "_tests_run",
+        "first_test_step": "_first_test_step",
+        "uncounted_tests": "_uncounted_tests",
+        "registered": "_registered",
+        "adjudications": "_adjudications",
+        "_walk_forward": "_walk_forward_store",
+    }
+
+    def _current(self, name: str) -> Any:
+        """This THREAD's view of a detachable field.
+
+        A thread inside `_detached_evidence` sees its own object; every other
+        thread, including the parent running the loop, sees the real one. That
+        is the whole isolation: no swapping, so nothing to put back wrongly.
+        """
+        overrides = getattr(self._tls, "overrides", None)
+        if overrides and name in overrides:
+            return overrides[name]
+        return getattr(self, self._DETACHABLE[name])
+
+    @property
+    def ledger(self) -> Any:
+        return self._current("ledger")
+
+    @ledger.setter
+    def ledger(self, value: Any) -> None:
+        # Rebinding the ledger from inside a detachment would write the
+        # subagent's object into the parent's slot, which is the bug this whole
+        # mechanism exists to stop.
+        overrides = getattr(self._tls, "overrides", None)
+        if overrides and "ledger" in overrides:
+            overrides["ledger"] = value
+        else:
+            self._ledger = value
+
+    @property
+    def tests_run(self) -> Any:
+        return self._current("tests_run")
+
+    @property
+    def first_test_step(self) -> Any:
+        return self._current("first_test_step")
+
+    @property
+    def uncounted_tests(self) -> Any:
+        return self._current("uncounted_tests")
+
+    @property
+    def registered(self) -> Any:
+        return self._current("registered")
+
+    @property
+    def adjudications(self) -> Any:
+        return self._current("adjudications")
+
+    @property
+    def _walk_forward(self) -> Any:
+        return self._current("_walk_forward")
+
     @contextmanager
     def _detached_evidence(self):
         """Run tools whose results may NOT become this run's evidence.
@@ -5941,21 +6090,29 @@ class AgentLoop:
         Yields the detached state, because dropping it silently is the other way
         to be wrong: see `_declare_subagent_tests`.
         """
-        fields = ("ledger", "tests_run", "first_test_step", "uncounted_tests",
-                  "registered", "adjudications", "_walk_forward")
-        saved = {f: getattr(self, f) for f in fields}
+        # PER-THREAD, not swapped on `self`. The old form saved these fields,
+        # replaced them, and restored them on exit — correct for one caller and
+        # destructive for two, because the second to finish restores what IT
+        # saved, which is the first one's DETACHED state. Measured: a parent
+        # holding one real observation ended a two-thread run holding subagent
+        # A's ledger, its own evidence gone, nothing raised.
+        #
+        # Nothing is put back now, so there is nothing to put back wrongly: the
+        # override lives on this thread and disappears with it.
         detached: dict[str, Any] = {
             "ledger": EvidenceLedger(), "tests_run": [], "first_test_step": {},
             "uncounted_tests": [], "registered": {}, "adjudications": {},
             "_walk_forward": {},
         }
-        for f in fields:
-            setattr(self, f, detached[f])
+        # NESTED DETACHMENTS RESTORE, rather than clear. A delegation inside a
+        # delegation on one thread must return to the OUTER detachment and not
+        # to the parent's real state.
+        previous = getattr(self._tls, "overrides", None)
+        self._tls.overrides = detached
         try:
             yield detached
         finally:
-            for f in fields:
-                setattr(self, f, saved[f])
+            self._tls.overrides = previous
 
     def _declare_spent_tests(
         self, source: str, step_index: int, detached: dict[str, Any], detail: str
@@ -6005,6 +6162,124 @@ class AgentLoop:
             "context. None entered this run's Benjamini-Hochberg denominator — they were "
             "measured against evidence this run never saw — so the correction reported "
             "here is a floor, not a count.")
+
+    # ------------------------------------------------------------------
+    #: How many delegations may be in flight at once. Not a budget -- that is
+    #: `_affordable_delegations` -- but a bound on how hard one step may lean on
+    #: the provider, which rate-limits per key and answers a burst with 429s
+    #: that the run then pays for twice.
+    MAX_PARALLEL_DELEGATIONS = 4
+
+    def _delegations(
+        self, action: dict[str, Any]
+    ) -> tuple[list[tuple[str, str]], Optional[tuple[str, bool, Optional[str]]]]:
+        """Every {subagent, objective} this action asks for, validated as a SET.
+
+        ALL OF THEM, BEFORE ANY OF THEM RUNS. A three-way delegation with one
+        bad name would otherwise be two subagents' worth of budget spent and
+        then a refusal -- the refusal happening after the damage, which is the
+        defect class this file keeps meeting. Nothing here spends anything: it
+        returns the whole list or the reason none of it ran.
+
+        The first job is the plain `subagent`/`objective` pair, so the single
+        form the model already emits is unchanged and is still what the
+        one-delegation case costs. `also` is the rest.
+
+        Returns (jobs, refusal). Exactly one of them is meaningful.
+        """
+        raw: list[Any] = [{"subagent": action.get("subagent"),
+                           "objective": action.get("objective")}]
+        also = action.get("also")
+        # A model that means "one more" reaches for an object as often as for a
+        # list of one. Both say the same thing and neither is a mistake worth
+        # spending a turn on.
+        if isinstance(also, dict):
+            also = [also]
+        if isinstance(also, list):
+            raw.extend(also)
+
+        jobs: list[tuple[str, str]] = []
+        for i, job in enumerate(raw):
+            # WHICH ONE. With `also` the model needs to know which entry it got
+            # wrong; "No subagent named ''" against a three-item list names
+            # nothing and the repair is a guess.
+            where = "in 'subagent'" if i == 0 else f"in also[{i - 1}]"
+            if not isinstance(job, dict):
+                return [], (
+                    f"Each entry in 'also' is an object with 'subagent' and "
+                    f"'objective'; also[{i - 1}] is a {type(job).__name__}. "
+                    "Nothing was delegated.",
+                    False, "InvalidArguments",
+                )
+            name = str(job.get("subagent") or "").strip()
+            sub_objective = str(job.get("objective") or "").strip()
+            if name not in _subagent.SPECS:
+                # The catalogue travels WITH the refusal, rather than a pointer
+                # at the tool list: compression reduces `delegate` to its
+                # headline on most turns and drops the subagent catalogue
+                # attached to it, so "read the tool list" would name a
+                # description that is not in the model's context and cannot be
+                # got into it (house rule 6). Same text, from
+                # `subagent.catalogue()`, so there is no second list to drift.
+                return [], (
+                    f"No subagent named {name!r} ({where}). Nothing was delegated. "
+                    "Pass one of these — read what they are for here, not in the "
+                    "tool list, which does not carry them on this turn:\n"
+                    + _subagent.catalogue(),
+                    False, "InvalidArguments",
+                )
+            if not sub_objective:
+                # The objective is the ONE input a subagent has: it is denied
+                # this conversation by construction, so an empty objective is a
+                # worker with no task spending the run's budget — and an
+                # adversary run that way came back 'stands', i.e. an empty
+                # grader clearing a finding. `record_hypothesis` refuses a
+                # missing falsifier for exactly this reason.
+                return [], (
+                    f"delegate needs 'objective' {where} — the whole task for the "
+                    f"{name} subagent, in words. It sees nothing of this "
+                    "conversation, so name the file, the column and what you want "
+                    "decided. Nothing was delegated.",
+                    False, "InvalidArguments",
+                )
+            jobs.append((name, sub_objective))
+        return jobs, None
+
+    def _affordable_delegations(
+        self, jobs: list[tuple[str, str]]
+    ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        """Split `jobs` into the ones the CALL budget can fund and the rest.
+
+        THE CHECK AND THE SPEND ARE NOT THE SAME MOMENT. Run one at a time that
+        gap is harmless: the budget is consulted per call under its own lock, so
+        the ceiling holds. Run four at once and all four pass "there is room"
+        before any of them spends, and the overshoot is however many were in
+        flight — a ceiling whose whole job is to stop a runaway, exceeded by a
+        factor of the parallelism. So the budget is divided BEFORE anything
+        launches, using the only figure known in advance: each spec's own
+        `max_steps`, which is the most calls that subagent can make.
+
+        `FINISH_CALLS` comes off the top because the run still has to answer.
+        Spending the last call on a delegation leaves a run that measured
+        everything and can say nothing.
+
+        NEVER RETURNS AN EMPTY FIRST LIST while there is a job. The leading
+        delegation always launches and the budget layer refuses it in its own
+        words if there is genuinely no room; a second refusal path written here
+        would give the model a different message for the same fact, and a `for`
+        loop that drops everything is how a step silently does nothing.
+        """
+        if self.budget.max_calls is None:
+            return jobs, []
+        left = self.budget.max_calls - LEDGER.totals(self.scope).calls - FINISH_CALLS
+        affordable: list[tuple[str, str]] = []
+        for job in jobs:
+            cost = _subagent.SPECS[job[0]].max_steps
+            if affordable and cost > left:
+                break
+            left -= cost
+            affordable.append(job)
+        return affordable, jobs[len(affordable):]
 
     # ------------------------------------------------------------------
     def _execute(
@@ -6073,6 +6348,38 @@ class AgentLoop:
             if refused["ledger"].items:
                 logger.info("refused %s evidence measured over model-authored %s",
                             tool, self._named_source(action))
+                # AND THE MODEL IS TOLD. This used to be a `logger.info` and
+                # nothing else: the observation went back byte-for-byte, so a
+                # profile of a file this run had written looked exactly like a
+                # profile of the user's own data, and the fact that none of it
+                # could ground anything was in a log the model cannot read.
+                #
+                # Measured on a paper reproduction: the agent downloaded its
+                # dataset with a script instead of `fetch_source`, which made
+                # every derived file model-authored, and then measured those
+                # files SIX times across 39 steps. Each measurement came back
+                # looking successful. The run ended "39 steps in and nothing has
+                # been established" — the harness knew that at step 8 and did
+                # not say so until the ceiling.
+                #
+                # This is the same rule the rest of this file already follows:
+                # a refusal names the edit that would lift it. Without the last
+                # sentence the notice is a complaint; with it, it is a route.
+                observation = (
+                    f"{observation}\n\n"
+                    "NOTE — NOTHING ABOVE WAS RECORDED. This measured "
+                    f"{self._named_source(action)}, which THIS RUN wrote rather than "
+                    "the user supplying it, so the figures above cannot ground a "
+                    "finding and are not in this run's evidence. They are real "
+                    "numbers about a real file; they are just not admissible, and "
+                    "repeating the measurement will not change that.\n"
+                    "TO GET A GROUNDED FIGURE: measure a file the run did not "
+                    "author. If it came from the web, re-acquire it with "
+                    "fetch_source(url), which records the URL, the sha256 and the "
+                    "licence and makes it admissible; if it is a file you derived, "
+                    "the derivation has to replay from the user's originals before "
+                    "anything read off it counts."
+                )
             return observation, ok, error_class
         # Where this step's rows start, so the ones it adds can be stamped with
         # the replay that licensed them. `verdict` is None for an ordinary file
@@ -6096,7 +6403,20 @@ class AgentLoop:
         try:
             if tool == "list_files":
                 out = wt.list_files(pid, str(action.get("pattern") or "**/*"))
-                return json.dumps(out, indent=2, default=str), True, None
+                body = json.dumps(out, indent=2, default=str)
+                if out.get("matchedNothing"):
+                    # AN EMPTY LIST IS NOT AN EMPTY WORKSPACE. A run that reads
+                    # `count: 0` as "there is nothing here" re-acquires and
+                    # re-derives everything, and every derived file is then
+                    # model-authored and grounds nothing. Measured: 39 steps and
+                    # no evidence, from one trailing space in a glob.
+                    body += (
+                        f"\n\nNOTHING MATCHED THAT PATTERN, but this project holds "
+                        f"{out['projectFileCount']} file(s) — the workspace is NOT empty. "
+                        'Emit {"tool": "list_files", "path": null, "pattern": "**/*"} to '
+                        "see all of them before concluding anything is missing."
+                    )
+                return body, True, None
 
             if tool == "design_pipeline":
                 from app.engines import pipeline_design
@@ -7428,6 +7748,12 @@ class AgentLoop:
                 if not url:
                     return "fetch_source needs 'url'.", False, "InvalidArguments"
                 out = acquire.fetch_source(url, pid)
+                if out.get("ok") and out.get("path"):
+                    # REPORTED FOR PROMOTION, same reason as `read_document`:
+                    # the name comes from the URL, so nothing downstream can
+                    # derive it from this step's arguments. See `Step.produced`.
+                    self._step_produced.append(
+                        wt.relative_in_project(pid, out["path"]))
                 if not out.get("ok"):
                     # ok=False means NOTHING was attached. Saying so plainly is
                     # the difference between the agent retrying and the agent
@@ -7507,77 +7833,113 @@ class AgentLoop:
                 )
 
             if tool == "delegate":
-                name = str(action.get("subagent") or "").strip()
-                sub_objective = str(action.get("objective") or "").strip()
-                if name not in _subagent.SPECS:
+                jobs, refusal = self._delegations(action)
+                if refusal is not None:
                     # Nothing ran, so the step must not say a tool succeeded.
                     # This used to return ok=True carrying the refusal as its
                     # observation, and `_mark_plan_step` then ticked a planned
                     # step off on the strength of a delegation that never began.
-                    # The catalogue travels WITH the refusal, rather than a
-                    # pointer at the tool list. `delegate` is in no
-                    # `_ALWAYS_REACHABLE`/`_DATASET_REACHABLE` set and no
-                    # affordance names it, so compression reduces it to its
-                    # headline on every turn of every run and drops the 607-char
-                    # subagent catalogue attached to it — "read what they are
-                    # for in the tool list" named a description that is not in
-                    # the model's context and cannot be got into it (house rule
-                    # 6). Same text, from `subagent.catalogue()`, so there is no
-                    # second list here to drift.
-                    return (
-                        f"No subagent named {name!r}. Pass one of these in 'subagent' — "
-                        "read what they are for here, not in the tool list, which does "
-                        "not carry them on this turn:\n" + _subagent.catalogue(),
-                        False, "InvalidArguments",
-                    )
-                if not sub_objective:
-                    # The objective is the ONE input a subagent has: it is denied
-                    # this conversation by construction, so an empty objective is
-                    # a worker with no task spending the run's budget — and an
-                    # adversary run that way came back 'stands', i.e. an empty
-                    # grader clearing a finding. `record_hypothesis` refuses a
-                    # missing falsifier for exactly this reason.
-                    return (
-                        f"delegate needs 'objective' — the whole task for the {name} "
-                        "subagent, in words. It sees nothing of this conversation, so name "
-                        "the file, the column and what you want decided.",
-                        False, "InvalidArguments",
-                    )
-                # The subagent gets the PARENT'S llm and budget — its cost lands
-                # in this run's scope, because a subagent's tokens are the run's
-                # tokens and a separate bucket would hide a 3-10x multiple from
-                # the only accounting that can stop it.
+                    return refusal
+                jobs, unfunded = self._affordable_delegations(jobs)
+
+                # The subagents get the PARENT'S llm and budget — their cost
+                # lands in this run's scope, because a subagent's tokens are the
+                # run's tokens and a separate bucket would hide a 3-10x multiple
+                # from the only accounting that can stop it.
                 #
                 # `context` is built HERE, from facts, and carries no history:
                 # there is no parameter on `subagent.run` that could take the
                 # transcript, which is what makes the isolation structural
-                # rather than a rule someone has to keep.
-                #
-                # `_detached_evidence` is the other half of that isolation, and
-                # the half that was missing: the subagent holds `self._execute`,
-                # which writes this run's ledger.
-                with self._detached_evidence() as detached:
-                    sub_result = _subagent.run(
-                        name, sub_objective,
-                        project_id=pid,
-                        execute=self._execute,
-                        llm=self.llm,
-                        budget=self.budget,
-                        registry=self.registry,
-                        # The REAL step index. A hardcoded 0 stamped every
-                        # subagent measurement `step-0:...` and froze
-                        # `first_test_step` at 0 for that feature.
-                        step_index=step_index,
-                        context="\n".join(p for p in (
-                            f"DATASET: {self.dataset_path}" if self.dataset_path else "",
-                            "WORKSPACE:\n" + wt.workspace_tree(pid),
-                        ) if p),
-                    )
-                self._declare_subagent_tests(name, step_index, detached)
-                # ok=False is a real answer, not a broken tool: an adversary that
-                # could not report says REFUTED, and that verdict counts. The two
-                # ways a delegation runs NOTHING are refused above, as arguments.
-                return sub_result.observation(), True, None
+                # rather than a rule someone has to keep. Built ONCE — every
+                # subagent in this step sees the same workspace, and reading the
+                # tree four times would only record four different moments of a
+                # directory they are all writing into.
+                sub_context = "\n".join(p for p in (
+                    f"DATASET: {self.dataset_path}" if self.dataset_path else "",
+                    "WORKSPACE:\n" + wt.workspace_tree(pid),
+                ) if p)
+
+                def _delegate_one(job: tuple[str, str]) -> tuple[Any, ...]:
+                    """One subagent, in whatever thread it was given.
+
+                    `_detached_evidence` is entered INSIDE the worker, not
+                    around the pool: it is thread-local precisely so that N of
+                    these can be open at once without the last one to finish
+                    restoring the first one's detached state over the parent's
+                    real evidence.
+                    """
+                    name, sub_objective = job
+                    with self._detached_evidence() as detached:
+                        try:
+                            result: Any = _subagent.run(
+                                name, sub_objective,
+                                project_id=pid,
+                                execute=self._execute,
+                                llm=self.llm,
+                                budget=self.budget,
+                                registry=self.registry,
+                                # The REAL step index. A hardcoded 0 stamped
+                                # every subagent measurement `step-0:...` and
+                                # froze `first_test_step` at 0 for that feature.
+                                step_index=step_index,
+                                context=sub_context,
+                            )
+                            error: Optional[BaseException] = None
+                        except Exception as exc:  # noqa: BLE001
+                            # Caught, not propagated, because a sibling's crash
+                            # must not throw away work that succeeded — and the
+                            # budget the crashed one spent still has to be
+                            # declared below. A lone delegation that raises is
+                            # re-raised after the loop, so the single-job path
+                            # behaves exactly as it did.
+                            result, error = None, exc
+                    return name, result, detached, error
+
+                if len(jobs) == 1:
+                    # No pool for one job: a thread here would buy nothing and
+                    # cost the parent its own stack in every traceback.
+                    done = [_delegate_one(jobs[0])]
+                else:
+                    with futures.ThreadPoolExecutor(
+                        max_workers=min(len(jobs), self.MAX_PARALLEL_DELEGATIONS),
+                        thread_name_prefix="delegate",
+                    ) as pool:
+                        done = list(pool.map(_delegate_one, jobs))
+
+                # SPENT IS SPENT. Declared for every job including the ones that
+                # raised: their tests were run and paid for, and an FDR figure
+                # that quietly ignores them is understated, which is the one
+                # direction it must never be wrong in.
+                for name, _result, detached, _error in done:
+                    self._declare_subagent_tests(name, step_index, detached)
+
+                errors = [e for *_rest, e in done if e is not None]
+                if len(errors) == len(done):
+                    # Nothing came back. A broken tool reports as broken rather
+                    # than as an empty result the model would read as an answer.
+                    raise errors[0]
+
+                parts: list[str] = []
+                for i, (name, result, _d, error) in enumerate(done):
+                    # ok=False from a subagent is a real answer, not a broken
+                    # tool: an adversary that could not report says REFUTED, and
+                    # that verdict counts. The two ways a delegation runs
+                    # NOTHING are refused above, as arguments.
+                    body = (result.observation() if error is None else
+                            f"FAILED before reporting: {type(error).__name__}: {error}")
+                    parts.append(body if len(done) == 1
+                                 else f"--- [{i + 1}] {name} ---\n{body}")
+                if unfunded:
+                    # NO SILENT CAPS. A step that quietly ran two of the three
+                    # things it was asked for reads, from the model's side, as
+                    # three things done.
+                    parts.append(
+                        "NOT DELEGATED — this run's call budget could not fund "
+                        + ", ".join(n for n, _o in unfunded)
+                        + ". Nothing of theirs was run or measured. Delegate them "
+                        "again only if the rest of the run leaves room; otherwise "
+                        "do that work here.")
+                return "\n\n".join(parts), True, None
 
             if tool == "knowledge_context":
                 # Deliberately NOT in _GROUNDING_TOOLS, and this comment is here
@@ -7707,6 +8069,61 @@ class AgentLoop:
                         "\nNo unambiguous table was found, so no dataset was written. That is "
                         "a real answer for a document that is all prose — not a failure."
                     )
+                # WHAT IT SAYS, not just how it was read. Everything above this
+                # describes the document; none of it is the document. A 14-page
+                # paper arrived here as 4,800 characters of method-and-confidence
+                # and the agent, never having seen a claim, reproduced every
+                # figure in it and left the "paper claimed" column empty in all
+                # 108 rows of its own comparison. The text is on disk now and
+                # this is the line that says so.
+                # REPORTED FOR PROMOTION. This tool names its own outputs, so
+                # nothing downstream can work them out from its arguments.
+                for _p in (out.get("textPath"), out.get("datasetPath")):
+                    if _p:
+                        self._step_produced.append(wt.relative_in_project(pid, _p))
+                if out.get("textPath"):
+                    rel = wt.relative_in_project(pid, out["textPath"])
+                    chars = int(out.get("textChars") or 0)
+                    pages = 1 + chars // MAX_OBSERVATION_CHARS
+                    note = [
+                        f"\nTHE TEXT ITSELF is NOT above — it is written to {rel} "
+                        f"({chars:,} characters, page markers included). Nothing here "
+                        "quotes the document. To read what it SAYS — its claims, its "
+                        "stated figures, its method — emit: "
+                        + json.dumps({"tool": "read_file", "path": rel})
+                        + ". A figure you have not read is not a figure you can compare "
+                        "against."
+                    ]
+                    offsets = out.get("pageOffsets") or {}
+                    if pages > 2 and offsets:
+                        # SEEK, DO NOT WALK. Read front to back this file costs
+                        # one step per 6,000 characters: measured, a 6-page
+                        # paper took SEVEN sequential reads out of a fourteen-
+                        # step run and the run then gave up without ever
+                        # fetching the data it had correctly identified it
+                        # needed. These offsets are exact positions recorded
+                        # while the file was written, so `offset` lands on the
+                        # page named — and a paper's results are in its tables,
+                        # which is why the table pages are called out.
+                        table_pages = list(out.get("tablePages") or [])
+                        seeks = ", ".join(
+                            f"p{pg}={off}" for pg, off in sorted(offsets.items())
+                        )
+                        note.append(
+                            f"\nREADING IT FRONT TO BACK COSTS ~{pages} STEPS. Every page's "
+                            f"character offset is below; pass one as `offset` to land there "
+                            f"instead: {json.dumps({'tool': 'read_file', 'path': rel, 'offset': 0})}"
+                            f"\n  {seeks}"
+                        )
+                        if table_pages:
+                            note.append(
+                                "  TABLES ARE ON PAGE(S) "
+                                + ", ".join(str(pg) for pg in table_pages)
+                                + " — a paper's reported results are usually in its "
+                                "tables, so those offsets are where its claimed figures "
+                                "are most likely to be."
+                            )
+                    body.append("\n".join(note))
                 return "\n".join(body)[:MAX_OBSERVATION_CHARS], True, None
 
             if not str(tool or "").strip():

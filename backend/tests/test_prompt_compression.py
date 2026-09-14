@@ -207,9 +207,26 @@ def test_the_preamble_stays_smaller_than_the_uncompressed_prompt(alpha_reachable
     #   calls in one 18-step run, printing figures it could not then cite. A
     #   tool specification costs ~120 tokens; the run it saves costs thousands.
     #
-    # 12% still fails loudly if compression stops doing anything at all, which
+    # A FIFTH entry, and the ratio bound moves 12% -> 11%:
+    #
+    #   `delegate`. It was in NO reachable set and no affordance named it, so
+    #   the 803-line subagent engine was uncallable on every turn of every run —
+    #   three subagents that could not be reached. The refusal branch in
+    #   `_execute` carries `subagent.catalogue()` in its error text precisely
+    #   because the tool was never in context, which only helps a model that has
+    #   already guessed the tool exists.
+    #
+    #   Measured, and paid for rather than waved through: the full 607-char
+    #   catalogue put the preamble at 8,729 against a ceiling of 8,640, so the
+    #   catalogue went to its SHORT form (first sentence each, ~300 chars) and
+    #   delegate's own prose was tightened. The preamble now measures 8,638 —
+    #   under the ceiling, which is NOT moved. `PREAMBLE_WINDOW_SHARE` stays at
+    #   0.27; the note above it says a fifth increase to THAT should be
+    #   resisted, and this is not one.
+    #
+    # 11% still fails loudly if compression stops doing anything at all, which
     # is what this assertion is actually for.
-    assert after <= 0.88 * before, (
+    assert after <= 0.89 * before, (
         f"{after} tokens is only a {100 * (1 - after / before):.1f}% cut of {before}"
     )
 
@@ -221,8 +238,14 @@ def test_an_empty_workspace_pays_even_less(alpha_reachable):
     tool specifications, of which four could be acted on.
     """
     empty = agent_loop.reachable_tools(TOOL_ENUM)
-    assert empty == {"run_python", "read_file", "write_file", "finish"}
+    # READ FROM THE SET, not a second copy of it. This listed the four names
+    # literally and failed the day `delegate` joined them — a deliberate change,
+    # since `delegate` was in no reachable set and no affordance named it, so
+    # the 803-line subagent engine could never be called at all. What the test
+    # is actually for is that an empty workspace pays for the unconditional
+    # tools and NOTHING else, and that is the assertion below.
     assert empty == agent_loop._ALWAYS_REACHABLE
+    assert len(empty) < len(TOOL_ENUM) / 2, "an empty workspace is paying for most of the catalogue"
     assert agent_loop.preamble_tokens(empty) < agent_loop.preamble_tokens(alpha_reachable)
 
 
@@ -382,18 +405,35 @@ def test_the_catalogue_covers_every_tool_the_enum_offers():
 
 
 def test_the_subagent_catalogue_travels_with_delegate(alpha_reachable):
-    """`_subagent.catalogue()` is 607 chars of subagent descriptions.
+    """The catalogue has no signature of its own, so it attaches to the line
+    above it and must travel with `delegate` wherever that goes.
 
-    It has no signature of its own, so it attaches to the line above it. A
-    prompt that does not offer `delegate` in full must not carry it.
+    THE DIRECTION OF THIS TEST CHANGED, and the reason is worth stating.
+    `delegate` was in no reachable set and no affordance named it, so it was
+    never offered on any turn of any run — this used to assert that a prompt
+    WITHOUT it does not carry the catalogue, which was every prompt, and the
+    803-line subagent engine could not be called at all. `delegate` is now
+    unconditional, so the catalogue is always carried and the thing that can
+    still go wrong is the ATTACHMENT breaking: a catalogue that stopped being
+    part of delegate's block would leave the prompt offering a tool whose
+    subagents it never names.
+
+    It is also the SHORT form now — first sentence each, ~300 chars rather than
+    607 — because always reachable means paying for it on every call, and the
+    full form put the preamble over the budget the ceiling test holds.
     """
     delegate_block = next(
         block for name, block in agent_loop.TOOL_CATALOGUE if name == "delegate"
     )
     assert len(delegate_block) > 1, "the subagent catalogue is no longer attached to delegate"
     catalogue = delegate_block[1]
-    assert catalogue not in "\n".join(agent_loop.compressed_rules(alpha_reachable))
-    assert catalogue in "\n".join(agent_loop.compressed_rules(set(TOOL_ENUM)))
+    rendered = "\n".join(agent_loop.compressed_rules(alpha_reachable))
+    assert catalogue in rendered, "delegate is offered and its subagents are not named"
+    # DERIVED from SPECS, so the prompt cannot advertise one that does not exist.
+    from app.engines import subagent as _sub
+
+    for name in _sub.SPECS:
+        assert name in rendered, f"the prompt does not name the {name} subagent"
 
 
 def test_the_rules_outside_the_tools_block_are_passed_through_untouched(alpha_reachable):
