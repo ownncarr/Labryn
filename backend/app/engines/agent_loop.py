@@ -2279,6 +2279,38 @@ def _headline(line: str) -> str:
     return "  " + _clip(line)
 
 
+def specification_of(tool: str) -> str:
+    """A compressed tool's FULL specification, for the reply its headline promises.
+
+    `_ONE_LINE_NOTE` tells the model, on every turn that compresses anything:
+    "Call one anyway and the harness replies with exactly the arguments it
+    wants." THE HARNESS DID NOT DO THAT. It replied with whichever single
+    argument its first guard happened to miss --
+
+        read_page  -> "read_page needs 'url'."
+        edit_file  -> "WorkspacePathError: path is required"
+
+    -- so the model fixed that one argument, was refused for the next, and paid
+    a step per argument. It never received the signature it was promised.
+
+    MEASURED, BLADE `reading` on gpt-oss-20b. `read_page`, `reproduce`,
+    `edit_file` and `list_files` are all compressed on a dataset turn, and
+    across runs 3-8 EVERY failed step was a call to one of them. Run 8 spent
+    four of seven steps on `edit_file` and never learnt it takes
+    `old_string`/`new_string` at all.
+
+    The specification already exists -- `TOOL_CATALOGUE` is parsed from the
+    same SYSTEM_RULES the expanded block is rendered from -- so this hands back
+    what the prompt would have shown had the tool not been compressed. Nothing
+    is authored here, which is why it cannot drift from what an uncompressed
+    turn says.
+    """
+    for name, block in TOOL_CATALOGUE:
+        if name == tool:
+            return "\n".join(str(line) for line in block).rstrip()
+    return ""
+
+
 #: Said once, under the compressed block. Without it a one-line tool reads as a
 #: tool that does not exist, and house rule 6 runs the other way too: a control
 #: that WILL work must not present itself as one that will not.
@@ -3998,6 +4030,21 @@ class AgentLoop:
                 # `Step.produced`.
                 self._step_produced = []
                 observation, ok, error_class = self._execute(tool, action, i)
+                # THE REPLY `_ONE_LINE_NOTE` PROMISED. A compressed tool was
+                # shown to the model as a headline with no arguments, under a
+                # note saying the harness would supply them on demand. When
+                # such a call fails, supply them -- all of them, once -- rather
+                # than one guard's worth per step. See `specification_of`.
+                # `None` until a prompt has been built: unknown reachability
+                # adds nothing rather than adding it to everything.
+                _reach = getattr(self, "_reachable_this_turn", None)
+                if not ok and _reach is not None and tool not in _reach:
+                    spec = specification_of(tool)
+                    if spec and spec not in str(observation or ""):
+                        observation = (
+                            f"{observation}\n\n{tool} was on one line this turn, so you "
+                            f"have not seen its arguments. Here is all of it:\n{spec}"
+                        )
                 if _before is not None:
                     _written = self._note_model_writes(_before)
                     if _written:
@@ -7184,6 +7231,11 @@ class AgentLoop:
             dataset_path=dataset_path or self.dataset_path,
             affordance_block=affordances,
         )
+        # THE SAME SET the prompt and the schema were built from, kept so a
+        # failed call can be told whether the model had ever seen that tool's
+        # arguments. Recomputing it at the failure site would be a second
+        # judgement about one fact, and the two would eventually disagree.
+        self._reachable_this_turn = frozenset(reachable)
         prompt = PromptPlan(stable=compressed_rules(reachable), volatile=volatile)
         schema = compressed_action_schema(reachable)
 

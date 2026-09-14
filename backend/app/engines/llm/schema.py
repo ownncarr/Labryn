@@ -328,6 +328,48 @@ def validate(data: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
             {k: v for k, v in schema.items() if k not in ("$defs", "definitions")}, defs
         )
 
+    # A UNION IS A CONSTRAINT, and this validator did not know the word.
+    #
+    # `agent_loop.compressed_action_schema` returns `{"anyOf": [...]}` -- one
+    # branch per reachable tool, each pinning `tool` to a single enum value and
+    # declaring exactly that tool's required arguments. That discriminated union
+    # is the measured fix recorded in `REQUIRED_ARGS`: a flat bag of optional
+    # properties got the needed argument 0 times in 3, the union got it 3 in 3.
+    #
+    # IT WAS NEVER ENFORCED HERE. A top-level `{"anyOf": [...]}` carries no
+    # `type`, no `properties` and no `required`, so every check below skipped it
+    # and `validate` returned [] for ANY input. `{"tool": "reproduce"}` -- a
+    # tool in none of the branches, with no arguments at all -- was valid.
+    #
+    # MEASURED, BLADE `reading` on gpt-oss-20b, runs 3-9. The model emitted
+    # `{"tool": "reproduce"}`, `{"tool": "edit_file", "url": ""}` and
+    # `{"tool": "list_files", "value_key": ""}`; all passed, all were
+    # dispatched, all failed on a missing argument, and each cost a step. And
+    # because `_with_repair_turn` fires only when `errors` is non-empty, the
+    # model was never once asked to correct itself.
+    #
+    # WHICH BRANCH'S ERRORS TO REPORT is the whole usefulness of this. For a
+    # union discriminated on `tool`, a branch whose discriminator MATCHED is
+    # talking about the call the model actually made -- "missing required
+    # property 'path'" -- while every other branch only says the tool name is
+    # wrong. So a matched branch wins; if none matched, the fewest errors win,
+    # and that message names the tools that do exist.
+    for key in ("anyOf", "oneOf"):
+        branches = [b for b in (schema.get(key) or []) if isinstance(b, dict)]
+        if not branches:
+            continue
+        per = [validate(data, branch, path) for branch in branches]
+        if any(not found for found in per):
+            continue                                   # one branch accepted it
+        discriminated = [found for found in per
+                         if not any(": value " in e and e.endswith("]") and ".tool:" in e
+                                    for e in found)]
+        errors.extend(min(discriminated or per, key=len))
+
+    for branch in (schema.get("allOf") or []):
+        if isinstance(branch, dict):
+            errors.extend(validate(data, branch, path))
+
     types = schema.get("type")
     if types is not None:
         allowed = types if isinstance(types, list) else [types]
