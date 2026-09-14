@@ -86,6 +86,7 @@ from app.engines.context_usage import (
 from app.engines import affordances as _affordances
 from app.engines import consent
 from app.engines import provenance
+from app.engines import selfcontradiction as _selfcontradiction
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
 from app.engines import workspace_tools as wt
@@ -7602,6 +7603,17 @@ class AgentLoop:
                 # The rule is about the FILE, not the tool that made it: a
                 # column present in a file this run just read exists, however
                 # it got there.
+                # DOES THIS TABLE AGREE WITH ITSELF? A reproduction's
+                # deliverable is a comparison table, and its verdict column
+                # is a claim the same script wrote about its own two
+                # figures -- which nothing checked. Measured on the Gorman
+                # 2014 reproduction: a row reading `330 | 324 | EXACT
+                # MATCH`, in the file a user would read, with all 22 other
+                # rows correct -- which is what made it believable.
+                #
+                # To the OBSERVATION only, never to the rows: they are the
+                # tool's real output and must arrive intact.
+                _contradiction = _selfcontradiction.note(out.get("rows") or [])
                 seen = [str(c) for c in (out.get("columns") or [])]
                 if seen:
                     self.ledger.add(Evidence(
@@ -7610,7 +7622,11 @@ class AgentLoop:
                         ref_id=f"step-{step_index}:inspect_rows",
                         meta={"columns": seen, "readFrom": path},
                     ))
-                return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+                return (
+                    json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    + _contradiction,
+                    True, None,
+                )
 
             if tool == "query_graph":
                 # No required arguments: with neither a target nor a column

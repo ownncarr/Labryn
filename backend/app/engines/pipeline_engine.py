@@ -37,6 +37,7 @@ import ast
 import json
 import logging
 import math
+import pathlib
 import re
 import sqlite3
 import time
@@ -1750,6 +1751,21 @@ class PipelineEngine:
                     args["project_id"] = record["project_id"]
                 if step.capability in _NEEDS_RUN_ID:
                     args["run_id"] = run_id
+                # A STORED PATH IS WORKSPACE-RELATIVE; A PRECONDITION IS NOT.
+                # `registry.invoke` probes `Requires(dataset=True)` by asking
+                # `Path(dataset_path).exists()`, which resolves against the
+                # PROCESS working directory -- and a capability like
+                # `dataset_profile` declares no `project_id`, so the probe has
+                # no workspace to resolve against and cannot be given one.
+                #
+                # The pipeline is the party that knows. Measured on paper 5's
+                # pipeline: `document_read` wrote `data/file-p10-table.csv`, the
+                # file was on disk, `document_read` returned its path -- and the
+                # next step was refused as "dataset path does not exist"
+                # because the check ran from the backend's cwd. Resolved here,
+                # at the one moment the step is fully concrete, so the
+                # precondition asks about the same file the call will open.
+                args = _resolve_dataset_args(args, record["project_id"])
                 output = reg.invoke(step.capability, **args)
                 # A crashed script comes back as a PAYLOAD, not an exception:
                 # `sandbox_execute_python` returns `success: False` with the
@@ -1783,6 +1799,11 @@ class PipelineEngine:
                 # is the one key a capability uses to name a file it produced.
                 if step.node_id and isinstance(output, dict) and output.get("path"):
                     node_files[step.node_id] = str(output["path"])
+                # AND INTO `produced`, which is what the next step's stale check
+                # consults. See `_OUTPUT_PATH_KEYS`: this fact was already being
+                # read one line above and dropped, and the step after it was
+                # then refused for reading a file this one had just written.
+                produced |= _paths_written_by(output, project_id)
                 if output_spec is not None and i == output_spec.get("step"):
                     extracted = _extract_output(output, output_spec)
                 results.append({
@@ -2033,6 +2054,82 @@ _NEEDS_PROJECT = frozenset({
     # the wrong place.
     "source_fetch", "document_read",
 })
+
+def _resolve_dataset_args(args: dict[str, Any], project_id: str) -> dict[str, Any]:
+    """Absolute-ise the path arguments a precondition will `exists()`-check.
+
+    ONLY the dataset-path arguments, read from `capabilities._DATASET_ARG_NAMES`
+    -- the same tuple the probe itself consults -- so this cannot come to
+    resolve a key the check does not look at, or miss one it does.
+
+    A path already absolute is left alone, and one that escapes the project is
+    left alone too: `resolve_in_project` refuses it, and a pipeline is not the
+    place to discover that. The capability's own containment check is what
+    should refuse it, with its own sentence.
+    """
+    from app.engines import workspace_tools as wt
+    from app.engines.capabilities import _DATASET_ARG_NAMES
+
+    out = dict(args)
+    for name in _DATASET_ARG_NAMES:
+        value = out.get(name)
+        if not isinstance(value, str) or not value:
+            continue
+        if pathlib.Path(value).is_absolute():
+            continue
+        try:
+            out[name] = str(wt.resolve_in_project(project_id, value))
+        except Exception:  # pragma: no cover - escaping path, left to the capability
+            continue
+    return out
+
+
+#: Output keys a capability uses to name a file it WROTE. `path` was the whole
+#: convention and the comment in `run` says so -- "the one key a capability uses
+#: to name a file it produced" -- which is expressible only by a capability that
+#: writes exactly one file. `document_read` writes two (the extracted text, and
+#: the CSV of any unambiguous table), so it cannot say so through one key.
+#:
+#: WHY THIS MATTERS AT RUN TIME. The run already read `path` out of each output,
+#: for dataflow, and threw the fact away as far as `produced` was concerned --
+#: so the very next step was refused for reading a file the previous step had
+#: demonstrably just written. Measured: paper 5's pipeline re-fetched its paper
+#: and re-read it, both green, and then died on step 3 reading the text file
+#: step 2 had produced seconds earlier. The pipeline saved; it could not run.
+#:
+#: A SET, not a scan of every string in the output. Treating any path-shaped
+#: value as "written" would let a capability that merely NAMES its input file
+#: license a stale read of it, which is the hole this whole check exists to
+#: close.
+_OUTPUT_PATH_KEYS = ("path", "textPath", "datasetPath")
+
+
+def _paths_written_by(output: Any, project_id: str) -> set[str]:
+    """Workspace-relative paths this step's output says it wrote.
+
+    Normalised the same way `_write_targets` normalises declared writes, so the
+    two sources of truth about "what exists now" are comparable. An absolute
+    path outside the project is dropped rather than trusted: it cannot be what a
+    later step reads by relative name.
+    """
+    if not isinstance(output, dict):
+        return set()
+    from app.engines import workspace_tools as wt
+
+    out: set[str] = set()
+    for key in _OUTPUT_PATH_KEYS:
+        value = output.get(key)
+        if not value or not isinstance(value, str):
+            continue
+        try:
+            rel = wt.relative_in_project(project_id, value)
+        except Exception:  # pragma: no cover - unusable path
+            continue
+        normalised = _norm_path(rel)
+        if normalised and not pathlib.Path(normalised).is_absolute():
+            out.add(normalised)
+    return out
+
 
 #: Capabilities that record WHICH run produced their result. Deliberately the
 #: same shape as `_NEEDS_PROJECT` rather than a clever derivation from the

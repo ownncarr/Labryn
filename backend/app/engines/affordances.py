@@ -413,13 +413,15 @@ def _ordering(r: _Reading, project_id: str, has_data: bool) -> None:
     ))
 
 
-def _documents(r: _Reading, listing: Any) -> None:
+def _documents(r: _Reading, project_id: str, listing: Any) -> None:
     """PDFs, scans and spreadsheets sitting in the workspace, unread.
 
     The suffixes come from `extract.SUPPORTED_SUFFIXES` — the module that
     actually decides what `read_document` can open — so this cannot come to
     offer a file type the tool refuses.
     """
+    import pathlib
+
     from app.engines.extract import SUPPORTED_SUFFIXES
 
     if listing is UNREAD or not listing:
@@ -446,6 +448,39 @@ def _documents(r: _Reading, listing: Any) -> None:
                 "here; search_files(pattern) finds it by name"
             )
         return
+    # HOW BIG IS WHAT WAS ALREADY EXTRACTED. Measured off disk, not guessed
+    # from the PDF: `read_document` writes the full text beside the source, so
+    # once it has run there is a real number here, and before it has run there
+    # is nothing to warn about and no warning given.
+    long_text = ""
+    try:
+        from app.engines import workspace_tools as _wt
+
+        root = _wt.project_root(project_id)
+        biggest = 0
+        for doc in docs:
+            stem = "".join(
+                ch if ch.isalnum() or ch in "-_" else "-"
+                for ch in pathlib.Path(doc).stem)[:60]
+            candidate = root / f"{stem}-text.txt"
+            if candidate.is_file():
+                biggest = max(biggest, candidate.stat().st_size)
+        # Three observation windows. Below that, reading it back costs a step or
+        # two and nothing here is worth saying.
+        if biggest > 3 * 6_000:
+            long_text = (
+                f" ONE OF THEM IS ALREADY EXTRACTED AND IS {biggest:,} CHARACTERS — "
+                f"about {1 + biggest // 6_000} read_file steps to go through, and it "
+                "does NOT stay in your context: the prompt keeps the last 8 turns, so "
+                "text you read at step 1 is gone by step 10 and re-reading it costs the "
+                "same steps again. Measured on a 6-page paper: four full re-reads, "
+                "seven of thirty steps, and the run ended having measured nothing. "
+                "WRITE DOWN what you need from it — the claimed figures, the method — "
+                "the first time you read it, so the second look is cheap."
+            )
+    except Exception:  # pragma: no cover - unreadable workspace
+        long_text = ""
+
     r.offers.append(Offer(
         text=(
             "  • DOCUMENTS HERE THAT ARE NOT ROWS: " + ", ".join(docs[:5])
@@ -454,9 +489,18 @@ def _documents(r: _Reading, listing: Any) -> None:
             "came from a text layer or from OCR and how confident that was — so a number "
             "lifted out of a scan arrives with the chance it is an OCR error attached to "
             "it. A data dictionary is usually one of these, and it is what says what a "
-            "column MEANS, which no statistic can tell you."
+            "column MEANS, which no statistic can tell you." + long_text
         ),
         tools=("read_document",),
+        # NO `delegate` CLAUSE HERE, deliberately. `delegate` is in
+        # `_ALWAYS_REACHABLE`, so its full specification and the subagent
+        # catalogue -- which already says `literature` returns "CHECKED CLAIMS
+        # rather than pages" -- are in the prompt on every turn of every run.
+        # An affordance repeating an always-specified tool is a line that is
+        # never news, and `test_prompt_compression` asserts exactly that against
+        # the unconditional set. What is NOT in any tool specification, and
+        # cannot be, is how big THIS workspace's document turned out to be; that
+        # is the part above.
         rank=2,
     ))
 
@@ -628,7 +672,7 @@ def build(
     _credentials(r, project_id)
     _models(r, models)
     _ordering(r, project_id, bool((datasets is not UNREAD and datasets) or dataset_path))
-    _documents(r, listing)
+    _documents(r, project_id, listing)
     _knowledge(r, project_id)
     _signals(r, project_id)
     _draft(r, project_id)
