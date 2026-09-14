@@ -3002,6 +3002,76 @@ class LoopResult:
 #: in another that can drift apart.
 _HISTORY_KEEP = 8
 
+#: The FLOOR. However small the window, this many recent turns are always kept.
+#:
+#: Below three a run loses the thread of what it just did -- the observation it
+#: is reacting to, the one before that gave it the idea, and the refusal that
+#: sent it back. Cutting into those to save tokens buys room by destroying the
+#: reason to have it.
+_HISTORY_MIN_TURNS = 3
+
+#: The CEILING, as a share of the model's input window.
+#:
+#: History is the only block that grows without bound: one observation per turn,
+#: each up to MAX_OBSERVATION_CHARS, for as many turns as the run lasts. The
+#: stable preamble, the schema, the workspace state and the reserves all have to
+#: fit beside it, and on the measured DABstep prompt those came to about 75% of
+#: content. A third of the window leaves history the largest single block
+#: without letting it crowd out the tools it is reasoning about.
+_HISTORY_WINDOW_SHARE = 0.33
+
+
+def history_window(
+    history: list[str], window_tokens: int = 0,
+) -> tuple[list[str], bool]:
+    """The recent turns that FIT, and whether anything was dropped.
+
+    A BUDGET, NOT A COUNT. `_HISTORY_KEEP = 8` was applied identically to every
+    model, and windows differ by more than thirty times: eight capped
+    observations are ~12,000 tokens, which is 37% of a 32,000-token window and
+    1.2% of a 1,000,000-token one. The same constant was simultaneously too
+    greedy for a small model and wasteful for a large one -- and "wasteful" here
+    means a run threw away context it had room for and then re-read the file.
+
+    So the number of turns is derived from the window the model actually
+    reports, bounded at both ends:
+
+      * the FLOOR (`_HISTORY_MIN_TURNS`) is absolute. A window too small to hold
+        three turns is a window too small for this harness, and silently
+        dropping to one turn would produce a run that cannot see what it just
+        did -- accuracy lost to save tokens.
+      * the CEILING (`_HISTORY_WINDOW_SHARE`) stops history crowding out the
+        schema, the tool specifications and the workspace state that make the
+        history actionable.
+
+    Nothing is capped at a fixed maximum: a model with a larger window keeps
+    more turns, forever, which is the point. What is bounded is history's SHARE,
+    so growth stays proportionate to the room available.
+
+    Returns (kept, dropped_any) so the caller can say so rather than trimming
+    silently -- the handoff exists precisely because dropped turns are not free.
+    """
+    if not history:
+        return [], False
+    if window_tokens <= 0:
+        kept = history[-_HISTORY_KEEP:]
+        return kept, len(history) > len(kept)
+
+    budget = int(window_tokens * _HISTORY_WINDOW_SHARE)
+    kept: list[str] = []
+    used = 0
+    for turn in reversed(history):
+        cost = estimate_tokens(turn)
+        if kept and used + cost > budget:
+            break
+        kept.append(turn)
+        used += cost
+    if len(kept) < _HISTORY_MIN_TURNS:
+        kept = history[-_HISTORY_MIN_TURNS:]
+        kept.reverse()
+    kept.reverse()
+    return kept, len(history) > len(kept)
+
 
 #: An answer that says WHICH MEASURE it ranked by.
 #:
@@ -3199,6 +3269,8 @@ class AgentLoop:
         # `finish` is refused ONCE when a pre-registered hypothesis stands
         # refuted. A second refusal would be a trap, not a guard.
         self._finish_bounced = False
+        #: This run's steps, readable from the prompt builder. See `_reading_ledger`.
+        self._steps_so_far: list[Step] = []
         # How many times the anti-hallucination gate has sent `finish` back.
         # Bounded by MAX_GATE_REFUSALS: the run then stops as UNCERTIFIED.
         self._gate_refusals = 0
@@ -3843,6 +3915,9 @@ class AgentLoop:
             # dispatch has to have run first.
             step.produced = list(self._step_produced)
             result.steps.append(step)
+            # Mirrored for `_next_action`, which builds the next prompt and has
+            # no handle on `result`. Same list object, so it cannot drift.
+            self._steps_so_far = result.steps
             # WHAT THE TOOL SAID, before the harness says anything about it.
             #
             # Everything below may append advice to `observation` — a deadlock
@@ -5398,6 +5473,100 @@ class AgentLoop:
         "discrepancy", "vs. paper", "against the paper",
     )
 
+    def _window_tokens(self) -> int:
+        """This model's input window, or 0 when nothing knows it.
+
+        0 rather than a default, so `history_window` can tell "small window"
+        from "unmeasured" and fall back to the fixed count only in the second
+        case. Probed from the live client, which is what `detect_window`
+        resolves through the capability registry and the provider's own board.
+        """
+        try:
+            from app.engines.context_engine import detect_window
+
+            window, _source = detect_window(self.llm)
+            return int(window or 0)
+        except Exception:  # pragma: no cover - budgeting must never raise
+            return 0
+
+    def _reading_ledger(self, steps: list[Step]) -> str:
+        """WHICH BYTES OF EACH FILE THIS RUN HAS ALREADY READ, and which remain.
+
+        THE ONE THING THAT MAKES A SMALL WINDOW WALK A LARGE CORPUS.
+
+        Labrynn already handles DATA at enormous amplification: `payments.csv`
+        is 5.9M tokens and never enters a prompt, because `profile_dataset` and
+        `transform_data` COMPUTE over the file instead of reading it. The
+        workspace holds ~12.5M tokens of material and a 131k window works over
+        it fine.
+
+        DOCUMENTS were the exception, and they were worse than 1x. An
+        observation is capped at MAX_OBSERVATION_CHARS and HISTORY keeps
+        `_HISTORY_KEEP` turns, so text read at step 1 is gone by step 10 -- and
+        the prompt's FILES tree lists names and sizes, never what was READ. So
+        the run has no way to know it has already been here.
+
+        MEASURED, DABstep 1273: FOUR byte-identical `read_file(fees.json,
+        offset=0)` calls in one run on gpt-oss-20b, and three in another. Four of
+        seven steps spent re-reading the same 6,000 characters, after which the
+        run had nothing to stand on. The `_documents` affordance names this
+        exact pathology in its own comment -- "text you read at step 1 is gone
+        by step 10 and re-reading it costs the same steps again" -- and told the
+        model to take notes, which is advice, and was ignored.
+
+        SO THE HARNESS KEEPS THE NOTE. One line per file, rebuilt every turn
+        from the run's own steps, so it never scrolls away: what has been read,
+        and what has not. That turns a 22,127-character manual from four
+        accidental re-reads into three deliberate pages, and it is what lets a
+        131k window cover a corpus of any size systematically rather than by
+        luck.
+
+        Costs about a dozen tokens per file touched. Derived from `result.steps`,
+        so it cannot drift from what actually happened.
+        """
+        seen: dict[str, list[tuple[int, int]]] = {}
+        for step in steps:
+            if step.tool != "read_file" or not step.ok:
+                continue
+            path = str(step.args.get("path") or "")
+            if not path:
+                continue
+            try:
+                start = int(step.args.get("offset") or 0)
+            except (TypeError, ValueError):
+                start = 0
+            # What the model was HANDED, which is the capped observation --
+            # not what the tool read off disk.
+            end = start + min(len(str(step.observation or "")), MAX_OBSERVATION_CHARS)
+            seen.setdefault(path, []).append((start, end))
+        if not seen:
+            return ""
+
+        lines: list[str] = []
+        for path, spans in sorted(seen.items()):
+            merged: list[list[int]] = []
+            for start, end in sorted(spans):
+                if merged and start <= merged[-1][1]:
+                    merged[-1][1] = max(merged[-1][1], end)
+                else:
+                    merged.append([start, end])
+            try:
+                size = wt.resolve_in_project(self.project_id, path).stat().st_size
+            except Exception:
+                size = 0
+            covered = ", ".join(f"{a:,}-{b:,}" for a, b in merged)
+            if size and merged[-1][1] < size:
+                rest = f"  UNREAD: {merged[-1][1]:,}-{size:,} (read_file offset={merged[-1][1]})"
+            elif size:
+                rest = "  (whole file seen)"
+            else:
+                rest = ""
+            lines.append(f"  {path}: read {covered}{rest}")
+        return (
+            "ALREADY READ THIS RUN — do not read these bytes again, they taught "
+            "you what they were going to:\n" + "\n".join(lines)
+        )
+
     def _unresolved_notes(self, steps: list[Step], limit: int = 3) -> str:
         """Warnings the harness already MEASURED that the run never acted on.
 
@@ -6326,7 +6495,11 @@ class AgentLoop:
         # a token threshold, because the truncation point is already where
         # information leaves; anything else would be a second, drifting
         # definition of "the context is full".
-        handing_off = len(history) > _HISTORY_KEEP
+        # ONE DEFINITION, shared with the trim. The handoff fires exactly when a
+        # turn is dropped, because the truncation point IS where information
+        # leaves -- a separate threshold would be a second, drifting answer to
+        # the same question, and the two would disagree the moment either moved.
+        handing_off = history_window(history, self._window_tokens())[1]
         if handing_off:
             volatile.append(Section(CAT_HANDOFF, build_handoff(
                 self.project_id, self.run_id,
@@ -6396,7 +6569,18 @@ class AgentLoop:
         # notes, the reports. Dropping it would leave `read_file` and
         # `edit_file` with nothing to name, which is how a run loses the script
         # it wrote two steps ago and writes it again.
-        volatile.append(Section(CAT_STATE, "FILES:\n" + wt.workspace_tree(self.project_id)))
+        # The FILES tree says what EXISTS. The reading ledger says what this run
+        # has already SEEN of it -- rebuilt every turn from the run's own steps,
+        # so unlike an observation it never scrolls out of the history window.
+        # Without it a document read at step 1 is invisible by step 10 and gets
+        # read again; with it, a file larger than the observation cap is paged
+        # deliberately instead of by accident.
+        read_so_far = self._reading_ledger(self._steps_so_far)
+        volatile.append(Section(
+            CAT_STATE,
+            "FILES:\n" + wt.workspace_tree(self.project_id)
+            + (("\n\n" + read_so_far) if read_so_far else ""),
+        ))
 
         # BESIDE the handoff, not inside it, and emitted on EVERY turn including
         # the ones before a handoff exists.
@@ -6438,12 +6622,16 @@ class AgentLoop:
 
         if history:
             # Most recent last: the tail is what the next decision depends on.
+            # KEPT BY BUDGET, not by count -- see `history_window`. The share is
+            # of the model's OWN window, so a bigger model keeps more turns
+            # instead of every model being trimmed to the same eight.
+            kept, dropped_any = history_window(history, self._window_tokens())
             older = (
-                f" (the last {_HISTORY_KEEP} turns; everything older is in the "
-                "handoff above)" if handing_off else ""
+                f" (the last {len(kept)} turns of {len(history)}; everything "
+                "older is in the handoff above)" if dropped_any else ""
             )
             volatile.append(Section(
-                CAT_HISTORY, f"HISTORY{older}:\n" + "\n\n".join(history[-_HISTORY_KEEP:])
+                CAT_HISTORY, f"HISTORY{older}:\n" + "\n\n".join(kept)
             ))
         volatile.append(Section(CAT_INSTRUCTION, "Emit the next single action as JSON."))
 

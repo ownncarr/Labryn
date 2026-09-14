@@ -656,7 +656,7 @@ class LabrynnLLM:
                 # 2T one because "continue" needs no capability either lacks:
                 # no tool support, no schema support, no instruction-following
                 # beyond not starting over.
-                if _hit_output_cap(message):
+                if _hit_output_cap(message, text):
                     joined, cont_usage, cont_notes = _continue_truncated(
                         self.model_name, self.temperature, turn_messages, text,
                     )
@@ -684,13 +684,38 @@ class LabrynnLLM:
                                 capabilities=caps_dict,
                             )
                         last_reason = "; ".join(errors[:5])
-                    return unavailable(
-                        "response truncated at the output token limit and the "
-                        "continuation did not complete it: " + last_reason,
-                        provider=provider, model=model, usage=total, attempts=attempts,
-                        strategy=strategy, notes=notes, capabilities=caps_dict,
-                        stripped_constraints=stripped,
-                    )
+                    # A FAILED CONTINUATION FALLS THROUGH TO REPAIR. It is an
+                    # EXTRA recovery, never a replacement for the one that was
+                    # already there.
+                    #
+                    # This used to `return unavailable` here, and when truncation
+                    # began being detected by SHAPE as well as by the provider's
+                    # own flag, that return started swallowing replies the repair
+                    # turn had been handling perfectly well: DABstep 1273 on
+                    # gpt-oss-20b went from 6 steps to 1, because an unparseable
+                    # reply now took the continuation path and gave up instead of
+                    # being re-asked.
+                    #
+                    # The provider SAYING `length` is still a hard stop -- there
+                    # is no point re-asking for a reply that will be cut at the
+                    # same place -- but an INFERRED truncation that the
+                    # continuation could not finish is just an unparseable reply,
+                    # and those have a repair path.
+                    meta = getattr(message, "response_metadata", None) or {}
+                    said_length = str(
+                        meta.get("stop_reason") or meta.get("finish_reason") or ""
+                    ).lower() in ("max_tokens", "length")
+                    if said_length:
+                        return unavailable(
+                            "response truncated at the output token limit and the "
+                            "continuation did not complete it: " + last_reason,
+                            provider=provider, model=model, usage=total,
+                            attempts=attempts, strategy=strategy, notes=notes,
+                            capabilities=caps_dict, stripped_constraints=stripped,
+                        )
+                    notes.append(
+                        "reply looked truncated and the continuation did not "
+                        "complete it; falling back to a repair turn")
                 if repairs_left <= 0:
                     break
                 repairs_left -= 1
@@ -916,7 +941,7 @@ def _continue_truncated(
         # IS the complete answer; if it continued, the join is.
         joined = tail if tail.startswith(joined[:200].strip()[:80]) and len(tail) > len(joined) \
             else joined + tail
-        if not _hit_output_cap(reply):
+        if not _hit_output_cap(reply, tail):
             notes.append(f"completed after {attempt} continuation(s)")
             return joined, usage, notes
         notes.append(f"continuation {attempt} was itself truncated")
@@ -954,10 +979,60 @@ def _schema_allows_tool(schema: Any, name: str) -> bool:
     return walk(schema) and found
 
 
-def _hit_output_cap(message: Any) -> bool:
+def _hit_output_cap(message: Any, text: str = "") -> bool:
+    """Was this reply CUT OFF? Read the provider, then read the reply itself.
+
+    THE PROVIDER IS NOT ALWAYS RIGHT ABOUT THIS, and trusting it alone loses
+    runs. MEASURED on openai/gpt-oss-20b, DABstep 1273: the finish turn came
+    back with `finish_reason=stop` and content
+
+        {"thought":"Computed average fee for GlobalCard credit transactions
+         at 10 EUR using derived fee10.","tool":"fi
+
+    -- 481 output tokens of which 451 were REASONING, leaving about thirty for
+    the answer, which ran out mid-token. The reply is plainly incomplete and the
+    provider called it finished, so the continuation never fired, the harness
+    spent its repair turns instead, and both retries came back as pure reasoning
+    with no content at all. The run died at `schema_failure` holding a correct
+    measurement it could not emit.
+
+    So truncation is also detected by SHAPE. A reply that opens a JSON object
+    and never closes it did not stop early by choice; no model emits half an
+    object on purpose. That is a fact about the bytes rather than about the
+    vendor's metadata, which is what makes it portable across providers that
+    report `stop` for everything.
+
+    CONSERVATIVE BY CONSTRUCTION: it fires only on text that STARTS as JSON and
+    has more opening braces than closing ones. Prose, an empty reply, and a
+    balanced object are all left alone, so nothing that parses can be dragged
+    into a continuation it did not need.
+    """
     meta = getattr(message, "response_metadata", None) or {}
     stop = str(meta.get("stop_reason") or meta.get("finish_reason") or "").lower()
-    return stop in ("max_tokens", "length")
+    if stop in ("max_tokens", "length"):
+        return True
+
+    body = (text or "").strip()
+    if not body.startswith(("{", "[")):
+        return False
+    depth = 0
+    in_string = escaped = False
+    for ch in body:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+    # Unclosed braces, or the reply ended inside a string literal.
+    return depth > 0 or in_string
 
 
 def _parse_structured(
