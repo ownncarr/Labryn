@@ -1,0 +1,22 @@
+# Routes blade-bench's judge LLM through OpenRouter (OpenAI-compatible).
+# `provider: openai` + api_base is honoured by the base_url patch in
+# blade_bench/llms/textgen_openai.py.
+model:
+  provider: openai
+providers:
+  openai:
+    name: OpenRouter
+    description: OpenRouter-hosted models via the OpenAI-compatible API.
+    models:
+      - name: gpt-oss-120b
+        max_tokens: 32768
+        model:
+          model: openai/gpt-oss-120b
+          api_base: https://openrouter.ai/api/v1
+          api_key_env_name: OPENROUTER_API_KEY
+      - name: gpt-oss-20b
+        max_tokens: 32768
+        model:
+          model: openai/gpt-oss-20b
+          api_base: https://openrouter.ai/api/v1
+          api_key_env_name: OPENROUTER_API_KEY
