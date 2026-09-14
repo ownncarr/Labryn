@@ -328,12 +328,49 @@ def test_refusal_is_not_repaired(fake):
     assert len(model.calls) == 1, "spent a billed repair on a safety refusal"
 
 
-def test_truncation_is_reported_not_repaired(fake):
-    model = fake([{"content": '{"evidence":"ab', "response_metadata": {"finish_reason": "length"}}])
+def test_truncation_asks_for_the_rest_instead_of_discarding_it(fake):
+    """A CHANGED CONTRACT, not a loosened test.
+
+    This asserted `truncation is reported, not repaired`: one call, result
+    discarded. That was the wrong trade. A cut reply is the single failure mode
+    where the model did nothing wrong -- the answer was being written correctly
+    and the budget ended mid-sentence -- so the tokens that produced it were
+    spent to report that they were wasted.
+
+    The harness now asks the model to continue from where it stopped and joins
+    the halves. What the old test was really protecting is asserted below and
+    still holds: an incomplete answer is never passed off as a complete one.
+    """
+    model = fake([
+        {"content": '{"evidence":"ab', "response_metadata": {"finish_reason": "length"}},
+        {"content": 'c","score":0.2}'},
+    ])
     result = LabrynnLLM(scope="s").complete("q", schema=SCHEMA)
+
+    assert result.ok is True, "the two halves make a valid object; it must be used"
+    assert result.data == {"evidence": "abc", "score": 0.2}
+    assert len(model.calls) == 2, "the continuation was never asked for"
+    assert any("continuation" in n for n in result.notes), (
+        "a stitched answer must SAY it was stitched -- it is not evidence the "
+        "model can produce this in one reply"
+    )
+
+
+def test_a_continuation_that_does_not_finish_is_still_a_failure(fake):
+    """The half the old contract was right about.
+
+    Repairing truncation must not become a way to return something incomplete
+    with `ok=True`. When the continuation is itself cut off and the joined text
+    still does not satisfy the schema, the result stays unavailable and says so.
+    """
+    cut = {"content": '{"evidence":"ab', "response_metadata": {"finish_reason": "length"}}
+    model = fake([cut, cut, cut])
+    result = LabrynnLLM(scope="s").complete("q", schema=SCHEMA)
+
     assert result.ok is False
     assert "truncated" in result.reason
-    assert len(model.calls) == 1
+    # Bounded: the first call plus at most _MAX_CONTINUATIONS, never a loop.
+    assert len(model.calls) <= 3, "continuation is not bounded"
 
 
 # ---------------------------------------------------------------------------

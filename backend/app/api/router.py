@@ -4,7 +4,7 @@
 45 operations were served with no redaction of any kind — including
 `GET /api/models`, which returned a field named `code`, and
 `GET /api/projects/{id}/pipelines`, a URL under `/api/projects/` that is defined
-on the pipelines router. Twelve routers now, twelve chances to forget.
+on the pipelines router. Thirteen routers now, thirteen chances to forget.
 
 So it is applied HERE, to the whole tree, after everything is included: a new
 route on any of these routers — or a seventh router — is covered because it is
@@ -24,9 +24,12 @@ from app.api.credentials import router as credentials_router
 from app.api.graph import router as graph_router
 from app.api.knowledge import router as knowledge_router
 from app.api.labels import router as labels_router
+from app.api.usage import router as usage_router
 
 api_router = APIRouter(prefix="/api")
 
+# Token spend, live model pricing, and what the stated credit still buys.
+api_router.include_router(usage_router)
 api_router.include_router(workflows_router)
 api_router.include_router(datasets_router)
 api_router.include_router(projects_router)

@@ -19,6 +19,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import observation_has
+
 from app.engines.agent_loop import ACTION_SCHEMA, AgentLoop
 
 PID = "proj-temporal"
@@ -141,7 +143,7 @@ def test_the_cross_sectional_path_does_not_move(loop):
     from app.engines.verification_engine import pearson_diagnostics
 
     direct = pearson_diagnostics(frame["x"], frame["y"])
-    assert f'"pearson_r": {direct["pearson_r"]}' in obs
+    assert observation_has(obs, "pearson_r", direct["pearson_r"])
 
 
 def test_controls_with_no_order_column_still_go_to_multivariate(loop):

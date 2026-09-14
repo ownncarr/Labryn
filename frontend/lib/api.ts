@@ -1821,3 +1821,61 @@ export async function fetchWorkspaceFileAPI(
   if (!res.ok) throw new Error(`That file could not be read (HTTP ${res.status}).`);
   return cleanDeep(await res.json());
 }
+
+/** The credit, the spend, and what one token costs — as `GET /api/usage` sends it.
+ *
+ * EVERY TOKEN FIGURE IS NULLABLE, and that is the point. A token count is
+ * dollars divided by a rate, so it is unknowable whenever either half is
+ * missing — an unreachable catalogue, an unpriced model, a provider with no
+ * balance endpoint. The backend sends `null` rather than 0 for exactly that
+ * case, and a UI that coalesces it to 0 turns "we don't know" into "you have
+ * none", which is the failure this shape exists to prevent.
+ */
+export interface UsageReport {
+  model: string;
+  provider: string;
+  errors: string[];
+  credit: {
+    totalUsd: number | null;
+    spentUsd: number | null;
+    remainingUsd: number | null;
+    /** 'provider' = the provider's own balance. 'stated' = the operator's. */
+    source: 'provider' | 'stated' | 'unknown';
+    totalTokens: number | null;
+    remainingTokens: number | null;
+    allInputTokens: number | null;
+    allOutputTokens: number | null;
+  };
+  used: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    cacheReadTokens: number;
+    cacheHitRate: number | null;
+    calls: number;
+    /** False means a chars/4 estimate is in the total; render it with a '~'. */
+    measured: boolean;
+    sinceBackendStart: boolean;
+    /** Account-wide, derived from the provider's dollar spend over the blended
+     *  rate. Always an estimate — the account API reports money, not tokens. */
+    accountTokens: number | null;
+    accountTokensEstimated: boolean;
+  };
+  pricing: {
+    inputPerMillionUsd: number | null;
+    outputPerMillionUsd: number | null;
+    blendedPerMillionUsd: number | null;
+    inputShare: number;
+    /** 'measured' = this backend's own traffic. 'assumed' = a stated constant. */
+    blendSource: 'measured' | 'assumed';
+    priced: boolean;
+  };
+}
+
+/** 15s: the first call reaches two upstream APIs (catalogue + balance) before
+ *  either is cached, and the measured cold path is ~2.8s on a good line. */
+export async function fetchUsageAPI(): Promise<UsageReport> {
+  const res = await fetch(`${BACKEND}/api/usage`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`Usage could not be read (HTTP ${res.status}).`);
+  return cleanDeep(await res.json());
+}

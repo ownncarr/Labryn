@@ -162,6 +162,88 @@ def _repaired_path(project_id: str, raw: str) -> tuple[str, bool, Optional[int]]
     return best, True, found
 
 
+def _tool_from_args(action: dict, dataset_path: str = "") -> str:
+    """The tool an action's ARGUMENTS name, when exactly one fits. Else "".
+
+    MEASURED, DABstep task 5. The model emitted
+
+        {thought: "Aggregate transaction counts by issuing_country",
+         path: "data/payments.csv", ops: [...], output_path: "..."}
+
+    -- a complete, correct `transform_data` call with the `tool` key missing.
+    The harness refused it, listed fifteen tool names, and the step was gone.
+    The action was not ambiguous: `ops` is declared by ONE branch of the wire
+    schema and by no other, and the harness had that schema in hand.
+
+    That is the defect class this codebase keeps finding in itself -- the fact
+    was available and was discarded before the consumer saw it.
+
+    DERIVED FROM THE WIRE SCHEMA, NOT A HAND-WRITTEN TABLE. The schema is what
+    a provider was actually shown, so the two cannot drift; a second list of
+    "args that mean transform_data" would be wrong the first time an op gained
+    an argument.
+
+    UNIQUE OR NOTHING. A guess between two candidates would run something the
+    model did not ask for, which is worse than the refusal it replaces -- and
+    the refusal is still there for that case. `thought` is ignored because every
+    branch declares it, so it discriminates nothing.
+    """
+    supplied = {k for k, v in (action or {}).items()
+                if k not in ("tool", "thought") and v not in (None, "", [], {})}
+    if not supplied:
+        return ""
+    reachable = reachable_tools(
+        ACTION_SCHEMA["properties"]["tool"]["enum"],
+        dataset_path=dataset_path, affordance_block="",
+    )
+    fits = []
+    for branch in (compressed_action_schema(reachable).get("anyOf") or []):
+        props = branch.get("properties") or {}
+        enum = ((props.get("tool") or {}).get("enum") or [])
+        if len(enum) != 1:
+            continue
+        accepted = {k for k in props if k not in ("tool", "thought")}
+        required = {k for k in (branch.get("required") or [])
+                    if k not in ("tool", "thought")}
+        # Every argument given is one this tool takes, AND everything the tool
+        # needs is present. The second half is what stops a bare `{path: ...}`
+        # matching the first of nine tools that accept a path.
+        if supplied <= accepted and required <= supplied:
+            fits.append(enum[0])
+    return fits[0] if len(fits) == 1 else ""
+
+
+def _obs(obj: Any) -> str:
+    """A tool result as the MODEL receives it -- the one place that decides.
+
+    Observations were serialised with `json.dumps(..., indent=2)` at TWENTY-FOUR
+    separate call sites in this file. That is the shape every drift in this
+    codebase has taken: a rule enforced by everyone remembering it.
+
+    TOON when it is smaller, the original JSON when it is not, decided per
+    observation by comparison rather than by assumption (`encode_if_smaller`).
+    MEASURED on `profile_dataset`: 14,777 chars of JSON against 4,420 of TOON,
+    which is not only 70% of the tokens but the difference between the model
+    seeing 13 of 21 columns and seeing all 21 -- observations are capped at
+    MAX_OBSERVATION_CHARS and the JSON did not fit.
+
+    It never returns something larger than the JSON would have been, so no
+    observation can be made worse by an object shape nobody anticipated.
+    """
+    # `json.dumps` HERE, DELIBERATELY, and never `_obs`.
+    #
+    # This line was written by a regex that rewrote every
+    # `json.dumps(x, indent=2, default=str)` in this file into `_obs(x)` -- and
+    # the pattern matched this function's OWN body, so `_obs` called itself
+    # forever. Every observation in the run became
+    # "RecursionError: maximum recursion depth exceeded"; one DABstep task spent
+    # 18 of 18 steps on it. A mechanical edit applied to the file that defines
+    # the helper will eat the definition, and the fallback is exactly the
+    # expression being replaced.
+    return compact.encode_if_smaller(
+        obj, json_text=json.dumps(obj, indent=2, default=str, ensure_ascii=False))
+
+
 def delivered(observation: str, tool: str = "", start: int = 0,
               path: str = "") -> str:
     """What the MODEL is actually handed for a step — with the cut announced.
@@ -800,6 +882,7 @@ _PRECEDENCE_MEANING = {
 #: prose description, and it had already drifted -- it never mentioned `derive`,
 #: which was the op the run needed. A second copy of a list is a copy that goes
 #: stale, and a stale copy in a SCHEMA silently narrows what the model may emit.
+from app.engines import compact
 from app.engines.data_engine import OP_NAMES as _TRANSFORM_OPS
 from app.engines.data_engine import selecting_ops as _selecting_ops
 
@@ -832,6 +915,17 @@ _OP_ARG_SCHEMA: dict[str, dict[str, Any]] = {
     # refused for an argument that had been sent. See `llm.schema.mapping_schema`.
     "agg": mapping_schema(
         "aggregate: column -> function, e.g. column 'cases' value 'sum'."),
+    # A PAIR ARRAY for the same reason `agg` is one, and the branch was BROKEN
+    # without it: `match_rules` declared `selectors` required and gave it no
+    # property at all, so a validating provider rejects the object or drops the
+    # field. An empty selector set matches the WHOLE rules table, so that
+    # failure would have arrived as a confident answer of every rule.
+    # SHORT: this is paid for on every call that can reach `transform_data`.
+    # The load-bearing half is the empty-cell semantics -- an example costs
+    # tokens and `mapping_schema` already appends the shape.
+    "selectors": mapping_schema(
+        "match_rules: the case to match. A rule whose cell is EMPTY is not "
+        "scoped by that column and applies anyway."),
     "weights": {"type": "string",
                 "description": ("aggregate: a design-weight column. Every 'mean' becomes a "
                                 "WEIGHTED mean and the result carries `effective_n`. An "
@@ -1743,8 +1837,15 @@ SYSTEM_RULES = [
     "It GROUNDS — the harness computed it — and it draws no arrows: a direction comes only "
     "from a clock in the rows or from the user asserting one, never from strength, so "
     "report these as 'move together', never as 'drives'",
-    "  transform_data(path, ops, output_path)  — derive/join/pivot/resample/aggregate/"
-    "dedupe/impute/encode/scale/outliers/filter/select/drop/rename/astype/sort. "
+    # DERIVED FROM `OP_NAMES`, not typed again. This was sixteen ops written
+    # out by hand a few lines below the import of the real set, and the
+    # seventeenth went into the enum, the schema and the dispatch while this
+    # line still advertised sixteen -- so `match_rules` existed, worked, and no
+    # model could know it was there. `derive` stays FIRST for the reason the
+    # comment below gives; the rest follow in `OP_NAMES` order.
+    "  transform_data(path, ops, output_path)  — "
+    + "/".join(["derive"] + [o for o in _TRANSFORM_OPS if o != "derive"])
+    + ". "
     # `derive` named FIRST and with the example spelled out, because a
     # capability the prompt does not name is a capability that is never called
     # -- measured: 12 of 26 tools at zero calls across 183 steps. It is also the
@@ -3325,6 +3426,9 @@ class AgentLoop:
                 break
 
             tool = str(action.get("tool") or "").strip()
+            inferred_tool = ""
+            if not tool:
+                tool = inferred_tool = _tool_from_args(action, self.dataset_path)
             thought = str(action.get("thought") or "")
 
             # `summarise` is what `finish` does. The planner can plan it, so the
@@ -3340,26 +3444,39 @@ class AgentLoop:
                 # Bounced ONCE — the model gets the verdict and a turn to revise;
                 # a second finish is accepted and carries the verdict with it, so
                 # this can never trap a run in a loop.
+                # THE GATES ARE ASKED TOGETHER, and ONE refusal carries all of
+                # them.
+                #
+                # Each was written as its own one-shot bounce sharing
+                # `_finish_bounced`, so a run could be sent back at most once in
+                # total -- correct, because a run near its step ceiling cannot
+                # afford two. But the single bounce went to whichever gate was
+                # checked FIRST, and a run with two problems heard about one.
+                # It then fixed exactly that one and shipped the other, which is
+                # a model behaving correctly on incomplete instructions.
+                #
+                # MEASURED, DABstep 1273 on gpt-oss-120b: the formula gate
+                # fired, the model read the manual and recomputed exactly as
+                # asked, and still answered 0.117667 against a true 0.120132 --
+                # because the second defect, a filter that dropped every
+                # unscoped rule, was never mentioned to it.
+                #
+                # The bounce BUDGET is unchanged and no new refusal is
+                # introduced: nothing is blocked that would have passed before.
+                # What changed is that the one bounce is no longer spent on an
+                # arbitrary one of the reasons.
                 blocking = self.blocking_adjudications()
-                if blocking and not self._finish_bounced:
+                refusals = [r for r in (
+                    self._adjudication_refusal(blocking) if blocking else "",
+                    self._unadjudicated_reproduction(answer),
+                    self._invented_formula(result.steps, answer),
+                ) if r]
+                if refusals and not self._finish_bounced:
                     self._finish_bounced = True
-                    observation = self._adjudication_refusal(blocking)
+                    observation = ("\n\n".join(refusals)
+                                   + self._unresolved_notes(result.steps))
                     history.append(
                         f"[step {i}] finish\nthought: {thought}\nresult (REFUSED):\n{observation}"
-                    )
-                    continue
-
-                # A REPRODUCTION WITH NO ADJUDICATION, bounced on the same
-                # terms and sharing `_finish_bounced` so a run can be sent back
-                # at most once in total. Two independent one-shot bounces would
-                # be a two-shot bounce, and a run near its ceiling cannot
-                # afford that.
-                unadjudicated = self._unadjudicated_reproduction(answer)
-                if unadjudicated and not self._finish_bounced:
-                    self._finish_bounced = True
-                    history.append(
-                        f"[step {i}] finish\nthought: {thought}\n"
-                        f"result (REFUSED):\n{unadjudicated}"
                     )
                     continue
 
@@ -3699,6 +3816,19 @@ class AgentLoop:
                 # the model has to act on, and this only says it is circling.
                 if recovery.note and not ok:
                     observation = f"{observation}\n\n{recovery.note}"
+
+            # AN INFERENCE IS NEVER SILENT. The harness ran a tool the action
+            # did not name, so it says which and why -- a run whose transcript
+            # shows a `transform_data` step for an action with no `tool` key is
+            # unreadable afterwards, and the model needs to know its output was
+            # malformed or it will keep emitting it.
+            if inferred_tool:
+                observation = (
+                    f"NOTE — your action named no `tool`. Its arguments fit "
+                    f"{inferred_tool} and no other tool, so it was run as "
+                    f"{inferred_tool}. Include `tool` next time: an action whose "
+                    "arguments fit two tools cannot be run at all.\n\n"
+                ) + observation
             step = Step(
                 index=i, thought=thought, tool=tool,
                 args={k: v for k, v in action.items() if k not in ("thought", "tool")},
@@ -5268,6 +5398,194 @@ class AgentLoop:
         "discrepancy", "vs. paper", "against the paper",
     )
 
+    def _unresolved_notes(self, steps: list[Step], limit: int = 3) -> str:
+        """Warnings the harness already MEASURED that the run never acted on.
+
+        THE BUG THIS FIXES IS ABOUT BUDGET, NOT ABOUT ANY ONE TOOL. A finish may
+        be refused at most ONCE in a run -- deliberately, because a run near its
+        step ceiling cannot afford to be sent back twice -- and that single
+        bounce was spent on the FIRST blocker found. A run with two problems was
+        told about one of them, fixed exactly that, and shipped the other.
+
+        MEASURED, DABstep 1273 on gpt-oss-120b. At its first finish the run had
+        BOTH written its own formula AND filtered a rules table in a way that
+        dropped every unscoped rule. The formula gate fired, the model obeyed it
+        precisely -- read the manual, recomputed -- and returned 0.117667 against
+        a true 0.120132, because nothing had ever mentioned the second problem.
+        The model was not careless; the harness only asked for one fix.
+
+        THIS ADDS NO NEW REFUSAL, and that is the point. It cannot block a run
+        that would previously have passed, so no user is stopped more often than
+        before. It only makes a bounce that is ALREADY happening carry
+        everything the harness knows, which is free.
+
+        GENERIC BY CONSTRUCTION: any observation line beginning `NOTE —` is a
+        measurement the harness volunteered about a step, from any tool. There
+        is no list of which notes matter, so a note added anywhere in the engines
+        is surfaced here on the day it is written.
+        """
+        seen: list[str] = []
+        for step in steps:
+            if not step.ok:
+                continue
+            for line in str(step.observation or "").splitlines():
+                stripped = line.strip()
+                if stripped.startswith("NOTE —") and stripped not in seen:
+                    seen.append(stripped)
+        if not seen:
+            return ""
+        shown = seen[-limit:]
+        return (
+            "\n\nALSO UNRESOLVED — the harness measured these during the run and "
+            "nothing addressed them:\n"
+            + "\n".join(f"  • {n[:400]}" for n in shown)
+            + "\nIf one of them changes your answer, fix it in the same pass. "
+            "You are not being stopped again."
+        )
+
+    def _invented_formula(self, steps: list[Step], answer: str = "") -> str:
+        """Refuse ONCE: a self-authored formula while its definition sits unread.
+
+        MEASURED ON TWO MODELS, DABstep 1273. The workspace held `manual.md`,
+        which states `fee = fixed_amount + rate * transaction_value / 10000`.
+        Both gpt-oss-20b and gpt-oss-120b read the DATA repeatedly, never opened
+        the manual, wrote `fixed_amount + rate/100 * 10` -- wrong by a factor of
+        100 -- and reported the result as a finished answer. 4.91715 against a
+        true 0.120132, twice, from models five times apart in size.
+
+        SO IT IS NOT MODEL WEAKNESS, and it is not fixable by telling. An
+        affordance naming both documents was rendered FIRST in the prompt on
+        both runs and ignored by both. That is this project's oldest measured
+        rule arriving again: harness-does-it beats telling-the-model.
+
+        WHY THE HARNESS CANNOT JUST CHECK THE ARITHMETIC. `derive` replays, so
+        the figure is filed REPLAYED_DERIVATION and certified. But replaying an
+        expression you invented proves you can repeat it, never that it was the
+        right expression -- and the quantity's definition is a DOMAIN fact that
+        no amount of recomputation can supply. The only thing here that knows
+        the formula is the document.
+
+        NARROW ON PURPOSE. It fires only when a `derive` expression was authored
+        AND a plain-text document was never opened -- both halves, or an honest
+        run that derived `ratio = a / b` beside an unrelated README would be
+        bounced for nothing. One bounce, shared with the other two gates, so a
+        run near its ceiling is never sent back twice.
+        """
+        derived = [
+            str(op.get("expression") or "")
+            for s in steps if s.tool == "transform_data"
+            for op in (s.args.get("ops") or [])
+            if isinstance(op, dict) and op.get("op") == "derive" and op.get("expression")
+        ]
+        if not derived:
+            return ""
+
+        def _norm(p: Any) -> str:
+            """The BASENAME, lowered. Not the path.
+
+            A run names `output_path='avg_fee.txt'` and the file lands at
+            `data/avg_fee.txt` -- the same mismatch `readBackAs` exists to
+            paper over -- so the listing reports it at a path the step never
+            recorded and a path comparison calls it unread. Two genuinely
+            different documents sharing a basename would be treated as one,
+            which FAILS OPEN: the gate stays quiet. For a check that costs a
+            turn, quiet is the right direction to be wrong in.
+            """
+            return str(p or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+
+        opened = {
+            _norm(s.args.get("path"))
+            for s in steps if s.tool in ("read_file", "read_document")
+        }
+        # A FILE THIS RUN WROTE IS NOT DOCUMENTATION. `avg_fee.txt`, written by
+        # the very transform under scrutiny, matched `.txt` and was never going
+        # to be "read" -- so without this the gate refuses every run that saves
+        # a text output, forever, which is a worse failure than the one it is
+        # here to catch. Taken from the steps rather than by naming conventions:
+        # the run knows what it wrote.
+        opened |= {
+            _norm(s.args.get(key))
+            for s in steps
+            for key in ("output_path", "path")
+            if s.tool in ("write_file", "transform_data", "run_python", "edit_file")
+            and s.args.get(key)
+        }
+        try:
+            from app.engines.affordances import _TEXT_DOC_SUFFIXES
+
+            listing = wt.list_files(self.project_id) or {}
+        except Exception:  # pragma: no cover - an unreadable workspace
+            return ""
+
+        unread = [
+            p for p in (
+                str(f.get("path") or "") for f in (listing.get("files") or [])
+            )
+            if p.lower().endswith(_TEXT_DOC_SUFFIXES) and _norm(p) not in opened
+        ]
+        if not unread:
+            return ""
+        # Biggest first: see the note on `calls` below.
+        sizes = {str(f.get("path") or ""): int(f.get("size_bytes") or 0)
+                 for f in (listing.get("files") or [])}
+        unread.sort(key=lambda p: -sizes.get(p, 0))
+
+        # THE EXACT NEXT CALL, FIRST, READY TO COPY.
+        #
+        # An 8B model cannot be asked to work out which file to open from a
+        # paragraph about denominators; a 2T model does not need the paragraph.
+        # So the harness -- which already knows the answer -- does the deciding
+        # and hands over one literal action. That is the whole design rule for
+        # every refusal here: compute the next step, print it, explain after.
+        #
+        # MEASURED: the earlier prose version of this ("read_file(path) them,
+        # then re-derive") was rendered FIRST in the prompt to both gpt-oss-20b
+        # and gpt-oss-120b as an affordance, and both ignored it and invented a
+        # formula anyway. Naming the path is the difference between an
+        # instruction and a suggestion.
+        # EVERY CALL, NOT THE BEST ONE. Choosing which file "probably" defines
+        # the quantity would be a relevance heuristic, and a wrong guess sends
+        # the model to the wrong file with the harness's authority behind it.
+        # Listing them costs a step each and needs no judgement from either
+        # side -- the model works down the list, and a file that says nothing
+        # useful costs one read. Biggest first is the only ordering, because a
+        # definition lives in the substantial document rather than the stub,
+        # and it is a tiebreak rather than a claim.
+        calls = "\n".join(f'    read_file(path="{p}")' for p in unread[:3])
+
+        # NAME THE DEAD NUMBER.
+        #
+        # MEASURED, gpt-oss-120b: after this refusal the model DID read the
+        # manual -- both halves of it -- and then finished by reporting the
+        # figure it had computed BEFORE reading, from the formula that was
+        # refused. It obeyed the instruction it was given ("read these") and
+        # skipped the one that mattered ("compute again"). 4.917154 against a
+        # true 0.120132, having just read the line that defines the formula.
+        #
+        # "Redo the work" is an abstraction. A specific string that must not
+        # appear again is something a small model can check itself against, so
+        # the figure is quoted back and declared void.
+        void = ""
+        figures = re.findall(r"-?\d+\.\d{3,}|-?\d{2,}", str(answer or ""))
+        if figures:
+            void = (f"\nThe number you just tried to report ({figures[0]}) came "
+                    "from that formula. It is VOID. Do not report it again.\n")
+        return (
+            "REFUSED. Do these next, in order:\n\n"
+            f"{calls}\n"
+            "    then run your transform AGAIN, with the formula you find there\n"
+            "    then finish, with the NEW number\n"
+            + void + "\n"
+            "WHY: you wrote this formula yourself — "
+            + "; ".join(sorted(set(derived))[:2])
+            + ". Those files are here and unopened, and a file like that is "
+            "where a unit, a denominator, a rate convention, or a rule that "
+            "counts blanks as 'applies to everything' is written down. Nothing "
+            "in the numbers can tell you any of those.\n\n"
+            "If none of them define it, say so in your answer and finish "
+            "again. You will not be stopped a second time."
+        )
+
     def _unadjudicated_reproduction(self, answer: str) -> str:
         """Is this answer comparing figures to a paper with nothing adjudicating it?
 
@@ -6634,7 +6952,7 @@ class AgentLoop:
         try:
             if tool == "list_files":
                 out = wt.list_files(pid, str(action.get("pattern") or "**/*"))
-                body = json.dumps(out, indent=2, default=str)
+                body = _obs(out)
                 if out.get("matchedNothing"):
                     # AN EMPTY LIST IS NOT AN EMPTY WORKSPACE. A run that reads
                     # `count: 0` as "there is nothing here" re-acquires and
@@ -6687,7 +7005,7 @@ class AgentLoop:
                 out = wt.search_files(
                     pid, regex, glob=str(action.get("glob") or "**/*")
                 )
-                return json.dumps(out, indent=2, default=str), True, None
+                return _obs(out), True, None
 
             if tool == "read_file":
                 try:
@@ -6722,7 +7040,7 @@ class AgentLoop:
                 if refusal:
                     return refusal, False, "InvalidArguments"
                 out = wt.write_file(pid, path, body)
-                return json.dumps(out, indent=2), True, None
+                return _obs(out), True, None
 
             if tool == "edit_file":
                 path = str(action.get("path") or "")
@@ -6737,7 +7055,7 @@ class AgentLoop:
                     pid, path,
                     str(action.get("old_string") or ""), new_text,
                 )
-                return json.dumps(out, indent=2), True, None
+                return _obs(out), True, None
 
             if tool == "run_python":
                 code = str(action.get("code") or "")
@@ -6898,7 +7216,7 @@ class AgentLoop:
                 # already; the same arithmetic belongs here.
                 tail = "\n\n" + nature.as_prompt_block() + note
                 room = max(0, MAX_OBSERVATION_CHARS - len(tail))
-                body = json.dumps(out, indent=2, default=str)[:room]
+                body = _obs(out)[:room]
                 return (body + tail)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "rank_signals":
@@ -6926,7 +7244,7 @@ class AgentLoop:
                 # different facts, one of which was "your target is a typo".
                 body = (
                     f"STATUS: {status} — {result.get('detail')}\n"
-                    + json.dumps(out, indent=2, default=str)
+                    + _obs(out)
                     + note
                 )
                 # A missing target / unreadable file is a bad ARGUMENT, not an
@@ -7172,7 +7490,7 @@ class AgentLoop:
                          "outputPath", "rowsOut")
                 out = {**{k: out[k] for k in _head if k in out},
                        **{k: v for k, v in out.items() if k not in _head}}
-                body = json.dumps(out, indent=2, default=str)
+                body = _obs(out)
                 if clashes:
                     lead = "\n".join(
                         ["TOTAL vs RATE — these disagree, so the question decides the answer:"]
@@ -7221,7 +7539,7 @@ class AgentLoop:
                 wf = out.get("walkForward") or {}
                 if wf.get("ran") and out.get("target"):
                     self._walk_forward[str(out["target"])] = dict(wf)
-                return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+                return _obs(out)[:MAX_OBSERVATION_CHARS], True, None
 
 
             if tool == "record_hypothesis":
@@ -7387,7 +7705,7 @@ class AgentLoop:
                         return (
                             "The temporal test could not be run: "
                             + str(ts.get("reason") or "no reason reported")
-                            + "\n" + json.dumps(ts, indent=2, default=str)[:2000],
+                            + "\n" + _obs(ts)[:2000],
                             False, "ExecutionFailed",
                         )
                     refused = ts.get("status") == "refused"
@@ -7469,7 +7787,7 @@ class AgentLoop:
                         return (
                             "The adjusted model did not fit: "
                             + str(mv.get("reason") or "no reason reported")
-                            + "\n" + json.dumps(mv, indent=2, default=str)[:2000],
+                            + "\n" + _obs(mv)[:2000],
                             False, "ExecutionFailed",
                         )
                     p_value = mv.get("p_value")
@@ -7567,7 +7885,7 @@ class AgentLoop:
                         f"TEST: {'pearson' if numeric else 'anova'}  feature={feature}  "
                         f"target={target}  n={len(pair)}"
                     ),
-                    detail=json.dumps(diag, indent=2, default=str)[:2500],
+                    detail=_obs(diag)[:2500],
                 )
 
             if tool == "test_precedence":
@@ -7754,7 +8072,7 @@ class AgentLoop:
                     "",
                     "Precedence is NOT causation. Report this as timing, and say what "
                     "experiment would earn a causal claim.",
-                    json.dumps(out, indent=2, default=str)[:4000],
+                    _obs(out)[:4000],
                 ]
                 return "\n".join(body)[:MAX_OBSERVATION_CHARS], True, None
 
@@ -7787,7 +8105,7 @@ class AgentLoop:
                     self.graphs.observe_tool("screen_leakage", out, step=step_index,
                                              target=target)
                     self.graphs.set_target(target, basis=f"step-{step_index}:screen_leakage")
-                return json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS], True, None
+                return _obs(out)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "inspect_rows":
                 path = str(action.get("path") or "")
@@ -7853,7 +8171,7 @@ class AgentLoop:
                         meta={"columns": seen, "readFrom": path},
                     ))
                 return (
-                    json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    _obs(out)[:MAX_OBSERVATION_CHARS]
                     + _contradiction,
                     True, None,
                 )
@@ -7898,7 +8216,7 @@ class AgentLoop:
                             body.append("  " + "\n    -> ".join(readable))
                 elif column:
                     out = dep.what_if(column)
-                    body.append(json.dumps(out, indent=2, default=str)[:4000])
+                    body.append(_obs(out)[:4000])
                 elif target:
                     rows = dep.drivers_of(target)
                     if not rows:
@@ -7923,7 +8241,7 @@ class AgentLoop:
                             )
                         else:
                             body.append(f"WHAT BEARS ON {target!r}, best-evidenced first:")
-                        body.append(json.dumps(rows, indent=2, default=str)[:4000])
+                        body.append(_obs(rows)[:4000])
                 else:
                     targets = [n.label for n in dep.graph.nodes
                                if (n.attrs or {}).get("isTarget")]
@@ -7984,7 +8302,7 @@ class AgentLoop:
                 # `survives` three-state and `budget.skipped_conditioning` are
                 # what stop an edge being over-read, and because this is the
                 # observation the answer gate will cite figures back out of.
-                body = out["summary"] + "\n\n" + json.dumps(out, indent=2, default=str)
+                body = out["summary"] + "\n\n" + _obs(out)
                 return body[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "fetch_source":
@@ -8009,7 +8327,7 @@ class AgentLoop:
                         False, "ExecutionFailed",
                     )
                 return (
-                    "ATTACHED: " + json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    "ATTACHED: " + _obs(out)[:MAX_OBSERVATION_CHARS]
                     + "\nProfile it with profile_dataset before citing anything from it.",
                     True, None,
                 )
@@ -8027,7 +8345,7 @@ class AgentLoop:
                 # list without reading it is how a 403 becomes a finding.
                 observation = (
                     f"NOTE (read this before concluding anything): {out.get('note')}\n"
-                    + json.dumps(out.get("candidates") or [], indent=2, default=str)
+                    + _obs(out.get("candidates") or [])
                 )
                 return observation[:MAX_OBSERVATION_CHARS], True, None
 
@@ -8073,7 +8391,7 @@ class AgentLoop:
                 out = self.registry.invoke("external_api_fetch", url=url, project_id=pid)
                 return (
                     "STORED (not parsed): "
-                    + json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    + _obs(out)[:MAX_OBSERVATION_CHARS]
                     + "\nProfile it with profile_dataset before citing any figure from it.",
                     True, None,
                 )
@@ -8405,7 +8723,7 @@ class AgentLoop:
                 # letting it ground a finding is exactly the collapse
                 # `knowledge.py` was built to prevent.
                 out = self.registry.invoke("knowledge_context", project_id=pid)
-                return json.dumps(out, indent=2, default=str), True, None
+                return _obs(out), True, None
 
             if tool == "web_search":
                 query = str(action.get("query") or "").strip()
@@ -8426,7 +8744,7 @@ class AgentLoop:
                     body.append(str(out.get("problem") or "") or
                                 "The engine answered and had nothing for that query.")
                     body.append(str(out.get("remediation") or ""))
-                body.append(json.dumps(results, indent=2, default=str))
+                body.append(_obs(results))
                 return "\n".join(p for p in body if p)[:MAX_OBSERVATION_CHARS], True, None
 
             if tool == "read_page":
@@ -8487,7 +8805,7 @@ class AgentLoop:
                     dataset_path=path, project_id=pid,
                 )
                 return (
-                    "PUBLISHED: " + json.dumps(out, indent=2, default=str)[:MAX_OBSERVATION_CHARS]
+                    "PUBLISHED: " + _obs(out)[:MAX_OBSERVATION_CHARS]
                     + "\nThe version and its state are the signal's own; do not restate them "
                     "as a fresher measurement than they are.",
                     True, None,

@@ -17,17 +17,73 @@ def temp_workspace(tmp_path, monkeypatch):
     return root
 
 
-# Every provider key the factory can route on. Adding a provider without
-# adding it here silently turns every degradation test into a LIVE test that
-# bills a real API — which is exactly what happened when GEMINI_API_KEY landed.
-PROVIDER_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY")
+# Every provider key the factory can route on — DERIVED FROM THE REGISTRY,
+# never hand-written.
+#
+# The previous version was a literal tuple of three names, under a comment
+# warning that "adding a provider without adding it here silently turns every
+# degradation test into a LIVE test that bills a real API — which is exactly
+# what happened when GEMINI_API_KEY landed."
+#
+# It then happened AGAIN, with OPENROUTER_API_KEY. `no_llm` stopped clearing
+# the only key the developer actually had configured, so every test that asked
+# for "no provider" got a real one: `test_agent_run_with_no_model_reports_it_
+# and_never_fabricates_a_run` ran a live three-step agent loop and asserted
+# against a workflow that had genuinely completed. The test meant to prove the
+# harness never fabricates was quietly billing OpenRouter instead.
+#
+# A comment cannot stop a list drifting from the thing it mirrors. `SPECS` is
+# where a provider is declared, so that is where this is read from, and the
+# generic plug-and-play fields are named alongside it because they can reach a
+# provider with no dedicated key at all.
+from app.engines.llm.providers import SPECS  # noqa: E402
+
+PROVIDER_KEYS = tuple(
+    dict.fromkeys(
+        [s.settings_key for s in SPECS if s.settings_key]
+        + ["LLM_API_KEY", "LLM_BASE_URL"]
+    )
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_credentials(monkeypatch):
+    """NO TEST SEES THE DEVELOPER'S REAL KEYS UNLESS IT SETS ONE ITSELF.
+
+    Every provider key is cleared before every test. A test that wants a
+    provider monkeypatches the one it wants, which runs after this and wins.
+
+    WHY AUTOUSE, rather than fixing the tests that drifted. Twice now a test
+    has enumerated the keys it clears by hand and been silently invalidated by
+    a provider it had never heard of:
+
+      * `no_llm` listed three keys, OPENROUTER_API_KEY arrived, and every
+        "no provider configured" test started making LIVE billed calls -- the
+        one asserting the harness never fabricates a run without a model ran a
+        real three-step agent loop and passed on a workflow that had genuinely
+        completed.
+      * `test_api_key_is_honoured_even_with_mock_model_name` set OPENAI_API_KEY
+        and cleared ANTHROPIC_API_KEY, so the developer's OpenRouter key
+        decided the routing it was asserting about.
+
+    Opt-in is the only arrangement where forgetting is safe: a test that fails
+    to ask for a provider gets none, which is a visible failure, instead of
+    getting whatever happens to be in the operator's .env, which is an
+    invisible one that passes on their machine and nowhere else.
+    """
+    for key in PROVIDER_KEYS:
+        monkeypatch.setattr(settings, key, "", raising=False)
 
 
 @pytest.fixture()
 def no_llm(monkeypatch):
-    """Force the no-provider path deterministically."""
+    """Force the no-provider path deterministically.
+
+    `_no_real_credentials` already cleared the keys; this adds the mock policy
+    and stays as the explicit marker of intent at the call sites that use it.
+    """
     for key in PROVIDER_KEYS:
-        monkeypatch.setattr(settings, key, "")
+        monkeypatch.setattr(settings, key, "", raising=False)
     monkeypatch.setattr(settings, "USE_MOCK_FALLBACK", True)
 
 
@@ -147,3 +203,63 @@ def code_lines(src: str) -> list[str]:
 def code_text(src: str) -> str:
     """`code_lines`, rejoined — for a plain substring check."""
     return "\n".join(code_lines(src))
+
+
+def _key_pattern(key: str) -> str:
+    """A regex matching `key` as a FIELD NAME in either encoding.
+
+        JSON   "operations": [...]
+        TOON   operations[3]{op,rowsBefore}:
+        TOON   note: Wrote 'x.csv'
+
+    The bracket and brace groups are what a hand-written `key:` search misses.
+    """
+    import re as _re
+
+    return (rf'(^|[\s,{{]) *"?{_re.escape(str(key))}"?'
+            r'(\[\d+\])?(\{[^}}]*\})?\s*:')
+
+
+def observation_has(text: str, key: str, value: object = None) -> bool:
+    """Is `key` present in an OBSERVATION, whatever encoding it is in?
+
+    Observations are emitted as TOON when that is smaller and as JSON when it
+    is not (`agent_loop._obs`), so a key appears either as `"key":` or as
+    `key:`. Tests that searched for the quoted form were asserting on the
+    PUNCTUATION of a display format, and broke the day the format changed
+    without anything being wrong with the harness.
+
+    What those tests are actually about -- that the run names the file it
+    wrote, that the important keys survive truncation, that a figure reaches
+    the model -- is true in both encodings. This asks that question and no
+    other.
+    """
+    import re as _re
+
+    body = str(text or "")
+    # TOON renders a list as `name[N]:` and a table as `name[N]{col,col}:`, so
+    # the key is not always followed immediately by the colon. Missing that made
+    # this helper report a key as ABSENT when it was present as a table header —
+    # which is exactly the false negative it exists to prevent.
+    pattern = _key_pattern(key)
+    if not _re.search(pattern, body, _re.MULTILINE):
+        return False
+    if value is None:
+        return True
+    # The value follows the key on the same line in both forms.
+    line = next((l for l in body.splitlines()
+                 if _re.search(pattern, l) or _re.search(pattern, " " + l)), "")
+    return str(value) in line
+
+
+def observation_index(text: str, key: str) -> int:
+    """Where `key` appears in an observation, or -1. Encoding-independent.
+
+    For the ordering assertions: which key comes FIRST is a real property of
+    the observation (the path back is promoted ahead of the op-by-op record),
+    and it must not depend on whether the key is quoted.
+    """
+    import re as _re
+
+    m = _re.search(_key_pattern(key), str(text or ""), _re.MULTILINE)
+    return m.start() if m else -1

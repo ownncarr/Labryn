@@ -26,6 +26,27 @@ class Settings(BaseSettings):
     # LLM Settings
     OPENAI_API_KEY: str = ""
     ANTHROPIC_API_KEY: str = ""
+    #: OpenRouter speaks the OpenAI wire protocol at a different host, so it
+    #: needs a key AND a base url -- the first provider here that is not a
+    #: single vendor. One key reaches every model it lists, which is what makes
+    #: a model-tier comparison possible at all: the same harness, the same
+    #: tasks, only the model id changing.
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
+
+    # ---- PLUG AND PLAY -------------------------------------------------
+    #: Any API key, from any provider. Its PREFIX identifies the issuer (see
+    #: `engines/llm/providers.py`), so pasting a Groq, Together, Fireworks,
+    #: Cerebras, xAI, Perplexity, NVIDIA or DeepInfra key here is the whole
+    #: setup -- no dedicated field, no code change, no new branch.
+    LLM_API_KEY: str = ""
+    #: Where to send calls when the key's issuer cannot be recognised, or when
+    #: the endpoint is not a public one: a local Ollama or vLLM, an enterprise
+    #: gateway, a host that did not exist when this file was written. Any
+    #: OpenAI-compatible URL. Set with LLM_API_KEY, it OVERRIDES every other
+    #: provider -- an operator naming an endpoint explicitly has said what they
+    #: want more precisely than any inference from a key or a model name.
+    LLM_BASE_URL: str = ""
     # Google AI Studio / Gemini. Without this field pydantic-settings
     # (extra="ignore") silently discards GEMINI_API_KEY from .env, so the key
     # appears set to the user and invisible to the app.
@@ -39,6 +60,28 @@ class Settings(BaseSettings):
     #: because the operator knows their own deployment; it does NOT win over a
     #: client object that reports its own window.
     CONTEXT_WINDOW_TOKENS: int = 0
+    #: Prepaid credit on the provider, in US dollars. Only the operator knows
+    #: this -- no API reports a balance -- so it is stated here and every token
+    #: allowance derived from it is arithmetic on a number the operator gave,
+    #: never a figure the harness invented. 0 means "not stated", and the UI
+    #: says so rather than drawing an empty gauge that looks like zero credit.
+    PROVIDER_CREDIT_USD: float = 0.0
+    #: OpenRouter upstream providers to refuse, comma separated.
+    #:
+    #: A provider's declared capabilities are not evidence that it HAS them.
+    #: MEASURED on openai/gpt-oss-20b: Darkbloom advertises
+    #: `structured_outputs: true` and returns an EMPTY message body for a
+    #: structured-output request -- 3 of 4 calls, then 3 of 6 again under
+    #: default routing. The harness exhausts every parse strategy and stops the
+    #: run with `schema_failure` before a single step.
+    #:
+    #: Settings rather than source because this is perishable fact about the
+    #: world, not logic: a provider fixes its endpoint and this should change
+    #: without a code edit. The real repair is to DEMOTE a provider
+    #: automatically after observing this, the way `record_unsupported` already
+    #: does for model features; until that exists, this is the honest stopgap
+    #: and it is empty by default for every other deployment.
+    OPENROUTER_IGNORE_PROVIDERS: str = "Darkbloom"
 
     # Harness limits
     DEFAULT_MAX_RAM_MB: int = 1024

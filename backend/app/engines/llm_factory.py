@@ -135,6 +135,73 @@ def mock_has_fired() -> bool:
 #: the worse trade. What it must not be is absent.
 REQUEST_TIMEOUT_SECONDS = 180
 
+#: How OpenRouter should choose WHO serves each call.
+#:
+#: Left unset it picks per request, and MEASURED on four identical calls it used
+#: three different providers (CoreWeave, DekaLLM, SiliconFlow). That is not a
+#: cosmetic detail: a prompt-prefix cache lives on ONE provider, so a run that
+#: bounces between them pays the full prefix every turn. The observed cache hit
+#: rate across a real run was 0.1% -- 64 cached tokens out of 44,963 -- and the
+#: harness had done its half correctly (stable prefix first, in its own
+#: SystemMessage, byte-identical across turns).
+#:
+#: NOT SORTED BY PRICE. That was tried, measured as "33% cheaper", and was
+#: WRONG -- the measurement counted what the calls cost and never checked that
+#: the responses were usable.
+#:
+#: MEASURED, 4 identical structured-output calls each way:
+#:
+#:     sort=price   3 of 4 returned content 'None'   (all served by the
+#:                  cheapest endpoint, which declares `structured_outputs:
+#:                  true` and does not honour it)
+#:     default      4 of 4 returned valid JSON
+#:
+#: A provider's own declaration is not evidence that it works -- the same
+#: lesson `record_unsupported` is built on ("Registries lag; a 400 is the only
+#: honest source of truth"). Price-sorting overrode OpenRouter's default
+#: routing, which already weighs each endpoint's error rate and uptime, and
+#: that weighting is exactly the signal that catches an endpoint returning
+#: nothing. A run that cannot parse its own model's reply costs infinitely more
+#: than one that pays full rate, so the cheap lever is left alone.
+#:
+#: `require_parameters` is what remains, and it is a real guard rather than a
+#: preference: it refuses any endpoint that does not accept the parameters this
+#: request actually carries, so a structured-output call can never be routed to
+#: an endpoint with no structured-output support (two of the fourteen serving
+#: this model have none). Derived from the request, not a list of names.
+#:
+#: FALLBACKS STAY ON. One provider's outage must not be a dead harness.
+#:
+#: `ignore` carries the one thing neither of the above can express: an endpoint
+#: that DECLARES a capability and does not honour it. See
+#: `OPENROUTER_IGNORE_PROVIDERS` -- a setting, because which endpoints are
+#: broken is perishable fact rather than logic.
+
+
+def _routing() -> dict:
+    """The `provider` block sent with every OpenRouter call.
+
+    Built per client rather than held as a constant so an operator changing
+    `OPENROUTER_IGNORE_PROVIDERS` does not need a code change to take effect.
+    """
+    # NO `require_parameters`. It was tried and it emptied the routing funnel:
+    # 14 endpoints -> 13 (regional) -> 12 (ignored) -> 0 at "Filter by
+    # Parameters", and every run died with a 404 before its first step. The
+    # harness sends at least one parameter that no endpoint for this model
+    # DECLARES, even though endpoints serve it fine in practice -- so requiring
+    # declarations is stricter than requiring the thing to work.
+    #
+    # It looked safe because it was tested with a hand-built minimal request
+    # rather than the client the harness actually uses. The narrow guard that
+    # does hold -- refusing endpoints measured to return nothing -- is `ignore`.
+    block: dict = {"allow_fallbacks": True}
+    ignored = [p.strip() for p in
+               str(getattr(settings, "OPENROUTER_IGNORE_PROVIDERS", "") or "").split(",")
+               if p.strip()]
+    if ignored:
+        block["ignore"] = ignored
+    return block
+
 
 #: status display: `ChatGoogleGenerativeAI(...)` constructs perfectly well with
 #: a dead key, and the 401 only arrives at invoke — so a product serving
@@ -205,7 +272,53 @@ def _output_cap(provider: str, model: str) -> int:
 
     caps = capabilities_for(provider, model)
     known = caps.max_output_tokens
-    return max(MAX_OUTPUT_TOKENS, int(known)) if isinstance(known, int) and known > 0         else MAX_OUTPUT_TOKENS
+    cap = max(MAX_OUTPUT_TOKENS, int(known)) if isinstance(known, int) and known > 0 else MAX_OUTPUT_TOKENS
+
+    # THE OUTPUT SHARES THE WINDOW WITH THE PROMPT, and a provider counts both
+    # against the same limit BEFORE it starts generating. So the model's
+    # standalone maximum is not a legal request -- it is only legal for an empty
+    # prompt.
+    #
+    # MEASURED, DABstep 1273: gpt-oss-20b allows 117,964 output tokens in a
+    # 131,072 window. The harness asked for all of it, and as soon as the
+    # transcript passed ~13,000 tokens every call returned
+    # "you requested about 132394 tokens (14430 of text input, 117964 in the
+    # output)". The run died at step 3, and would have died at step 3 of every
+    # run, on a model that was working perfectly.
+    #
+    # This is a REGRESSION FROM THE CATALOGUE WIRING, not an old bug: before the
+    # board was consulted `max_output_tokens` was None here and the flat 8,192
+    # fallback happened to be safe. Reading a real number made the arithmetic
+    # wrong, which is the honest hazard of replacing a conservative default with
+    # a true one.
+    #
+    # HALF THE WINDOW, DERIVED, NOT PER-MODEL. The split has to hold for a model
+    # nobody has configured by hand -- that is what plug-and-play means -- so it
+    # is a fraction of whatever window the model reports rather than a table of
+    # exceptions. Half leaves a prompt as large as the answer, which is the
+    # correct shape for an agent loop whose transcript grows every turn; the
+    # floor keeps a small-window model's answer usable.
+    window = _window_for(provider, model)
+    if window:
+        cap = min(cap, max(MAX_OUTPUT_TOKENS, window // 2))
+    return cap
+
+
+def _window_for(provider: str, model: str) -> int:
+    """This model's context window, or 0 when nothing knows it.
+
+    0 rather than a default: the caller must be able to tell "the window is
+    small" from "nobody said", and only the second one justifies leaving the
+    output cap alone.
+    """
+    from app.engines.llm.capabilities import capabilities_for
+
+    caps = capabilities_for(provider, model)
+    window = caps.max_input_tokens
+    if isinstance(window, int) and window > 0:
+        return window
+    override = getattr(settings, "CONTEXT_WINDOW_TOKENS", 0)
+    return int(override) if isinstance(override, int) and override > 0 else 0
 
 
 
@@ -216,21 +329,101 @@ def _resolve_provider(model: str) -> Optional[str]:
     provider whenever DEFAULT_MODEL is something like 'mock-labrynn-agent'
     (which the shipped .env.example sets), so key presence is also honoured.
     """
+    from app.engines.llm.providers import configured_specs, spec_for_key
+
+    # 1. AN EXPLICIT ENDPOINT WINS. An operator who names a base URL has stated
+    #    their intent more precisely than any inference could, and this is the
+    #    path that reaches a host nothing in this codebase has heard of.
+    if settings.LLM_BASE_URL and (settings.LLM_API_KEY or _any_key()):
+        return "custom"
+
+    reachable = configured_specs(settings)
+    if not reachable:
+        return None
+
+    # 2. THE MODEL ID, only where it is genuine evidence. A `vendor/model` id is
+    #    an OpenRouter id -- "anthropic/claude-opus-5" belongs to OpenRouter and
+    #    NOT to Anthropic, which is the one case a naive name match gets
+    #    catastrophically wrong (a key sent to the wrong vendor's API).
+    names = {s.name for s, _ in reachable}
+    if "/" in model and "openrouter" in names:
+        return "openrouter"
+
+    # 3. THE KEY DECIDES. Substring tests on the model name are gone: they could
+    #    not route an unknown model, and a name is not evidence of who serves
+    #    it. Where several keys are configured, `configured_specs` has already
+    #    put the most specific first.
+    #
+    #    A model id that names a vendor still breaks the tie among keys that are
+    #    actually present -- "claude-opus-5" with both an Anthropic and an
+    #    OpenAI key configured means Anthropic -- but it can never select a
+    #    provider whose key is missing.
     lowered = model.lower()
-    if lowered.startswith("gpt") or lowered.startswith("o1") or lowered.startswith("o3") or "gpt" in lowered:
-        return "openai" if settings.OPENAI_API_KEY else None
-    if "claude" in lowered:
-        return "anthropic" if settings.ANTHROPIC_API_KEY else None
-    if "gemini" in lowered:
-        return "google" if settings.GEMINI_API_KEY else None
-    # Unrecognised/mock model name: fall back to whichever key is configured.
-    if settings.ANTHROPIC_API_KEY:
-        return "anthropic"
-    if settings.OPENAI_API_KEY:
-        return "openai"
-    if settings.GEMINI_API_KEY:
-        return "google"
-    return None
+    for spec, _key in reachable:
+        if spec.name in lowered or any(
+            hint in lowered for hint in _VENDOR_HINTS.get(spec.name, ())
+        ):
+            return spec.name
+    return reachable[0][0].name
+
+
+def _endpoint_for(provider: str) -> Optional[tuple[str, str]]:
+    """(base_url, api_key) for an OpenAI-compatible provider, else None.
+
+    None means "not reachable this way" -- either a native-SDK provider
+    (Anthropic, Google) whose own branch handles it, or nothing configured.
+    Returning the pair rather than setting globals keeps `get_llm` honest about
+    where a call is actually going, which the log line then states.
+    """
+    from app.engines.llm.providers import spec_for_key, spec_for_name
+
+    if provider == "custom":
+        key = str(settings.LLM_API_KEY or "")
+        if not key:
+            # An explicit endpoint with no generic key: use whichever dedicated
+            # key is set, so `LLM_BASE_URL` alone can redirect an existing
+            # deployment at a proxy without re-entering its key.
+            from app.engines.llm.providers import configured_specs
+
+            reachable = configured_specs(settings)
+            key = reachable[0][1] if reachable else ""
+        return (str(settings.LLM_BASE_URL), key) if key else None
+
+    spec = spec_for_name(provider)
+    if not spec or not spec.openai_compatible:
+        return None
+
+    key = str(getattr(settings, spec.settings_key, "") or "") if spec.settings_key else ""
+    if not key:
+        generic = str(settings.LLM_API_KEY or "")
+        if generic and spec_for_key(generic) is spec:
+            key = generic
+    if not key:
+        return None
+
+    # A per-provider base-url override, where one exists, beats the table: an
+    # operator behind a proxy needs to redirect a KNOWN provider too.
+    base = str(getattr(settings, f"{spec.name.upper()}_BASE_URL", "") or "") or spec.base_url
+    return (base, key) if base else None
+
+
+def _any_key() -> bool:
+    from app.engines.llm.providers import SPECS
+
+    return any(getattr(settings, s.settings_key, "") for s in SPECS if s.settings_key)
+
+
+#: Words in a MODEL ID that point at a provider, used only to break a tie
+#: between keys that are already configured -- never to select one that is not.
+#:
+#: Derived-ish rather than exhaustive on purpose: an unknown model reaching an
+#: unknown provider is the normal case now, and it resolves by key instead.
+_VENDOR_HINTS: dict[str, tuple[str, ...]] = {
+    "openai": ("gpt", "o1-", "o3-", "o4-"),
+    "anthropic": ("claude",),
+    "google": ("gemini", "gemma"),
+    "groq": ("llama", "mixtral"),
+}
 
 
 #: The model id used when DEFAULT_MODEL is a placeholder that the resolved
@@ -239,18 +432,42 @@ _PROVIDER_DEFAULT_MODEL = {
     "openai": "gpt-4o",
     "anthropic": "claude-sonnet-5",
     "google": "gemini-3.6-flash",
+    # A cheap, widely available id to fail over to. It is only ever used when
+    # DEFAULT_MODEL is a placeholder; a real OpenRouter id passes through
+    # untouched -- see `_target_model`.
+    "openrouter": "openai/gpt-4o-mini",
 }
 
 
 def _target_model(provider: str, model: str) -> str:
     """The model id that will actually be sent to `provider`."""
-    lowered = model.lower()
-    named_for_provider = {
-        "openai": "gpt" in lowered or lowered.startswith(("o1", "o3")),
-        "anthropic": "claude" in lowered,
-        "google": "gemini" in lowered,
-    }.get(provider, False)
-    return model if named_for_provider else _PROVIDER_DEFAULT_MODEL[provider]
+    # THE ID IS THE OPERATOR'S. It is rewritten in exactly one case: the shipped
+    # .env.example sets a PLACEHOLDER ("mock-labrynn-agent") that no provider
+    # would accept, and substituting a working default there is the difference
+    # between a first run that works and one that 400s.
+    #
+    # Everything else passes through VERBATIM -- including ids for providers
+    # this file has never heard of, which is the whole point of plug-and-play.
+    # Rewriting an id the operator actually chose would silently run a different
+    # model than they asked for; in a model comparison that invalidates the
+    # experiment without a single visible error.
+    if not _is_placeholder(model):
+        return model
+    return _PROVIDER_DEFAULT_MODEL.get(provider, model)
+
+
+#: Model ids in the shipped example config that are not real models anywhere.
+#: Listed rather than pattern-matched: "does this look fake?" would eventually
+#: reject somebody's real model, and the cost of missing one is a clear 400 from
+#: the provider rather than a silent substitution.
+_PLACEHOLDER_MODELS = frozenset({
+    "mock-labrynn-agent", "mock-labrynn-reasoner", "mock", "none", "",
+    "your-model-here", "changeme",
+})
+
+
+def _is_placeholder(model: str) -> bool:
+    return str(model or "").strip().lower() in _PLACEHOLDER_MODELS
 
 
 def configured_model() -> dict[str, Any]:
@@ -296,7 +513,50 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
     provider = _resolve_provider(model)
     failure_reason = "no API key configured"
 
-    if provider == "openai":
+    # ONE BRANCH FOR EVERY OPENAI-COMPATIBLE HOST.
+    #
+    # OpenRouter, Groq, Together, Fireworks, Cerebras, xAI, Perplexity, NVIDIA,
+    # DeepInfra, OpenAI itself, and any endpoint named by `LLM_BASE_URL` -- a
+    # local Ollama, a vLLM server, an enterprise gateway -- all speak the same
+    # wire protocol, so they all get the same client, and with it every repair,
+    # budget and schema path the harness has. Supporting a new one is a row in
+    # `providers.SPECS` or a URL in `.env`, never an edit here.
+    endpoint = _endpoint_for(provider)
+    if endpoint:
+        base_url, api_key = endpoint
+        target = _target_model(provider, model)
+        try:
+            from langchain_openai import ChatOpenAI
+
+            kwargs: dict[str, Any] = dict(
+                model=target, api_key=api_key, base_url=base_url,
+                temperature=temperature,
+                # Asked about the id AS GIVEN: an output cap is a property of
+                # the model, not of who is serving it.
+                max_tokens=_output_cap(provider, target),
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+            # `extra_body`, NOT `model_kwargs`. The latter is spread into
+            # `Completions.create()`, which rejects any argument the OpenAI SDK
+            # does not define -- and `provider` is OpenRouter's extension, not
+            # OpenAI's. It raised TypeError before a single token was sent, so
+            # every run died at `schema_failure` with 0 calls. Extra body fields
+            # pass through to the endpoint untouched, which is what a vendor
+            # extension needs. Sent ONLY to OpenRouter: another host would
+            # reject a field it has never defined.
+            if provider == "openrouter":
+                kwargs["extra_body"] = {"provider": _routing()}
+
+            llm = ChatOpenAI(**kwargs)
+            _ACTIVE_MODEL.update(provider=provider, model=target,
+                                 is_mock=False, reason="ok")
+            logger.info("LLM resolved: %s/%s via %s", provider, target, base_url)
+            return llm
+        except Exception as e:
+            failure_reason = f"{provider} init failed: {e}"
+            logger.warning("Failed to initialize %s client: %s", provider, e)
+
+    elif provider == "openai":
         target = _target_model("openai", model)
         try:
             from langchain_openai import ChatOpenAI

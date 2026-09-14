@@ -2,6 +2,7 @@ import ast
 import json
 import operator
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
@@ -520,6 +521,134 @@ def _holds_collections(series: pd.Series) -> bool:
     return False
 
 
+#: JSON/JavaScript literals, and the Python spellings pandas requires.
+#:
+#: `df.query("is_credit == true")` raises `KeyError: 'true'` -- pandas resolves a
+#: bare word as a COLUMN NAME, so the message names a column the user never
+#: mentioned and says nothing about booleans.
+_JSON_LITERALS = (("true", "True"), ("false", "False"),
+                  ("null", "None"), ("nil", "None"), ("none", "None"))
+
+#: A literal only where it stands alone: not inside `true_positives`, not inside
+#: a quoted string like `status == 'true'`.
+_LITERAL_RE = re.compile(
+    r"""(?P<s>'[^']*'|"[^"]*")|(?<![\w.])(?P<w>true|false|null|nil|none)(?![\w.])""",
+    re.IGNORECASE,
+)
+
+
+def _py_literals(query: str) -> str:
+    """`true` -> `True` in a query expression. Strings left untouched.
+
+    MEASURED, DABstep 1273 on gpt-oss-120b: the model wrote
+    `card_scheme == 'GlobalCard' and is_credit == true` and the step died with
+    `KeyError: 'true'`. That spelling is not a mistake anyone should have to
+    stop making -- the data it had just read is JSON, where `true` IS the
+    boolean, and every model that has seen more JS than Python will write it.
+    Rejecting it teaches nothing and costs a step; accepting it costs one
+    substitution.
+
+    THE REGEX EXISTS TO PROTECT STRINGS. A blind replace turns
+    `status == 'not true'` into `status == 'not True'` -- changing the DATA
+    being matched rather than the syntax around it, which is the silent-wrong
+    version of this bug and worse than the crash it replaces. Quoted runs are
+    matched first and passed through whole, so only bare words are rewritten.
+    """
+    if not query:
+        return query
+    mapping = {a: b for a, b in _JSON_LITERALS}
+
+    def sub(m: "re.Match[str]") -> str:
+        if m.group("s") is not None:
+            return m.group("s")
+        return mapping[m.group("w").lower()]
+
+    return _LITERAL_RE.sub(sub, query)
+
+
+#: Below this share of open cells a column is data with gaps, not a constraint
+#: left unscoped.
+_UNSET_NOTE_FLOOR = 0.08
+#: And at least this many, so a tiny frame cannot clear the share on one null.
+_UNSET_NOTE_MIN_ROWS = 5
+#: HOW MANY COLUMNS MAKE IT A RULES TABLE. This is the discriminator that keeps
+#: the note off ordinary data: a dataset has nulls SCATTERED -- one column with
+#: missing readings -- while a rules table is systematically unscoped across
+#: SEVERAL columns at once, because most rules constrain only a few fields.
+#: `fees.json`: account_type 72% open, aci 11%, is_credit 10%, capture_delay,
+#: monthly_volume, merchant_category_code all likewise. A survey file with one
+#: sparse question clears neither test.
+_RULES_TABLE_MIN_OPEN_COLUMNS = 2
+
+
+def _unset_rows_dropped(before: pd.DataFrame, after: pd.DataFrame, query: str) -> str:
+    """Say how many dropped rows were dropped for being UNSET, not for not matching.
+
+    THE DEFECT THIS REPORTS, measured twice on DABstep (1273 and 1464). A rules
+    table encodes "this rule is not scoped by that field" as an EMPTY cell, and
+    `filter` treats empty as a value that fails the test. So
+    `is_credit == True` drops 21 rules that apply to credit AND to everything
+    else, and the answer comes out 0.117667 against a true 0.120132 -- close
+    enough to look right, which is the dangerous kind of wrong.
+    `match_rules` exists precisely for this and is almost never chosen.
+
+    A MEASUREMENT, NOT ADVICE. The affordance block and the tool description
+    both already explain when to use `match_rules`, and two models of very
+    different sizes ignored both. This is a count taken from the frame the
+    filter just ran on -- "21 of the 134 rows you dropped had no value there at
+    all" is a fact about this data, and it appears in the observation at the
+    moment the mistake is made rather than in a preamble read once.
+
+    NEVER RAISES, never changes the result. Filtering a column with nulls is
+    perfectly ordinary; this only says what happened.
+    """
+    try:
+        dropped = len(before) - len(after)
+        if dropped <= 0 or before.empty:
+            return ""
+
+        def open_share(col: Any) -> tuple[int, float]:
+            n = int(before[col].map(_rule_cell_is_open).sum())
+            return n, n / len(before)
+
+        # IS THIS A RULES TABLE AT ALL? Asked of the whole frame before anything
+        # is said about one column, because the answer is what separates
+        # "unscoped constraint" from "missing measurement".
+        open_cols = [c for c in before.columns
+                     if open_share(c)[0] >= _UNSET_NOTE_MIN_ROWS
+                     and open_share(c)[1] >= _UNSET_NOTE_FLOOR]
+        if len(open_cols) < _RULES_TABLE_MIN_OPEN_COLUMNS:
+            return ""
+
+        # Only columns this query actually names: a note about a column the
+        # filter never touched would be worse than silence.
+        named = [c for c in open_cols
+                 if re.search(rf"(?<![\w.]){re.escape(str(c))}(?![\w])", query)]
+        lines = []
+        for col in named[:3]:
+            n, _ = open_share(col)
+            kept = int(after[col].map(_rule_cell_is_open).sum()) if len(after) else 0
+            if n - kept > 0:
+                lines.append(f"{n - kept} with {col!r} unset")
+        if not lines:
+            return ""
+        # "MAY", precisely. In a compound query a row can be dropped by a
+        # DIFFERENT clause, so this count is an upper bound on what the unset
+        # cells cost -- claiming those rows definitely belong would be the same
+        # over-reach the note exists to warn about.
+        return (
+            f"\nNOTE — of the {dropped} row(s) this dropped, " + ", ".join(lines)
+            + " (empty/null), and this frame looks like a RULES TABLE "
+            f"({len(open_cols)} columns are mostly unset). In one of those an "
+            "empty cell means the rule is NOT SCOPED by that column and applies "
+            "anyway, so some of those rows may belong in your result. "
+            "match_rules(selectors={...}) reads a cell as a constraint instead "
+            "of a value; `filter` cannot."
+        )
+    except Exception:  # pragma: no cover - a note must never break a transform
+        return ""
+
+
 def _cols(df: pd.DataFrame, requested) -> list[str]:
     """Resolve a column list, failing loudly on a name that is not there.
 
@@ -719,8 +848,92 @@ class DataTransformer:
     @staticmethod
     def filter(df, op):
         query = _need(op, "query", "a pandas query expression, e.g. amount > 0")
-        out = df.query(query)
-        return out, f"query {query!r} kept {len(out)} of {len(df)} row(s)"
+        out = df.query(_py_literals(query))
+        note = f"query {query!r} kept {len(out)} of {len(df)} row(s)"
+        return out, note + _unset_rows_dropped(df, out, query)
+
+    @staticmethod
+    def match_rules(df, op):
+        """WHICH ROWS OF A RULES TABLE APPLY TO A CASE. The other missing op.
+
+        Sixteen ops existed and every one of them treats a cell as a VALUE.
+        None of them could read a cell as a CONSTRAINT -- and a rules table is
+        a table of constraints, where a field left empty means the rule is not
+        scoped by that field at all. That is the shape of every fee schedule,
+        tax table, insurance eligibility matrix, shipping-rate card and feature
+        flag there is, and it had no grounded path: the agent had to hand-roll
+        the matching in `run_python`, whose output is its own word unless it
+        replays.
+
+        MEASURED, DABstep 1464 -- "the fee IDs that apply to account_type = R
+        and aci = B". The rules file holds 1,000 rows, 720 of them with
+        `account_type: []` and 112 with `aci: []`, and the file's own manual
+        says at line 95 that an unset field "applies to all possible values of
+        that field". The run returned 50 IDs against a true 416: exactly the
+        rules naming R and B EXPLICITLY. Its logic was internally consistent
+        and wrong in one place -- it read an empty constraint as excluding
+        everything instead of excluding nothing -- and the 50 it found were a
+        strict SUBSET of the truth, which is the hardest kind of wrong answer
+        to notice. Matching with empty-means-unconstrained returns 416,
+        identical to the expected set.
+
+        THREE CELL SHAPES, and the distinction is the whole operation:
+
+            empty      NaN, None, [], "", "[]"     the rule is not scoped by
+                                                   this field: it MATCHES.
+            list-like  ['R', 'D'] or "['R', 'D']"  matches if the value is in it.
+            scalar     'R'                         matches if equal.
+
+        A STRING THAT LOOKS LIKE A LIST IS ONE. A rules table arrives as JSON
+        (real lists) or as CSV (the same lists, stringified by whatever wrote
+        it), and an op that handled only the first would work on the file and
+        fail on its own export.
+
+        REPORTS WHAT WAS UNCONSTRAINED, per field, and that is not decoration:
+        "416 matched, 366 of them because account_type was empty" is the figure
+        that tells a reader whether this is a real selection or a near-total
+        one, and it is exactly what the failing run could not see about itself.
+        """
+        # `_need_mapping`, NOT `op.get`. `selectors` is a free-form
+        # column -> value map, and its own docstring records why that cannot
+        # cross the wire as an object: a closed-object schema profile drops it,
+        # so it travels as a list of {column, value} pairs and arrives here as
+        # a dict either way. Reading it with `op.get` would have worked on a
+        # provider that carries free-form maps and silently received {} on one
+        # that does not -- and an empty selector set matches the WHOLE table,
+        # so the failure would have been a confident answer of every rule.
+        selectors = _need_mapping(
+            op, "selectors",
+            "the case to match, as column -> value; a rules table with no case "
+            "to match against is just the table")
+        missing = [c for c in selectors if c not in df.columns]
+        if missing:
+            raise TransformError(
+                f"match_rules: no column(s) {missing} in this file. Its columns "
+                f"are {list(df.columns)[:12]}."
+            )
+
+        keep = pd.Series(True, index=df.index)
+        notes: list[str] = []
+        for column, want in selectors.items():
+            decided = df[column].map(lambda cell, w=want: _rule_cell_matches(cell, w))
+            unconstrained = int(df[column].map(_rule_cell_is_open).sum())
+            keep &= decided.astype(bool)
+            notes.append(
+                f"{column}={want!r} admitted by {int(decided.sum())} rule(s), "
+                f"{unconstrained} of them unconstrained by {column}"
+            )
+        out = df[keep]
+        # THE NEAR-TOTAL WARNING. A selection that keeps almost everything is
+        # usually a selector no rule scopes on, and reporting that as a match is
+        # how a whole table passes for a specific answer.
+        share = (len(out) / len(df)) if len(df) else 0.0
+        tail = ""
+        if share >= 0.9 and len(df) > 10:
+            tail = (f" -- {share:.0%} of the table, which usually means a selector "
+                    "no rule actually scopes on")
+        return out, (f"{len(out)} of {len(df)} rule(s) apply: "
+                     + "; ".join(notes) + tail)
 
     @staticmethod
     def derive(df, op):
@@ -1042,11 +1255,58 @@ class DataTransformer:
         else:
             by = _cols(df, raw_by)
         agg = _need_mapping(op, "agg", "column -> aggregation, e.g. amount: sum")
+
+        # COUNTING ROWS HAD NO SPELLING, and the frame is the wrong place to
+        # look for one: a row count belongs to no column.
+        #
+        # MEASURED, DABstep task 5 ("which issuing country has the most
+        # transactions"). The model asked for `agg: {count: count}` -- naming
+        # the OUTPUT column, which is what the word means everywhere else --
+        # and got "column 'count' is not in the frame" twice in a row. It
+        # burned two of six steps, then worked around it with
+        # `{psp_reference: count}`, which is right only while that column has
+        # no nulls and produces a column named `psp_reference` holding a count.
+        #
+        # So: a key that is NOT a column, whose aggregation is count/size, is a
+        # request to count rows under that name. The guard is the "not a
+        # column" half -- a real column named `count` still aggregates itself,
+        # and nothing that used to work changes. It is recorded in `detail` so
+        # the reading is stated rather than silently assumed.
+        row_counts = {
+            name: how for name, how in agg.items()
+            if name not in df.columns
+            and str(how).lower() in ("count", "size", "n", "rows")
+        }
+        agg = {k: v for k, v in agg.items() if k not in row_counts}
+        if not agg and not row_counts:
+            raise TransformError(
+                "agg is empty; give at least one column -> aggregation, or a "
+                "name -> count to count rows")
         _cols(df, list(agg))
         weights = op.get("weights")
         if not weights:
-            out = df.groupby(by, dropna=False, observed=True).agg(agg).reset_index()
+            grouped = df.groupby(by, dropna=False, observed=True)
+            out = (grouped.agg(agg).reset_index() if agg
+                   else grouped.size().reset_index(name="__labrynn_rows"))
+            # `size()` counts ROWS; `count` on a column counts NON-NULLS, and
+            # the two differ by exactly the nulls. The row count is the one
+            # asked for here, so it is the one computed -- attaching a column
+            # `count` would have quietly answered the other question.
+            if row_counts:
+                sizes = grouped.size()
+                for name in row_counts:
+                    if agg:
+                        out[name] = out[by].merge(
+                            sizes.rename(name).reset_index(), on=by, how="left"
+                        )[name].values
+                    else:
+                        out[name] = out.pop("__labrynn_rows")
             detail: dict[str, Any] = {"by": by, "agg": agg}
+            if row_counts:
+                detail["row_counts"] = {
+                    name: "rows per group (size), not non-nulls of a column"
+                    for name in row_counts
+                }
             # A total and a rate are different questions whenever the groups are
             # different sizes, and they have different answers more often than
             # anyone expects. Reported, never resolved: see `rate_disagreements`.
@@ -1115,11 +1375,61 @@ class DataTransformer:
 
 #: name -> verb. `join` is dispatched separately: it is the only op that needs
 #: the dataset's directory, to resolve its right-hand file inside the project.
+
+#: What an EMPTY constraint looks like across the shapes a rules table arrives
+#: in. The bracket forms are here because a JSON list survives a trip through
+#: CSV as its own repr, so a rules file exported once has string cells where
+#: the original had lists.
+_OPEN_CELL = ("", "[]", "{}", "()", "none", "null", "nan", "na", "-")
+
+
+def _rule_cell_is_open(cell: Any) -> bool:
+    """Is this constraint UNSET, meaning the rule is not scoped by this field?
+
+    The one semantic decision `match_rules` rests on, written once so the
+    matcher and the count it reports cannot come to disagree about it.
+    """
+    if cell is None:
+        return True
+    if isinstance(cell, (list, tuple, set, dict)):
+        return len(cell) == 0
+    try:
+        if pd.isna(cell):
+            return True
+    except (TypeError, ValueError):
+        pass
+    return str(cell).strip().lower() in _OPEN_CELL
+
+
+def _rule_cell_matches(cell: Any, want: Any) -> bool:
+    """Does this constraint admit `want`? An unset constraint admits anything."""
+    if _rule_cell_is_open(cell):
+        return True
+    if isinstance(cell, (list, tuple, set)):
+        return any(str(x).strip() == str(want).strip() for x in cell)
+    text = str(cell).strip()
+    # A STRINGIFIED LIST IS A LIST. "['R', 'D']" is what a JSON rules file looks
+    # like after one round trip through CSV, and reading it as a scalar makes
+    # every list-valued rule unmatchable.
+    if text[:1] in ("[", "(") and text[-1:] in ("]", ")"):
+        try:
+            parsed = ast.literal_eval(text)
+        except (ValueError, SyntaxError):
+            parsed = None
+        if isinstance(parsed, (list, tuple, set)):
+            return any(str(x).strip() == str(want).strip() for x in parsed)
+        # Unparseable: membership on the raw text rather than claiming no
+        # match, because the alternative silently drops a rule that plainly
+        # mentions the value.
+        return str(want).strip() in text
+    return text == str(want).strip()
+
+
 _OPS = {
     name: getattr(DataTransformer, name)
     for name in ("select", "drop", "rename", "filter", "astype", "dedupe", "impute",
                  "encode", "scale", "outliers", "pivot", "resample", "aggregate", "sort",
-                 "derive")
+                 "derive", "match_rules")
 }
 
 OP_NAMES = tuple(sorted(list(_OPS) + ["join"]))

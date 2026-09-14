@@ -5,6 +5,7 @@ top-bar chip warned continuously while a real provider answered every turn, and
 looked identical on the day the fallback actually fired.
 """
 
+from app.config import settings
 import app.engines.llm_factory as f
 
 
@@ -64,14 +65,23 @@ def test_no_turn_yet_is_a_third_state_not_a_failure():
     assert f.configured_model()["lastTurn"]["answered"] is None
 
 
-def test_a_revoked_key_is_visible_even_though_construction_succeeded():
+def test_a_revoked_key_is_visible_even_though_construction_succeeded(monkeypatch):
     """The state that showed a green dot and no chip at all.
 
     `ChatGoogleGenerativeAI(...)` constructs fine with a dead key; the 401
     arrives at invoke, which never touched `_ACTIVE_MODEL`. So `configured` was
     True, `isMock` was False, and the product served heuristic answers while
     reporting perfect health.
+
+    THE KEY IS SET HERE, and that is the point of the scenario: a REVOKED key is
+    a key that is present and does not work. This test used to set none at all
+    and still assert `configured is True` -- it passed only because the
+    developer's own `.env` happened to hold one, so it asserted about whatever
+    provider that machine was pointed at. On a machine with no key it would
+    have failed while nothing was wrong. (The suite now clears every provider
+    key before every test for exactly this reason; see `conftest`.)
     """
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "revoked-but-present")
     _reset(provider="google", model="gemini-3.6-flash", is_mock=False, reason="ok")
     f.record_turn(answered=False, source="unavailable", reason="authentication failed")
     payload = f.configured_model()

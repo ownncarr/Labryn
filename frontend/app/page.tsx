@@ -19,6 +19,7 @@ import type {
   ResourceRow,
   SavedPipeline,
   SystemStatus,
+  UsageReport,
 } from '@/lib/api';
 import type { Project } from '@/types/labryn';
 import { useLabryn } from '@/lib/store';
@@ -41,6 +42,19 @@ function formatBytes(bytes: number): string {
  *  measurement, and inventing one is the single failure mode this screen is
  *  designed against. */
 const NONE = '—';
+
+/** The signed-in account. Hardcoded at the operator's request — there is no
+ *  auth layer in the harness yet, so this is a placeholder standing where one
+ *  will read a session. Everything BELOW it in the panel is live; only these
+ *  three lines are fixed, which is why they are grouped here rather than
+ *  scattered through the JSX where they would be mistaken for fetched values. */
+const ACCOUNT_NAME = 'Onkar Belure';
+const ACCOUNT_PLAN = 'Pro plan';
+/** Seeded, so the same face comes back on every load — a "random" avatar that
+ *  re-rolls each render reads as a rendering bug. SVG from a public generator;
+ *  the card falls back to initials if it cannot be fetched. */
+const AVATAR_URL =
+  'https://api.dicebear.com/9.x/notionists/svg?seed=Onkar&backgroundColor=b6e3f4,c0aede,ffd5dc';
 
 /** A count, or the dash. A profile cached by an older build can be missing a
  *  figure the live API always sends, and `?? 0` there would print a measurement
@@ -130,30 +144,40 @@ const Shelf: React.FC<{
   </section>
 );
 
-/** One standing permission. The glyph carries the answer so the line does not
- *  have to be read to be classified: a tick for allowed, `!` for conditional,
- *  `✗` for refused — the reference's own three states. */
-const Permission: React.FC<{
-  state: 'allowed' | 'conditional' | 'refused';
-  children: React.ReactNode;
-}> = ({ state, children }) => (
-  <li className="flex items-baseline gap-2">
+/** A token count, abbreviated, with the unknown case kept distinguishable.
+ *
+ *  `null` is NOT zero. A token figure is dollars over a rate, so it is unknown
+ *  whenever the catalogue is unreachable or the model is unpriced — and a `0`
+ *  in a panel headed "available" reads as an empty account. The dash is the
+ *  only honest rendering of a number nobody could compute. */
+const tokens = (n: number | null | undefined): string => {
+  if (n === null || n === undefined) return NONE;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 2)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k`;
+  return String(n);
+};
+
+/** One figure in the budget panel: the number big, what it is above it, and
+ *  where it came from below. The provenance line is not decoration — two of
+ *  these three numbers are derived from a rate, and a reader who cannot tell a
+ *  measurement from an extrapolation cannot act on either. */
+const Metric: React.FC<{
+  label: string;
+  value: string;
+  note: string;
+  tone?: 'measured' | 'projected';
+}> = ({ label, value, note, tone }) => (
+  <div className="flex flex-col gap-0.5">
+    <span className="t-2xs uppercase tracking-wide text-[var(--text-muted)]">{label}</span>
     <span
-      aria-hidden
-      className="t-2xs w-[1ch] shrink-0 font-mono"
-      style={{
-        color:
-          state === 'allowed'
-            ? 'var(--measured)'
-            : state === 'conditional'
-              ? 'var(--projected)'
-              : 'var(--over)',
-      }}
+      className="font-mono text-lg leading-tight"
+      style={{ color: tone ? `var(--${tone})` : 'var(--text-primary)' }}
     >
-      {state === 'allowed' ? '✓' : state === 'conditional' ? '!' : '✗'}
+      {value}
     </span>
-    <span className="t-sm text-[var(--text-secondary)]">{children}</span>
-  </li>
+    <span className="t-2xs font-mono text-[var(--text-faint)]">{note}</span>
+  </div>
 );
 
 export default function WelcomePage() {
@@ -299,6 +323,41 @@ export default function WelcomePage() {
     })();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // The credit, the spend, and the price of a token. Polled rather than read
+  // once: `used` moves with every call the harness makes, and a budget panel
+  // that answers for the moment the tab opened is worse than no panel.
+  //
+  // 20s because the backend caches the provider's balance for 60s and the
+  // catalogue for six hours, so a faster poll would mostly re-render the same
+  // numbers while the only field that actually moves — the token ledger — is
+  // local and free to read.
+  const [usage, setUsage] = useState<UsageReport | null>(null);
+  const [usageError, setUsageError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const read = async () => {
+      try {
+        const { fetchUsageAPI } = await import('@/lib/api');
+        const u = await fetchUsageAPI();
+        if (!cancelled) {
+          setUsage(u);
+          setUsageError(null);
+        }
+      } catch (e) {
+        // Keep the LAST GOOD reading on screen and say the refresh failed.
+        // Blanking a panel on one dropped poll loses information the user
+        // already had, to report a condition that is usually transient.
+        if (!cancelled) setUsageError(e instanceof Error ? e.message : 'unreachable');
+      }
+    };
+    void read();
+    const id = setInterval(read, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
     };
   }, []);
 
@@ -567,54 +626,153 @@ export default function WelcomePage() {
             <section className="pane flex flex-1 flex-col">
               <header className="pane-header shrink-0">
                 <span className="section-head">
-                  <span className="label">What Labrynn may do here</span>
-                  <span className="qualifier">standing permissions</span>
+                  <span className="label">Account</span>
+                  <span className="qualifier">
+                    {usage?.credit.source === 'provider' ? 'live from provider' : 'compute budget'}
+                  </span>
                 </span>
               </header>
               <div className="flex flex-col gap-3 p-3">
-                <p className="t-sm text-[var(--text-muted)]">
-                  Standing permissions for this workspace. Anything outside them stops and asks.
-                </p>
-                <ul className="flex flex-col gap-2">
-                  <Permission state="allowed">
-                    Read the files you attach, and profile them before answering.
-                  </Permission>
-                  <Permission state="allowed">
-                    Run Python in a sandbox, no shell{' '}
-                    <span className="tag ml-1">
-                      {limits ? `${limits.maxRamMb} MB` : NONE}
-                    </span>{' '}
-                    <span className="tag">
-                      {limits ? `${limits.sandboxTimeoutSec}s a step` : `${NONE} a step`}
-                    </span>
-                  </Permission>
-                  <Permission state="conditional">
-                    Reach the network only for a URL you paste, and it shows you what came back.
-                  </Permission>
-                  <Permission state="refused">
-                    Keep anything after a run. Outputs land in this workspace and nowhere else.
-                  </Permission>
-                </ul>
-
-                {/* Compute budget. The ceiling is real — /health sends it. What
-                    has been SPENT is not measured anywhere in the harness, so
-                    the bar is drawn as a track with its ceiling tick and no
-                    fill: a 0% fill would claim nothing had been used, which is
-                    a measurement nobody took. */}
-                <div className="mt-1 border-t border-[var(--line-faint)] pt-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="t-sm text-[var(--text-secondary)]">Compute budget today</span>
-                    <span className="t-2xs font-mono text-[var(--text-muted)]">
-                      {NONE} of {limits ? `${limits.maxTimeMin}m` : NONE} left
+                {/* ── Who this is ───────────────────────────────────────── */}
+                <div className="flex items-center gap-3">
+                  <img
+                    src={AVATAR_URL}
+                    alt=""
+                    width={44}
+                    height={44}
+                    className="size-11 shrink-0 rounded-full border border-[var(--line-faint)] bg-[var(--surface-2)]"
+                    // The avatar is fetched from a third party, so it is the one
+                    // element here that can fail without the backend failing.
+                    // Falling back to initials keeps the card whole instead of
+                    // leaving a broken-image glyph next to a live balance.
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                      e.currentTarget.nextElementSibling?.removeAttribute('hidden');
+                    }}
+                  />
+                  <span
+                    hidden
+                    aria-hidden
+                    className="grid size-11 shrink-0 place-items-center rounded-full border border-[var(--line-faint)] bg-[var(--surface-2)] font-mono text-sm text-[var(--text-secondary)]"
+                  >
+                    OB
+                  </span>
+                  <div className="flex min-w-0 flex-col">
+                    <span className="t-sm truncate text-[var(--text-primary)]">{ACCOUNT_NAME}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="tag" style={{ color: 'var(--measured)' }}>
+                        {ACCOUNT_PLAN}
+                      </span>
+                      <span className="t-2xs truncate font-mono text-[var(--text-faint)]">
+                        {usage?.model ?? NONE}
+                      </span>
                     </span>
                   </div>
-                  <div className="bar mt-2" style={{ ['--cap' as string]: '100%' }}>
+                </div>
+
+                {/* ── The three figures ─────────────────────────────────── */}
+                {/* Each one names its own provenance underneath, because they
+                    are three DIFFERENT kinds of number: a balance the provider
+                    reports, a token count this process counted, and an
+                    allowance that is arithmetic on a fetched price. Presented
+                    as one row of equals, the weakest would borrow the
+                    credibility of the strongest. */}
+                <div className="grid grid-cols-3 gap-3 border-t border-[var(--line-faint)] pt-3">
+                  <Metric
+                    label="Available"
+                    value={tokens(usage?.credit.remainingTokens)}
+                    note={
+                      usage?.credit.remainingUsd != null
+                        ? `$${usage.credit.remainingUsd.toFixed(2)} left`
+                        : 'credit unread'
+                    }
+                    tone="projected"
+                  />
+                  <Metric
+                    label="Used"
+                    value={
+                      usage ? `~${tokens(usage.used.accountTokens)}` : NONE
+                    }
+                    note={
+                      usage
+                        ? usage.used.calls > 0
+                          ? `${tokens(usage.used.totalTokens)} this session, ${usage.used.calls} calls`
+                          : 'all time, this key'
+                        : 'not read'
+                    }
+                    tone="measured"
+                  />
+                  <Metric
+                    label={
+                      usage?.credit.totalUsd != null
+                        ? `$${usage.credit.totalUsd.toFixed(0)} buys`
+                        : 'Credit buys'
+                    }
+                    value={tokens(usage?.credit.totalTokens)}
+                    note={
+                      usage?.pricing.blendedPerMillionUsd != null
+                        ? `$${usage.pricing.blendedPerMillionUsd.toFixed(3)}/1M`
+                        : 'unpriced'
+                    }
+                    tone="projected"
+                  />
+                </div>
+
+                {/* The bar fills with what has been SPENT against the credit.
+                    It is drawn only when both halves are known — an unfilled
+                    track under an unread balance would claim a full tank. */}
+                {usage?.credit.totalTokens != null && usage.credit.remainingTokens != null && (
+                  <div
+                    className="bar"
+                    style={{
+                      ['--cap' as string]: `${Math.max(
+                        0.5,
+                        100 * (1 - usage.credit.remainingTokens / usage.credit.totalTokens),
+                      ).toFixed(2)}%`,
+                    }}
+                  >
                     <span className="cap" />
                   </div>
-                  <p className="t-2xs mt-1 font-mono text-[var(--text-faint)]">
-                    nothing meters today&rsquo;s use yet
+                )}
+
+                {/* WHERE THESE CAME FROM, in one line. The blend is the joint
+                    in the whole calculation: input and output tokens differ 4x
+                    in price, so an allowance built on an ASSUMED mix is a
+                    different claim from one built on this backend's own
+                    traffic, and the line says which is on screen. */}
+                <p className="t-2xs font-mono leading-relaxed text-[var(--text-faint)]">
+                  {usage
+                    ? [
+                        usage.pricing.priced
+                          ? `in $${usage.pricing.inputPerMillionUsd?.toFixed(2)}/1M · out $${usage.pricing.outputPerMillionUsd?.toFixed(2)}/1M`
+                          : 'price unread',
+                        `${usage.pricing.blendSource} ${Math.round(usage.pricing.inputShare * 100)}% input mix`,
+                        usage.used.cacheHitRate != null
+                          ? `${(usage.used.cacheHitRate * 100).toFixed(1)}% cache hit`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : usageError
+                      ? `budget unread — ${usageError}`
+                      : 'reading the provider…'}
+                </p>
+                {usage && usageError && (
+                  <p className="t-2xs font-mono text-[var(--projected)]">
+                    last refresh failed; figures above are the previous reading
                   </p>
-                </div>
+                )}
+
+                {/* The sandbox ceilings, kept: they are the limits the figures
+                    above are spent inside, and /health is already read for
+                    them. Demoted to a footnote rather than deleted — a budget
+                    with no statement of what a single step may consume is half
+                    a picture. */}
+                <p className="t-2xs border-t border-[var(--line-faint)] pt-2 font-mono text-[var(--text-faint)]">
+                  sandbox {limits ? `${limits.maxRamMb}MB` : NONE} ·{' '}
+                  {limits ? `${limits.sandboxTimeoutSec}s a step` : `${NONE} a step`} ·{' '}
+                  {limits ? `${limits.maxTimeMin}m a run` : NONE}
+                </p>
               </div>
             </section>
           </div>

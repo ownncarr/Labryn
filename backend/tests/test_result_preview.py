@@ -39,6 +39,8 @@ import json
 import pandas as pd
 import pytest
 
+from conftest import observation_has, observation_index
+
 from app.engines.data_engine import (
     RESULT_PREVIEW_CHARS,
     RESULT_PREVIEW_ROWS,
@@ -162,8 +164,10 @@ def test_the_path_back_survives_the_smallest_observation_ceiling(loop):
 
     head = body[:SMALLEST]
     assert "readBackAs" in head, "the run cannot name the file it just wrote"
-    assert '"note"' in head
-    assert '"result"' in head
+    # Encoding-independent: observations are TOON when that is smaller, JSON
+    # when it is not. What matters is that the KEY survived truncation.
+    assert observation_has(head, "note")
+    assert observation_has(head, "result")
 
 
 def test_the_record_of_what_happened_is_kept_behind_it(loop):
@@ -172,8 +176,8 @@ def test_the_record_of_what_happened_is_kept_behind_it(loop):
     it is merely the right thing to lose when something has to go."""
     body, ok, err = _long_pipeline(loop)
     assert ok, f"{err}: {body}"
-    assert '"operations"' in body
-    assert body.index('"readBackAs"') < body.index('"operations"')
+    assert observation_has(body, "operations")
+    assert observation_index(body, "readBackAs") < observation_index(body, "operations")
 
 
 # ----------------------------------------------------------------------

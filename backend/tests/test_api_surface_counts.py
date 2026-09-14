@@ -50,12 +50,30 @@ def surface():
 _WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
     "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
 }
 
 
 def _num(word: str) -> int:
+    """The number a README word states. RAISES on a word it does not know.
+
+    It used to return -1 there, which every caller compared against a real
+    count and reported as "the README's count is stale". When a thirteenth
+    router landed and the README correctly said "Thirteen", the list stopped at
+    "twelve" and the failure read as a stale document rather than a test that
+    could not count that high -- sending the reader to fix the thing that was
+    already right.
+    """
     word = word.lower()
-    return _WORDS.get(word, int(word) if word.isdigit() else -1)
+    if word in _WORDS:
+        return _WORDS[word]
+    if word.isdigit():
+        return int(word)
+    raise AssertionError(
+        f"this test cannot read the number word {word!r} -- the README is not "
+        f"necessarily wrong. Add it to _WORDS (known: {sorted(_WORDS)})."
+    )
 
 
 def _stated(pattern: str) -> int:

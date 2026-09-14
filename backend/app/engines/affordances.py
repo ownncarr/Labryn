@@ -413,6 +413,86 @@ def _ordering(r: _Reading, project_id: str, has_data: bool) -> None:
     ))
 
 
+#: Plain-text documents: read with `read_file`, invisible to `_documents`.
+#:
+#: `_documents` offers what `read_document` can open -- PDFs, scans, DOCX, XLSX
+#: -- because that is the tool it names. But the document that says what a
+#: column MEANS is, far more often than not, plain text: a README, a codebook, a
+#: data dictionary, a methodology note, a manual. Those need no extraction and
+#: so were named by nothing at all.
+_TEXT_DOC_SUFFIXES: tuple[str, ...] = (".md", ".txt", ".rst", ".markdown")
+
+
+def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
+    """Plain-text documentation sitting beside the data, unnamed until now.
+
+    MEASURED, DABstep 1273. The workspace held `manual.md`, which states in one
+    line: `fee = fixed_amount + rate * transaction_value / 10000`. Nothing in
+    the prompt mentioned that the file existed. The agent read the DATA four
+    times, never opened the manual, INVENTED a fee formula
+    (`fixed_amount + rate/100 * 10`, wrong by a factor of 100), and reported
+    4.91715 against a true 0.120132 -- as a completed run, with confidence.
+
+    The harness had certified that number, because `derive` replays and a
+    replayed derivation is grounded. Replaying arithmetic you invented proves
+    you can repeat it, not that the formula was right. The cheapest defence is
+    not a new verdict: it is telling the agent the definition is RIGHT THERE.
+
+    WHY IT IS A SEPARATE OFFER rather than more suffixes on `_documents`: that
+    one is built around `read_document`, whose whole subject is extraction and
+    OCR confidence, and which REFUSES a `.md` file. An offer naming a tool that
+    cannot open the file it names is worse than no offer.
+
+    `has_data` gates it because with no dataset at all the acquisition block is
+    already shouting, and two blocks competing for the first move is how the
+    real one gets skimmed.
+    """
+    if listing is UNREAD or not listing or not has_data:
+        return
+    docs = [
+        str(f.get("path") or "")
+        for f in (listing.get("files") or [])
+        if str(f.get("path") or "").lower().endswith(_TEXT_DOC_SUFFIXES)
+    ]
+    if not docs:
+        return
+    r.offers.append(Offer(
+        # SHORT ON PURPOSE. This line costs preamble budget on EVERY turn of
+        # every run in a workspace with a readme, and the long version pushed
+        # the preamble past its ceiling. The full argument is not lost -- it is
+        # in `_invented_formula`, which refuses a finish that rests on a
+        # self-written formula while these sit unread, and which MEASURABLY
+        # changes behaviour where this line alone did not. Naming the files is
+        # all this has to do; the gate does the persuading, once, to the runs
+        # that actually need it.
+        text=(
+            "  • WHAT THE DATA MEANS MAY BE WRITTEN HERE: " + ", ".join(docs[:5])
+            + (f" (+{len(docs) - 5} more)" if len(docs) > 5 else "")
+            + ". read_file(path) opens them. A unit, a formula, or a rule that "
+            "counts blanks as 'applies to all' is defined there and nowhere in "
+            "the rows."
+        ),
+        # NO `read_file` IN `tools`, deliberately -- the same rule the
+        # `_documents` offer follows for `delegate`. `Offer.tools` is the GATE:
+        # `build()` drops an offer whose tools the receiving agent cannot call,
+        # so it is the list of tools this offer makes REACHABLE. `read_file` is
+        # in `_ALWAYS_REACHABLE` and is never gated by anything, and naming it
+        # here makes two modules answer "can this workspace do X" -- the
+        # second-opinion pattern `reachable_tools` exists to avoid, and which
+        # `test_reachability_and_the_affordance_module_do_not_decide_the_same_
+        # tool_twice` fails on mechanically.
+        #
+        # An empty tuple is right, not a gap: nothing has to become reachable
+        # for this line to be actionable. The offer is about WHICH FILES exist,
+        # not about what may be called.
+        tools=(),
+        # RANK 1. Second only to "there is no data at all", because reading it
+        # is cheap, it happens once, and every measurement taken before it may
+        # be measuring the wrong thing.
+        rank=1,
+    ))
+
+
 def _documents(r: _Reading, project_id: str, listing: Any) -> None:
     """PDFs, scans and spreadsheets sitting in the workspace, unread.
 
@@ -681,6 +761,10 @@ def build(
     _credentials(r, project_id)
     _models(r, models)
     _ordering(r, project_id, bool((datasets is not UNREAD and datasets) or dataset_path))
+    _text_documents(
+        r, listing,
+        has_data=bool((datasets is not UNREAD and datasets) or dataset_path),
+    )
     _documents(r, project_id, listing)
     _knowledge(r, project_id)
     _signals(r, project_id)

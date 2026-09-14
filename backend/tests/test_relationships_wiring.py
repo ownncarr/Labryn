@@ -93,6 +93,35 @@ def mapped(temp_workspace):
     return observation
 
 
+@pytest.fixture()
+def mapped_body(temp_workspace):
+    """The capability's OWN return value, as a dict.
+
+    These tests used to `json.loads` the observation to reach `status`, `map`
+    and `summary`. That coupled them to the observation's ENCODING, and the
+    encoding changed: observations are emitted as TOON now, which is 70%
+    smaller and — on `profile_dataset` — the difference between the model
+    seeing 13 of 21 columns and seeing all of them.
+
+    The fix is not a decoder. The tool's structured result is what these
+    assertions are actually about, so it is read from the capability, and the
+    OBSERVATION is asserted separately for what belongs to it: that it carries
+    the same figures the gate will have to ground. Nothing in the product parses
+    an observation back, and nothing here should either.
+    """
+    from app.engines import workspace_tools as wt
+
+    pid = "proj-rel-body"
+    path = _dataset(pid)
+    # The capability name AND its argument name come from the same mapping the
+    # loop dispatches through, so a rename moves both together rather than
+    # leaving this fixture asserting against a tool that no longer exists.
+    capability, arg_map = _TOOL_TO_CAPABILITY[TOOL]
+    kwarg = arg_map.get("path", "dataset_path")
+    registry = register_builtins(CapabilityRegistry())
+    return registry.invoke(capability, **{kwarg: str(wt.resolve_in_project(pid, path))})
+
+
 # ----------------------------------------------------------------------
 # 1. WIRING — the name sets, against the real registry
 #
@@ -177,7 +206,7 @@ def test_the_tool_promotes_to_a_registered_replayable_capability():
     assert set(args.values()) <= set(declared.input_schema["properties"])
 
 
-def test_a_capability_that_returns_no_file_is_declared_as_one(mapped):
+def test_a_capability_that_returns_no_file_is_declared_as_one(mapped_body):
     """`PRODUCES_NO_FILE` is DERIVED here from the capability's own output.
 
     The set is a claim about what a capability returns, and it is pinned
@@ -190,7 +219,7 @@ def test_a_capability_that_returns_no_file_is_declared_as_one(mapped):
 
     Derived, not asserted: the map is INVOKED and its keys are read.
     """
-    body = json.loads(mapped.split("\n\n", 1)[1])
+    body = mapped_body
     assert body.get("status") == "ok", "the map did not run, so this guard read nothing"
     capability = _TOOL_TO_CAPABILITY[TOOL][0]
     assert ("path" in body) == (capability not in PRODUCES_NO_FILE), (
@@ -217,10 +246,10 @@ def test_the_capability_id_is_the_one_the_map_stamps_on_its_own_edges(mapped):
     assert stamped <= _registry_ids(), f"edges cite unregistered capabilities: {sorted(stamped)}"
 
 
-def test_the_execute_branch_actually_runs_and_returns_the_map(mapped):
+def test_the_execute_branch_actually_runs_and_returns_the_map(mapped, mapped_body):
     """Behavioural, not a source scan: a branch that exists and raises is the
     same outage as a branch that was never written."""
-    body = json.loads(mapped.split("\n\n", 1)[1])
+    body = mapped_body
     assert body["status"] == "ok"
     assert body["map"], "no pair cleared the threshold on data built to have one"
     # The summary leads, so an EMPTY map still reads as a result rather than as
@@ -257,13 +286,13 @@ def test_a_missing_path_refuses_with_what_to_send(temp_workspace):
 # ----------------------------------------------------------------------
 # 2. WHAT IT MAY GROUND
 # ----------------------------------------------------------------------
-def test_the_map_grounds_its_own_figures(mapped):
+def test_the_map_grounds_its_own_figures(mapped, mapped_body):
     """The non-vacuous half. A measurement the agent may run and may not quote
     is a measurement it will re-derive by hand in run_python."""
     ledger = EvidenceLedger()
     ledger.add(Evidence(kind=_GROUNDING_TOOLS[TOOL], content=mapped,
                         ref_id="step-0:map_relationships"))
-    edge = json.loads(mapped.split("\n\n", 1)[1])["map"][0]
+    edge = mapped_body["map"][0]
     result = Gate.check(
         f"The two columns move together at a strength of {edge['strength']} "
         f"on {edge['n']} rows.",

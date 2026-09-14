@@ -266,6 +266,44 @@ def _save_observed(data: dict[str, dict[str, Any]]) -> None:
         logger.warning("Could not persist observed capabilities: %s", e)
 
 
+def _board_fills(caps: "ModelCapabilities", provider: str, model: str) -> bool:
+    """Fill a window from OpenRouter's own board. True when it could.
+
+    THE VENDORED REGISTRY CANNOT COVER THIS PROVIDER. It is keyed on exact
+    (provider, model) pairs and OpenRouter lists 445 models that change weekly,
+    so every `vendor/model` id missed and `max_input_tokens` came back None.
+    `context_engine.detect_window` then fell to its conservative 32,000 -- and
+    gpt-oss-20b has 131,072, so every run was budgeted for 24% of its own
+    context, with every sub-budget a fraction of that.
+
+    This is the same defect the docstring on `active_window_tokens` describes
+    being fixed for the built-in providers: "Two places knew the window and they
+    were not connected; the smaller one won every time." Adding a provider whose
+    models are not in the table re-opened it. The repair is not more table rows
+    -- it is asking the party that actually knows.
+
+    PROVENANCE IS RECORDED, not blurred into "registry": a number fetched from a
+    live board and a number vendored in this file have different failure modes,
+    and a reader deciding whether to trust a budget needs to know which it has.
+    """
+    if provider != "openrouter" or not model:
+        return False
+    try:
+        from app.engines.llm import openrouter_catalogue as board
+    except Exception:
+        return False
+    window = board.window_tokens(model)
+    if not window:
+        return False
+    caps.max_input_tokens = window
+    out = board.max_output_tokens(model)
+    if out:
+        caps.max_output_tokens = out
+    caps.provenance = "openrouter-catalogue"
+    caps.notes.append(f"window {window} read from OpenRouter's model board")
+    return True
+
+
 def capabilities_for(provider: str, model: Optional[str]) -> ModelCapabilities:
     """Resolve capabilities for one model. Never raises."""
     model = model or ""
@@ -276,6 +314,8 @@ def capabilities_for(provider: str, model: Optional[str]) -> ModelCapabilities:
         for k, v in row.items():
             setattr(caps, k, v)
         caps.provenance = "registry"
+    elif _board_fills(caps, provider, model):
+        pass
     else:
         caps.notes.append("model id not in vendored registry; capabilities will be probed by use")
 

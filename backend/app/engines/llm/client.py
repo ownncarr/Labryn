@@ -642,11 +642,51 @@ class LabrynnLLM:
                     )
 
                 last_reason = "; ".join(errors[:5])
-                # Truncation is a hard signal, not something a re-ask fixes.
+                # TRUNCATED IS NOT LOST. Ask for the REST.
+                #
+                # This used to give up: a reply cut at the output cap was thrown
+                # away whole, and every token spent producing it was wasted to
+                # report that it was incomplete. But a cut reply is the one
+                # failure where the model did nothing wrong -- the answer was
+                # being written correctly and the budget ended mid-sentence.
+                #
+                # So the harness asks it to carry on from where it stopped and
+                # joins the halves. Two pieces of a complete answer beat one
+                # piece of none, and it works identically on an 8B model and a
+                # 2T one because "continue" needs no capability either lacks:
+                # no tool support, no schema support, no instruction-following
+                # beyond not starting over.
                 if _hit_output_cap(message):
+                    joined, cont_usage, cont_notes = _continue_truncated(
+                        self.model_name, self.temperature, turn_messages, text,
+                    )
+                    total = total + cont_usage
+                    self.ledger.record(self.scope, cont_usage)
+                    notes.extend(cont_notes)
+                    if joined and joined != text:
+                        data, errors, _ = _parse_structured(
+                            message, joined, strategy, full_schema)
+                        if not errors:
+                            # NEVER `native`. The structure arrived across two
+                            # calls stitched together here, which is no evidence
+                            # the model can honour the constraint in one -- and
+                            # promoting on it would record a capability the
+                            # provider has not demonstrated.
+                            notes.append(
+                                "answer was truncated and completed by "
+                                "continuation; capability not promoted")
+                            return CompletionResult(
+                                ok=True, source="model", strategy=strategy,
+                                text=joined, data=null_stripped(data),
+                                provider=provider, model=model, usage=total,
+                                attempts=attempts, notes=notes,
+                                stripped_constraints=stripped,
+                                capabilities=caps_dict,
+                            )
+                        last_reason = "; ".join(errors[:5])
                     return unavailable(
-                        "response truncated at the output token limit; "
-                        "result would be incomplete: " + last_reason,
+                        "response truncated at the output token limit and the "
+                        "continuation did not complete it: " + last_reason,
                         provider=provider, model=model, usage=total, attempts=attempts,
                         strategy=strategy, notes=notes, capabilities=caps_dict,
                         stripped_constraints=stripped,
@@ -808,6 +848,112 @@ def _refusal_of(message: Any) -> Optional[str]:
     return None
 
 
+#: How many times a cut answer may be asked to carry on.
+#:
+#: Two, because the point is to rescue an answer that ran a little past the
+#: cap, not to assemble an unbounded document one slice at a time. A reply that
+#: is still truncated after two continuations is not near-complete; it is a
+#: request that does not fit, and saying so is more useful than paying for a
+#: third slice.
+_MAX_CONTINUATIONS = 2
+
+
+def _continue_truncated(
+    model_name: Optional[str], temperature: float, messages: list[Any], partial: str,
+) -> tuple[str, TokenUsage, list[str]]:
+    """Ask for the rest of a cut-off reply. Returns (joined, usage, notes).
+
+    THE INSTRUCTION IS DELIBERATELY STUPID. "Continue from exactly where you
+    stopped. Do not repeat anything." -- no schema talk, no role-play, no
+    reference to tools or JSON validity. An 8B model and a 2T model can both
+    obey it, which is the only property that matters here: the harness must not
+    need a clever model to recover from its own budget running out.
+
+    WHAT IT DOES NOT DO: it never re-sends the schema constraint. A constrained
+    decode restarted mid-document produces a NEW well-formed document, not the
+    tail of the old one, so the halves would not join. The continuation is plain
+    text and the JOINED text is validated afterwards, which is also why the
+    result is never promoted as native capability.
+    """
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.engines.llm_factory import get_llm
+
+    joined = partial
+    usage = TokenUsage(measured=True)
+    notes: list[str] = []
+    try:
+        # Its OWN client, unbound. The schema constraint must NOT be re-sent --
+        # see the docstring -- and the bound object in the caller carries it.
+        llm = get_llm(model_name, temperature=temperature)
+    except Exception as e:
+        return joined, usage, [f"continuation unavailable: {type(e).__name__}"]
+    for attempt in range(1, _MAX_CONTINUATIONS + 1):
+        try:
+            reply = llm.invoke([
+                *messages,
+                AIMessage(content=joined),
+                HumanMessage(content=(
+                    "Your reply was cut off because it ran out of room. "
+                    "Continue from exactly where you stopped. "
+                    "Do not repeat anything you already wrote. "
+                    "Do not start over. Write only the missing rest."
+                )),
+            ])
+        except Exception as e:  # a failed continuation must not lose the partial
+            notes.append(f"continuation {attempt} failed: {type(e).__name__}")
+            break
+
+        tail = _text_of(reply)
+        usage = usage + usage_from_message(reply, "", tail)
+        if not tail.strip():
+            notes.append(f"continuation {attempt} returned nothing")
+            break
+
+        # A model that ignored "do not repeat" and restarted gives back
+        # something beginning with what we already hold. Taking the longer of
+        # the two is the whole repair: if it restarted and finished, its reply
+        # IS the complete answer; if it continued, the join is.
+        joined = tail if tail.startswith(joined[:200].strip()[:80]) and len(tail) > len(joined) \
+            else joined + tail
+        if not _hit_output_cap(reply):
+            notes.append(f"completed after {attempt} continuation(s)")
+            return joined, usage, notes
+        notes.append(f"continuation {attempt} was itself truncated")
+    return joined, usage, notes
+
+
+def _schema_allows_tool(schema: Any, name: str) -> bool:
+    """True when `name` is a value the schema's `tool` field actually permits.
+
+    The guard on restoring a branch name from a tool call. A provider that
+    compiles an `anyOf` into one tool per branch sends back a REAL tool name;
+    one that takes a single pinned envelope sends back the envelope's name. The
+    two are indistinguishable from the call alone, and only the schema knows
+    which vocabulary it speaks.
+
+    Absent a `tool` field anywhere in the schema the answer is False, which is
+    the safe direction: the payload is returned exactly as the model sent it.
+    """
+    found = False
+
+    def walk(node: Any) -> bool:
+        nonlocal found
+        if isinstance(node, dict):
+            prop = (node.get("properties") or {}).get("tool")
+            if isinstance(prop, dict):
+                found = True
+                enum = prop.get("enum")
+                if enum is None or name in enum:
+                    return True
+            return any(walk(v) for v in node.values())
+        if isinstance(node, list):
+            return any(walk(v) for v in node)
+        return False
+
+    return walk(schema) and found
+
+
 def _hit_output_cap(message: Any) -> bool:
     meta = getattr(message, "response_metadata", None) or {}
     stop = str(meta.get("stop_reason") or meta.get("finish_reason") or "").lower()
@@ -827,11 +973,54 @@ def _parse_structured(
     """
     data: Any = None
     native = False
-    if strategy == "forced_tool":
-        calls = getattr(message, "tool_calls", None) or []
-        if calls:
-            data = calls[0].get("args") if isinstance(calls[0], dict) else getattr(calls[0], "args", None)
-            native = data is not None
+
+    # A TOOL CALL IS AN ANSWER, WHICHEVER STRATEGY ASKED.
+    #
+    # This block used to run only for `forced_tool`. Under every other strategy
+    # a reply that arrived as a tool call was ignored, the empty `content` was
+    # parsed instead, and the turn was reported as "response contained no
+    # parseable JSON" -- a model failure that never happened.
+    #
+    # MEASURED, DABstep 1273 on openai/gpt-oss-20b: 2 of 4 provider responses
+    # carried `finish_reason=tool_calls` and
+    # `tool_calls=[('read_file', {'path': 'data/fees.json', 'offset': 0})]` --
+    # complete, correct, schema-shaped actions. Both were discarded and the run
+    # died at `schema_failure` with one step taken.
+    #
+    # WHY IT HAPPENS AT ALL: an `anyOf` action schema is commonly compiled by
+    # the provider into one tool per branch, so the branch name arrives as the
+    # TOOL NAME and the branch fields as its arguments. Which channel the
+    # structure comes back on is the provider's choice, not the model's, and a
+    # harness that only accepts one of them is refusing correct work over a
+    # transport detail.
+    calls = getattr(message, "tool_calls", None) or []
+    if calls:
+        first = calls[0]
+        args = first.get("args") if isinstance(first, dict) else getattr(first, "args", None)
+        name = first.get("name") if isinstance(first, dict) else getattr(first, "name", None)
+        if isinstance(args, dict):
+            # The branch name is the discriminator the schema asks for, so it is
+            # restored as the field it was compiled out of -- but only when the
+            # arguments do not already carry one, which would be the model's own
+            # answer and must win.
+            #
+            # AND ONLY WHEN THE NAME IS REALLY A TOOL. `forced_tool` pins ONE
+            # envelope called `labrynn_result`; that name is the transport, not
+            # a choice the model made, and injecting it wrote
+            # `{"tool": "labrynn_result"}` into every payload -- corrupting a
+            # result that had arrived perfectly well. The schema is asked
+            # whether the name is a legal value before it is believed.
+            data = dict(args)
+            if name and name != TOOL_NAME and not data.get("tool"):
+                if _schema_allows_tool(full_schema, name):
+                    data["tool"] = name
+        elif args is not None:
+            data = args
+        # NATIVE only for `forced_tool`. Everywhere else a tool call is evidence
+        # the model did NOT honour the constraint that was actually requested,
+        # which is exactly what this flag exists to record -- the answer is
+        # still used, the capability is just not promoted on the strength of it.
+        native = data is not None and strategy == "forced_tool"
     if data is None:
         stripped = (text or "").strip()
         try:
