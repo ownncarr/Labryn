@@ -99,6 +99,62 @@ logger = logging.getLogger("labrynn.agent_loop")
 MAX_STEPS = 24
 MAX_OBSERVATION_CHARS = 6_000
 
+#: The share of the HISTORY budget one observation may occupy.
+#:
+#: A sixth, so six full-size observations still fit beside each other in the
+#: history budget. A quarter was tried and leaves only four, which is thin for a
+#: run that reads several documents.
+_OBSERVATION_HISTORY_SHARE = 1 / 6
+
+#: AND AN ABSOLUTE CEILING, which the share alone does not give.
+#:
+#: A pure share of the window grows without limit: on a 1,000,000-token model it
+#: reaches 330,000 characters, ~82,000 tokens for ONE tool result. That is
+#: unbounded growth wearing the costume of adaptivity, and it is charged at the
+#: rate of whatever model is configured -- fine at $0.03/M, real money on a
+#: frontier model, and the harness is meant to be indifferent to which is
+#: plugged in.
+#:
+#: 40,000 characters is about 10,000 tokens: larger than almost any single
+#: document a run reads in one go (`manual.md` is 22,127), and small enough that
+#: no single observation can dominate a prompt. Past this, paging is the correct
+#: behaviour rather than a limitation.
+_OBSERVATION_CEILING_CHARS = 40_000
+
+
+def observation_cap(window_tokens: int = 0) -> int:
+    """How many characters of one observation the model is handed.
+
+    A FIXED 6,000 was the same mistake `_HISTORY_KEEP` was: one number for every
+    model, when windows differ by more than thirty times. It is ~1,500 tokens --
+    4.7% of a 32k window and 0.15% of a 1M one -- so a large model was being fed
+    through a straw.
+
+    THE COST IS STEPS, NOT TOKENS. `manual.md` is 22,127 characters, which at
+    6,000 is FOUR reads: four model decisions, four chances to lose the thread,
+    and on gpt-oss-20b four chances to hit the emission failure that ends runs.
+    Measured today, the same document arrives in ONE read at a cap derived from
+    a 131k window -- and a run that spends three fewer steps is a run with three
+    fewer opportunities to fail.
+
+    THE SAVING IS IN STEPS, AND A STEP IS EXPENSIVE. Every step re-sends the
+    whole prompt, so four reads of one document cost four full prompts --
+    36,000 to 75,000 input tokens on a typical run -- to deliver content that is
+    identical either way. The document is paid once; the steps are paid in full.
+    A bigger cap is CHEAPER here, not more generous.
+
+    Bounded at both ends. The floor is the old constant, so no model is worse
+    off than before and nothing changes where the window is unknown; the ceiling
+    stops a large-window model being handed an 82,000-token observation it is
+    billed for at whatever rate happens to be configured.
+    """
+    if window_tokens <= 0:
+        return MAX_OBSERVATION_CHARS
+    budget_tokens = window_tokens * _HISTORY_WINDOW_SHARE * _OBSERVATION_HISTORY_SHARE
+    # `estimate_tokens` is chars/4, so the inverse is chars = tokens * 4.
+    scaled = int(budget_tokens * 4)
+    return max(MAX_OBSERVATION_CHARS, min(scaled, _OBSERVATION_CEILING_CHARS))
+
 
 def _repaired_path(project_id: str, raw: str) -> tuple[str, bool, Optional[int]]:
     """Recover the real file from a path argument with prose stuck to it.
@@ -245,12 +301,12 @@ def _obs(obj: Any) -> str:
 
 
 def delivered(observation: str, tool: str = "", start: int = 0,
-              path: str = "") -> str:
+              path: str = "", cap: int = 0) -> str:
     """What the MODEL is actually handed for a step — with the cut announced.
 
     THIS IS THE CUT THAT MATTERS. `step.observation` keeps the tool's full
     output on the run, but the prompt only ever carries
-    `observation[:MAX_OBSERVATION_CHARS]`, so 6,000 characters is the real
+    `observation[:limit]`, so 6,000 characters is the real
     ceiling on what a step can teach the model. It was applied silently.
 
     THE PRINCIPLE IS ALREADY THIS CODEBASE'S. `workspace_tools.read_file` states
@@ -273,7 +329,10 @@ def delivered(observation: str, tool: str = "", start: int = 0,
     makes the rest reachable — a marker naming a wall with no door is a taunt.
     """
     body = str(observation or "")
-    if len(body) <= MAX_OBSERVATION_CHARS:
+    # `cap` from the caller, which knows this model's window; the constant is
+    # only the floor for a caller that does not. See `observation_cap`.
+    limit = max(cap or 0, MAX_OBSERVATION_CHARS)
+    if len(body) <= limit:
         return body
 
     # RESERVED, NOT APPENDED AND HOPED FOR — the pattern the grounding note
@@ -343,7 +402,7 @@ def delivered(observation: str, tool: str = "", start: int = 0,
             + rest + "]"
         )
 
-    shown = max(0, MAX_OBSERVATION_CHARS - len(marker(MAX_OBSERVATION_CHARS)))
+    shown = max(0, limit - len(marker(limit)))
     return body[:shown] + marker(shown)
 
 #: The default token ceiling for one run. Named rather than written inline in
@@ -2519,6 +2578,20 @@ def _as_union(flat: dict[str, Any], reachable: set[str]) -> dict[str, Any]:
     for tool in tools:
         owned = {p for p, owners in PROPERTY_OWNERS.items() if tool in owners}
         required = tuple(a for a in REQUIRED_ARGS.get(tool, ()) if a in props)
+        # `thought` FIRST, deliberately, and a note about why it stays there.
+        #
+        # It was briefly moved LAST on the theory that a truncated reply keeps
+        # its first fields, so the answer should lead. That theory was wrong
+        # about the facts: the failing finish turns on DABstep 1681 used 760 to
+        # 3,710 output tokens against a cap of 65,536 and reported
+        # `finish_reason=stop`. NOTHING WAS TRUNCATED -- the model emitted
+        # `{"thought":"...","tool"` and stopped of its own accord, which is a
+        # malformed generation and not a budget problem.
+        #
+        # And the reorder would have cost something real: a model that reasons
+        # in `thought` would have had to commit to `answer` before writing the
+        # reasoning that produces it. Optimising the wrong thing, in the
+        # direction that hurts.
         fields: dict[str, Any] = {
             "thought": props["thought"],
             # The discriminator. A single-value enum is what lets a provider
@@ -3542,6 +3615,9 @@ class AgentLoop:
                     self._adjudication_refusal(blocking) if blocking else "",
                     self._unadjudicated_reproduction(answer),
                     self._invented_formula(result.steps, answer),
+                    self._nothing_matched_a_rules_table(result.steps, answer),
+                    self._finish_with_no_answer(action, answer),
+                    self._answer_quotes_a_superseded_figure(result.steps, answer),
                 ) if r]
                 if refusals and not self._finish_bounced:
                     self._finish_bounced = True
@@ -4143,7 +4219,7 @@ class AgentLoop:
                 f"[step {i}] {tool}\nthought: {thought}\nresult ({'ok' if ok else 'FAILED'}):\n"
                 # The offset this read STARTED at, so the cut can name where the
                 # next one begins rather than where this window ends.
-                f"{delivered(step.observation, tool, int(action.get('offset') or 0), str(action.get('path') or ''))}"
+                f"{delivered(step.observation, tool, int(action.get('offset') or 0), str(action.get('path') or ''), cap=observation_cap(self._window_tokens()))}"
                 + (f"\n\n{_provenance_note}" if _provenance_note else "")
                 + (f"\n\n{_restated_note}" if _restated_note else "")
                 + (f"\n\n{_budget_note}" if _budget_note else "")
@@ -5567,6 +5643,114 @@ class AgentLoop:
             "you what they were going to:\n" + "\n".join(lines)
         )
 
+    #: How many distinct attempts the ledger shows. The most recent, because an
+    #: old dead end matters less than the one the run is circling now.
+    _ATTEMPTS_SHOWN = 10
+    #: How much of an argument set identifies an attempt in the line.
+    _ATTEMPT_LABEL_CHARS = 90
+
+    def _attempt_ledger(self, steps: list[Step]) -> str:
+        """WHAT THIS RUN HAS ALREADY TRIED, and what came back.
+
+        `recovery.restated` catches a repeated FAILURE. Nothing catches a
+        repeated SUCCESS, and a successful repeat is pure waste: the answer is
+        already in hand and the step is spent fetching it again.
+
+        MEASURED, across today's runs on gpt-oss-20b:
+          * four byte-identical `read_file(fees.json, offset=0)` calls in one
+            run -- four of seven steps, after which it had nothing to stand on;
+          * `search_files(payments.csv, ...)` twice in a row, then a search of
+            the whole workspace, on a task whose answer was in a file it never
+            opened.
+
+        Neither was an error, so nothing objected. The observation that held the
+        first result had simply scrolled out of the history window, and the run
+        could no longer tell that it had been here.
+
+        SO THE HARNESS REMEMBERS. One line per DISTINCT attempt, with how many
+        times it was made and what it returned, rebuilt every turn from the
+        run's own steps -- so unlike an observation it cannot scroll away. The
+        OUTCOME is the load-bearing half: "you did this and got nothing" is what
+        makes repeating it visibly pointless, where a bare list of past actions
+        just reads as history.
+
+        `read_file` is deliberately absent: `_reading_ledger` reports it by BYTE
+        RANGE, which says which part of a file remains unread as well as which
+        part was seen. Two lines about the same call would crowd the prompt and
+        eventually disagree.
+        """
+        seen: dict[tuple[str, str], dict[str, Any]] = {}
+        for step in steps:
+            tool = str(step.tool or "")
+            if not tool or tool in ("read_file", "finish"):
+                continue
+            args = {k: v for k, v in (step.args or {}).items()
+                    if k not in ("thought", "tool")}
+            try:
+                label = json.dumps(args, sort_keys=True, default=str)
+            except Exception:
+                label = str(args)
+            key = (tool, label)
+            entry = seen.setdefault(key, {"n": 0, "ok": step.ok, "outcome": ""})
+            entry["n"] += 1
+            entry["ok"] = step.ok
+            # The LAST outcome for this call, because a retry that finally
+            # worked is the state the run is actually in.
+            body = str(step.observation or "").strip().replace("\n", " ")
+            entry["outcome"] = (
+                (str(step.error_class or "failed") + ": " + body[:70]) if not step.ok
+                else body[:70]
+            )
+        repeated = {k: v for k, v in seen.items() if v["n"] > 1}
+        if not seen:
+            return ""
+
+        # AND THE SAME TOOL ON THE SAME FILE, however the arguments differ.
+        #
+        # Keying on exact arguments catches a literal repeat and misses the
+        # commoner waste: the same idea tried four ways. MEASURED, DABstep 1681
+        # -- four `transform_data` calls on `payments.csv`, each with a
+        # different `output_path`, plus three `run_python`, hunting for fee IDs
+        # in a file whose fields do not include one. Every call SUCCEEDED, so
+        # nothing objected; the run simply ran out of steps with two
+        # measurements to its name.
+        #
+        # A count per (tool, file) is not advice about what to do instead -- it
+        # is the run's own history, in the one form that makes a wrong plan
+        # visible while there are still steps left to change it.
+        by_target: dict[tuple[str, str], int] = {}
+        for step in steps:
+            tool = str(step.tool or "")
+            target = str((step.args or {}).get("path") or "")
+            if tool and target and tool != "read_file":
+                by_target[(tool, target)] = by_target.get((tool, target), 0) + 1
+        heavy = {k: n for k, n in by_target.items() if n >= 3}
+
+        lines: list[str] = []
+        for (tool, label), entry in list(seen.items())[-self._ATTEMPTS_SHOWN:]:
+            times = f" x{entry['n']}" if entry["n"] > 1 else ""
+            short = label if len(label) <= self._ATTEMPT_LABEL_CHARS else (
+                label[:self._ATTEMPT_LABEL_CHARS] + "…")
+            lines.append(f"  {tool}{times} {short}\n      -> {entry['outcome']}")
+        warning = (
+            "\n  ^ the x-marked calls were made more than once and returned the "
+            "same thing each time. Repeating one spends a step and changes "
+            "nothing; if it did not answer the question, a DIFFERENT call is "
+            "the only thing that will."
+        ) if repeated else ""
+        if heavy:
+            worked = ", ".join(
+                f"{tool} on {target} x{n}" for (tool, target), n in
+                sorted(heavy.items(), key=lambda kv: -kv[1])[:3]
+            )
+            warning += (
+                f"\n  ^ {worked}. That file has taken most of this run's steps. "
+                "If the answer were in it you would have it by now — check "
+                "whether the FIELDS you need are actually there (the file list "
+                "above names them) before spending another step on it."
+            )
+        return "ALREADY TRIED THIS RUN:\n" + "\n".join(lines) + warning
+
     def _unresolved_notes(self, steps: list[Step], limit: int = 3) -> str:
         """Warnings the harness already MEASURED that the run never acted on.
 
@@ -5611,6 +5795,237 @@ class AgentLoop:
             + "\nIf one of them changes your answer, fix it in the same pass. "
             "You are not being stopped again."
         )
+
+    #: Answers that assert nothing matched. A rules table is where these are
+    #: most often wrong, and wrong in one specific direction.
+    #: NO DOMAIN WORDS. This list read "no fee", "no rule" in its first version
+    #: -- vocabulary borrowed from the benchmark that exposed the defect, which
+    #: would have fired on DABstep and been dead weight on a genomics or finance
+    #: workspace. What is general about a negative answer is its GRAMMAR: a
+    #: refusal to answer, a nothing, or an empty collection. The subject noun is
+    #: never the harness's business.
+    _NEGATIVE_ANSWERS = (
+        "not applicable", "n/a", "none", "no match", "nothing match",
+        "nothing found", "no results", "no rows", "no records",
+        "does not apply", "not found", "[]", "{}", "empty",
+    )
+
+    #: DECIMALS ONLY, and at least two places. A computed quantity is what can
+    #: meaningfully be superseded.
+    #:
+    #: Integers were included at first and are actively wrong here, in two ways.
+    #: `2023` is a YEAR and got traced as a measurement replaced by `2024`. And
+    #: a row count SHOULD differ between steps -- 123 rows before a filter, 144
+    #: after -- so treating a later count as superseding an earlier one would
+    #: refuse correct answers on almost every run that filters anything.
+    #:
+    #: A decimal with two or more places is a derived figure: a mean, a rate, a
+    #: coefficient. When one of those is recomputed and comes out different, the
+    #: earlier value really has been replaced, which is the only case this gate
+    #: is about.
+    _TRACEABLE_FIGURE = re.compile(r"-?\d+\.\d{2,}")
+
+    def _answer_quotes_a_superseded_figure(
+        self, steps: list[Step], answer: str,
+    ) -> str:
+        """Trace every figure in the answer back to the step that produced it.
+
+        THE GATE ABOVE ASKS THE WRONG QUESTION ON ITS OWN.
+        `AntiHallucinationEngine` asks whether a figure appears in the evidence.
+        A STALE figure does appear -- it was genuinely measured, earlier, before
+        the run corrected itself -- so it passes a grounding check while being
+        exactly wrong.
+
+        MEASURED, DABstep 1273 on gpt-oss-120b. The run computed 4.917154 from a
+        formula it invented, was refused, READ THE MANUAL AS INSTRUCTED,
+        recomputed correctly, and then answered 4.917154 -- the number it had
+        already been told was void. Every gate passed: the figure was in the
+        ledger, the method had been corrected, the documents had been read. The
+        answer was simply the wrong one of the two.
+
+        SO THIS TRACES FORWARD FROM THE FIGURE. A figure quoted from step i is
+        superseded when a LATER step ran the same tool and produced a different
+        one: the run recomputed, and the answer did not follow. That is a fact
+        about this run's own steps -- no domain knowledge, no thresholds, and
+        nothing about what the figure MEANS.
+
+        NARROW ON PURPOSE. It requires a later step with the SAME TOOL and a
+        DIFFERENT figure, so a run that measured several distinct quantities is
+        untouched, and so is one whose recomputation agreed. Small integers are
+        excluded because counts, years and indices recur everywhere and tracing
+        them yields noise rather than provenance.
+        """
+        quoted = set(self._TRACEABLE_FIGURE.findall(str(answer or "")))
+        if not quoted:
+            return ""
+
+        # Every grounding step, in order, with the figures it produced.
+        produced: list[tuple[int, str, set[str]]] = []
+        for i, step in enumerate(steps):
+            if not step.ok or step.tool not in _GROUNDING_TOOLS:
+                continue
+            figures = set(self._TRACEABLE_FIGURE.findall(str(step.observation or "")))
+            if figures:
+                produced.append((i, step.tool, figures))
+        if len(produced) < 2:
+            return ""
+
+        stale: list[str] = []
+        for figure in sorted(quoted):
+            origin = next((p for p in produced if figure in p[2]), None)
+            if origin is None:
+                continue  # not from a measurement; the grounding gate owns that
+            index, tool, _ = origin
+            later = [
+                p for p in produced
+                if p[0] > index and p[1] == tool and figure not in p[2]
+            ]
+            if not later:
+                continue
+            newest = later[-1]
+            candidates = sorted(newest[2] - {figure})[:3]
+            stale.append(
+                f"{figure} came from step {index + 1} ({tool}); step "
+                f"{newest[0] + 1} ran {tool} again and produced "
+                + (", ".join(candidates) if candidates else "something else")
+                + " instead"
+            )
+        if not stale:
+            return ""
+        return (
+            "REFUSED. Your answer quotes a figure your own run superseded.\n\n"
+            + "\n".join(f"    {s}" for s in stale[:3])
+            + "\n\nA later measurement replaced an earlier one and the answer "
+            "kept the earlier. Both are in the evidence, so nothing else here "
+            "could catch it -- only the ORDER tells them apart.\n\n"
+            "Report the figure from the LAST run of that tool, or say why the "
+            "earlier one is the right one. Finishing again with the same number "
+            "and no reason is not available."
+        )
+
+    def _finish_with_no_answer(self, action: dict[str, Any], answer: str) -> str:
+        """A finish carrying no answer is not a finish.
+
+        NOTHING ENFORCED THIS. `finish` was accepted whenever the model named
+        it, and the run was recorded `complete` with an empty answer -- a
+        success with no content, which is the shape this codebase refuses
+        everywhere else.
+
+        MEASURED, DABstep 1681 on gpt-oss-20b. The finish turn spent 12,748 of
+        its 12,800 output tokens on reasoning and emitted 159 characters:
+
+            {"thought":"No fee ID matches the payment attributes for
+             Belles_cookbook_store on day 10 of 2023, so the answe
+
+        -- cut off before the `answer` field existed. The run reported
+        `status=complete, stopped=finished` and returned nothing. Six steps of
+        real work, filed as a successful run with no result.
+
+        It also silently disabled the other gates: every one of them inspects
+        the ANSWER, and there was no answer to inspect. A truncated finish was
+        the one way to walk past all of them at once.
+
+        NO ADVICE ABOUT LENGTH. This refusal used to end "keep it SHORT, a long
+        `thought` is what crowded the answer out" -- a plea, in a codebase whose
+        every measurement today says pleading does not work. It was also wrong
+        about whose job it was: a model writing an explanation cannot know it is
+        about to run out of room. The fix is that `answer` is now emitted BEFORE
+        `thought` in the schema, so a cut reply loses the narration instead of
+        the result. See the field-order note in `compressed_action_schema`.
+
+        `unanswerable` is NOT an exemption. The schema's own description says
+        the answer is still required, and this file already argues why --
+        "cannot be answered" without saying what is missing is a shrug, not a
+        finding. So that path must state what it looked for and what was absent.
+        """
+        if answer.strip():
+            return ""
+        unanswerable = bool(action.get("unanswerable"))
+        return (
+            "REFUSED. You called finish with no `answer`.\n\n"
+            + ("Declaring the question unanswerable is a finding, and a finding "
+               "has to say WHAT IS MISSING: which file or field you looked for, "
+               "and what was not there. Write that in `answer` and finish "
+               "again.\n\n" if unanswerable else
+               "Whatever you concluded did not survive into the `answer` field "
+               "-- most often because the reply ran out of room mid-object. "
+               "State the result in `answer`, briefly, and finish again.\n\n")
+        )
+
+    def _nothing_matched_a_rules_table(self, steps: list[Step], answer: str) -> str:
+        """Refuse ONCE: "nothing matched" against a table of constraints.
+
+        THE SAME DEFECT AS `sensitivity`, REACHED BY ANOTHER ROUTE. That one
+        fires on a `filter` op and re-runs it under the other reading. But the
+        error is not about an operation -- it is about how a table of RULES is
+        read -- and a run can arrive at it with any tool.
+
+        MEASURED, DABstep 1681 on gpt-oss-20b. Twelve steps, the right files
+        opened, and it finished with:
+
+            "No fee rule in fees.json matches merchant_category_code 5942, so
+             no applicable fee IDs"
+
+        It had used `search_files` -- a text search -- so no filter existed for
+        `sensitivity` to re-run. And the conclusion is false: ZERO rules name
+        5942, while 127 leave `merchant_category_code` UNSET, and an unset
+        constraint applies to every value. The true answer is ten fee IDs.
+
+        ON 1273 THE SAME MISREADING COST 2% of a number. Here it costs the whole
+        answer, which is the more dangerous shape: a confident "nothing applies"
+        reads as a finding rather than as an error.
+
+        SO THE GUARD IS ON THE CONCLUSION, not on the operation. A negative
+        answer is the one case where an unset constraint changes everything, and
+        it is cheap to check: count the open cells in the file the run actually
+        used. Narrow on purpose -- a negative answer with no rules-shaped file
+        in play is left entirely alone.
+        """
+        flat = str(answer or "").strip().lower()
+        if not flat or not any(n in flat for n in self._NEGATIVE_ANSWERS):
+            return ""
+
+        from app.engines.data_engine import is_rules_table
+
+        touched = [
+            str(s.args.get("path") or "") for s in steps
+            if s.ok and s.args.get("path")
+        ]
+        for path in dict.fromkeys(reversed(touched)):
+            try:
+                import pandas as pd
+
+                resolved = wt.resolve_in_project(self.project_id, path)
+                if resolved.suffix.lower() not in (".json", ".csv", ".jsonl"):
+                    continue
+                frame = (pd.read_json(resolved) if resolved.suffix.lower() == ".json"
+                         else pd.read_csv(resolved))
+            except Exception:
+                continue
+            if frame.empty:
+                continue
+            open_cols = is_rules_table(frame)
+            if not open_cols:
+                continue
+            listed = ", ".join(
+                f"{c} ({n} of {len(frame)} rows)"
+                for c, n in sorted(open_cols.items(), key=lambda x: -x[1])[:4]
+            )
+            return (
+                "REFUSED. You are answering that nothing matches, and the file "
+                f"you matched against is a RULES TABLE.\n\n"
+                f"    {path} — columns left UNSET: {listed}\n\n"
+                "An empty cell there does NOT mean the rule failed your test. It "
+                "means the rule is NOT SCOPED by that column, so it applies to "
+                "EVERY value of it — including yours. Matching only rows that "
+                "name your value exactly will find nothing and report nothing, "
+                "which is what you are about to do.\n\n"
+                "Re-match treating an empty cell as a match, then finish. "
+                "transform_data with op 'match_rules' and `selectors` does "
+                "exactly this. If the answer really is none, say so and finish "
+                "again — you will not be stopped twice."
+            )
+        return ""
 
     def _invented_formula(self, steps: list[Step], answer: str = "") -> str:
         """Refuse ONCE: a self-authored formula while its definition sits unread.
@@ -6575,11 +6990,16 @@ class AgentLoop:
         # Without it a document read at step 1 is invisible by step 10 and gets
         # read again; with it, a file larger than the observation cap is paged
         # deliberately instead of by accident.
+        # THREE FACTS ABOUT THE SAME WORKSPACE, all rebuilt every turn so none
+        # of them can scroll out of the history window: what EXISTS (and what
+        # is in it), what has been READ, and what has been TRIED.
         read_so_far = self._reading_ledger(self._steps_so_far)
+        tried = self._attempt_ledger(self._steps_so_far)
         volatile.append(Section(
             CAT_STATE,
             "FILES:\n" + wt.workspace_tree(self.project_id)
-            + (("\n\n" + read_so_far) if read_so_far else ""),
+            + (("\n\n" + read_so_far) if read_so_far else "")
+            + (("\n\n" + tried) if tried else ""),
         ))
 
         # BESIDE the handoff, not inside it, and emitted on EVERY turn including

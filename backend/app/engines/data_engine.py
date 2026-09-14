@@ -580,6 +580,47 @@ _UNSET_NOTE_MIN_ROWS = 5
 #: sparse question clears neither test.
 _RULES_TABLE_MIN_OPEN_COLUMNS = 2
 
+#: A column is UNCONSTRAINED, rather than merely sparse, above this share.
+#:
+#: Two different questions were sharing one threshold. "Did this filter drop
+#: rows with no value?" is answered at a low bar -- a handful matters. "Is this
+#: frame a table of CONSTRAINTS?" is not: ordinary data has scattered gaps, and
+#: `payments.csv` has `ip_address` 20% and `email_address` 10% empty, which
+#: cleared an 8% floor and got a transactions file classified as a rules table.
+#:
+#: A rules table is not a little bit empty. `fees.json` leaves
+#: `monthly_fraud_level` unset in 90% of rows, `monthly_volume` 80%,
+#: `account_type` 72%, `intracountry` 56% -- because most rules constrain only a
+#: few fields. 40% separates the two cleanly with room on both sides.
+#:
+#: STATED PLAINLY: this number was CALIBRATED ON TWO FILES, one of each kind.
+#: The reasoning generalises -- an unconstrained column is majority-empty, a
+#: sparse one is not -- but the constant is a judgement, not a measurement, and
+#: a third file could sit between them. Everything it gates FAILS OPEN: the
+#: filter note stays silent and the finish gate does not refuse, so a frame this
+#: misclassifies loses a warning rather than gaining a wrong one. That is the
+#: only reason a tuned constant is acceptable here.
+_RULES_TABLE_OPEN_SHARE = 0.40
+
+
+def is_rules_table(frame: "pd.DataFrame") -> dict[str, int]:
+    """The unconstrained columns, if `frame` is a table of rules. {} if not.
+
+    ONE DEFINITION, because two callers ask it: the note a filter attaches when
+    it drops unset rows, and the finish gate that refuses a "nothing matched"
+    answer. Two spellings of "is this a rules table" would disagree the moment
+    either moved, and the gate is the one that turns a wrong answer into a
+    refusal -- it must not fire on data the note stays quiet about.
+    """
+    if frame is None or len(frame) == 0:
+        return {}
+    found: dict[str, int] = {}
+    for col in frame.columns:
+        n = int(frame[col].map(_rule_cell_is_open).sum())
+        if n >= _UNSET_NOTE_MIN_ROWS and n / len(frame) >= _RULES_TABLE_OPEN_SHARE:
+            found[str(col)] = n
+    return found if len(found) >= _RULES_TABLE_MIN_OPEN_COLUMNS else {}
+
 
 def _unset_rows_dropped(before: pd.DataFrame, after: pd.DataFrame, query: str) -> str:
     """Say how many dropped rows were dropped for being UNSET, not for not matching.
@@ -614,10 +655,8 @@ def _unset_rows_dropped(before: pd.DataFrame, after: pd.DataFrame, query: str) -
         # IS THIS A RULES TABLE AT ALL? Asked of the whole frame before anything
         # is said about one column, because the answer is what separates
         # "unscoped constraint" from "missing measurement".
-        open_cols = [c for c in before.columns
-                     if open_share(c)[0] >= _UNSET_NOTE_MIN_ROWS
-                     and open_share(c)[1] >= _UNSET_NOTE_FLOOR]
-        if len(open_cols) < _RULES_TABLE_MIN_OPEN_COLUMNS:
+        open_cols = list(is_rules_table(before))
+        if not open_cols:
             return ""
 
         # Only columns this query actually names: a note about a column the

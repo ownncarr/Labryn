@@ -21,6 +21,7 @@ callable by the deterministic loop, by a test, or by a model.
 """
 from __future__ import annotations
 
+import json as _json
 import fnmatch
 import logging
 import os
@@ -628,15 +629,90 @@ def search_files(
     }
 
 
+#: How many field names are shown per file. Enough to recognise what a file is
+#: FOR; not so many that a wide table crowds the tree it is annotating.
+_FIELDS_SHOWN = 8
+#: Bytes read to discover them. A header line or the first object, never the
+#: file -- this runs on every turn and `payments.csv` is 24MB.
+_FIELD_PEEK_BYTES = 8192
+
+
+def _fields_of(path: Path) -> str:
+    """The field names in a structured file, from a bounded peek. "" if unknown.
+
+    WHY THE TREE NEEDS THIS. It listed names and sizes, which tells a model
+    what EXISTS and nothing about what is IN any of it. On an unfamiliar
+    workspace that leaves the choice of file to guesswork.
+
+    MEASURED, DABstep 1681 on gpt-oss-20b: asked which fee IDs apply to a named
+    merchant, the run read `payments.csv` -- 24MB of transactions -- then
+    searched it twice, then searched the whole workspace, and never opened
+    `merchant_data.json`, the 6,857-byte file holding that merchant's
+    attributes. Six steps, nothing grounded, "Not Applicable". Nothing was
+    broken; it could not see which file held the answer.
+
+    A dozen tokens per file fixes that, and it is the cheapest possible form of
+    retrieval: the model stops searching for the data and starts computing over
+    it. Bounded on purpose -- one header line or one object, never a load, so
+    annotating a 24MB file costs the same as annotating a small one.
+    """
+    try:
+        suffix = path.suffix.lower()
+        if suffix in (".csv", ".tsv"):
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                header = fh.readline(_FIELD_PEEK_BYTES)
+            sep = "\t" if suffix == ".tsv" else ","
+            names = [c.strip().strip('"') for c in header.split(sep) if c.strip()]
+        elif suffix in (".json", ".jsonl", ".ndjson"):
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                head = fh.read(_FIELD_PEEK_BYTES)
+            # The first object in the file, whether it is a bare object, the
+            # first element of an array, or the first line of JSONL. Found by
+            # brace matching rather than by parsing, because the file may be
+            # far larger than the peek.
+            start = head.find("{")
+            if start < 0:
+                return ""
+            depth, end, in_str, esc = 0, -1, False, False
+            for i, ch in enumerate(head[start:], start):
+                if in_str:
+                    esc = (ch == "\\") and not esc
+                    if ch == '"' and not esc:
+                        in_str = False
+                elif ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = i
+                        break
+            if end < 0:
+                return ""
+            names = list(_json.loads(head[start:end + 1]).keys())
+        else:
+            return ""
+    except Exception:  # pragma: no cover - a tree annotation must never raise
+        return ""
+    if not names:
+        return ""
+    shown = ", ".join(str(n)[:28] for n in names[:_FIELDS_SHOWN])
+    more = f" +{len(names) - _FIELDS_SHOWN} more" if len(names) > _FIELDS_SHOWN else ""
+    return f"  fields: {shown}{more}"
+
+
 def workspace_tree(project_id: str, max_entries: int = 60) -> str:
     """A compact text view of the workspace, for putting in a prompt."""
     listing = list_files(project_id)
     files = listing["files"][:max_entries]
     if not files:
         return "(workspace is empty)"
+    root = project_root(project_id)
     lines = [
         f"  {f['path']}  ({f['size_bytes']:,} bytes)"
         + ("" if f["readable_as_text"] else "  [binary/data]")
+        + _fields_of(root / f["path"])
         for f in files
     ]
     if listing["count"] > len(files):

@@ -63,6 +63,25 @@ logger = logging.getLogger("labrynn.llm.client")
 
 TOOL_NAME = "labrynn_result"
 
+#: How many times a reply carrying NOTHING is simply asked again.
+#:
+#: Not a repair: there is no constraint to re-state to a model that emitted no
+#: content and no tool call. See the retry site for the measured case.
+_EMPTY_REPLY_RETRIES = 2
+
+#: How the reasoning budget is tightened across successive empty replies.
+#:
+#: GRADUATED, and it has to be. Jumping straight to "low" was MEASURED on
+#: DABstep 1681: the model emitted (good) and then immediately answered "Not
+#: Applicable" (worse than the failure it replaced), because with reasoning
+#: gutted it never worked out that the merchant file joins to the fee file. Zero
+#: steps, where the un-escalated run had managed six.
+#:
+#: "medium" first: enough less thinking to force an answer out, enough left to
+#: reach one. "low" only if the model is STILL silent, where the alternative is
+#: no reply at all and a shallow answer is strictly better than none.
+_REASONING_LADDER = ("medium", "low")
+
 
 # ---------------------------------------------------------------------------
 # Cache-aware prompt assembly
@@ -539,13 +558,35 @@ class LabrynnLLM:
         attempts = 0
         last_reason = "no strategy produced a valid result"
 
+        # ONE BUDGET FOR THE WHOLE CALL, not one per strategy.
+        #
+        # SEPARATE from `repairs_left`, because an empty reply and an invalid
+        # one are different failures with different remedies: sharing a budget
+        # lets a provider hiccup spend the allowance meant for a schema the
+        # model actually got wrong.
+        #
+        # But it must not RESET per strategy either. Two retries inside a
+        # four-rung ladder is twelve calls to a provider that is saying nothing,
+        # and "bounded" has to mean bounded for the call, not for a rung.
+        empty_retries_left = _EMPTY_REPLY_RETRIES
+        #: Per-attempt provider fields added by an escalation. See the empty
+        #: reply retry: a retry that asks the same question the same way pays
+        #: full price for the same failure, which is the reasoning this file
+        #: already applies to schema repairs.
+        turn_extra: dict[str, Any] = {}
+
         for strategy in strategies:
             repairs_left = self.repair_attempts if full_schema is not None else 0
             turn_messages = list(messages)
             while True:
                 attempts += 1
+                # `turn_extra` carries the ESCALATION. It is empty on a first
+                # attempt and only gains a field after a specific failure, so
+                # the default request is unchanged for every model that never
+                # fails this way.
                 message, error = self._invoke(
-                    llm, turn_messages, strategy, wire, provider, provider_extra, model
+                    llm, turn_messages, strategy, wire, provider,
+                    {**(provider_extra or {}), **turn_extra} or None, model
                 )
                 if error is not None:
                     total = total + error.usage
@@ -598,6 +639,7 @@ class LabrynnLLM:
                 total = total + usage
                 self.ledger.record(self.scope, usage)
 
+
                 # A safety refusal is not a schema failure. Repairing it spends
                 # tokens re-asking a question the model already declined.
                 refusal_reason = _refusal_of(message)
@@ -608,6 +650,56 @@ class LabrynnLLM:
                         strategy=strategy, notes=notes, capabilities=caps_dict,
                         stripped_constraints=stripped,
                     )
+
+                # AN EMPTY REPLY IS NOT A SCHEMA FAILURE EITHER.
+                #
+                # Nothing arrived: no content, no tool call. The model has not
+                # violated a constraint -- it has said nothing -- and the repair
+                # turn that follows tells it which constraint it broke, which is
+                # a question about a reply that does not exist. Those repairs
+                # came back empty too, and the run died having spent its whole
+                # schema budget on a provider hiccup.
+                #
+                # MEASURED, DABstep 1681 on gpt-oss-20b: response 2 reported
+                # `finish_reason=error` with 101 output tokens, all of them
+                # reasoning; response 3 the same with 249. The run ended after
+                # ONE successful step. The isolated case is not reproducible on
+                # demand -- four identical calls all returned content -- which is
+                # what an intermittent provider fault looks like, and what a
+                # plain retry is for.
+                #
+                # Retried on its OWN small budget so it can never eat the schema
+                # ladder's attempts, and bounded so a persistently mute provider
+                # still terminates.
+                if (not (text or "").strip()
+                        and not (getattr(message, "tool_calls", None) or [])
+                        and empty_retries_left > 0):
+                    empty_retries_left -= 1
+                    # THE RETRY DIFFERS FROM THE ATTEMPT THAT FAILED.
+                    #
+                    # The model spent its whole output in the reasoning channel
+                    # and emitted nothing. Asking again identically reproduces
+                    # it -- MEASURED on DABstep 1681, four consecutive empty
+                    # replies of 435, 312, 297 and 1520 reasoning tokens, which
+                    # is not a blip being retried but a behaviour being repeated.
+                    #
+                    # So the reasoning budget is capped for the retry only.
+                    # MEASURED on that task's own prompt: 4/5 replies carried
+                    # content uncapped, 5/5 capped, with reasoning falling from
+                    # 69-874 tokens to 0-126. It is NOT the default, because
+                    # thinking is what the model is for and a run that reasons
+                    # less answers worse; it is what is tried once the model has
+                    # shown it will not stop.
+                    #
+                    # Providers that do not understand the field ignore it, and
+                    # a rejection is a capability signal handled like any other.
+                    rung = _EMPTY_REPLY_RETRIES - empty_retries_left - 1
+                    effort = _REASONING_LADDER[min(rung, len(_REASONING_LADDER) - 1)]
+                    turn_extra["reasoning"] = {"effort": effort}
+                    notes.append(
+                        f"empty reply; retrying with reasoning_effort={effort} "
+                        "rather than repeating the same request")
+                    continue
 
                 if full_schema is None:
                     # No schema was requested, so this call is no evidence about
@@ -744,7 +836,38 @@ class LabrynnLLM:
     ) -> tuple[Optional[Any], Optional["_CallError"]]:
         try:
             bound = _bind(llm, strategy, wire, provider, provider_extra)
-        except Exception as e:  # binding a kwarg the SDK rejects is a capability signal
+        except TypeError as e:
+            # A LOCAL ERROR IS NOT EVIDENCE ABOUT THE MODEL.
+            #
+            # `TypeError` here comes from Python binding arguments to the SDK's
+            # own function signature. The provider was never contacted, so the
+            # call says nothing whatsoever about what the model supports -- and
+            # recording it as a capability demotion is a harness bug being
+            # blamed on a vendor, permanently.
+            #
+            # MEASURED, and it cost a day. Passing OpenRouter's `provider`
+            # routing field through `model_kwargs` raised
+            # "Completions.create() got an unexpected keyword argument
+            # 'provider'". That was filed as a capability failure and persisted
+            # `supports_tools: false` for openai/gpt-oss-20b. The wire bug was
+            # fixed within the hour; the demotion outlived it in
+            # `llm_observed_capabilities.json`, silently removing `forced_tool`
+            # from that model's strategy ladder for every run afterwards -- so
+            # it fell to unconstrained generation, emitted `{"thought":"…","tool"`
+            # and stopped, and the harness reported "no parseable JSON". Hours
+            # of failures attributed to a 21B model that had been making perfect
+            # tool calls the whole time.
+            #
+            # `transport` because that is what it is from the model's side:
+            # nothing left this process. The ladder still steps down, so a
+            # genuinely unsupported feature is still found -- it is just no
+            # longer WRITTEN DOWN on the strength of our own stack trace.
+            detail = _describe(e)
+            logger.warning(
+                "binding %s failed locally (%s); NOT recording a capability "
+                "demotion -- the provider was never called", strategy, detail)
+            return None, _CallError("transport", detail, TokenUsage())
+        except Exception as e:  # a provider REJECTION is a capability signal
             detail = _describe(e)
             kind = "auth" if _is_auth_error(detail) else "capability"
             return None, _CallError(kind, detail, TokenUsage())
@@ -948,6 +1071,60 @@ def _continue_truncated(
     return joined, usage, notes
 
 
+#: The channel envelope some open-weight models emit as plain text.
+#:
+#:     <|start|>assistant<|channel|>commentary to=read_file <|constrain|>json
+#:     <|message|>{"path":"data/manual.md","offset":0}
+#:
+#: A FORMAT, not a vendor. Models trained on channel-structured output emit this
+#: when the server does not strip it, and the payload inside is a perfectly good
+#: action -- the TOOL NAME is in `to=`, the ARGUMENTS are after `<|message|>`.
+_CHANNEL_TOOL = re.compile(r"\bto=([A-Za-z_][\w.]*)")
+_CHANNEL_MESSAGE = re.compile(r"<\|message\|>", re.IGNORECASE)
+_CHANNEL_MARKUP = re.compile(r"<\|[a-z_]+\|>", re.IGNORECASE)
+
+
+def _unwrap_channel(text: str) -> tuple[str, str]:
+    """Strip a channel envelope. Returns (payload, tool_name_or_empty).
+
+    MEASURED, DABstep 1273 on gpt-oss-20b. Twelve steps of correct work, and
+    then replies like
+
+        <|start|>assistant<|channel|>commentary to=read_file
+        <|constrain|>json<|message|>{"path":"data/manual.md","off
+
+    reached the parser as opaque text. The JSON inside is valid as far as it
+    goes and the tool is named in the envelope, but the harness saw neither: it
+    read the whole string, found no parseable object, and spent a repair turn.
+    Those runs ended at `schema_failure` holding measurements they could not
+    report.
+
+    IT ALSO EXPLAINS THE `tool`-LESS ACTIONS seen all day. When the envelope IS
+    stripped by the server, what survives is the `<|message|>` payload alone --
+    which carries the arguments and NOT the tool name, because the name was in
+    the part that was removed. Every "your action named no tool" note traces
+    back here, and inferring the tool from its arguments was treating the
+    symptom.
+
+    Returns the text unchanged when there is no envelope, so nothing that parses
+    today takes a different path tomorrow.
+    """
+    body = text or ""
+    if not _CHANNEL_MARKUP.search(body):
+        return body, ""
+    tool = ""
+    found = _CHANNEL_TOOL.search(body)
+    if found:
+        tool = found.group(1)
+    # Everything after the LAST <|message|> marker: a reply may carry an
+    # analysis channel before the one that holds the action.
+    parts = _CHANNEL_MESSAGE.split(body)
+    payload = parts[-1] if len(parts) > 1 else body
+    # Any trailing channel markup (`<|end|>`, `<|return|>`) is not content.
+    payload = _CHANNEL_MARKUP.sub("", payload).strip()
+    return payload, tool
+
+
 def _schema_allows_tool(schema: Any, name: str) -> bool:
     """True when `name` is a value the schema's `tool` field actually permits.
 
@@ -1097,9 +1274,18 @@ def _parse_structured(
         # still used, the capability is just not promoted on the strength of it.
         native = data is not None and strategy == "forced_tool"
     if data is None:
-        stripped = (text or "").strip()
+        # A CHANNEL ENVELOPE IS NOT PROSE. When one is present the action is
+        # inside it, and the tool name is in the envelope rather than the JSON.
+        # Unwrapped BEFORE parsing so the payload gets the same treatment as any
+        # other reply -- including the truncation repair, which could not see a
+        # cut-off object while it was buried in markup.
+        stripped, channel_tool = _unwrap_channel(text)
+        stripped = stripped.strip()
         try:
             data = _json.loads(stripped)
+            if isinstance(data, dict) and channel_tool and not data.get("tool"):
+                if _schema_allows_tool(full_schema, channel_tool):
+                    data["tool"] = channel_tool
             # Whole response parsed as-is: the model emitted clean JSON.
             # But for forced_tool the ONLY evidence of tool support is an actual
             # tool call. JSON in the message body means the pinned tool was
@@ -1107,7 +1293,12 @@ def _parse_structured(
             # promote it. (We already reach here only when tool_calls was empty.)
             native = strategy != "forced_tool"
         except Exception:
-            data = extract_json(text)  # deterministic repair: free, but NOT native
+            # The tolerant extractor works on the UNWRAPPED payload too, so a
+            # channel-wrapped reply gets the same rescue as a fenced one.
+            data = extract_json(stripped) or extract_json(text)
+            if isinstance(data, dict) and channel_tool and not data.get("tool"):
+                if _schema_allows_tool(full_schema, channel_tool):
+                    data["tool"] = channel_tool
             native = False
     if data is None:
         return None, ["response contained no parseable JSON"], False

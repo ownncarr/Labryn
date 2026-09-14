@@ -567,3 +567,139 @@ def test_result_is_serialisable_for_a_step_row(fake):
 
     assert json.loads(json.dumps(payload))["source"] == "model"
     assert payload["usage"]["measured"] is False
+
+
+def test_an_empty_reply_is_retried_not_repaired(fake):
+    """Nothing arrived, so there is no constraint to re-state.
+
+    MEASURED, DABstep 1681 on gpt-oss-20b: two consecutive replies with no
+    content and no tool call (one of them `finish_reason=error`), every output
+    token spent in the reasoning channel. The harness treated them as schema
+    failures and spent its repair turns telling the model which constraint it
+    had broken -- about a reply that did not exist. The run ended after one
+    successful step.
+    """
+    model = fake([
+        {"content": ""},
+        {"content": ""},
+        {"content": '{"evidence":"abc","score":0.3}'},
+    ])
+    result = LabrynnLLM(scope="s", repair_attempts=0).complete("q", schema=SCHEMA)
+
+    assert result.ok is True, "two blips must not end the call"
+    assert result.data == {"evidence": "abc", "score": 0.3}
+    assert len(model.calls) == 3, "the empty replies were not simply asked again"
+    assert any("empty reply" in n for n in result.notes)
+
+
+def test_empty_retries_are_bounded(fake):
+    """A persistently mute provider still terminates, on ONE shared budget.
+
+    The arithmetic: each rung of the strategy ladder gets its call, plus
+    `_EMPTY_REPLY_RETRIES` for the whole `complete()` -- not per rung. Resetting
+    the budget per strategy made a silent provider cost twelve calls, which is
+    "bounded" only in the sense that it eventually stops.
+    """
+    from app.engines.llm.client import _EMPTY_REPLY_RETRIES
+
+    model = fake([{"content": ""}] * 20)
+    result = LabrynnLLM(scope="s", repair_attempts=0).complete("q", schema=SCHEMA)
+    assert result.ok is False
+    ladder_rungs = 4
+    assert len(model.calls) <= ladder_rungs + _EMPTY_REPLY_RETRIES, (
+        f"unbounded retry: {len(model.calls)} calls for {ladder_rungs} rungs "
+        f"plus {_EMPTY_REPLY_RETRIES} shared retries"
+    )
+
+
+def test_a_refusal_is_still_not_retried_as_a_blip(fake):
+    """NON-VACUITY for the ordering.
+
+    A safety refusal ALSO arrives with empty content, so the empty-reply retry
+    has to sit after the refusal check. Putting it first re-asked a question the
+    model had already declined -- the same "the refusal happens after the
+    damage" ordering defect this codebase keeps finding.
+    """
+    model = fake([
+        {"content": "", "response_metadata": {"refusal": "I can't help with that."}},
+        {"content": '{"evidence":"abc","score":0.1}'},
+    ])
+    result = LabrynnLLM(scope="s").complete("q", schema=SCHEMA)
+    assert result.ok is False
+    assert "refused" in result.reason
+    assert len(model.calls) == 1, "spent a billed call retrying a refusal"
+
+
+def test_the_empty_retry_escalates_instead_of_repeating(fake):
+    """A retry must differ from the attempt that failed.
+
+    MEASURED, DABstep 1681 on gpt-oss-20b: four consecutive replies with no
+    content, spending 435, 312, 297 and 1520 tokens in the reasoning channel.
+    That is not a blip being retried, it is a behaviour being repeated -- and an
+    identical re-ask pays full price for the same failure, which is the reason
+    this file already gives for error-feedback on schema repairs.
+
+    So the first empty retry caps the reasoning budget. Not by default: thinking
+    is what the model is for, and a run that reasons less answers worse. Only
+    once the model has shown it will not stop on its own.
+    """
+    model = fake([
+        {"content": ""},
+        {"content": '{"evidence":"abc","score":0.4}'},
+    ])
+    result = LabrynnLLM(scope="s", repair_attempts=0).complete("q", schema=SCHEMA)
+
+    assert result.ok is True
+    assert len(model.calls) == 2
+    # The FIRST call carries no escalation; the RETRY does.
+    assert "reasoning" not in kwargs_of(model, 0), (
+        "the default request was changed; capping reasoning must cost nothing "
+        "for a model that never fails this way"
+    )
+    # MEDIUM first, not low. Gutting the reasoning made the model emit and
+    # then give up -- zero steps where the un-escalated run managed six.
+    assert kwargs_of(model, 1).get("reasoning") == {"effort": "medium"}, (
+        f"the retry did not escalate correctly: {kwargs_of(model, 1)}"
+    )
+    assert any("reasoning_effort=medium" in n for n in result.notes)
+
+
+def test_a_local_binding_error_never_demotes_the_model(fake, monkeypatch, tmp_path):
+    """A harness stack trace is not evidence about a vendor's model.
+
+    MEASURED, and it cost a day. Passing OpenRouter's `provider` routing field
+    through `model_kwargs` raised
+
+        TypeError: Completions.create() got an unexpected keyword argument 'provider'
+
+    -- Python binding arguments to the SDK's own signature, before any network
+    call. It was classified as a CAPABILITY failure and persisted
+    `supports_tools: false` for openai/gpt-oss-20b. The wire bug was fixed within
+    the hour; the demotion outlived it, silently removing `forced_tool` from that
+    model's strategy ladder for every run afterwards, so it fell to unconstrained
+    generation and emitted malformed JSON. Hours of failures were attributed to a
+    model that had been making perfect tool calls the whole time.
+
+    The tell was in the file: two models of the same family with identical tool
+    protocols, one `true` and one `false`.
+    """
+    import app.engines.llm.capabilities as caps_mod
+    from app.engines.llm.client import _bind
+
+    store = tmp_path / "observed.json"
+    monkeypatch.setattr(caps_mod, "_OBSERVED_PATH", store, raising=False)
+    caps_mod._load_observed.cache_clear() if hasattr(caps_mod._load_observed, "cache_clear") else None
+
+    def explode(*a, **k):
+        raise TypeError("Completions.create() got an unexpected keyword argument 'provider'")
+
+    monkeypatch.setattr("app.engines.llm.client._bind", explode)
+    fake([{"content": '{"evidence":"abc","score":0.5}'}])
+    result = LabrynnLLM(scope="s").complete("q", schema=SCHEMA)
+
+    assert result.ok is False, "a binding failure should still fail the call"
+    written = store.read_text(encoding="utf-8") if store.exists() else "{}"
+    assert "supports_tools" not in written and "supports_response_schema" not in written, (
+        "a LOCAL TypeError was written down as a capability demotion; the "
+        f"provider was never called. Observed store: {written}"
+    )
