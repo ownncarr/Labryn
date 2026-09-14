@@ -1670,6 +1670,109 @@ def _result_preview(df: pd.DataFrame) -> dict[str, Any]:
     return {"result": rows}
 
 
+def sensitivity(dataset_path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+    """RE-RUN the op list under the defensible alternative, and report the delta.
+
+    THE EXPERIMENT LABRYNN OWES ITS OWN ANSWER.
+    `reproduce.fragility` already asks exactly this question -- "does the
+    verdict survive a defensible change to an arbitrary choice?" -- and its
+    docstring was written from this failure: a reproduction that reported 324
+    against a claimed 330 "differed from the paper by ONE cleaning decision
+    nobody wrote down... Both policies are defensible. Only one reproduces the
+    paper. A reproduction that does not say which it chose has not reproduced
+    anything -- it has picked a number."
+
+    But that machinery is gated behind the paper-reproduction protocol, so an
+    ORDINARY analytical answer never got it. A run could make a silent modelling
+    choice, compute a figure from it, and have the figure filed as grounded
+    because the arithmetic replays. Replayable means the sum can be repeated. It
+    says nothing about whether the choice behind it was right, and the two are
+    routinely confused.
+
+    MEASURED, DABstep 1273: `filter is_credit == True` drops 21 fee rules whose
+    `is_credit` is UNSET -- rules that apply to credit and to everything else.
+    The answer came out 0.117667 against a true 0.120132: close enough to look
+    right, computed from a choice nothing ever tested.
+
+    WHAT MAKES IT GENERAL. The alternative is not "use match_rules" and is not
+    about fees. It is: a filter tested a column where some cells hold NO VALUE,
+    and dropping those rows is one reading while keeping them is the other. That
+    shape is every rules table, eligibility matrix, rate card and feature flag
+    there is -- and where no such cell exists, this returns nothing and costs a
+    file read.
+
+    NOTHING IS DECIDED HERE. Both numbers are reported and the caller says which
+    reading it meant. A harness that silently picked the other one would have
+    replaced the run's unexamined choice with its own.
+    """
+    out: dict[str, Any] = {"ran": False}
+    try:
+        variants = [
+            (i, op) for i, op in enumerate(ops)
+            if isinstance(op, dict) and str(op.get("op") or "") == "filter"
+        ]
+        if not variants:
+            return out
+        source = Path(dataset_path)
+        if not source.exists():
+            return out
+        frame = _read_any(source)
+        # Only where the frame is shaped like a table of CONSTRAINTS. On
+        # ordinary data an empty cell is a missing measurement and dropping it
+        # is not a choice worth a second run.
+        open_cols = [
+            c for c in frame.columns
+            if int(frame[c].map(_rule_cell_is_open).sum()) >= _UNSET_NOTE_MIN_ROWS
+            and frame[c].map(_rule_cell_is_open).mean() >= _UNSET_NOTE_FLOOR
+        ]
+        if len(open_cols) < _RULES_TABLE_MIN_OPEN_COLUMNS:
+            return out
+
+        alt_ops: list[dict[str, Any]] = []
+        touched: list[str] = []
+        for i, op in enumerate(ops):
+            if not isinstance(op, dict) or str(op.get("op") or "") != "filter":
+                alt_ops.append(op)
+                continue
+            query = str(op.get("query") or "")
+            named = [c for c in open_cols
+                     if re.search(rf"(?<![\w.]){re.escape(str(c))}(?![\w])", query)]
+            if not named:
+                alt_ops.append(op)
+                continue
+            touched.extend(named)
+            # PER CLAUSE, NOT PER QUERY.
+            #
+            # The first version appended `or col.isna()` to the WHOLE query,
+            # which re-admits rows that fail every OTHER condition too: on
+            # DABstep 1273 that pulled in unset rules belonging to other card
+            # schemes and produced 0.120404 where the correct relaxation gives
+            # 0.120132. The alternative reading is "this one test does not
+            # exclude a row that has no value for it" -- it says nothing about
+            # the conjunction around it.
+            alt_query = query
+            for col in named:
+                alt_query = re.sub(
+                    rf"(?<![\w.])({re.escape(str(col))}\s*[=!<>]=?\s*[^\s)]+)",
+                    rf"(\1 or {col}.isna())",
+                    alt_query,
+                    count=1,
+                )
+            alt_ops.append({**op, "query": alt_query})
+
+        if not touched:
+            return out
+        alt = transform_dataset(dataset_path, alt_ops, output_path=None)
+        return {
+            "ran": True,
+            "columns": sorted(set(touched)),
+            "result": alt.get("result"),
+            "rowsOut": alt.get("rowsOut"),
+        }
+    except Exception:  # pragma: no cover - an experiment must never break a run
+        return {"ran": False}
+
+
 def transform_dataset(
     dataset_path: str,
     ops: list[dict[str, Any]],

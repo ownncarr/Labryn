@@ -7287,6 +7287,45 @@ class AgentLoop:
                 # it went. Telling the caller is its job.
                 out = dict(out)
                 out["readBackAs"] = _relative_to_workspace(pid, out.get("outputPath"))
+
+                # LABRYNN TESTS ITS OWN ANSWER, rather than advising the model to.
+                #
+                # The run made a modelling choice -- a filter tested a column
+                # where some rows hold NO VALUE -- and the figure it produced
+                # was going to be filed as grounded because the arithmetic
+                # replays. Replayable means the sum can be repeated; it says
+                # nothing about whether the choice behind it was right.
+                #
+                # So the harness runs the other reading and reports BOTH. Four
+                # ways of TELLING a model to use `match_rules` here were
+                # measured and all four were ignored, by models five times apart
+                # in size. A second number is not advice: it is an experiment,
+                # and the run has to say which reading it meant.
+                #
+                # NOTHING IS DECIDED. Picking the alternative silently would
+                # replace the run's unexamined choice with the harness's own.
+                try:
+                    from app.engines.data_engine import sensitivity
+
+                    probe = sensitivity(
+                        str(wt.resolve_in_project(pid, path)), ops)
+                except Exception:  # pragma: no cover - never break a transform
+                    probe = {"ran": False}
+                if probe.get("ran") and probe.get("result") != out.get("result"):
+                    out["sensitivity"] = {
+                        "choice": (
+                            f"rows with no value in {probe['columns']} were "
+                            "EXCLUDED by your filter"),
+                        "underTheOtherReading": probe.get("result"),
+                        "note": (
+                            "Labrynn re-ran your own op list with those rows "
+                            "kept, because an empty cell can mean 'not scoped "
+                            "by this column' rather than 'fails this test'. The "
+                            "two readings give DIFFERENT answers, so your result "
+                            "rests on a choice nothing has settled. Say which "
+                            "one you mean and why -- an answer that does not is "
+                            "not grounded, it is picked."),
+                    }
                 # THE DERIVED COLUMNS JOIN THE ENTITY UNIVERSE.
                 #
                 # `EvidenceLedger.known_columns()` was fed by `add_profile` and
