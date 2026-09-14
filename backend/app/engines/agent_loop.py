@@ -1090,6 +1090,18 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "`beats` names the baseline this figure is claimed to beat."
             ),
         },
+        "values_path": {
+            "type": "string",
+            "description": (
+                "For reproduce: a file mapping claim id to the value you measured — "
+                "a CSV with an id column and a value column, or JSON {id: value}. "
+                "PREFER THIS TO INLINE `results`: a reproduction whose figures are "
+                "literals in the call cannot be replayed, because a saved pipeline "
+                "would re-adjudicate THIS run's numbers next month and report them "
+                "as reproduced without measuring anything. Submitted this way the "
+                "pipeline re-reads whatever the fresh analysis just wrote."
+            ),
+        },
         "results": {
             "type": "array",
             "items": {
@@ -1800,13 +1812,15 @@ SYSTEM_RULES = [
     # a reader who needs it will be; the prompt carries what the model must do.
     # Same trade `delegate` made when it became reachable, and the ceiling in
     # `test_prompt_compression` is NOT moved for it.
-    "  reproduce(claims, results)   — CHECK A PAPER AGAINST ITS OWN METHOD. Register "
+    "  reproduce(claims, results, values_path) — CHECK A PAPER AGAINST ITS OWN METHOD. Register "
     "each figure it states — value, the paper's procedure for it, the tolerance its "
     "precision allows — BEFORE computing; then submit what that procedure gave. THE "
     "HARNESS decides each verdict, so a figure reached by a route the paper never "
     "states is `underspecified` however well it matches. What cannot run here is "
     "`infeasible` with the reason; the authors' own published weights evaluated "
-    "instead are `artifact_confirmed`",
+    "instead are `artifact_confirmed`. Submit the figures as values_path=<file> "
+    "rather than inline: only that form survives into a re-runnable pipeline, "
+    "because a replay must re-read what it just computed",
     "  summarise(answer)             — the same thing as finish(answer), under the name "
     "the plan uses for its last step. There is no reason to prefer it: call finish",
     "",
@@ -3332,6 +3346,20 @@ class AgentLoop:
                     observation = self._adjudication_refusal(blocking)
                     history.append(
                         f"[step {i}] finish\nthought: {thought}\nresult (REFUSED):\n{observation}"
+                    )
+                    continue
+
+                # A REPRODUCTION WITH NO ADJUDICATION, bounced on the same
+                # terms and sharing `_finish_bounced` so a run can be sent back
+                # at most once in total. Two independent one-shot bounces would
+                # be a two-shot bounce, and a run near its ceiling cannot
+                # afford that.
+                unadjudicated = self._unadjudicated_reproduction(answer)
+                if unadjudicated and not self._finish_bounced:
+                    self._finish_bounced = True
+                    history.append(
+                        f"[step {i}] finish\nthought: {thought}\n"
+                        f"result (REFUSED):\n{unadjudicated}"
                     )
                     continue
 
@@ -5230,6 +5258,83 @@ class AgentLoop:
             "This verdict travels with the answer either way."
         )
         return "\n".join(lines)
+
+    #: Words an answer uses when it is comparing ITS figures to A PAPER'S. Not
+    #: a general claim detector -- the evidence gate already owns that. This is
+    #: narrowly "did this answer just adjudicate a reproduction in prose".
+    _COMPARING = (
+        "claimed", "the paper reports", "paper reports", "reported in the paper",
+        "exact match", "matches the paper", "reproduced", "recomputed",
+        "discrepancy", "vs. paper", "against the paper",
+    )
+
+    def _unadjudicated_reproduction(self, answer: str) -> str:
+        """Is this answer comparing figures to a paper with nothing adjudicating it?
+
+        MEASURED, and it is why offering a tool is not the same as wiring one.
+        `reproduce` was built, registered, named first in the documents
+        affordance and reachable in the run -- and a live reproduction of Gorman
+        et al. 2014 never called it. It went further than any run before it: it
+        implemented the paper's own logistic classification and AICc weighting,
+        the machinery five earlier runs skipped. Then it wrote its own verdicts
+        in prose -- "Claimed = 146, Recomputed = 146 (Exact match)" -- which is
+        the defect the protocol exists to remove, in a run that had done the
+        hard part correctly. It also reported the Adelie claim as 84.2% where
+        the paper states 88.64%, and as prose nothing could check that.
+
+        So the offer is not enough, and this is the same conclusion this
+        codebase has reached about every other affordance: the harness has to
+        do it, not ask.
+
+        BOUNCED ONCE, never trapped. Exactly the shape
+        `blocking_adjudications` uses above: the model gets the reason and one
+        turn to register what it has already measured, and a second finish is
+        accepted regardless. A run that genuinely cannot express its comparison
+        as claims must still be able to end.
+
+        Returns the refusal, or "" when there is nothing to say -- which is the
+        common case: a workspace with no document, or an answer that is not
+        comparing anything, costs one substring scan.
+        """
+        if not answer:
+            return ""
+        try:
+            from app.engines.extract import SUPPORTED_SUFFIXES
+
+            root = wt.project_root(self.project_id)
+            documents = [
+                q.name for q in root.iterdir()
+                if q.is_file() and q.suffix.lower() in SUPPORTED_SUFFIXES
+            ]
+        except Exception:  # pragma: no cover - unreadable workspace
+            return ""
+        if not documents:
+            return ""
+        lowered = answer.lower()
+        hits = [w for w in self._COMPARING if w in lowered]
+        if len(hits) < 2:
+            # ONE of these words is ordinary prose; two is an answer doing a
+            # comparison. A single threshold is a guess either way, and the
+            # cost of being wrong here is one bounced turn.
+            return ""
+        if _reproduce.load(self.project_id).claims:
+            return ""
+        return (
+            "REPRODUCTION (the harness, not you): this answer compares figures "
+            f"against {documents[0]} and nothing adjudicated the comparison. The "
+            "verdicts in it are prose you wrote about your own numbers, which is "
+            "the one thing a reproduction cannot be — a previous run wrote "
+            "\"EXACT MATCH\" beside 330 and 324.\n"
+            "  Register what you have already measured with reproduce(claims=[...]) "
+            "— for each figure: the value THE PAPER states, the paper's own method "
+            "for it, and the tolerance its precision allows — then submit yours with "
+            "values_path=<a file of id,value>. The harness decides each verdict, and "
+            "a claim whose method the paper never states comes back "
+            "`underspecified` rather than matched.\n"
+            "  You have measured the numbers already; this is registering what they "
+            "were measured against. If the comparison genuinely cannot be put as "
+            "claims, finish again and this will not be asked twice."
+        )
 
     # ------------------------------------------------------------------
     # The finish gate
@@ -8095,7 +8200,8 @@ class AgentLoop:
                 # against claims it never registered.
                 claims_in = action.get("claims") or []
                 results_in = action.get("results") or []
-                if not claims_in and not results_in:
+                if not claims_in and not results_in and not str(
+                    action.get("values_path") or "").strip():
                     return (
                         "reproduce needs 'claims' (the figures the paper states, with "
                         "the paper's own method for each and a tolerance, registered "
@@ -8105,6 +8211,23 @@ class AgentLoop:
                         False, "InvalidArguments",
                     )
                 protocol = _reproduce.load(pid)
+                # VALUES BY REFERENCE. Read here and merged with whatever came
+                # in inline, so the two shapes behave identically for the model
+                # and only this one survives promotion into a pipeline.
+                from_file: dict[str, Any] = {}
+                if str(action.get("values_path") or "").strip():
+                    try:
+                        from_file = _reproduce.values_from(
+                            str(wt.resolve_in_project(pid, action["values_path"])))
+                    except wt.WorkspacePathError as _e:
+                        return (f"values_path: {_e}", False, "InvalidArguments")
+                    if not from_file:
+                        return (
+                            f"nothing readable in {action['values_path']!r}. It needs "
+                            "an id column and a value column, or a JSON object of "
+                            "{claim_id: value}.",
+                            False, "InvalidArguments",
+                        )
                 registered: list[str] = []
                 for raw in claims_in:
                     if not isinstance(raw, dict):
@@ -8205,6 +8328,19 @@ class AgentLoop:
                     else:
                         computed[cid] = value
 
+                if from_file:
+                    # A value for a claim nobody registered is not adjudicable,
+                    # and silently ignoring it would let a run believe it had
+                    # submitted a figure that went nowhere.
+                    unknown = sorted(set(from_file) - {c.id for c in protocol.claims})
+                    if unknown:
+                        return (
+                            f"{action['values_path']!r} names {unknown[:5]}, which are "
+                            "not registered claims. Register the paper's figure and "
+                            "its method first, or correct the ids in the file.",
+                            False, "InvalidArguments",
+                        )
+                    computed.update(from_file)
                 if computed or special:
                     protocol.adjudicate_all(computed)
                     for cid, info in special.items():

@@ -141,3 +141,59 @@ def test_a_step_that_reports_nothing_behaves_exactly_as_before(saved):
         dataset_path="data/input.csv", run_id="run-p2p4", skipped_out=dropped,
     )
     assert pid and dropped == []
+
+
+# ---------------------------------------------------------------------------
+# A verdict may not be a recording
+# ---------------------------------------------------------------------------
+def test_the_reproduction_verdict_promotes_and_re_reads_its_values(saved):
+    """THE STEP THAT MAKES ONE CLICK MEAN ANYTHING.
+
+    Before this, `reproduce` was in no capability table, so a promoted
+    reproduction pipeline re-fetched the paper, re-fetched the data, recomputed
+    -- and could not re-decide whether the numbers matched. The replay
+    confirmed nothing; it just ran.
+    """
+    from app.engines.pipeline_engine import _TOOL_TO_CAPABILITY
+
+    assert _TOOL_TO_CAPABILITY["reproduce"][0] == "reproduction_check"
+    dropped: list[str] = []
+    pid = PipelineEngine.from_agent_steps(
+        saved("proj-verdict"), "reproduce the paper",
+        [
+            {"tool": "run_python", "ok": True, "thought": "measure it",
+             "args": {"code": "import pandas as pd\n"
+                              "pd.DataFrame({'id': ['n'], 'value': [1]})"
+                              ".to_csv('data/measured.csv', index=False)\n"}},
+            {"tool": "reproduce", "ok": True, "thought": "adjudicate",
+             "args": {"claims": [{"id": "n", "quantity": "N", "claimed": 1.0,
+                                  "method": ["a" * 50], "tolerance": 0.0}],
+                      "values_path": "data/measured.csv"}},
+        ],
+        dataset_path=None, run_id="run-verdict", skipped_out=dropped,
+    )
+    assert pid, dropped
+    assert dropped == [], dropped
+
+
+def test_a_verdict_submitted_inline_is_refused_at_promotion(saved):
+    """NON-VACUITY, and the reason `values_path` exists.
+
+    A reproduction whose figures are literals in the call carries THIS run's
+    numbers. Replaying it would adjudicate them against the paper again and
+    report `reproduced` without having measured anything -- the stale-data
+    failure the engine refuses everywhere else, arriving through a door it
+    could not see.
+    """
+    dropped: list[str] = []
+    with pytest.raises(Exception):
+        PipelineEngine.from_agent_steps(
+            saved("proj-verdict2"), "reproduce the paper",
+            [{"tool": "reproduce", "ok": True, "thought": "adjudicate",
+              "args": {"claims": [{"id": "n", "quantity": "N", "claimed": 1.0,
+                                   "method": ["a" * 50], "tolerance": 0.0}],
+                       "results": [{"id": "n", "value": 1.0}]}}],
+            dataset_path=None, run_id="run-verdict2", skipped_out=dropped,
+        )
+    assert any("inline" in d for d in dropped), dropped
+    assert any("values_path" in d for d in dropped), dropped

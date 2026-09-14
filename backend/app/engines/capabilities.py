@@ -2184,6 +2184,92 @@ def _document_read(path: str, project_id: str) -> dict[str, Any]:
     return out
 
 
+def _reproduction_check(
+    claims: list, values_path: str, project_id: str,
+) -> dict[str, Any]:
+    """Re-adjudicate a paper's claims against FRESHLY measured values.
+
+    THE STEP THAT MAKES ONE CLICK MEAN ANYTHING. A promoted reproduction
+    pipeline re-fetches the paper, re-fetches the dataset and recomputes -- and
+    before this existed it could not re-decide whether the numbers matched,
+    because `reproduce` was in no capability table and every reproduction step
+    was dropped from the saved pipeline. The replay confirmed nothing; it just
+    ran.
+
+    THE CLAIMS ARE STORED AND THE VALUES ARE READ. That split is the whole
+    design. A paper's claimed figure and the tolerance its precision allows are
+    properties of the PAPER and do not change between runs, so they travel in
+    the step. The recomputed values are properties of THIS replay, so storing
+    them would mean adjudicating last month's numbers and reporting
+    "reproduced" without having measured anything -- the stale-data failure
+    `_stale_data_paths` refuses elsewhere, arriving through a door it does not
+    watch.
+
+    Raises when the values file is missing or names none of the claims, because
+    a reproduction that silently adjudicates nothing and reports `complete` is
+    the worst of the available outcomes.
+    """
+    from app.engines import reproduce as _reproduce
+    from app.engines import workspace_tools as _wt
+
+    parsed = [
+        _reproduce.Claim.from_dict(x) for x in (claims or []) if isinstance(x, dict)
+    ]
+    if not parsed:
+        raise InvalidArguments(
+            "reproduction_check needs the paper's claims — each with the figure it "
+            "states, the paper's method for it, and the tolerance registered for it.",
+            capability_id="reproduction_check",
+            remediation="Store the claims on the step; they do not change between runs.",
+        )
+    try:
+        resolved = str(_wt.resolve_in_project(project_id, values_path))
+    except _wt.WorkspacePathError as e:
+        raise InvalidArguments(
+            str(e), capability_id="reproduction_check",
+            remediation="Name the values file by a path relative to the workspace.",
+        ) from None
+
+    values = _reproduce.values_from(resolved)
+    if not values:
+        raise ExecutionFailed(
+            f"no recomputed values were readable from {values_path!r}, so nothing "
+            "could be adjudicated. The earlier step that was supposed to write it "
+            "either did not run or wrote a different shape.",
+            capability_id="reproduction_check",
+            remediation=(
+                "The file needs an id column and a value column (or a JSON object of "
+                "{claim_id: value}). Every id must match a registered claim."
+            ),
+        )
+    matched = {c.id for c in parsed} & set(values)
+    if not matched:
+        raise ExecutionFailed(
+            f"{values_path!r} named none of this pipeline's claims "
+            f"({sorted(values)[:5]} against {[c.id for c in parsed][:5]}), so every "
+            "verdict would be not_attempted while the run reported success.",
+            capability_id="reproduction_check",
+            remediation="Write the claim ids the pipeline registered, exactly.",
+        )
+
+    protocol = _reproduce.Protocol(claims=parsed)
+    protocol.adjudicate_all(values)
+    _reproduce.save(project_id, protocol)
+    checks = _reproduce.consistency_checks(protocol)
+    return {
+        "reproduced": sum(
+            1 for a in protocol.attempts.values()
+            if a.verdict is _reproduce.Verdict.REPRODUCED),
+        "notReproduced": sum(
+            1 for a in protocol.attempts.values()
+            if a.verdict is _reproduce.Verdict.NOT_REPRODUCED),
+        "verdicts": {k: v.verdict.value for k, v in protocol.attempts.items()},
+        "report": _reproduce.report(protocol),
+        "checks": _reproduce.checks_report(checks),
+        "path": _reproduce.PROTOCOL_FILE,
+    }
+
+
 def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     """Register the capabilities Labrynn actually has today.
 
@@ -2686,6 +2772,67 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         requires=Requires(sandbox=True),
         # Idempotent: the same bytes extract to the same text, and a caller
         # re-reading a document should not be charged for a fresh decision.
+        read_only=False, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    registry.register(Capability(
+        id="reproduction_check",
+        name="Check a paper's claims against fresh numbers",
+        summary="Re-adjudicate pre-registered paper claims against values this run measured.",
+        description=(
+            "Takes the paper's claims — each figure it states, the paper's own method "
+            "for that figure, and the tolerance its precision allows — and the path of "
+            "a file this run's analysis wrote mapping claim id to measured value. "
+            "Decides each verdict itself: reproduced, not reproduced, underspecified "
+            "when the paper states no implementable method, or not attempted. The "
+            "claims travel with the step because they are properties of the paper; the "
+            "values are READ because they are properties of this run, and storing them "
+            "would adjudicate a previous run's numbers and call it a reproduction."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                # DECLARED IN FULL, not `{"type": "object"}`. An object with no
+                # properties is not portable: a provider that cannot carry a
+                # free-form field drops whatever is put in it, so the claims
+                # would arrive empty and every verdict would be not_attempted
+                # while the step reported success. Same failure the four
+                # comments in ACTION_SCHEMA record for `args`, `name`, `query`,
+                # `slug` and `value_key`, and `test_free_form_maps_survive_the_wire`
+                # is what caught it here.
+                "claims": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "quantity": {"type": "string"},
+                            "claimed": {"type": "number"},
+                            "method": {"type": "array", "items": {"type": "string"}},
+                            "tolerance": {"type": "number"},
+                            "unit": {"type": "string"},
+                            "source": {"type": "string"},
+                            "beats": {"type": "string"},
+                            "parts": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["id", "quantity", "claimed", "method", "tolerance"],
+                    },
+                    "description": "The paper's pre-registered claims.",
+                },
+                "values_path": {"type": "string",
+                                "description": "Workspace-relative file mapping claim "
+                                               "id to the value measured this run."},
+                "project_id": {"type": "string",
+                               "description": "Supplied by the run."},
+            },
+            "required": ["claims", "values_path", "project_id"],
+        },
+        output_type="ReproductionVerdict",
+        fn=_reproduction_check,
+        # Writes the protocol into the workspace; reads a file from it.
+        requires=Requires(sandbox=True),
+        # Idempotent: the same claims against the same values give the same
+        # verdicts, and re-deciding costs nothing.
         read_only=False, destructive=False, idempotent=True, tier="L1",
     ))
 

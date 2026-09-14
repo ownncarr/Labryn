@@ -55,6 +55,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import pathlib
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -677,6 +678,83 @@ class Protocol:
             except Exception:  # pragma: no cover - unknown verdict in an old file
                 continue
         return out
+
+
+def values_from(path: str) -> dict[str, Optional[float]]:
+    """Read claim id -> measured value from a file the analysis wrote.
+
+    WHY A FILE AND NOT INLINE NUMBERS. A reproduction that submits its figures
+    as literals in a tool call cannot be replayed: promoting that step stores
+    THIS run's numbers, and re-running it next month would adjudicate last
+    month's values against the paper and report "reproduced" without having
+    measured anything. That is precisely the stale-data failure
+    `pipeline_engine._stale_data_paths` exists to refuse, arriving through a
+    door it does not watch.
+
+    Read from a file, the same pipeline step re-reads whatever the fresh
+    analysis just wrote, and the verdict is about this replay. That is what
+    makes "one click and it confirms the numbers" true rather than a recording.
+
+    TWO SHAPES, because both are natural and neither is worth a second tool:
+    a CSV with an id column and a value column, or a JSON object of
+    {claim_id: value}. A row whose value is not a number lands as None, which
+    `adjudicate` reports as NOT_ATTEMPTED rather than as a failure to
+    reproduce.
+
+    Never raises: this runs inside a reproduction verdict, and an unreadable
+    file must be reported as unread rather than take the run down.
+    """
+    out: dict[str, Optional[float]] = {}
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        logger.debug("could not read the values file", exc_info=True)
+        return out
+
+    stripped = text.lstrip()
+    if stripped[:1] in ("{", "["):
+        try:
+            data = json.loads(stripped)
+        except Exception:
+            logger.debug("values file is not valid JSON", exc_info=True)
+            return out
+        rows = data if isinstance(data, list) else [
+            {"id": k, "value": v} for k, v in (data or {}).items()
+        ]
+    else:
+        import csv as _csv
+        import io
+
+        try:
+            rows = list(_csv.DictReader(io.StringIO(text)))
+        except Exception:
+            logger.debug("values file is not readable as CSV", exc_info=True)
+            return out
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        # The id column, by any of the names a person would give it. Read from
+        # the row rather than required by position, because the file is written
+        # by the analysis and this is not the place to dictate its layout.
+        key = next(
+            (str(row[k]).strip() for k in ("id", "claim_id", "claimId", "claim")
+             if row.get(k) not in (None, "")),
+            "",
+        )
+        if not key:
+            continue
+        raw = next(
+            (row[k] for k in ("value", "computed", "recomputed", "measured",
+                              "labrynn_value", "recomputed_value")
+             if row.get(k) not in (None, "")),
+            None,
+        )
+        try:
+            out[key] = float(str(raw).strip()) if raw is not None else None
+        except (TypeError, ValueError):
+            out[key] = None
+    return out
 
 
 def load(project_id: str) -> Protocol:

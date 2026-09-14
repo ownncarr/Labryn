@@ -101,6 +101,9 @@ REPLAYABLE = frozenset({
     #   run into an unbounded one -- it reports what it stopped short of.
     "source_fetch",
     "document_read",
+    # Reads a file this pipeline just wrote and decides verdicts from it.
+    # No network, no credential, idempotent.
+    "reproduction_check",
     # Searching and reading, unattended. Both are vetted for repeat execution
     # in the sense that matters here: they write nothing, they carry no
     # credential, every address goes through `acquire._check_url`, robots.txt
@@ -1538,6 +1541,22 @@ class PipelineEngine:
                         "success. Write the result to a different file."
                     )
                 step.validate()
+                # A VERDICT MAY NOT BE A RECORDING. A reproduction step
+                # whose values were submitted inline carries THIS run's
+                # numbers, and replaying it would adjudicate them against
+                # the paper again and report `reproduced` without having
+                # measured anything -- the stale-data failure the check
+                # below refuses, arriving through a door it cannot see.
+                if (step.capability == "reproduction_check"
+                        and not str(bound.get("values_path") or "").strip()):
+                    raise PipelineError(
+                        f"step '{label or step.capability}' submitted its "
+                        "recomputed figures inline, so a replay would "
+                        "re-adjudicate THIS run's numbers and report them as "
+                        "reproduced without measuring anything. Write the values "
+                        "to a file and pass values_path=<that file>, so the "
+                        "replay reads what it has just computed."
+                    )
                 # A step's OWN outputs are not stale inputs to itself.
                 stale = _stale_data_paths(bound, produced | written)
                 if stale:
@@ -2027,6 +2046,13 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
     # deliberate; it was that `fetch_source` and `read_document` called
     # `acquire` and `extract` directly and had no capability to map to.
     "fetch_source": ("source_fetch", {"url": "url"}),
+    # THE VERDICT ITSELF, so a replayed reproduction re-decides rather than
+    # replaying a recording. `claims` travels with the step (a property of
+    # the paper, unchanged between runs); `values_path` is RE-READ (a
+    # property of this replay). A step that submitted its numbers inline
+    # has no `values_path` and is refused at promotion.
+    "reproduce": ("reproduction_check",
+                  {"claims": "claims", "values_path": "values_path"}),
     "read_document": ("document_read", {"path": "path"}),
     "web_search": ("web_search", {"query": "query"}),
     "read_page": ("web_read_page", {"url": "url"}),
@@ -2053,6 +2079,9 @@ _NEEDS_PROJECT = frozenset({
     # required, so omitting it here would fail the invoke rather than write to
     # the wrong place.
     "source_fetch", "document_read",
+    # Writes the protocol into the workspace and reads the values file out
+    # of it; declares `project_id` as required.
+    "reproduction_check",
 })
 
 def _resolve_dataset_args(args: dict[str, Any], project_id: str) -> dict[str, Any]:
