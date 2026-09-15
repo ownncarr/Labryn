@@ -198,6 +198,25 @@ def mapping_schema(description: str) -> dict[str, Any]:
     }
 
 
+#: The keys a wire-form pair carries, read off `mapping_schema` rather than
+#: retyped, so the recogniser below cannot drift from the emitter above it.
+_MAPPING_KEYS = frozenset(mapping_schema("")["items"]["properties"])
+
+
+def is_mapping_schema(schema: dict[str, Any]) -> bool:
+    """Is this the wire form of a free-form map (see `mapping_schema`)?
+
+    Structural, not a flag: any array whose items are exactly {column, value}
+    IS that encoding, whoever built it.
+    """
+    items = schema.get("items")
+    return (
+        schema.get("type") == "array"
+        and isinstance(items, dict)
+        and set(items.get("properties") or {}) == _MAPPING_KEYS
+    )
+
+
 def pairs_to_mapping(value: Any) -> Any:
     """Fold a [{column, value}, ...] list back into a dict. Idempotent.
 
@@ -288,7 +307,20 @@ def unwrap_single_key(data: Any, schema: dict[str, Any]) -> Any:
     if not isinstance(data, dict) or len(data) != 1:
         return data
     key, inner = next(iter(data.items()))
-    props = (schema or {}).get("properties") or {}
+    schema = schema or {}
+    props = schema.get("properties") or {}
+    if not props:
+        # A UNION HAS NO TOP-LEVEL `properties`, and reading the empty map as
+        # "declares nothing" unwrapped real answers. `compressed_action_schema`
+        # returns `{"anyOf": [...]}`, so `{"ops": [...]}` -- a declared key on
+        # every `transform_data` branch -- was unwrapped to a bare list and then
+        # failed validation as the wrong type. Key PRESENCE is all this needs,
+        # so the branches are merged shallowly here rather than via
+        # `agent_loop.schema_properties` (that lives on the other side of this
+        # module's import edge, and needs a merged `tool` enum this does not).
+        for branch in (schema.get("anyOf") or []) + (schema.get("oneOf") or []):
+            if isinstance(branch, dict):
+                props = {**props, **(branch.get("properties") or {})}
     if key not in props and isinstance(inner, (dict, list)):
         return inner
     return data
@@ -315,6 +347,88 @@ def _py_types(names: list[str]) -> tuple:
         else:
             out.append(entry)
     return tuple(out)
+
+
+def _discriminators(branch: dict[str, Any]) -> dict[str, list]:
+    """A branch's discriminator properties: REQUIRED, and constrained by enum.
+
+    REQUIRED is what separates a discriminator from a value constraint. `tool`
+    and `op` are required on every branch of their unions and pin one member
+    each; `direction` and `comparator` are optional enums, which say what a
+    value may BE, not which branch is being spoken. Treating those as
+    discriminators would rule out the only branch that HAS a `direction` the
+    moment the direction was the thing that was wrong.
+    """
+    props = branch.get("properties") or {}
+    out: dict[str, list] = {}
+    for name in branch.get("required") or []:
+        spec = props.get(name)
+        enum = spec.get("enum") if isinstance(spec, dict) else None
+        if isinstance(enum, list):
+            out[name] = enum
+    return out
+
+
+def _discriminated_out(data: Any, branch: dict[str, Any]) -> bool:
+    """Did this branch's own discriminator reject the data outright?
+
+    A branch of a discriminated union pins one REQUIRED enum property -- `tool`
+    on the action union, `op` on the seventeen-way `ops` union -- and a branch
+    whose pin does not match the value sent is not talking about the call the
+    model made. Its errors say "that name is wrong"; the matched branch's say
+    "you left out `name`". Only the second is actionable.
+
+    DERIVED FROM THE SCHEMA, not from the shape of an error string. This test
+    used to be `".tool:" in e`, a literal key name, so it worked on the one
+    union it was written for and silently inverted on every other: no branch of
+    `ops` yields a `.tool:` error, so ALL seventeen counted as matched and
+    `min(key=len)` picked the branch with the fewest required arguments --
+    `dedupe`. `{"op": "derive", "expression": "a/b"}`, which is missing only
+    `name`, was reported as "value 'derive' not in enum ['dedupe']", telling the
+    model the one thing it had right was wrong, on `transform_data`, the loop's
+    busiest structured tool.
+
+    REQUIRED enum properties only, and only ones actually present in the data.
+    An optional enum (`direction`, `comparator`) is a value constraint, not a
+    discriminator: a bad `direction` must be REPORTED as a bad direction, not
+    used to rule out the only branch that has one. And a call that omits the
+    discriminator entirely rules nothing out, which leaves `min(key=len)` to
+    pick -- the same fail-open this has always had.
+    """
+    if not isinstance(data, dict):
+        return False
+    return any(name in data and data[name] not in enum
+               for name, enum in _discriminators(branch).items())
+
+
+def _no_such_member(data: Any, branches: list[dict[str, Any]], path: str) -> list[str]:
+    """The error for a discriminator value NO branch admits, naming them all.
+
+    When every branch is ruled out, `min(key=len)` is choosing between messages
+    that are all about some other branch's identity, and the one it picks reads
+    as the whole truth: `{"op": "frobnicate"}` came back "value 'frobnicate' not
+    in enum ['dedupe']", which is a one-member enum describing one branch of
+    seventeen. A model repairing against that learns the only operation is
+    `dedupe`.
+
+    So the union of the enums is reported instead -- "the message names the
+    tools that do exist", which is what the branch-selection comment below has
+    always claimed it did. Only for a value in NO branch's enum: a value some
+    branch admits is not what ruled that branch out.
+    """
+    if not isinstance(data, dict):
+        return []
+    allowed: dict[str, list] = {}
+    for branch in branches:
+        for name, enum in _discriminators(branch).items():
+            merged = allowed.setdefault(name, [])
+            merged.extend(v for v in enum if v not in merged)
+    return [
+        path + "." + str(name) + ": value " + repr(data[name])
+        + " not in enum " + str(enum)
+        for name, enum in allowed.items()
+        if name in data and data[name] not in enum
+    ]
 
 
 def validate(data: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
@@ -361,14 +475,27 @@ def validate(data: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
         per = [validate(data, branch, path) for branch in branches]
         if any(not found for found in per):
             continue                                   # one branch accepted it
-        discriminated = [found for found in per
-                         if not any(": value " in e and e.endswith("]") and ".tool:" in e
-                                    for e in found)]
-        errors.extend(min(discriminated or per, key=len))
+        matched = [found for branch, found in zip(branches, per)
+                   if not _discriminated_out(data, branch)]
+        unknown = _no_such_member(data, branches, path) if not matched else []
+        errors.extend(unknown or min(matched or per, key=len))
 
     for branch in (schema.get("allOf") or []):
         if isinstance(branch, dict):
             errors.extend(validate(data, branch, path))
+
+    # THE VALIDATOR MAY NOT CONTRADICT THE ENGINE. A free-form map travels as an
+    # array of {column, value} pairs because the closed-object wire profile
+    # cannot carry an object whose keys are data -- but `pairs_to_mapping` is
+    # explicit that "a provider that can carry a real map still sends a dict,
+    # and this must not mangle it", and `data_engine._need_mapping` accepts both
+    # shapes for exactly that reason. Rejecting the dict here would refuse, at
+    # no cost to the provider, a payload the executor runs happily: `agg`,
+    # `map`, `selectors` and `args` all arrive either way. The wire schema is
+    # left alone -- it still asks for pairs, which is the shape every provider
+    # can express -- and only the local check stops disagreeing with the code.
+    if isinstance(data, dict) and is_mapping_schema(schema):
+        return errors
 
     types = schema.get("type")
     if types is not None:
@@ -385,7 +512,20 @@ def validate(data: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
                 )
                 return errors
 
-    if "enum" in schema and data not in schema["enum"]:
+    # `null` IS A TYPE, AND AN ENUM DOES NOT KNOW IT. `enum` is checked
+    # independently of `type`, so a nullable enum -- `{"type": ["string",
+    # "null"], "enum": [...]}`, which is what `agent_loop._nullable` produces
+    # for an optional argument -- ADVERTISED null on the wire and then rejected
+    # it here. A strict decoder emits the null the schema offered and the call
+    # dies locally, and `_with_repair_turn` says "use null instead", steering
+    # the model into the same rejection again: a loop, out of a pairing that is
+    # always an authoring slip and never a real constraint. `_nullable` now
+    # admits `None` into the enum as well, so this is the backstop for any
+    # other schema that pairs the two -- it fails OPEN, because the alternative
+    # is refusing a value we told the provider to send.
+    if "enum" in schema and data not in schema["enum"] and not (
+        data is None and "null" in (types if isinstance(types, list) else [types])
+    ):
         errors.append(path + ": value " + repr(data) + " not in enum " + str(schema["enum"]))
 
     if isinstance(data, str):

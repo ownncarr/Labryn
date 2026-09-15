@@ -1118,7 +1118,16 @@ CREDENTIAL_ARGS = frozenset({"headers", "params"})
 #: silently discarded — or, before the assignment was made unconditional,
 #: silently honoured: a proj-a node with `project_id: 'proj-b'` published v1
 #: into proj-b's signal and wrote files into proj-b's `data/`.
-RUNTIME_ARGS = frozenset({"project_id", "run_id"})
+#: `output_root` joins them for the same reason and a third one. It is the
+#: directory a relative `output_path` is resolved against, and the LIVE run gets
+#: it from the agent loop (the workspace root it resolved `path` against). A
+#: stored node carried no such argument, so the replay resolved against the
+#: SOURCE FILE'S directory instead: a node that wrote `data/x.csv` live wrote
+#: `data/data/x.csv` on replay. The stale guard keys off the DECLARED
+#: `output_path` (`_write_targets` -> `produced`), so the very next node reading
+#: `data/x.csv` was refused by `_refuse_stale` and the pipeline errored "was
+#: supposed to write and did not". Loud, and still broken.
+RUNTIME_ARGS = frozenset({"project_id", "run_id", "output_root"})
 
 
 def _credential_reference_outside_the_vault_slots(args: dict[str, Any]) -> Optional[str]:
@@ -1196,7 +1205,9 @@ class PipelineStep:
                 "the RUN supplies and a stored node may not set. project_id is the "
                 "workspace boundary — a node that could name another workspace could "
                 "publish into its signals and write into its data directory — and run_id "
-                "is a published figure's only link back to the run that computed it. "
+                "is a published figure's only link back to the run that computed it, and "
+                "output_root is the workspace a relative output_path lands in, which only "
+                "the run knows. "
                 f"Remove {runtime_owned[0]!r} from this step's arguments."
             )
         held = _credential_reference_outside_the_vault_slots(self.args)
@@ -1770,6 +1781,10 @@ class PipelineEngine:
                     args["project_id"] = record["project_id"]
                 if step.capability in _NEEDS_RUN_ID:
                     args["run_id"] = run_id
+                if step.capability in _NEEDS_OUTPUT_ROOT:
+                    from app.engines import workspace_tools as _wt
+
+                    args["output_root"] = str(_wt.project_root(record["project_id"]))
                 # A STORED PATH IS WORKSPACE-RELATIVE; A PRECONDITION IS NOT.
                 # `registry.invoke` probes `Requires(dataset=True)` by asking
                 # `Path(dataset_path).exists()`, which resolves against the
@@ -2033,6 +2048,10 @@ _TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
     # what `registry.invoke` rejects at replay time.
     "map_relationships": ("map_relationships", {"path": "dataset_path"}),
     "inspect_rows": ("inspect_rows", {"path": "dataset_path"}),
+    # `output_root` is deliberately NOT here: it is runtime-owned
+    # (`RUNTIME_ARGS`) and supplied at replay by `_NEEDS_OUTPUT_ROOT`, the same
+    # way `project_id` is. Promoting it from the agent's step would freeze one
+    # machine's absolute workspace path into a stored pipeline.
     "transform_data": ("data_transform", {"path": "dataset_path", "ops": "ops",
                                           "output_path": "output_path"}),
     "train_model": ("model_train", {"path": "dataset_path", "target": "target"}),
@@ -2083,6 +2102,18 @@ _NEEDS_PROJECT = frozenset({
     # of it; declares `project_id` as required.
     "reproduction_check",
 })
+
+#: Capabilities whose relative OUTPUT path is resolved against the workspace
+#: root. Exactly the shape of `_NEEDS_PROJECT`, and separate from it because
+#: these capabilities take a DIRECTORY, not an id — `data_transform` declares no
+#: `project_id` and `registry.invoke` rejects an argument a schema does not
+#: declare, so the two cannot be merged.
+#:
+#: This is the replay half of the live loop's `output_root=project_root(pid)`.
+#: See `RUNTIME_ARGS`: without it a promoted node that wrote `data/x.csv` live
+#: wrote `data/data/x.csv` on replay and the next node was refused for reading a
+#: file the pipeline declared it would write.
+_NEEDS_OUTPUT_ROOT = frozenset({"data_transform"})
 
 def _resolve_dataset_args(args: dict[str, Any], project_id: str) -> dict[str, Any]:
     """Absolute-ise the path arguments a precondition will `exists()`-check.

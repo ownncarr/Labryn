@@ -121,17 +121,47 @@ def classify(error_class: Optional[str]) -> Optional[ErrorClass]:
         return LEGACY_ERROR_CLASSES.get(str(error_class))
 
 
+def meaningful_args(action: Optional[dict]) -> dict[str, Any]:
+    """The arguments of a call that actually SAY something.
+
+    `{"path": "data/x.csv", "pattern": ""}` and `{"path": "data/x.csv"}` are the
+    same call. An empty string, an empty list and a null are how a model spells
+    "I am not using this argument" when a schema declares it, so treating them
+    as content makes two identical calls look different.
+
+    THE BUG THIS FIXES, MEASURED on the BLADE `reading` task. Five of a run's
+    six steps were `list_files` over the same workspace. The first three carried
+    a stray `{"value_key": ""}` and the attempt ledger correctly marked them
+    `x3`; the fourth carried `{"url": ""}` instead -- a different key, same
+    empty value, same call -- which started a NEW entry at `x1` and took the
+    repeat warning off the board exactly when it was needed. The run then spent
+    its last steps re-listing a directory it had already listed four times.
+
+    IT LIVES HERE, not in `agent_loop`, because `fingerprint` is its THIRD
+    caller and the most important one. The routing helpers and the attempt
+    ledger were given this predicate and the refusal guard was not, so the
+    guard that exists to refuse an identical retry could be evaded by adding
+    `{"unused": null}` to it -- and `_nullable` deliberately teaches models to
+    spell "unused" as null, so varying WHICH key is nulled produced a fresh
+    fingerprint on every byte-identical call. `agent_loop` re-exports it, so
+    one definition serves all three.
+    """
+    return {k: v for k, v in (action or {}).items()
+            if k not in ("tool", "thought") and v not in (None, "", [], {})}
+
+
 def fingerprint(tool: str, args: Any) -> str:
     """A stable identity for "this exact call".
 
-    Sorted keys so argument ORDER is not mistaken for a different call, and the
-    loop's own bookkeeping fields dropped so a re-send that differs only in the
-    model's commentary is correctly seen as identical — `thought` in particular
-    changes every turn and would otherwise make every repeat look novel.
+    Sorted keys so argument ORDER is not mistaken for a different call, and
+    everything that does not change WHAT WAS ASKED dropped so a re-send that
+    differs only in the model's commentary is correctly seen as identical —
+    `thought` in particular changes every turn, and an argument spelled `null`
+    or `""` says nothing at all. See `meaningful_args`.
     """
     payload: Any = args
     if isinstance(args, dict):
-        payload = {k: v for k, v in args.items() if k not in ("thought", "tool")}
+        payload = meaningful_args(args)
     try:
         blob = json.dumps(payload, sort_keys=True, default=str)
     except Exception:  # pragma: no cover - default=str makes this near-impossible
@@ -267,14 +297,44 @@ def assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
                 ),
             )
         if kind is None:
-            # An unrecognised class is not refused on a guess; it is named.
+            # AN UNRECOGNISED CLASS IS NOT AN UNLIMITED LICENCE TO REPEAT.
+            #
+            # "No opinion" was read as "proceed", forever: an error string the
+            # map does not know — `WorkspacePathError` is the measured one, and
+            # it ate 4 of 7 steps in one run — was waved through on the 1st
+            # repeat and on the 5th alike, while `InvalidArguments` was refused
+            # on the 1st. The guard was strictest about the failures it
+            # understood and absent for the ones it did not.
+            #
+            # DERIVED, NOT ENUMERATED. Adding names to `LEGACY_ERROR_CLASSES`
+            # fixes one string and leaves the hole open for the next; the
+            # tripwire in `tests/test_recovery.py` already keeps the strings
+            # `_execute` returns in that map, so anything still reaching here
+            # is by definition a string nobody predicted. Unknown semantics get
+            # the MOST FORGIVING reading any known class gets — the transient
+            # allowance — and are refused past it. Fail open, but not forever.
+            if len(identical) < MAX_TRANSIENT_ATTEMPTS:
+                return Recovery(
+                    Response.ESCALATE, identical=len(identical), similar=len(same_tool),
+                    kind=None, blocked_steps=steps,
+                    note=(
+                        f"REPEAT {len(identical) + 1} of {MAX_TRANSIENT_ATTEMPTS}: this exact "
+                        f"{tool} call already failed at step {steps[-1]}, with an error whose "
+                        "retry semantics are not classified. Nothing about the call has "
+                        "changed, so expect the same result unless you change it."
+                    ),
+                )
             return Recovery(
-                Response.ESCALATE, identical=len(identical), similar=len(same_tool),
+                Response.REFUSE, identical=len(identical), similar=len(same_tool),
                 kind=None, blocked_steps=steps,
                 note=(
-                    f"REPEAT: this exact {tool} call already failed at step {steps[-1]}, with "
-                    "an error whose retry semantics are not classified. Nothing about the "
-                    "call has changed, so expect the same result unless you change it."
+                    f"NOT RUN. This exact {tool} call has now failed {len(identical)} times "
+                    f"(steps {', '.join(str(s) for s in steps)}) with an error whose retry "
+                    f"semantics are not classified — and {MAX_TRANSIENT_ATTEMPTS} identical "
+                    "attempts is the allowance even for a failure believed transient. "
+                    f"What failed last time: {identical[-1].detail.strip()}\n"
+                    "Change the arguments, use a different tool, or state that this cannot "
+                    "be done."
                 ),
             )
         # RETRYABLE_MODIFIED, TERMINAL_PERMANENT, CAPABILITY_UNAVAILABLE: all

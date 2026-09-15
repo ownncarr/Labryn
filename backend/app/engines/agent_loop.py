@@ -218,27 +218,15 @@ def _repaired_path(project_id: str, raw: str) -> tuple[str, bool, Optional[int]]
     return best, True, found
 
 
-def meaningful_args(action: Optional[dict]) -> dict[str, Any]:
-    """The arguments of a call that actually SAY something.
-
-    `{"path": "data/x.csv", "pattern": ""}` and `{"path": "data/x.csv"}` are the
-    same call. An empty string, an empty list and a null are how a model spells
-    "I am not using this argument" when a schema declares it, so treating them
-    as content makes two identical calls look different.
-
-    THE BUG THIS FIXES, MEASURED on the BLADE `reading` task. Five of a run's
-    six steps were `list_files` over the same workspace. The first three carried
-    a stray `{"value_key": ""}` and the attempt ledger correctly marked them
-    `x3`; the fourth carried `{"url": ""}` instead -- a different key, same
-    empty value, same call -- which started a NEW entry at `x1` and took the
-    repeat warning off the board exactly when it was needed. The run then spent
-    its last steps re-listing a directory it had already listed four times.
-
-    `_tool_from_args` had this predicate inline and the ledger had none, which
-    is how they disagreed. One definition, two callers.
-    """
-    return {k: v for k, v in (action or {}).items()
-            if k not in ("tool", "thought") and v not in (None, "", [], {})}
+#: DEFINED IN `recovery`, RE-EXPORTED HERE. It was defined here and the loop's
+#: refusal guard — `recovery.fingerprint`, its third and most important caller —
+#: could not reach it, because `recovery` is imported BY this module and cannot
+#: import it back. So the guard kept its own weaker predicate, dropped only
+#: `thought`/`tool`, and an identical call with one extra `{"unused": null}` got
+#: a fresh fingerprint and was executed again. The import direction chose which
+#: copy was wrong; moving the definition to the end of the arrow removes the
+#: choice. See `recovery.meaningful_args`.
+meaningful_args = _recovery.meaningful_args
 
 
 def _tool_from_args(action: dict, dataset_path: str = "") -> str:
@@ -339,6 +327,28 @@ def _tool_named_in_payload(action: Optional[dict], dataset_path: str = "") -> st
 
     UNIQUE OR NOTHING, and the residue must fit: two names, or a name whose
     tool cannot run on what is left, returns "" and the refusal stands.
+
+    AND THE RESIDUE MUST EXIST. "The residue must fit" is VACUOUS when there is
+    no residue: `{} <= accepted` and `required <= {}` are both true for any tool
+    that requires nothing, so a one-key payload whose single VALUE happened to
+    be a tool name routed to that tool on no evidence at all. MEASURED: 32 such
+    routes, 30 of them to `query_graph`, whose branch on a dataset turn is
+    `(set(), set())` — so every one of them SUCCEEDED silently.
+
+        {"tool": "search_files", "regex": "query_graph"}  -> ran query_graph
+        {"tool": "list_files", "pattern": "query_graph"}  -> ran query_graph
+        {"tool": "test_precedence", "feature": "train_model"} -> ran train_model
+
+    Those are not declarations. They are a model GREPPING the workspace for the
+    name of a tool it does not understand — exactly what a compressed turn
+    invites — and the harness answered the search by running the thing searched
+    for and spending the step. The measured true case has a real residue
+    (`{"action": "read_file", "path": "..."}` leaves `path`, which is what
+    `read_file` requires), so requiring one costs it nothing.
+
+    The price is a payload that names a tool and supplies NOTHING ELSE
+    (`{"action": "list_files"}`): no longer routed, refusal stands. Never
+    measured, and one unhelped step is cheaper than a wrong step that succeeds.
     """
     args = meaningful_args(action)
     enum = set(ACTION_SCHEMA["properties"]["tool"]["enum"])
@@ -351,6 +361,8 @@ def _tool_named_in_payload(action: Optional[dict], dataset_path: str = "") -> st
         return ""
     accepted, required = branch
     residue = {k for k, v in args.items() if str(v) not in named}
+    if not residue:
+        return ""
     return candidate if residue <= accepted and required <= residue else ""
 
 
@@ -2360,19 +2372,36 @@ def specification_of(tool: str) -> str:
         edit_file  -> "WorkspacePathError: path is required"
 
     -- so the model fixed that one argument, was refused for the next, and paid
-    a step per argument. It never received the signature it was promised.
+    a step per argument. It never received the CASE LAW it was promised.
+
+    WHAT IT WAS NOT MISSING WAS THE SIGNATURE, and the first version of this
+    docstring said otherwise. `_clip` keeps the first sentence of a tool's
+    block, and every one of the 30 blocks OPENS with its signature, so the
+    compressed headline already reads `edit_file(path, old_string, new_string)`.
+    Run 8 spent four of seven steps on `edit_file` with that on screen. So the
+    claim "it never learnt it takes old_string/new_string" was wrong about what
+    the model could see, and the fix is not to show the signature twice: what a
+    headline cannot carry is the conditions, the refusals and the worked shape
+    of a call -- which is what a failure needs and what this returns.
 
     MEASURED, BLADE `reading` on gpt-oss-20b. `read_page`, `reproduce`,
     `edit_file` and `list_files` are all compressed on a dataset turn, and
-    across runs 3-8 EVERY failed step was a call to one of them. Run 8 spent
-    four of seven steps on `edit_file` and never learnt it takes
-    `old_string`/`new_string` at all.
+    across runs 3-8 EVERY failed step was a call to one of them.
 
     The specification already exists -- `TOOL_CATALOGUE` is parsed from the
     same SYSTEM_RULES the expanded block is rendered from -- so this hands back
     what the prompt would have shown had the tool not been compressed. Nothing
     is authored here, which is why it cannot drift from what an uncompressed
     turn says.
+
+    WHY IT IS STILL SENT ON FAILURE AND NOT BEFOREHAND. Pre-expanding the four
+    tools that account for those failures was priced at +431 tokens on every
+    call against a 10k-token step, breaking even at 0.25 saved steps per run --
+    a bet that looks good only if the missing signature is what caused the
+    failures. It was on screen. Paying that on every turn to re-show what is
+    already shown, and to hand full case law to the 47% of compressed calls
+    that never fail, buys nothing; sent HERE it costs only the turns that
+    actually went wrong.
     """
     for name, block in TOOL_CATALOGUE:
         if name == tool:
@@ -2383,10 +2412,17 @@ def specification_of(tool: str) -> str:
 #: Said once, under the compressed block. Without it a one-line tool reads as a
 #: tool that does not exist, and house rule 6 runs the other way too: a control
 #: that WILL work must not present itself as one that will not.
+#: IT SAID THE ARGUMENTS WERE NOT THERE. They are: `_clip` keeps a block's
+#: first sentence and every block opens with its signature, so a one-line tool
+#: shows `edit_file(path, old_string, new_string)` — and telling the model its
+#: arguments "are not worth your context" over a line that names them taught it
+#: to distrust the line it was reading. What the line genuinely omits is the
+#: case law, so that is what the note now claims.
 _ONE_LINE_NOTE = (
-    "  (Tools on one line are callable but not specified here — this workspace cannot "
-    "use them right now, so their arguments are not worth your context. Call one "
-    "anyway and the harness replies with exactly the arguments it wants.)"
+    "  (Tools on one line are callable; the line gives the signature, not the rules "
+    "for using it — this workspace cannot use them right now, so their case law is "
+    "not worth your context. Call one anyway and the harness replies with the full "
+    "specification.)"
 )
 
 
@@ -2787,6 +2823,20 @@ def _nullable(spec: dict[str, Any]) -> dict[str, Any]:
     So the two changes belong together. Refusing `""` without admitting `null`
     does not remove a bad spelling, it removes the LAST WORKING ONE for a model
     that emits every key in the schema.
+
+    AND THE ENUM HAS TO BE WIDENED WITH THE TYPE. `enum` is a separate
+    constraint that knows nothing about `type`, so widening one and not the
+    other advertised `["string", "null"]` on the wire and then refused the null
+    a strict decoder duly sent:
+
+        $.direction: value None not in enum
+        ['positive', 'negative', 'nonzero', 'null']
+
+    -- on an OPTIONAL argument, over an enum that contains the STRING "null",
+    so the spelling that reads as unused passed and the one the schema offered
+    did not. `_with_repair_turn` then tells the model to "use null instead",
+    which is the value just rejected: a loop built out of two halves of one
+    change. `direction` and `effect_measure` are the two live cases.
     """
     types = spec.get("type")
     if types is None:
@@ -2794,7 +2844,11 @@ def _nullable(spec: dict[str, Any]) -> dict[str, Any]:
     allowed = list(types) if isinstance(types, list) else [types]
     if "null" in allowed:
         return dict(spec)
-    return {**spec, "type": [*allowed, "null"]}
+    widened = {**spec, "type": [*allowed, "null"]}
+    enum = spec.get("enum")
+    if isinstance(enum, list) and None not in enum:
+        widened["enum"] = [*enum, None]
+    return widened
 
 
 def _as_union(flat: dict[str, Any], reachable: set[str]) -> dict[str, Any]:
@@ -3847,6 +3901,10 @@ class AgentLoop:
 
             tool = str(action.get("tool") or "").strip()
             inferred_tool = ""
+            # WHICH DECLARATION WAS REPLACED, "" when there was none. One notice
+            # has two producers and it told only the first one's story — see the
+            # NOTE below.
+            replaced_tool = ""
             if not tool:
                 tool = inferred_tool = _tool_from_args(action, self.dataset_path)
             else:
@@ -3855,6 +3913,7 @@ class AgentLoop:
                 # as readily as from the JSON, and the two disagree.
                 routed = _tool_that_can_run(action, tool, self.dataset_path)
                 if routed != tool:
+                    replaced_tool = tool
                     tool = inferred_tool = routed
             thought = str(action.get("thought") or "")
 
@@ -4267,7 +4326,23 @@ class AgentLoop:
             # shows a `transform_data` step for an action with no `tool` key is
             # unreadable afterwards, and the model needs to know its output was
             # malformed or it will keep emitting it.
-            if inferred_tool:
+            # TWO PRODUCERS, AND THE NOTICE TOLD ONE STORY. `_tool_from_args`
+            # fires when the action named NO tool; `_tool_that_can_run` fires
+            # when it named one that could not run. Both set `inferred_tool`,
+            # and the single note said "your action named no `tool`" for both —
+            # so a model that HAD named one was told it had not, about the very
+            # step where knowing which name was overridden is the whole point.
+            if inferred_tool and replaced_tool:
+                observation = (
+                    f"NOTE — you asked for `{replaced_tool}`, which cannot run as "
+                    f"called this turn (it is not offered, or an argument it "
+                    f"requires is missing). Your payload names `{inferred_tool}`, "
+                    f"and the rest of your arguments are a complete {inferred_tool} "
+                    f"call, so it was run as {inferred_tool}. Put the tool name in "
+                    "`tool` next time — this only works while exactly one reading "
+                    "fits.\n\n"
+                ) + observation
+            elif inferred_tool:
                 observation = (
                     f"NOTE — your action named no `tool`. Its arguments fit "
                     f"{inferred_tool} and no other tool, so it was run as "
@@ -5989,17 +6064,24 @@ class AgentLoop:
             except Exception:
                 label = str(args)
             key = (tool, label)
-            entry = seen.setdefault(key, {"n": 0, "ok": step.ok, "outcome": ""})
+            entry = seen.setdefault(
+                key, {"n": 0, "ok": step.ok, "outcome": "", "varied": False})
             entry["n"] += 1
             entry["ok"] = step.ok
             # The LAST outcome for this call, because a retry that finally
             # worked is the state the run is actually in.
             body = str(step.observation or "").strip().replace("\n", " ")
-            entry["outcome"] = (
+            outcome = (
                 (str(step.error_class or "failed") + ": " + body[:70]) if not step.ok
                 else body[:70]
             )
-        repeated = {k: v for k, v in seen.items() if v["n"] > 1}
+            # DID THE REPEAT ACTUALLY RETURN THE SAME THING? The warning below
+            # asserted it did, of every repeat. After a fail-then-succeed the
+            # claim is FALSE and points at the retry that worked — so whether
+            # the outcomes agreed is recorded rather than assumed.
+            if entry["n"] > 1 and outcome != entry["outcome"]:
+                entry["varied"] = True
+            entry["outcome"] = outcome
         if not seen:
             return ""
 
@@ -6024,18 +6106,35 @@ class AgentLoop:
                 by_target[(tool, target)] = by_target.get((tool, target), 0) + 1
         heavy = {k: n for k, n in by_target.items() if n >= 3}
 
+        # THE WARNING IS ABOUT WHAT IS ON SCREEN. `repeated` was computed over
+        # every attempt ever made and the lines are the last `_ATTEMPTS_SHOWN`
+        # by first insertion, so a run whose only repeat had scrolled off was
+        # still told "the x-marked calls…" with no x on the board — a pointer
+        # to a line it cannot see. Both are derived from the same slice now.
+        shown = list(seen.items())[-self._ATTEMPTS_SHOWN:]
         lines: list[str] = []
-        for (tool, label), entry in list(seen.items())[-self._ATTEMPTS_SHOWN:]:
+        for (tool, label), entry in shown:
             times = f" x{entry['n']}" if entry["n"] > 1 else ""
             short = label if len(label) <= self._ATTEMPT_LABEL_CHARS else (
                 label[:self._ATTEMPT_LABEL_CHARS] + "…")
             lines.append(f"  {tool}{times} {short}\n      -> {entry['outcome']}")
-        warning = (
-            "\n  ^ the x-marked calls were made more than once and returned the "
-            "same thing each time. Repeating one spends a step and changes "
-            "nothing; if it did not answer the question, a DIFFERENT call is "
-            "the only thing that will."
-        ) if repeated else ""
+        repeated = [e for _, e in shown if e["n"] > 1]
+        stuck = [e for e in repeated if not e["varied"]]
+        warning = ""
+        if stuck:
+            warning = (
+                "\n  ^ the x-marked calls were made more than once and returned the "
+                "same thing each time. Repeating one spends a step and changes "
+                "nothing; if it did not answer the question, a DIFFERENT call is "
+                "the only thing that will."
+            )
+        elif repeated:
+            warning = (
+                "\n  ^ the x-marked calls were made more than once and did NOT "
+                "return the same thing each time — the outcome shown is the LAST "
+                "one. Read it before repeating: what a retry already fixed does "
+                "not need fixing again."
+            )
         if heavy:
             worked = ", ".join(
                 f"{tool} on {target} x{n}" for (tool, target), n in

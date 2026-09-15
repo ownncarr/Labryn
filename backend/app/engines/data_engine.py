@@ -1493,12 +1493,79 @@ OP_NAMES = tuple(sorted(list(_OPS) + ["join"]))
 # silently vanishing from every script this produces.
 # ---------------------------------------------------------------------------
 
+def _emit_cols(requested) -> str:
+    """`_cols`'s resolution, as a source EXPRESSION.
+
+    `_cols` reads a BARE STRING as one column name and `"*"` as every column.
+    `list()` of a string is one entry per CHARACTER, so an emitter that took
+    that shortcut wrote `df[['r','e','g','i','o','n']]` for a `select` on
+    `region` that had just SUCCEEDED -- the op ran, the exported code raises
+    KeyError. Same shortcut, same bug, in select/drop/sort/dedupe.
+    """
+    if requested == "*":
+        return "list(df.columns)"
+    names = [requested] if isinstance(requested, str) else list(requested)
+    return repr(names)
+
+
+class _ColumnRef(ast.NodeTransformer):
+    """`amount` -> `_n['amount']`, so emitted arithmetic reads the COERCED frame."""
+
+    def visit_Name(self, node):  # noqa: N802 - ast's own spelling
+        return ast.copy_location(
+            ast.Subscript(value=ast.Name(id="_n", ctx=ast.Load()),
+                          slice=ast.Constant(node.id), ctx=ast.Load()),
+            node,
+        )
+
+
+#: Node types `_safe_arithmetic` admits, minus the operators (those are
+#: `_ARITH_OPS`, shared so the two cannot disagree about which are arithmetic).
+_EMIT_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.UAdd, ast.USub,
+               ast.Constant, ast.Name, ast.Load)
+
+
+def _emit_expression(expression: str) -> tuple[str, list[str]]:
+    """`_safe_arithmetic` as source: the per-column coercion, then the arithmetic.
+
+    NOT `df.eval`, and the difference is not stylistic. `_safe_arithmetic`
+    reads every column through `pd.to_numeric(..., errors='coerce')`; `.eval`
+    coerces nothing. MEASURED on object columns holding digits --
+    a=['10','20','30'], pop=['2','5','0'], `a + pop` -- the op returns
+    [12, 25, 30] int64 and `.eval` returns ['102','205','300'] strings. It
+    runs, it looks right, and every number is wrong. Nullable Int64 diverges
+    the same way (op Float64, `.eval` object).
+
+    Refuses anything outside the op's own allow-list rather than unparsing it,
+    so an expression this cannot mirror exactly becomes a NAMED gap instead of
+    exported code that means something else.
+    """
+    tree = ast.parse(expression.strip(), mode="eval")
+    used: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            used.append(node.id)
+        elif isinstance(node, ast.BinOp):
+            if type(node.op) not in _ARITH_OPS:
+                raise TransformError(
+                    f"{type(node.op).__name__} is not one of + - * / ** %")
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise TransformError(f"{node.value!r} is not a number")
+        elif not isinstance(node, (*_EMIT_NODES, *_ARITH_OPS)):
+            raise TransformError(
+                f"{type(node).__name__} is not allowed in a derive expression")
+    if not used:
+        raise TransformError(f"{expression!r} names no column")
+    return ast.unparse(_ColumnRef().visit(tree)), list(dict.fromkeys(used))
+
+
 def _emit_select(op) -> str:
-    return f"df = df[{list(_need(op, 'columns', 'column names to keep'))!r}]"
+    return f"df = df[{_emit_cols(_need(op, 'columns', 'column names to keep'))}]"
 
 
 def _emit_drop(op) -> str:
-    return f"df = df.drop(columns={list(_need(op, 'columns', 'column names to drop'))!r})"
+    return f"df = df.drop(columns={_emit_cols(_need(op, 'columns', 'column names to drop'))})"
 
 
 def _emit_rename(op) -> str:
@@ -1512,25 +1579,37 @@ def _emit_filter(op) -> str:
 
 
 def _emit_dedupe(op) -> str:
-    subset = list(op.get("subset")) if op.get("subset") else None
-    return (f"df = df.drop_duplicates(subset={subset!r}, "
-            f"keep={str(op.get('keep', 'first'))!r})")
+    subset = _emit_cols(op["subset"]) if op.get("subset") else "None"
+    # `keep` is passed to pandas BY VALUE by the op, and `False` is one of the
+    # three values pandas accepts. `str()` of it is 'False', which is not.
+    return (f"df = df.drop_duplicates(subset={subset}, "
+            f"keep={op.get('keep', 'first')!r})")
 
 
 def _emit_sort(op) -> str:
-    return (f"df = df.sort_values(by={list(_need(op, 'by', 'column(s)'))!r}, "
+    return (f"df = df.sort_values(by={_emit_cols(_need(op, 'by', 'column(s)'))}, "
             f"ascending={op.get('ascending', True)!r}).reset_index(drop=True)")
 
 
 def _emit_derive(op) -> str:
     name = str(_need(op, "name", "the new column's name")).strip()
     expression = str(_need(op, "expression", "arithmetic over existing columns"))
-    # `.eval` is pandas' own reader for the same arithmetic `_safe_arithmetic`
-    # accepts, and `replace([inf, -inf], nan)` mirrors the op's own handling --
-    # without it a division by zero reaches a mean as inf and takes every
-    # downstream figure with it, silently.
-    return (f"df[{name!r}] = df.eval({expression!r})\n"
-            f"df[{name!r}] = df[{name!r}].replace([float('inf'), float('-inf')], None)")
+    # `replace([inf, -inf], nan)` mirrors the op's own handling -- without it a
+    # division by zero reaches a mean as inf and takes every downstream figure
+    # with it, silently.
+    #
+    # THE REPLACEMENT IS A FLOAT nan, NOT None. MEASURED: `None` makes pandas
+    # cast the whole column to OBJECT, and an object column of numbers is read
+    # by statsmodels as CATEGORICAL -- the same `smf.ols` on the op's frame and
+    # on this frame reported different intercepts (0.1 vs 1.0), and at 300 rows
+    # raised "endog has evaluated to an array with multiple columns". The two
+    # frames print identically and write identical CSVs. That is the exact
+    # failure this whole emitter split exists to prevent: code that runs, looks
+    # right, and rebuilds a different frame.
+    arithmetic, used = _emit_expression(expression)
+    return (f"_n = df[{used!r}].apply(pd.to_numeric, errors='coerce')\n"
+            f"df[{name!r}] = ({arithmetic}).replace("
+            f"[float('inf'), float('-inf')], float('nan'))")
 
 
 #: op name -> a function returning the pandas that reproduces it.
@@ -1580,7 +1659,26 @@ def pandas_for(operations: Iterable[dict[str, Any]]) -> tuple[list[str], list[st
     lines: list[str] = []
     gaps: list[str] = []
     for step in operations or []:
-        name = str((step or {}).get("op") or "").strip()
+        # AN OP THAT IS NOT AN OBJECT IS REPORTED, NOT RAISED.
+        #
+        # MEASURED, BLADE `amtl`: an `ops` value that had been through a log
+        # arrived as the STRING "[{'op': 'filter', ...}]", `list()` of it gave
+        # one entry per CHARACTER, and `'['.get` raised AttributeError out of
+        # `analysis_spec.from_steps` -- which `artifact_engine` calls on every
+        # finished run. One malformed argument took out the whole run's
+        # reproducibility script and, in the batch, the whole task.
+        #
+        # This function's contract is that every op lands in `lines` or `gaps`.
+        # Raising satisfies neither, and a spec builder is the last place that
+        # should be able to fail a run: by the time it is called the work is
+        # already done.
+        if not isinstance(step, dict):
+            gaps.append(
+                f"an operation arrived as {type(step).__name__}, not an object, "
+                "so it is not in the code"
+            )
+            continue
+        name = str(step.get("op") or "").strip()
         # NOT named `emit`: that is the streaming vocabulary, and
         # `test_stream_contract` scans for calls of that name to keep every SSE
         # event name literal. A local here reads to that scan as a sixth
@@ -1926,7 +2024,12 @@ def sensitivity(dataset_path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
 
         if not touched:
             return out
-        alt = transform_dataset(dataset_path, alt_ops, output_path=None)
+        # persist=False: an EXPERIMENT MUST LEAVE NOTHING BEHIND. Without it this
+        # wrote `<source>/<stem>__transformed.csv` — the same basename as the
+        # run's own output, holding the OTHER reading's number — and
+        # `resources._written` stamped the probe's file as the run's product.
+        alt = transform_dataset(dataset_path, alt_ops, output_path=None,
+                                persist=False)
         return {
             "ran": True,
             "columns": sorted(set(touched)),
@@ -1942,6 +2045,8 @@ def transform_dataset(
     ops: list[dict[str, Any]],
     output_path: Optional[str] = None,
     output_root: Optional[str] = None,
+    *,
+    persist: bool = True,
 ) -> dict[str, Any]:
     """Apply typed operations to a dataset and write the result.
 
@@ -1949,6 +2054,22 @@ def transform_dataset(
     column counts either side of it, plus the fitted constants where an op has
     them (scale, encode, outliers). That record is the difference between a
     transformation and a script: it can be shown, checked and replayed.
+
+    `persist=False` computes the record and WRITES NOTHING. It is for a
+    DIAGNOSTIC PROBE — `sensitivity` re-runs the caller's own op list under the
+    other defensible reading and wants only the number the alternative gives.
+
+    MEASURED, and the reason the flag exists. One `transform_data` call left TWO
+    same-named files holding DIFFERENT NUMBERS: `<root>/rules__transformed.csv`
+    = "fee 10.0" (the run's answer, landed at the workspace root because the
+    loop passes `output_root`) and `<root>/data/rules__transformed.csv` = "fee
+    10.5" (the probe's, landed beside the SOURCE because the probe passes no
+    root). `resources._written` keyed on the basename, so the PROBE's byproduct
+    was the one stamped origin='written', producedByRunId=<this run>, and the
+    run's real output was not listed at all. A figure a user reads off the
+    resource shelf could therefore be attributed to a computation the run
+    explicitly did not choose. An experiment must leave no artefact that can be
+    mistaken for the answer.
     """
     source = Path(dataset_path)
     if not source.exists():
@@ -1991,9 +2112,25 @@ def transform_dataset(
                 "meaningful, so the transformation stops here rather than reporting success."
             )
 
+    if not persist:
+        # NOTHING IS WRITTEN. See the `persist` note in the docstring: a probe
+        # that leaves a same-named file holding a different number is how a
+        # figure gets attributed to a computation nobody chose.
+        return {
+            **_result_preview(df),
+            "sourcePath": str(source.resolve()),
+            "outputPath": "",
+            "persisted": False,
+            "rowsIn": start_rows,
+            "rowsOut": len(df),
+            "columnsIn": start_cols,
+            "columnsOut": len(df.columns),
+            "columns": [str(c) for c in df.columns],
+            "operations": log,
+            "outputSha256": "",
+        }
+
     out_name = str(output_path or f"{source.stem}__transformed.csv")
-    if Path(out_name).is_absolute() or ".." in Path(out_name).parts:
-        raise TransformError("output_path must be a simple relative file name")
     # ONE ROOT FOR BOTH PATHS OF THE SAME CALL.
     #
     # `dataset_path` arrives already resolved against the workspace root, and
@@ -2019,8 +2156,31 @@ def transform_dataset(
     # `output_root` is optional so the callers that hand this function a bare
     # filesystem path keep landing beside the source; the agent loop, which
     # knows the workspace root because it resolved `path` against it, passes it.
-    target = (Path(output_root) if output_root else base_dir) / out_name
-    target = target.resolve()
+    #
+    # CONTAINMENT IS POST-JOIN, NOT A SPELLING BLOCKLIST. The guard here used to
+    # be `is_absolute() or ".." in parts`, and on Windows three spellings the
+    # agent loop forwards verbatim walked straight through it and wrote outside
+    # the workspace: "/etc/passwd" (rooted with no drive, so `is_absolute()` is
+    # FALSE) landed at C:\etc\passwd, "D:pwned.csv" (drive-relative to another
+    # drive) at D:\pwned.csv, and "file:///C:/pwned.csv" resolved to C:pwned.csv
+    # and landed in the repo. `wt.contained_path` joins first and then asks where
+    # the result actually is, which is the question, and it FAILS CLOSED.
+    #
+    # `is_absolute()` survives as its own refusal because `output_path` is
+    # documented as relative: an absolute path that happens to point INSIDE the
+    # root would otherwise start being accepted, which is a contract change
+    # nobody asked for.
+    from app.engines import workspace_tools as _wt
+
+    if Path(out_name).is_absolute():
+        raise TransformError("output_path must be a simple relative file name")
+    root = Path(output_root) if output_root else base_dir
+    try:
+        target = _wt.contained_path(root, out_name)
+    except _wt.WorkspacePathError as e:
+        raise TransformError(
+            f"output_path must stay inside the directory it is resolved against: {e}"
+        ) from e
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() == ".parquet":
         df.to_parquet(target, index=False)

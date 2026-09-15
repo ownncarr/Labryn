@@ -92,10 +92,51 @@ def _get(step: Any, name: str, default: Any = None) -> Any:
     return getattr(step, name, default)
 
 
+def _args(step: Any) -> dict:
+    """A step's arguments, ALWAYS as a dict.
+
+    `or {}` catches a falsy value and nothing else. The same log round trip
+    that turned an `ops` list into the STRING "[{'op': 'filter'...}]" turns any
+    other argument object into a string too, and `"...".get(...)` raises
+    AttributeError -- out of `from_steps`, out of
+    `generate_reproducibility_script`, taking the finished run's script and, in
+    a batch, the task with it. `api/workflows` already defends this way; four
+    call sites here did not.
+
+    A spec builder runs AFTER the work is done and is the last place in the
+    system that may fail a run.
+    """
+    args = _get(step, "args")
+    return args if isinstance(args, dict) else {}
+
+
 #: What `Step.to_dict` appends to an argument it shortened. A snippet that went
 #: through persistence can arrive cut mid-statement, and the cut is the reason
 #: it will not parse -- so the gap says that rather than blaming the syntax.
 _TRUNCATED = "…"
+
+
+def _hole(reasons: Iterable[str]) -> str:
+    """The statement that stops an INCOMPLETE transform from returning a frame.
+
+    A step that could not be carried over leaves a hole the code runs straight
+    through: `[filter, aggregate, sort]` emits filter and sort back to back, the
+    function executes, and it returns a frame that is NOT the frame the run
+    analysed -- with the missing rollup present only as a comment. The gap was
+    stated honestly and the runnable transform/model pair beside it still
+    produced a number, which is the version of this failure that gets believed.
+
+    So an incomplete transform REFUSES rather than returns. The recovered code
+    stays below it, readable and reviewable; it just cannot be mistaken for the
+    whole derivation.
+    """
+    listed = "; ".join(reasons)
+    return (
+        "raise NotImplementedError("
+        + repr("this transform is INCOMPLETE -- it does not rebuild the frame the "
+               "run analysed, so its output is not that frame: " + listed)
+        + ")"
+    )
 
 
 # --------------------------------------------------------------------------
@@ -167,6 +208,10 @@ def transform_from_code(
 
     body: list[str] = []
     gaps: list[str] = []
+    #: Gaps that are HOLES -- a step missing from `body` rather than a note
+    #: about a step that is in it. A foreign-file read is kept as written and
+    #: is not one; an op with no emitter is.
+    holes: list[str] = []
     #: What each frame NAME currently holds, as a path, so a later
     #: `pd.read_csv` of a file this run wrote becomes an alias rather than a
     #: read of a file the reader does not have.
@@ -179,6 +224,7 @@ def transform_from_code(
             emitted, missed = pandas_for(snippet)
             body.extend(emitted)
             gaps.extend(missed)
+            holes.extend(missed)
             if emitted and current != param:
                 # The ops act on `df` by name, so the running frame is `df`
                 # again from here.
@@ -191,12 +237,14 @@ def transform_from_code(
         try:
             tree = ast.parse(text)
         except SyntaxError as exc:
-            gaps.append(
+            reason = (
                 "a run_python step was SHORTENED in storage and is cut mid-statement, "
                 "so its derivation is not in the transform"
                 if text.endswith(_TRUNCATED) else
                 f"a run_python step did not parse ({exc.msg}); its code is not in the transform"
             )
+            gaps.append(reason)
+            holes.append(reason)
             continue
 
         for stmt in tree.body:
@@ -228,6 +276,13 @@ def transform_from_code(
     if not body:
         gaps.append("the run derived nothing in python, so the transform is the identity")
         body = [f"pass"]
+    else:
+        # The run's own code assigned into the frame it was handed; a REUSABLE
+        # transform must not, or calling it twice raises on an already-derived
+        # column and the caller's frame is altered either way.
+        body.insert(0, f"{param} = {param}.copy()")
+    if holes:
+        body.insert(0, _hole(holes))
 
     indented = "\n".join("    " + line for chunk in body for line in chunk.splitlines())
     source = f"def transform({param}):\n{indented}\n    return {current}\n"
@@ -238,29 +293,64 @@ def transform_from_code(
 # the model
 # --------------------------------------------------------------------------
 
-#: `test_hypothesis` picks logit for a binary target and OLS otherwise. Mirrored
-#: here rather than re-decided, so the emitted model is the one that was run.
-_BINARY = re.compile(r"\blogi(?:t|stic)\b", re.I)
+#: THE FAMILY AS A FIELD, not as a word somewhere in the prose.
+#:
+#: `multivariate.FitResult` decides logistic-vs-OLS and `_finish_test` prints
+#: that decision into the observation's header as `model=<family>`. A regex for
+#: `\blogi(?:t|stic)\b` ANYWHERE in the observation read the sentence "the
+#: target is continuous, so a logistic model would be wrong; fitted OLS" as a
+#: logit -- any negation, aside or comparison in the run's own narration flips
+#: the declared family, and the spec then states a model the run never fitted.
+_MODEL_FIELD = re.compile(r"\bmodel=([A-Za-z_]+)")
+#: A categorical feature is fitted as an ANOVA over its levels, which in a
+#: formula is `C(x)`. Stated plainly it would be a different model.
+_ANOVA = re.compile(r"^TEST:\s*anova\b", re.M)
+#: `multivariate.stratified_association` skips a level with fewer than this.
+_MIN_STRATUM_ROWS = 20
 
 
 def model_from_test(observation: str, variables: Iterable[Variable]) -> str:
     """A statsmodels fit of the columns the test used, in the family it used."""
+    text = str(observation or "")
     vs = list(variables)
     dv = next((v.column for v in vs if v.role == DV), "")
+    categorical = bool(_ANOVA.search(text))
     terms: list[str] = []
     for v in vs:
         if v.role == IV:
-            terms.append(v.column)
-        elif v.role == MODERATOR:
-            terms.append(f"{v.column} * {vs[0].column}" if vs else v.column)
+            terms.append(f"C({v.column})" if categorical else v.column)
         elif v.role == CONTROL:
             terms.append(v.column)
+        # MODERATOR is deliberately NOT a term. See below.
     rhs = " + ".join(terms) if terms else "1"
-    fit = "logit" if _BINARY.search(str(observation or "")) else "ols"
+    declared = _MODEL_FIELD.search(text)
+    family = (declared.group(1) if declared else "").lower()
+    # Only the adjusted/timeseries branches print a family, and only they can
+    # choose logit. A bivariate test prints none and is a linear fit.
+    fit = "logit" if family.startswith("logi") else "ols"
+    formula = f"{dv} ~ {rhs}"
+
+    # STRATIFIED IS NOT AN INTERACTION. `stratify_by` re-estimates the effect
+    # SEPARATELY INSIDE EVERY LEVEL (`multivariate.stratified_association`
+    # groups on the column and fits one adjusted model per group, skipping
+    # levels under 20 rows). `g * f` is one pooled model with an extra term:
+    # it has a different design matrix, different degrees of freedom and a
+    # different estimand. Emitting it stated one analysis while the run had run
+    # another -- so the run's own shape is emitted instead.
+    moderator = next((v.column for v in vs if v.role == MODERATOR), "")
+    if moderator:
+        return (
+            "def model(df):\n"
+            "    import statsmodels.formula.api as smf\n"
+            f"    # the run STRATIFIED by {moderator!r}: one fit per level, not one pooled model\n"
+            f"    return {{str(level): smf.{fit}({formula!r}, data=part).fit()\n"
+            f"            for level, part in df.groupby(df[{moderator!r}].astype(str), sort=True)\n"
+            f"            if len(part) >= {_MIN_STRATUM_ROWS}}}\n"
+        )
     return (
         "def model(df):\n"
         "    import statsmodels.formula.api as smf\n"
-        f"    return smf.{fit}({('%s ~ %s' % (dv, rhs))!r}, data=df).fit()\n"
+        f"    return smf.{fit}({formula!r}, data=df).fit()\n"
     )
 
 
@@ -279,7 +369,7 @@ def _descriptions(steps: Iterable[Any]) -> dict[str, str]:
     for step in steps:
         if _get(step, "tool") != "record_hypothesis":
             continue
-        args = _get(step, "args") or {}
+        args = _args(step)
         column = str(args.get("feature") or "").strip()
         claim = str(args.get("hypothesis") or "").strip()
         if column and claim:
@@ -339,7 +429,12 @@ def from_steps(steps: Iterable[Any], dataset_path: str) -> Optional[AnalysisSpec
         if _get(step, "tool") == "run_python":
             snippets.append(str(step_args.get("code") or ""))
         elif _get(step, "tool") == "transform_data":
-            snippets.append(list(step_args.get("ops") or []))
+            # ONLY A REAL OP LIST. `list()` of a string yields one entry per
+            # CHARACTER, which is how a logged `ops` value reached `pandas_for`
+            # as `'['` and crashed it. A value that is not a list is not an op
+            # log, and `pandas_for` reports what it cannot express.
+            ops = step_args.get("ops")
+            snippets.append(list(ops) if isinstance(ops, (list, tuple)) else [ops])
     transform_code, gaps = transform_from_code(snippets, dataset_path)
 
     return AnalysisSpec(

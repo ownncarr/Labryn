@@ -108,3 +108,43 @@ def test_a_json_boolean_in_a_filter_survives():
     scope = {"df": pd.DataFrame({"flag": [True, False]}), "pd": pd}
     exec(compile("\n".join(lines), "<emitted>", "exec"), scope)
     assert len(scope["df"]) == 1
+
+
+def test_an_op_that_is_not_an_object_is_reported_not_raised():
+    """FAILS OPEN. MEASURED, BLADE `amtl`.
+
+    An `ops` value that had been through a log arrived as the STRING
+    "[{'op': 'filter', ...}]". `list()` of a string is one entry per CHARACTER,
+    so `pandas_for` was handed `'['` and raised AttributeError out of
+    `analysis_spec.from_steps` -- which `artifact_engine` calls on every
+    finished run. One malformed argument took out the whole reproducibility
+    script.
+
+    A spec builder runs AFTER the work is done. It is the last place in the
+    system that should be able to fail a run.
+    """
+    lines, gaps = pandas_for(["[", "{", "'op'"])
+    assert not lines
+    assert len(gaps) == 3
+    assert all("not an object" in g for g in gaps)
+
+
+def test_a_mixed_list_keeps_the_ops_it_can_read():
+    """One bad entry must not discard the good ones beside it."""
+    lines, gaps = pandas_for([{"op": "filter", "query": "a > 1"}, "junk"])
+    assert len(lines) == 1 and len(gaps) == 1
+
+
+def test_the_spec_survives_a_stringified_op_log():
+    """End to end, through the function that crashed."""
+    from app.engines import analysis_spec as spec
+
+    steps = [
+        {"tool": "transform_data", "ok": True,
+         "args": {"ops": "[{'op': 'filter', 'query': 'a > 1'}]"}, "observation": ""},
+        {"tool": "test_hypothesis", "ok": True,
+         "args": {"feature": "a", "target": "b"}, "observation": ""},
+    ]
+    got = spec.from_steps(steps, "data/x.csv")
+    assert got is not None, "a malformed op log must not lose the whole analysis"
+    assert any("not an object" in g for g in got.gaps), got.gaps
