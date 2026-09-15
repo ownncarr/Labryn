@@ -2522,8 +2522,19 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
                             "'action':'remove'}, {'op':'filter','query':'spend > 0'}."
                         )},
                 "output_path": {"type": "string",
-                                "description": "Relative file name for the result. "
-                                               "Defaults to <source>__transformed.csv."},
+                                "description": "Relative path for the result, resolved "
+                                               "against `output_root` when one is given "
+                                               "and against the source's directory "
+                                               "otherwise. Defaults to "
+                                               "<source>__transformed.csv."},
+                "output_root": {"type": "string",
+                                "description": (
+                                    "Directory a relative `output_path` is resolved "
+                                    "against. The agent loop passes the workspace root, "
+                                    "so `path` and `output_path` mean the same thing in "
+                                    "one call; callers with no workspace omit it and the "
+                                    "result lands beside the source."
+                                )},
             },
             "required": ["dataset_path", "ops"],
         },

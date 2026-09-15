@@ -100,6 +100,57 @@ def test_an_absolute_output_path_is_still_refused(project):
                           str(project / "anywhere.csv"), output_root=str(project))
 
 
+def test_the_registry_actually_accepts_the_argument(project):
+    """THE CALL IS MADE, not read.
+
+    SHIPPED BROKEN, and this test is why. `transform_data` goes through the
+    capability registry, which validates argument NAMES against the descriptor's
+    `input_schema`. `output_root` was added to the function and not to the
+    descriptor, so every call came back
+
+        InvalidArguments: data_transform: unknown argument(s) ['output_root']
+        remediation: Accepted arguments: ['dataset_path', 'ops', 'output_path'].
+
+    -- 5 of 5 `transform_data` calls across a 50-task batch, a 100% failure rate
+    on the engine's main data verb, in a commit whose own test suite was green.
+
+    That test asserted the call site's SOURCE TEXT contained `project_root(pid)`.
+    It did, and the feature was dead anyway: a source-string check cannot see a
+    schema two modules away. This one invokes the registry the way the loop
+    does, so the two halves of the wiring have to agree.
+    """
+    from app.engines.capabilities import get_registry
+
+    out = get_registry().invoke(
+        "data_transform",
+        dataset_path=str(project / "data" / "src.csv"),
+        ops=OPS,
+        output_path="data/registry.csv",
+        output_root=str(project),
+    )
+    assert _out(out, project) == "data/registry.csv"
+    assert (project / "data" / "registry.csv").exists()
+
+
+def test_the_declared_arguments_match_what_the_function_takes():
+    """Derived, so the next argument cannot drift the same way.
+
+    The descriptor's `input_schema` and the Python signature are two statements
+    of one fact, and nothing made them agree.
+    """
+    import inspect
+
+    from app.engines.capabilities import _data_transform, get_registry
+
+    spec = get_registry().get("data_transform")
+    declared = set(spec.input_schema["properties"])
+    actual = set(inspect.signature(_data_transform).parameters)
+    assert declared == actual, (
+        f"declared but not taken: {sorted(declared - actual)}; "
+        f"taken but not declared: {sorted(actual - declared)}"
+    )
+
+
 def test_the_agent_loop_passes_the_same_root_it_resolved_path_with():
     """The two lines must not drift apart again.
 

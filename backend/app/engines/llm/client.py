@@ -360,18 +360,32 @@ _CAPABILITY_ERRORS = (
     # no tools at all and therefore cannot trip this validation. It must NOT
     # demote `supports_tools` -- see `_NOT_ABOUT_THE_MODEL` in `_demote`.
     "was not in request.tools", "tool call validation failed",
+    "tool choice is required", "did not call a tool",
 )
 
 #: Rejections that are about THIS CALL, never about what the model can do.
 #:
-#: A provider refusing a response because the model named an unoffered tool is
-#: evidence that the model wanted a different tool -- not that it cannot use
-#: tools at all. Demoting on it would write `supports_tools: false` into
-#: `llm_observed_capabilities.json` for the life of the workspace, which is
-#: precisely the poisoning that removed `forced_tool` from gpt-oss-20b's ladder
-#: for hours and made unconstrained generation look like a model limitation.
+#: A provider refusing a response over the TOOL PROTOCOL -- the model named a
+#: tool that was not offered, or returned prose when `tool_choice` was pinned --
+#: is evidence about that one response. Demoting on it would write
+#: `supports_tools: false` into `llm_observed_capabilities.json` for the life of
+#: the workspace, which is precisely the poisoning that removed `forced_tool`
+#: from gpt-oss-20b's ladder for hours and made unconstrained generation look
+#: like a model limitation.
+#:
+#: THE FAMILY, NOT ONE MEMBER OF IT. The first version of this listed the two
+#: substrings from the one error that had been seen, and the sibling took out a
+#: whole batch: 12 of the first 15 runs of a 62-run sample died on
+#:
+#:     Upstream error from Groq: Tool choice is required, but model did not
+#:     call a tool
+#:
+#: which is the same fact from the other side -- pinned tool, no tool call --
+#: and matched nothing. A ledger built on that sample would have described
+#: Groq's tool protocol and been read as a report about Labrynn.
 _NOT_ABOUT_THE_MODEL = (
     "was not in request.tools", "tool call validation failed",
+    "tool choice is required", "did not call a tool",
 )
 #: Substrings that mean "the provider rejected the KEY". Checked BEFORE
 #: _CAPABILITY_ERRORS, and that ordering is the fix: OpenAI returns
