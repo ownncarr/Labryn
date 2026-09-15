@@ -1607,7 +1607,8 @@ SYSTEM_RULES = [
     # listed below rather than by being told about them.
     _identity.short_account(),
     "You have a bias toward finding out rather than guessing.",
-    "Each turn you emit ONE action as JSON. You receive its real output, then choose again.",
+    "Each turn you emit ONE action as JSON. You receive its real output, then choose again. "
+    "Its `thought` is one sentence saying why THIS action, given what you have observed.",
     "",
     # ------------------------------------------------------------------
     # WHAT YOU ARE GIVEN EACH TURN
@@ -2206,6 +2207,74 @@ _MIN_DESCRIPTION_CHARS = _ONE_LINE_CHARS // 4
 #: wire schema whatever is reachable.
 _TURN_PROPERTIES = frozenset({"thought", "tool", "answer"})
 
+
+#: String arguments where EMPTY IS A VALUE, so they may not be length-gated
+#: below. Both are deletions rather than omissions: `new_string: ""` is how
+#: `edit_file` removes a passage, and `content: ""` is how `write_file` makes an
+#: empty file. Two entries, each because empty MEANS something there -- not
+#: because the check is inconvenient.
+_EMPTY_IS_A_VALUE = frozenset({"content", "new_string"})
+
+
+def _forbid_empty_strings(schema: dict[str, Any]) -> None:
+    """A string argument may not arrive empty. Declared, so the model is asked.
+
+    `meaningful_args` ALREADY treats `""` as not-supplied -- it is how the
+    harness reads a key the model filled with nothing. The schema said the
+    opposite: `{"type": "string"}` accepts `""`, and `required` is satisfied by
+    it. So the model could send a value the harness would then discard, and
+    nothing anywhere objected.
+
+    MEASURED, BLADE `reading` on gpt-oss-20b, the 25-step run that grounded one
+    thing. EVERY step carried `thought: ""` -- twenty-five actions, not one
+    line of reasoning -- alongside junk keys (`value_key`, `url`, `verdict`)
+    belonging to no tool in the call. Twelve of them were byte-identical
+    `list_files` calls that SUCCEEDED, so no failure guard fired and the
+    attempt ledger's warning was simply ignored. The run spent 337,035 tokens
+    and 24 calls to profile one file.
+
+    `thought` is required on every branch INCLUDING the catch-all, so gating it
+    catches a degenerate action whatever tool it names -- which is why this is
+    one rule rather than a check per tool.
+
+    WHY THIS WORKS NOW AND WOULD NOT HAVE BEFORE: a violation returns a
+    validation error, and `client._with_repair_turn` fires only on a non-empty
+    error list. Until `validate` learned `anyOf` the action schema produced no
+    errors at all, so declaring this would have changed nothing. The repair
+    costs a CALL and no step, which is the trade this whole file keeps making.
+
+    APPLIED TO THE COMPRESSED UNION, NOT TO `ACTION_SCHEMA`. `minLength` is in
+    `capabilities._NON_PORTABLE_KEYS` -- OpenAI strict mode rejects it -- and
+    `ACTION_SCHEMA` is checked against that portable subset by
+    `test_the_schema_stays_portable`. The union is already outside the subset
+    by construction (`anyOf` is on the same list), so the constraint rides
+    where non-portable constraints already ride, and the flat schema every
+    provider sees stays inside it.
+
+    That is this codebase's existing rule, not a new one: "we register only
+    what all of them accept and enforce the dropped bounds in Python, where we
+    control the executor" -- `capabilities`, above `_NON_PORTABLE_KEYS`. Python
+    is `schema.validate`, which implements `minLength` already.
+
+    SCOPED TO THE TURN'S OWN FIELDS, and the scope is the whole argument. For a
+    tool ARGUMENT, empty and absent mean the same thing and `meaningful_args`
+    already collapses them -- `{"value_key": ""}` cost the measured run nothing,
+    it was dropped before dispatch. What cost it everything was `thought: ""`:
+    an action with no reasoning behind it, which is not "an argument I am not
+    using" but "I did not think". Same for `answer`, where empty is a finish
+    that finished nothing.
+
+    Gating every string instead was tried and priced: it put the per-call
+    preamble at 8,870 tokens against a ceiling of 8,640, because `minLength`
+    rides once per property PER BRANCH. Two properties cost almost nothing and
+    catch the entire measured failure; thirty-seven cost 230 tokens a call to
+    restate a rule the harness already applies.
+    """
+    for name in ("thought", "answer"):
+        spec = schema.get("properties", {}).get(name)
+        if spec and spec.get("type") == "string" and name not in _EMPTY_IS_A_VALUE:
+            spec.setdefault("minLength", 1)
+
 _TOOLS_START = SYSTEM_RULES.index("TOOLS") + 1
 #: The TOOLS block ends at its first blank line, which is the same boundary
 #: `subagent.tool_prompt` breaks on. One definition, so a line added to the
@@ -2567,6 +2636,10 @@ def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
     """
     reachable = set(reachable)
     out = json.loads(json.dumps(ACTION_SCHEMA))
+    # On the COPY, never on `ACTION_SCHEMA` itself: the flat schema is held to
+    # the cross-provider portable subset and `minLength` is not in it. See
+    # `_forbid_empty_strings`.
+    _forbid_empty_strings(out)
     for prop, spec in out["properties"].items():
         keep = prop in _TURN_PROPERTIES or bool(
             PROPERTY_OWNERS.get(prop, set()) & reachable
@@ -2688,6 +2761,42 @@ def schema_properties(schema: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _nullable(spec: dict[str, Any]) -> dict[str, Any]:
+    """An optional argument, with `null` admitted as the spelling for "unused".
+
+    THREE WAYS TO SAY "I AM NOT USING THIS", AND ONLY ONE WAS LEGAL. A model
+    declines an optional argument by omitting the key, by sending `""`, or by
+    sending `null`; `meaningful_args` already treats all three as absent, and
+    `schema.null_stripped` documents the wire profile as "every field required,
+    optionality expressed as a nullable union, so an absent answer arrives as
+    null". The action schema admitted only omission.
+
+    MEASURED, BLADE `reading`, and it was latent for as long as the union has
+    existed. With `""` still legal the model spelled it that way and the harness
+    quietly discarded it. The moment `minLength` closed that spelling the model
+    moved to `null` -- and the whole run died on
+
+        structured output failed on every available strategy
+        (forced_tool, prompt_extract): $.stratify_by: expected type
+        ['string'], got NoneType
+
+    three steps in, having already filtered the dataset. Verified pre-existing
+    by validating the same payload against a schema with every `minLength`
+    stripped: identical error.
+
+    So the two changes belong together. Refusing `""` without admitting `null`
+    does not remove a bad spelling, it removes the LAST WORKING ONE for a model
+    that emits every key in the schema.
+    """
+    types = spec.get("type")
+    if types is None:
+        return dict(spec)
+    allowed = list(types) if isinstance(types, list) else [types]
+    if "null" in allowed:
+        return dict(spec)
+    return {**spec, "type": [*allowed, "null"]}
+
+
 def _as_union(flat: dict[str, Any], reachable: set[str]) -> dict[str, Any]:
     """One branch per reachable tool, each declaring what that tool requires.
 
@@ -2729,7 +2838,20 @@ def _as_union(flat: dict[str, Any], reachable: set[str]) -> dict[str, Any]:
         # reasoning that produces it. Optimising the wrong thing, in the
         # direction that hurts.
         fields: dict[str, Any] = {
-            "thought": props["thought"],
+            # WITHOUT ITS DESCRIPTION, for the reason the `tool` comment below
+            # gives and with a bigger number behind it. `thought` is on every
+            # branch, so one 60-character sentence about the TURN was repeated
+            # once per tool: 1,020 of the union's 2,175 description characters
+            # — 47% of the whole budget — to say a single thing seventeen times.
+            #
+            # It stayed only because SYSTEM_RULES never mentioned `thought`, so
+            # the schema was the one place the model was told what the field is
+            # for. The fix is not to strip it but to MOVE it: the action-format
+            # line at the top of SYSTEM_RULES now says it once, which is what
+            # "ACTION_SCHEMA with prose the system prompt already carries taken
+            # out" has always meant. The flat schema keeps its copy.
+            "thought": {k: v for k, v in props["thought"].items()
+                        if k != "description"},
             # The discriminator. A single-value enum is what lets a provider
             # pick the branch, and what stops the model answering with one
             # tool's name and another tool's arguments -- which is the exact
@@ -2757,16 +2879,33 @@ def _as_union(flat: dict[str, Any], reachable: set[str]) -> dict[str, Any]:
         for name in sorted(owned | set(required)):
             if name in props and name not in ("thought", "tool"):
                 spec = props[name]
-                # A description is carried on the arguments the tool CANNOT RUN
-                # WITHOUT, and dropped on the optional ones. The union repeats
-                # every property once per branch that takes it, so a paragraph
-                # on `path` is paid eleven times; the TOOLS block above already
-                # specifies each tool's arguments in prose, and repeating it
-                # per branch is the same fact in the most expensive place in
-                # the prompt — which is the thing this whole compression pass
-                # exists to stop. The required ones keep theirs because that is
-                # where a wrong value actually costs a step.
-                fields[name] = spec if name in required else {
+                # A description is carried on the arguments the model can OMIT,
+                # and dropped on the ones it cannot. This is the reverse of what
+                # it was, and the reversal is the point.
+                #
+                # The old rule kept prose on the REQUIRED arguments, reasoning
+                # that a wrong value costs a step. But `required` on this branch
+                # makes omission impossible -- the model is compelled to send
+                # `path`, and "File path for read/write/edit_file." adds nothing
+                # to the name. An OPTIONAL argument is the one that needs
+                # arguing for: nothing forces it, the one-line signature in the
+                # TOOLS block names it without saying what it does, and if the
+                # model never reaches for it the capability may as well not
+                # exist.
+                #
+                # MEASURED, BLADE `reading`. `test_hypothesis` takes `controls`,
+                # which turns a bivariate correlation into an adjusted model,
+                # and `stratify_by`, which is how a Simpson's-paradox reversal
+                # is detected. Both arrived as bare `{"type": "array"}` /
+                # `{"type": "string"}`. The run used neither, and 22 of BLADE's
+                # 23 annotated transforms for that dataset exist to build
+                # exactly the control variables it never adjusted for.
+                #
+                # IT IS ALSO CHEAPER. Measured on a dataset turn: the required
+                # descriptions cost ~323 tokens, the optional ones ~267 -- so
+                # the swap is ~57 tokens UNDER where it started, against a
+                # preamble already sitting exactly on its 8,640 ceiling.
+                fields[name] = _nullable(spec) if name not in required else {
                     k: v for k, v in spec.items() if k != "description"
                 }
         branches.append({
@@ -8042,6 +8181,12 @@ class AgentLoop:
                     dataset_path=str(wt.resolve_in_project(pid, path)),
                     ops=ops,
                     output_path=str(action.get("output_path") or "") or None,
+                    # THE SAME ROOT `path` WAS RESOLVED AGAINST, one line above.
+                    # Without it `output_path` lands beside the SOURCE, so a
+                    # model that spells both arguments the same way -- the only
+                    # sane assumption -- gets `data/data/x.csv`. See
+                    # `data_engine.transform_dataset`.
+                    output_root=str(wt.project_root(pid)),
                 )
                 # SAY WHAT TO CALL IT NEXT TIME.
                 #

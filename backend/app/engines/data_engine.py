@@ -1941,6 +1941,7 @@ def transform_dataset(
     dataset_path: str,
     ops: list[dict[str, Any]],
     output_path: Optional[str] = None,
+    output_root: Optional[str] = None,
 ) -> dict[str, Any]:
     """Apply typed operations to a dataset and write the result.
 
@@ -1993,7 +1994,33 @@ def transform_dataset(
     out_name = str(output_path or f"{source.stem}__transformed.csv")
     if Path(out_name).is_absolute() or ".." in Path(out_name).parts:
         raise TransformError("output_path must be a simple relative file name")
-    target = (base_dir / out_name).resolve()
+    # ONE ROOT FOR BOTH PATHS OF THE SAME CALL.
+    #
+    # `dataset_path` arrives already resolved against the workspace root, and
+    # `output_path` was then joined onto the SOURCE FILE'S DIRECTORY -- two
+    # rules for two arguments of one call, which the model has no way to guess
+    # and every reason to get wrong.
+    #
+    # MEASURED, BLADE `reading`. The model sent
+    #   path="data/reading.csv", output_path="data/reading_dyslexic.csv"
+    # -- both spelled the same way, the only sane assumption -- and the file
+    # landed at `data/data/reading_dyslexic.csv`. The harness then reported
+    # that doubled path back as `readBackAs` and told the run to use it; the
+    # run spent FIFTEEN consecutive `list_files` calls hunting for its own
+    # output and died at its ceiling having measured one thing, on 612,489
+    # tokens.
+    #
+    # The mismatch was known and papered over rather than closed: `readBackAs`
+    # exists for it, and `_norm` two thousand lines away compares BASENAMES
+    # because "a run names output_path='avg_fee.txt' and the file lands at
+    # data/avg_fee.txt". Both workarounds stop being needed when the two
+    # arguments agree.
+    #
+    # `output_root` is optional so the callers that hand this function a bare
+    # filesystem path keep landing beside the source; the agent loop, which
+    # knows the workspace root because it resolved `path` against it, passes it.
+    target = (Path(output_root) if output_root else base_dir) / out_name
+    target = target.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() == ".parquet":
         df.to_parquet(target, index=False)

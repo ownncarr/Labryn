@@ -344,6 +344,34 @@ _CAPABILITY_ERRORS = (
     "not supported", "unsupported", "unrecognized", "unexpected keyword",
     "invalid_request_error", "does not support", "unknown parameter",
     "tool_choice", "tools are not",
+    # The provider REJECTED THE WHOLE RESPONSE because the model called a tool
+    # that was not in `request.tools`. Under `forced_tool` exactly one tool is
+    # offered, and some providers (measured: Groq, via OpenRouter, on
+    # gpt-oss-20b) validate strictly and fail the call rather than hand back
+    # what the model said. Others return it and `_unwrap_channel` reads the
+    # name out of the envelope, which is why this only appears on some routes.
+    #
+    # MEASURED, BLADE `reading`, twice in a row and at step 0 and step 1:
+    #   "Upstream error from Groq: Tool call validation failed: ... attempted
+    #    to call tool 'read_file' which was not in request.tools"
+    # The run died with nothing measured, having spent one call.
+    #
+    # It belongs here so the ladder STEPS DOWN to `prompt_extract`, which sends
+    # no tools at all and therefore cannot trip this validation. It must NOT
+    # demote `supports_tools` -- see `_NOT_ABOUT_THE_MODEL` in `_demote`.
+    "was not in request.tools", "tool call validation failed",
+)
+
+#: Rejections that are about THIS CALL, never about what the model can do.
+#:
+#: A provider refusing a response because the model named an unoffered tool is
+#: evidence that the model wanted a different tool -- not that it cannot use
+#: tools at all. Demoting on it would write `supports_tools: false` into
+#: `llm_observed_capabilities.json` for the life of the workspace, which is
+#: precisely the poisoning that removed `forced_tool` from gpt-oss-20b's ladder
+#: for hours and made unconstrained generation look like a model limitation.
+_NOT_ABOUT_THE_MODEL = (
+    "was not in request.tools", "tool call validation failed",
 )
 #: Substrings that mean "the provider rejected the KEY". Checked BEFORE
 #: _CAPABILITY_ERRORS, and that ordering is the fix: OpenAI returns
@@ -1366,6 +1394,15 @@ def _demote(
     if any(str(k).lower() in lowered for k in extra_keys):
         logger.warning(
             "Not demoting %s: rejection names a provider_extra key (%s)", feature, detail[:200]
+        )
+        return
+    # The same rule, for a rejection about WHAT THE MODEL CALLED rather than
+    # what it can do. The ladder still steps down for this call; nothing is
+    # written about the model. See `_NOT_ABOUT_THE_MODEL`.
+    if any(marker in lowered for marker in _NOT_ABOUT_THE_MODEL):
+        logger.warning(
+            "Not demoting %s: the provider rejected a tool NAME, which says nothing "
+            "about tool support (%s)", feature, detail[:200]
         )
         return
     record_unsupported(provider, model, feature, detail)

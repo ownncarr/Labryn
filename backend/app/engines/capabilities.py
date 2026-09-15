@@ -1057,12 +1057,20 @@ def _data_transform(
     dataset_path: str,
     ops: list,
     output_path: Optional[str] = None,
+    output_root: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Apply typed data operations and write the result next to the source."""
+    """Apply typed data operations and write the result.
+
+    `output_root` is where a RELATIVE `output_path` lands. Passed by the agent
+    loop, which resolved `dataset_path` against the workspace root and so is the
+    only caller that knows it; without it the result lands beside the source,
+    which is what every other caller means.
+    """
     from app.engines.data_engine import TransformError, transform_dataset
 
     try:
-        return transform_dataset(dataset_path, ops, output_path)
+        return transform_dataset(dataset_path, ops, output_path,
+                                 output_root=output_root)
     except FileNotFoundError as e:
         raise EnvironmentUnavailable(
             str(e), capability_id="data_transform",

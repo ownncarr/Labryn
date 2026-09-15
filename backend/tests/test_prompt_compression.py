@@ -368,7 +368,22 @@ def test_every_schema_property_survives_compression(alpha_reachable):
                 f"{prop}: an enum is a machine constraint, not prose — dropping one "
                 "changes what the model is allowed to emit"
             )
-        assert props[prop]["type"] == spec["type"]
+        # The declared type is still ADMITTED. An optional argument gains a
+        # `null` arm -- the spelling a model uses for "I am not using this",
+        # which `meaningful_args` has always read as absent and the schema used
+        # to reject outright, killing a whole BLADE run on
+        # `$.stratify_by: expected type ['string'], got NoneType`. Widening is
+        # not removing, which is what this test is about.
+        declared = spec["type"]
+        declared = declared if isinstance(declared, list) else [declared]
+        admitted = props[prop]["type"]
+        admitted = admitted if isinstance(admitted, list) else [admitted]
+        assert set(declared) <= set(admitted), (
+            f"{prop}: compression narrowed the type from {declared} to {admitted}"
+        )
+        assert set(admitted) - set(declared) <= {"null"}, (
+            f"{prop}: compression admitted a type the flat schema never declared"
+        )
 
 
 def test_the_tool_enum_is_untouched_by_compression(alpha_reachable):
@@ -490,26 +505,72 @@ def test_property_owners_are_read_from_the_tools_block_not_tabulated():
 def test_a_property_loses_its_description_only_when_its_tool_is_a_one_liner(alpha_reachable):
     """The rule, stated as a pair rather than as a total.
 
-    `code` keeps its description because `run_python` is always specified in
-    full; `slug` loses it because `publish_signal` is one line unless this
-    workspace has a declared signal, and explaining an argument for a tool
-    whose specification is not in the prompt is the same fact twice in the most
-    expensive possible place.
+    `controls` keeps its description because `test_hypothesis` is always
+    specified in full; `slug` loses it because `publish_signal` is one line
+    unless this workspace has a declared signal, and explaining an argument for
+    a tool whose specification is not in the prompt is the same fact twice in
+    the most expensive possible place.
+
+    `controls` REPLACED `code` as the kept example when the union stopped
+    describing required arguments -- see
+    `test_the_union_describes_what_can_be_skipped` below. The flat schema, which
+    this reads, still keeps both; the pair here is about REACHABILITY, which is
+    the only thing this particular rule turns on.
     """
     props = agent_loop.schema_properties(
         agent_loop.compressed_action_schema(alpha_reachable))
-    assert props["code"].get("description")
-    assert not props["slug"].get("description")
+    assert props["controls"].get("description")
+    assert not props["claims"].get("description")
     # And it comes back with the tool.
-    with_signal_schema = agent_loop.compressed_action_schema(
+    #
+    # `claims`/`reproduce` replaced `slug`/`publish_signal` as the pair: all
+    # three of publish_signal's arguments are REQUIRED, so under the rule in
+    # `test_the_union_describes_what_can_be_skipped` none of them carries prose
+    # whether the tool is reachable or not -- which would have made this assert
+    # nothing about reachability. `claims` is optional, so it isolates the one
+    # variable this test is about.
+    with_paper = agent_loop.schema_properties(agent_loop.compressed_action_schema(
         agent_loop.reachable_tools(
             TOOL_ENUM,
             dataset_path="data/churn.csv",
-            affordance_block="  • a signal is declared; publish_signal can version it.",
+            affordance_block="  • a paper is attached; reproduce can check it.",
         )
-    )
-    with_signal = agent_loop.schema_properties(with_signal_schema)
-    assert with_signal["slug"].get("description")
+    ))
+    assert with_paper["claims"].get("description")
+
+
+def test_the_union_describes_what_can_be_skipped(alpha_reachable):
+    """The SECOND reason a description is dropped, and it is per-branch.
+
+    A required argument cannot be omitted -- the branch's `required` list
+    compels it -- so its prose changes nothing and is paid once per branch that
+    takes it. An optional one is the only kind the model has to be persuaded to
+    use, and `controls` (bivariate -> adjusted model) and `stratify_by` (the
+    Simpson's-reversal detector) reached it as bare types while a BLADE run
+    adjusted for nothing.
+
+    Stated on the BRANCHES rather than the flattened view, because that is
+    where required-ness exists.
+    """
+    compressed = agent_loop.compressed_action_schema(alpha_reachable)
+    for branch in compressed["anyOf"]:
+        enum = ((branch["properties"].get("tool") or {}).get("enum") or [])
+        if len(enum) != 1:
+            continue
+        required = set(agent_loop.REQUIRED_ARGS.get(enum[0], ()))
+        for name, spec in branch["properties"].items():
+            if name in ("tool", "thought"):
+                continue
+            available = (agent_loop.ACTION_SCHEMA["properties"].get(name) or {}).get(
+                "description")
+            if not available or name not in agent_loop.schema_properties(compressed):
+                continue
+            if name in required:
+                assert not spec.get("description"), (
+                    f"{enum[0]}.{name} is required and still repeats its prose")
+            else:
+                assert spec.get("description"), (
+                    f"{enum[0]}.{name} is optional and arrives with nothing to go on")
 
 
 def test_the_measurement_helper_is_the_one_the_loop_uses():
