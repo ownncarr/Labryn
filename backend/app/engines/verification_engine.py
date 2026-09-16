@@ -1294,6 +1294,81 @@ def _percent_scales(rows: list[dict[str, Any]], measure: str) -> tuple[float, ..
     return (1.0,)
 
 
+#: How many levels a column may have and still be a candidate for the column a
+#: chart split on. A split wider than this is not a chart anyway
+#: (`artifacts.MAX_SERIES` is 6), and the cap keeps this scan off free-text and
+#: identifier columns, where a "level set" means nothing.
+_SPLIT_LEVEL_CAP = 100
+
+
+def _infer_split_column(
+    df: pd.DataFrame, levels: Iterable[Any], exclude: set[str]
+) -> tuple[str, str]:
+    """The ONE column of the file whose values contain every charted split label.
+
+    Returns ``(column, "")`` or ``("", why_not)``.
+
+    WHY THE HARNESS INFERS THIS rather than requiring the script to state it.
+    This codebase has measured, repeatedly, that instructing a model to add a
+    field does not reliably produce the field, and that doing the work in the
+    harness does. A series label is a VALUE ("2025"), and a file usually holds
+    that value in exactly one column -- which makes the splitting column
+    recoverable from the data without asking anyone.
+
+    Recoverable only where it is UNAMBIGUOUS. Two columns that both contain
+    every label are two different charts this channel cannot tell apart, and
+    trying each until one agrees would be fitting the check to the claim. That
+    case and "no column holds these labels" both return no column, and say
+    which -- the caller then treats the split as unverifiable, never as false.
+
+    A constant column is not a candidate either: it splits nothing, so it could
+    not have produced a split, and inferring it would manufacture agreement.
+    """
+    raw = [str(v) for v in levels]
+    wanted = {_group_key(v) for v in raw}
+    hits: list[str] = []
+    for column in df.columns:
+        if str(column).strip().casefold() in exclude:
+            continue
+        values = pd.Series(df[column]).dropna()
+        if values.empty:
+            continue
+        # ponytail: one `unique()` per column, i.e. a pass over the frame per
+        # column. Fine under the 200k-row read cap; narrow the candidates by
+        # dtype first if that cap ever moves.
+        uniques = values.unique()
+        if len(uniques) < 2 or len(uniques) > _SPLIT_LEVEL_CAP:
+            continue
+        if wanted <= {_group_key(v) for v in uniques}:
+            hits.append(str(column))
+    if len(hits) == 1:
+        return hits[0], ""
+    shown = ", ".join(sorted(repr(v) for v in raw))
+    if not hits:
+        return "", (
+            f"The bars name a split ({shown}) that is not a value of any column in the file, so "
+            "this channel cannot reproduce the subset each bar was measured over and will not "
+            "certify bars it cannot recompute."
+        )
+    return "", (
+        f"The split labels ({shown}) are values of {len(hits)} different columns ("
+        + ", ".join(repr(h) for h in sorted(hits)[:4])
+        + "), so this channel cannot tell which one the bars were split on, and trying each until "
+        "one agrees would be fitting the check to the claim."
+    )
+
+
+#: Said wherever a split cannot be resolved. It names the KEY, in the shape of
+#: the block the script already prints, because "name the column" without the
+#: spelling is a instruction the model has to guess the schema for.
+NAME_THE_SPLIT = (
+    " Name the column the split came from beside the label -- `series_by` for the column whose "
+    'levels the series are ({"by": "region", "group": "R01", "series_by": "year", "series": '
+    '"2025", ...}), `within_by` for a filter over the whole figure -- and this channel can '
+    "re-derive it."
+)
+
+
 def cross_check_grouped_aggregate(
     blocks: Optional[Iterable[dict[str, Any]]],
     dataset_path: Optional[str],
@@ -1314,18 +1389,39 @@ def cross_check_grouped_aggregate(
     the file, performs the group-by and the aggregate itself, and only then
     looks at what was charted.
 
+    SPLITS. A multi-series chart is a group-by on TWO columns, and the second
+    one used to be unnameable: the block carried the series LABEL ("under 12
+    months") and nothing said which column produced it, so the subset could not
+    be reproduced and every split chart was refused -- including the shape the
+    model is instructed to print. The block contract now carries the column
+    beside the label, in the same (column, level) shape `by`/`group` already
+    has: `series_by`/`series` for a second grouping key, `within_by`/`within`
+    for ONE filter over the whole figure. Where a block does not carry it, this
+    channel INFERS the column from the file rather than asking the model again
+    (`_infer_split_column`) -- but an inferred column can only ever make the
+    check WEAKER: a chart that does not reproduce under an inferred split is
+    reported unverifiable, never false, because the mismatch may be the
+    inference rather than the chart.
+
     WHAT IT REFUSES BY NAME. An aggregation can be arranged to reproduce itself
     without the data ever having been consulted, and an agreement obtained that
     way is worse than no check at all -- it manufactures confidence. Refused:
       * grouping a column by ITSELF (mean/median/min/max/sum/std of X within
         levels of X is the level, by construction -- the `feature == target` of
-        this channel);
+        this channel), on EITHER key;
       * a single group, which is the whole dataset under another name and
         performs no grouping at all;
       * a group key that is unique per row, where every "group" is one row and
-        every aggregate is the identity function on it;
+        every aggregate is the identity function on it -- for a split chart,
+        the (group, series) PAIR is that key;
       * a constant `of` column, whose every group reproduces whatever the
-        grouping was, because there was only ever one value to average.
+        grouping was, because there was only ever one value to average;
+      * a split column that is CONSTANT in the file, which selected nothing:
+        every bar is the ungrouped bar wearing a series label;
+      * a split that is a FUNCTION of the x axis (region split by country),
+        where every group holds exactly one series, so the chart draws one bar
+        per group in series colours and no series was ever compared with
+        another.
     """
     out: dict[str, Any] = {"available": False, "agrees": None, "channel": "independent_regroup"}
     rows = [
@@ -1356,20 +1452,63 @@ def cross_check_grouped_aggregate(
         return out
     by = bys.pop()
 
-    # A `series` or a `within` is a LABEL the script wrote, not a column the
-    # file has: nothing in the block says which column or filter produced that
-    # subset, so the split cannot be reproduced. Refusing is the whole point --
-    # certifying the bars of a split we cannot perform would certify the axis
-    # and guess the subset.
-    splits = sorted({str(b.get(k) or "").strip() for b in rows for k in ("series", "within")} - {""})
-    if splits:
+    # THE SERIES SPLIT, as far as it can be read without the file.
+    series_bys = {str(b.get("series_by") or "").strip() for b in rows} - {""}
+    if len(series_bys) > 1:
         out["reason"] = (
-            "The bars name a split (" + ", ".join(repr(s) for s in splits) + ") as a label rather "
-            "than as a column, so this channel cannot reproduce the subset each bar was measured "
-            "over and will not certify bars it cannot recompute. A single-series chart over a "
-            "column the file already has is re-derivable."
+            "The bars name more than one series column ("
+            + ", ".join(sorted(repr(s) for s in series_bys))
+            + "). One chart splits on one column; two are two figures."
         )
         return out
+    declared_series_by = series_bys.pop() if series_bys else ""
+    if declared_series_by and declared_series_by.casefold() == by.casefold():
+        out["reason"] = (
+            f"The series split names {declared_series_by!r}, the same column as the x axis. Every "
+            "group then holds exactly one series by construction, so nothing was compared within "
+            "a group and the split is decoration."
+        )
+        return out
+
+    series_labels = [str(b.get("series") or "").strip() for b in rows]
+    split_levels = sorted({s for s in series_labels if s})
+    if split_levels and not all(series_labels):
+        out["reason"] = (
+            "Some bars name a series and some do not. A bar with no series in a split chart stands "
+            "over a subset nothing names, so this channel cannot say which rows it covered."
+        )
+        return out
+
+    # THE `within` FILTER. One value for the whole figure -- `artifacts` puts it
+    # in the TITLE, not on the bars, so bars sitting in different `within`
+    # values are drawn on top of one another. Certifying that would put a chart
+    # on screen that is missing half its measurements.
+    within_values = sorted({str(b.get("within") or "").strip() for b in rows} - {""})
+    if len(within_values) > 1:
+        out["reason"] = (
+            "The bars name more than one `within` (" + ", ".join(repr(w) for w in within_values)
+            + "). A `within` is ONE filter for the whole figure, and the renderer puts it in the "
+            "title rather than on the bars, so bars in different `within` values would be drawn "
+            "over each other. A split ACROSS bars is a `series` with the `series_by` column that "
+            "produced it."
+        )
+        return out
+    within_bys = {str(b.get("within_by") or "").strip() for b in rows} - {""}
+    if len(within_bys) > 1:
+        out["reason"] = (
+            "The bars name more than one `within_by` column ("
+            + ", ".join(sorted(repr(w) for w in within_bys)) + "); one figure has one filter."
+        )
+        return out
+    within_value = within_values[0] if within_values else ""
+    declared_within_by = within_bys.pop() if within_bys else ""
+    if declared_within_by and not within_value:
+        out["reason"] = (
+            f"The bars name {declared_within_by!r} as the filter column but no value to filter it "
+            "to, so there is no subset to reproduce."
+        )
+        return out
+
     if any(b.get("projected") for b in rows):
         out["reason"] = (
             "A bar marked `projected: true` is arithmetic over a bucket still filling, not a "
@@ -1408,31 +1547,44 @@ def cross_check_grouped_aggregate(
         )
         return out
 
-    # DEGENERATE, and the closest analogue here of `feature == target`.
-    if of and agg in _IDENTITY_UNDER_SELF_GROUPING and of.casefold() == by.casefold():
-        out["reason"] = (
-            f"The chart takes the {measure} of {of!r} grouped by {of!r}. Within one level of a "
+    # DEGENERATE, and the closest analogue here of `feature == target`. It
+    # applies to EITHER grouping key: the mean of X within levels of (Y, X) is
+    # still X, so a split chart could otherwise buy the certification a
+    # single-series one is refused.
+    def _grouped_by_itself(column: str) -> str:
+        return (
+            f"The chart takes the {measure} of {of!r} grouped by {column!r}. Within one level of a "
             "column every row holds that level, so each bar is its own group key (or zero, for a "
             "spread) by construction and re-deriving it agrees without the data having said "
             "anything. This is not a measurement and nothing in the chart is grounded by it."
         )
+
+    self_grouped = of and agg in _IDENTITY_UNDER_SELF_GROUPING
+    if self_grouped and of.casefold() == by.casefold():
+        out["reason"] = _grouped_by_itself(by)
         return out
+    # The same check against the SPLIT column is made once the split is
+    # resolved below, because a split can be inferred as well as declared and
+    # one guard covering both is one guard to keep honest.
 
     # Last block for a bar wins, matching `artifacts._grouped_bar_chart`: a
     # script that measured the same bar twice recomputed it, and the later
     # reading is the one it meant. Two readers disagreeing about which value a
-    # chart shows is its own defect.
-    claimed: dict[str, float] = {}
-    n_claimed: dict[str, Optional[float]] = {}
+    # chart shows is its own defect. A bar is keyed by the PAIR (group, series),
+    # which is "" in the series slot for a single-series chart -- one key shape,
+    # so the comparison below has one code path rather than two.
+    claimed: dict[tuple[str, str], float] = {}
+    n_claimed: dict[tuple[str, str], Optional[float]] = {}
     # The label AS THE BLOCK SPELLED IT, kept beside the normalised key the
     # matching runs on. A refusal that quotes 'c' at a chart whose bar says 'C'
     # sends the reader looking for a bar that is not there.
-    labels: dict[str, str] = {}
+    labels: dict[tuple[str, str], str] = {}
     for b in rows:
-        key = _group_key(b["group"])
+        series = str(b.get("series") or "").strip()
+        key = (_group_key(b["group"]), _group_key(series) if series else "")
         claimed[key] = float(_finite(b["value"]))
         n_claimed[key] = _finite(b.get("n"))
-        labels[key] = str(b["group"]).strip()
+        labels[key] = str(b["group"]).strip() + (f" / {series}" if series else "")
 
     # DEGENERATE: a group-by that yields one group performed no grouping.
     if len(claimed) < 2:
@@ -1468,25 +1620,75 @@ def cross_check_grouped_aggregate(
         )
         return out
 
+    # RESOLVE THE SPLIT against the file: declared, or inferred, or refused.
+    excluded = {by.casefold()} | ({of.casefold()} if of else set())
+    inferred = False
+    split_col = ""
+    if split_levels:
+        if declared_series_by:
+            if declared_series_by not in df.columns:
+                out["reason"] = (
+                    f"{declared_series_by!r}, the column the series split on, is not a column in "
+                    "the data, so this channel cannot reproduce the subset each bar covered."
+                    + DERIVED_QUANTITY_ROUTE
+                )
+                return out
+            split_col = declared_series_by
+        else:
+            split_col, why_not = _infer_split_column(df, split_levels, excluded)
+            if not split_col:
+                out["reason"] = why_not + NAME_THE_SPLIT
+                return out
+            inferred = True
+            out["inferred_series_by"] = split_col
+        if self_grouped and of and of.casefold() == split_col.casefold():
+            out["reason"] = _grouped_by_itself(split_col)
+            return out
+
+    within_col = ""
+    if within_value:
+        if declared_within_by:
+            if declared_within_by not in df.columns:
+                out["reason"] = (
+                    f"{declared_within_by!r}, the column the figure was filtered on, is not a "
+                    "column in the data, so the subset cannot be reproduced."
+                    + DERIVED_QUANTITY_ROUTE
+                )
+                return out
+            within_col = declared_within_by
+        else:
+            within_col, why_not = _infer_split_column(df, [within_value], excluded)
+            if not within_col:
+                out["reason"] = why_not + NAME_THE_SPLIT
+                return out
+            inferred = True
+            out["inferred_within_by"] = within_col
+
     out["available"] = True
-    keys = df[by].map(_group_key)
-    wanted = keys.isin(set(claimed))
-    unmatched = sorted(set(claimed) - set(keys[wanted].unique()))
-    if unmatched:
-        # NOT a disagreement. Buckets ("4 or more"), a filtered subset or a
-        # derived grouping are all honest things a script does, and this
-        # channel simply cannot rebuild them -- `agrees=False` is blocking and
-        # would accuse an honest run of fabricating.
-        shown = ", ".join(repr(labels[u]) for u in unmatched[:4])
+    frame = pd.DataFrame({"g": df[by].map(_group_key).to_numpy()}, index=df.index)
+    frame["s"] = df[split_col].map(_group_key).to_numpy() if split_col else ""
+
+    # DEGENERATE: a split column holding one value across the whole file
+    # selected nothing. Every bar is the ungrouped bar with a series label on
+    # it, and the second key performed no grouping at all.
+    if split_col and int(frame["s"].nunique(dropna=True)) <= 1:
         out["reason"] = (
-            f"{len(unmatched)} of the chart's {len(claimed)} groups are not values of {by!r} in the "
-            f"file ({shown}{', ...' if len(unmatched) > 4 else ''}). The bars stand over buckets or "
-            "a subset this channel cannot reconstruct, so it cannot certify them. That is not a "
-            "disagreement about a number." + DERIVED_QUANTITY_ROUTE
+            f"{split_col!r} holds a single value in the whole file, so splitting on it selects "
+            "every row for every series: the bars are the ungrouped bars wearing a series label, "
+            "and re-deriving them says nothing about a split."
         )
         return out
 
-    frame = pd.DataFrame({"g": keys})
+    keep = pd.Series(True, index=df.index)
+    if within_col:
+        keep = df[within_col].map(_group_key) == _group_key(within_value)
+        if not bool(keep.any()):
+            out["reason"] = (
+                f"No row of the file has {within_col} = {within_value!r}, so the subset every bar "
+                "was measured over is empty and there is nothing to re-derive."
+            )
+            return out
+
     if agg != "size":
         y = pd.to_numeric(df[of], errors="coerce")
         if y.isna().all():
@@ -1499,6 +1701,25 @@ def cross_check_grouped_aggregate(
                 return out
             y = df[of].map({levels[0]: 0, levels[1]: 1}).astype(float)
         frame["y"] = y
+
+    pairs = pd.MultiIndex.from_arrays([frame["g"], frame["s"]])
+    wanted = pairs.isin(list(claimed)) & keep.to_numpy()
+    unmatched = sorted(set(claimed) - set(pairs[wanted].unique()))
+    if unmatched:
+        # NOT a disagreement. Buckets ("4 or more"), a filtered subset or a
+        # derived grouping are all honest things a script does, and this
+        # channel simply cannot rebuild them -- `agrees=False` is blocking and
+        # would accuse an honest run of fabricating.
+        shown = ", ".join(repr(labels[u]) for u in unmatched[:4])
+        axes = f"{by!r}" + (f" and {split_col!r}" if split_col else "")
+        out["reason"] = (
+            f"{len(unmatched)} of the chart's {len(claimed)} bars do not stand over values of "
+            f"{axes} in the file ({shown}{', ...' if len(unmatched) > 4 else ''}). The bars stand "
+            "over buckets or a subset this channel cannot reconstruct, so it cannot certify them. "
+            "That is not a disagreement about a number." + DERIVED_QUANTITY_ROUTE
+        )
+        return out
+
     frame = frame[wanted]
     if "y" in frame.columns:
         frame = frame.dropna(subset=["y"])
@@ -1509,16 +1730,34 @@ def cross_check_grouped_aggregate(
         )
         return out
 
-    grouped = frame.groupby("g", observed=True)
+    grouped = frame.groupby(["g", "s"], observed=True)
     sizes = grouped.size()
 
     # DEGENERATE: every "group" is one row, so every aggregate is the identity
     # function on that row and reproducing it says only that the row exists.
+    # For a split chart it is the PAIR that has to be a real group: `region`
+    # repeats and `order_id` repeats within it, but (region, order_id) is one
+    # row, and the single-key guard would have let that through.
     if int(sizes.max()) <= 1:
+        which = f"({by}, {split_col})" if split_col else f"{by!r}"
         out["reason"] = (
-            f"Every charted group of {by!r} holds exactly one row, so {by!r} is a per-row key and "
-            f"each bar's {measure} is that row's own value. An aggregation over groups of one is "
-            "the identity: re-deriving it agrees by construction and grounds nothing."
+            f"Every charted bar of {which} covers exactly one row, so it is a per-row key and each "
+            f"bar's {measure} is that row's own value. An aggregation over groups of one is the "
+            "identity: re-deriving it agrees by construction and grounds nothing."
+        )
+        return out
+
+    # DEGENERATE: a split determined by the x axis (region split by country)
+    # partitions no group. Every group holds one series, so the chart draws one
+    # bar per group in series colours and no two series were ever compared --
+    # the second key is the first key renamed. Only meaningful where more than
+    # one series was charted; a chart showing ONE level of a real split is a
+    # subset, which is a genuine thing to measure.
+    if split_col and len(split_levels) > 1 and int(frame.groupby("g", observed=True)["s"].nunique().max()) <= 1:
+        out["reason"] = (
+            f"Every charted group of {by!r} falls in a single level of {split_col!r}, so "
+            f"{split_col!r} is determined by {by!r}: the split partitions no group and no series "
+            "stands beside another. The chart is a single-series chart in series colours."
         )
         return out
 
@@ -1533,13 +1772,13 @@ def cross_check_grouped_aggregate(
         return out
 
     derived_series = sizes.astype(float) if agg == "size" else getattr(grouped["y"], agg)()
-    derived = {str(k): _finite(v) for k, v in derived_series.items()}
+    derived = {(str(k[0]), str(k[1])): _finite(v) for k, v in derived_series.items()}
 
     # ONE scale must explain EVERY bar; the scales are the unit convention, not
     # a free parameter fitted per bar.
-    best: Optional[tuple[float, list[tuple[str, float, Optional[float], float]]]] = None
+    best: Optional[tuple[float, list[tuple[tuple[str, str], float, Optional[float], float]]]] = None
     for scale in _percent_scales(rows, measure):
-        misses: list[tuple[str, float, Optional[float], float]] = []
+        misses: list[tuple[tuple[str, str], float, Optional[float], float]] = []
         for key, claim in claimed.items():
             got = derived.get(key)
             if got is None:
@@ -1553,6 +1792,7 @@ def cross_check_grouped_aggregate(
     scale, misses = best  # type: ignore[misc]
 
     subject = f"{measure} of {of}" if of else measure
+    grouping = f"{by}" + (f" and {split_col}" if split_col else "")
     out.update({
         "statistic_name": f"{agg}_by_group",
         "groups_checked": len(claimed),
@@ -1561,27 +1801,44 @@ def cross_check_grouped_aggregate(
     })
     if misses:
         key, claim, got, gap = max(misses, key=lambda m: m[3])
-        out["agrees"] = False
         out["misses"] = [
             {"group": labels[k], "charted": c, "re_derived": g, "gap": d} for k, c, g, d in misses
         ]
-        out["reason"] = (
-            f"Independently re-derived the {subject} by {by} from {len(df)} raw rows: "
-            f"{len(misses)} of {len(claimed)} bars do not reproduce. Worst is group "
-            f"{labels[key]!r}, "
-            f"charted as {claim:.6g} but " + (
+        detail = (
+            f"Worst is {labels[key]!r}, charted as {claim:.6g} but " + (
                 "absent from the re-derived aggregate" if got is None
                 else f"re-derived as {got:.6g}, a gap of {gap:.6g}"
-            ) + ". A bar the source file does not produce is not a rounding difference: the two "
+            )
+        )
+        if inferred:
+            # NOT BLOCKING, and this is the price of inferring. The block did
+            # not say which column produced the split; this channel guessed one
+            # that fits the labels, and a mismatch may be the guess rather than
+            # the chart. `agrees=False` accuses, so it is not spent on a
+            # grouping nobody stated. The chart still does not render.
+            out["agrees"] = None
+            out["reason"] = (
+                f"Re-derived the {subject} by {grouping} from {len(df)} raw rows and "
+                f"{len(misses)} of {len(claimed)} bars do not reproduce -- but the split column "
+                "was INFERRED from the labels, not stated, so the mismatch may be this channel's "
+                f"inference rather than the chart. {detail}." + NAME_THE_SPLIT
+            )
+            return out
+        out["agrees"] = False
+        out["reason"] = (
+            f"Independently re-derived the {subject} by {grouping} from {len(df)} raw rows: "
+            f"{len(misses)} of {len(claimed)} bars do not reproduce. {detail}"
+            + ". A bar the source file does not produce is not a rounding difference: the two "
             "channels did not see the same data."
         )
         return out
 
     out["agrees"] = True
     out["reason"] = (
-        f"Independently re-derived the {subject} by {by} from {len(df)} raw rows: all "
+        f"Independently re-derived the {subject} by {grouping} from {len(df)} raw rows: all "
         f"{len(claimed)} charted bars reproduce"
         + (" (read as percentages of the re-derived fraction)" if scale != 1.0 else "")
+        + (f", over a split this channel inferred as {split_col!r}" if inferred and split_col else "")
         + f", over {int(len(frame))} rows in {len(claimed)} groups."
     )
 
@@ -1591,8 +1848,10 @@ def cross_check_grouped_aggregate(
     # this channel counted -- a bar's honest value does not certify a row count
     # nobody checked.
     for b in rows:
-        key = _group_key(b["group"])
-        verified = [k for k in ("value", "group", "by", "of", "measure", "unit")
+        series = str(b.get("series") or "").strip()
+        key = (_group_key(b["group"]), _group_key(series) if series else "")
+        verified = [k for k in ("value", "group", "by", "of", "measure", "unit",
+                                "series", "series_by", "within", "within_by")
                     if b.get(k) not in (None, "")]
         stated_n = n_claimed.get(key)
         counted = _finite(sizes.get(key))

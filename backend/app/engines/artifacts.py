@@ -192,11 +192,20 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
     per bar:
 
         {"measure": "rate", "of": "churn", "by": "support_tickets",
-         "within": "tenure terciles", "series": "under 12 months",
-         "group": "0", "value": 17.2, "unit": "%", "n": 2348}
+         "group": "0", "series_by": "tenure_band", "series": "under 12 months",
+         "value": 17.2, "unit": "%", "n": 2348}
 
-    and the harness pivots them. Three consequences worth stating. A bar cannot
-    exist without a row that measured it. A (group, series) pair nobody
+    and the harness pivots them. A SPLIT NAMES ITS COLUMN, the way `by` names
+    the x axis: `series_by` is the column whose levels the series are, `series`
+    one of its levels, and `within_by`/`within` one filter over the whole
+    figure. That pairing is not for this reader -- it draws the same chart
+    either way -- it is what lets
+    `verification_engine.cross_check_grouped_aggregate` redo the split on the
+    source file. A split named only by a caption cannot be re-derived, earns no
+    grounding, and so never reaches this reader at all.
+
+    Three consequences worth stating. A bar cannot exist without a row that
+    measured it. A (group, series) pair nobody
     measured is `None`, which the renderer draws as ABSENT rather than as a
     zero-height bar -- a zero-height bar reads as a real measurement of
     nothing. And the title, the axes and the ordering are derived here from

@@ -40,15 +40,25 @@ def _blocks():
         for series, value in zip(BANDS, values):
             yield {
                 "measure": "rate", "of": "churn", "by": "support_tickets",
-                "within": "tenure terciles", "series": series, "group": group,
+                "series_by": "tenure_band", "series": series, "group": group,
+                "within_by": "signup_year", "within": "2024",
                 "value": value, "unit": "%", "n": 2348,
                 "x_label": "support tickets in the last 90 days",
             }
 
 
 def _step(blocks):
+    """A step the provenance gate admits, because this probe is about PIXELS.
+
+    `from_steps` renders only from steps carrying a `groundingKind`, which is
+    right and is tested where it belongs (`test_step_provenance_gate`,
+    `test_grouped_aggregate_channel`). Without the stamp here every test in
+    this file errored in its fixture rather than rendering anything, so the
+    renderer went back to being untested by the file written to test it.
+    """
     body = "\n".join("<<<LABRYNN_RESULT>>>" + json.dumps(b) for b in blocks)
-    return {"tool": "run_python", "type": "EXECUTION", "stdout": f"log\n{body}\n"}
+    return {"tool": "run_python", "type": "EXECUTION", "stdout": f"log\n{body}\n",
+            "groundingKind": "result_block"}
 
 
 @pytest.fixture(scope="module")
@@ -101,7 +111,7 @@ def test_an_unmeasured_cell_draws_nothing(rendered):
 def test_the_axis_and_the_caption_reach_the_page(rendered):
     svg = rendered["markup"]["full"]
     assert "support tickets in the last 90 days" in svg
-    assert "Churn rate by support tickets, within tenure terciles" in svg
+    assert "Churn rate by support tickets, within 2024" in svg
     # The unit is part of the number, never dropped: "60" and "60%" are
     # different claims.
     assert "%" in svg
