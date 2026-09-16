@@ -51,7 +51,7 @@ def _run_script(loop, code, step=1):
     """One `run_python` step, with the provenance bookkeeping `run` performs."""
     before = loop._workspace_snapshot()
     out, ok, err = loop._execute("run_python", {"tool": "run_python", "code": code}, step)
-    written = loop._note_model_writes(before)
+    written, _check = loop._note_model_writes(before)
     if written:
         loop._replayer.remember_procedure(written, code, step)
     return out, ok, err, written

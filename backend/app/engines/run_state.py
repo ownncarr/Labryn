@@ -45,25 +45,45 @@ WHAT THIS FILE IS NOT. It is not `Budget`, `_replayer`, `graphs` or `llm` --
 those are machinery the run USES, not facts about what the run DID. The test is
 "would a gate or a measure want to read it?".
 
-KNOWN HOLE, STATED RATHER THAN IMPLIED. `AgentLoop._DETACHABLE` isolates SEVEN
-fields per thread so a subagent's evidence cannot become the parent's. This
-record holds twenty. The other thirteen are process-shared and two of them are
-demonstrably written from subagent threads -- `rate_clashes` is extended inside
-`_dispatch`, and `rate_clashes` is a GATE INPUT, so a subagent's aggregation can
-bounce the parent's finish over figures that appear in no step of this run;
-`step_produced` is appended from `_dispatch` while up to four delegations run
-concurrently. So isolation is currently an allowlist of names somebody
-remembered, not a property of the record. The fix is to invert the default --
-make the whole record thread-overlaid and copy back explicitly -- and it is not
-done yet. Until it is, do not read "it is in RunState" as "it is isolated".
+ISOLATION IS A PROPERTY OF THIS RECORD, NOT AN ALLOWLIST. It used to be one:
+`AgentLoop._DETACHABLE` named SEVEN fields that a delegation swapped per thread,
+and every OTHER field a run knew about was process-shared. Those seven were not
+even in this record -- they were loose attributes beside it -- so "it is in
+RunState" meant "it is shared", the exact opposite of what a reader assumes.
+
+Two of the shared ones were demonstrably written from subagent threads:
+`rate_clashes` was extended inside `_dispatch`, and it is a GATE INPUT, so a
+subagent's aggregation could bounce the parent's finish over figures appearing
+in no step of this run; `step_produced` was appended from `_dispatch` while up
+to four delegations ran concurrently, and it feeds `Step.produced` and pipeline
+promotion.
+
+The default is inverted now. `AgentLoop.state` is a thread-overlaid property:
+a thread inside `_detached_evidence` sees a FRESH `RunState` and the parent sees
+its own, so a field added here is isolated by having been added here. The seven
+former allowlist entries are ordinary fields below. Anything that must cross the
+boundary crosses by an explicit, named copy-back at the delegation site --
+`learn_columns`, `_adopt_provenance` -- which is a line a reader can find, not a
+name somebody remembered to add to a list.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle; annotations are strings
     from .agent_loop import Step
+
+
+def _new_ledger() -> Any:
+    """A fresh evidence ledger. Imported lazily to keep this record importable.
+
+    `evidence` is a heavier module than this one and importing it at module
+    scope would make the state record depend on the thing it is a record OF.
+    """
+    from .antihallucination import EvidenceLedger
+
+    return EvidenceLedger()
 
 
 @dataclass(slots=True)
@@ -90,9 +110,24 @@ class RunState:
     #: turn's.
     step_produced: list[str] = field(default_factory=list)
 
-    #: Every file this run's own scripts wrote, accumulated -- what a
-    #: self-reported list would miss.
+    #: Every file this run authored, accumulated. TWO WRITERS, and only one of
+    #: them is authoritative:
+    #:
+    #:  1. THE RECORD. A tool that writes a file REPORTS the path it wrote, and
+    #:     `_execute` records authorship from that report. This is the answer:
+    #:     the writer named the file.
+    #:  2. THE BACKSTOP. A sandbox script can write anywhere the cwd reaches and
+    #:     reports only its stdout, so a filesystem mtime diff around the step
+    #:     catches what nothing reported. It is an INFERENCE -- it cannot tell an
+    #:     authored file from an acquired one, which is what `acquired` is for.
     model_written: set[str] = field(default_factory=set)
+
+    #: Files a tool reported it ACQUIRED from outside -- `fetch_source`,
+    #: `read_document`. They appear in the workspace exactly like an authored
+    #: file, so the mtime backstop above would claim them and the run would then
+    #: refuse to ground the data it just went and got. The REPORT is what tells
+    #: them apart, which is why the record has to exist before the backstop runs.
+    acquired: set[str] = field(default_factory=set)
 
     #: CONSECUTIVE steps that returned NOTHING -- no content, not even an
     #: error. See `_WINDOWED`: any step that produces something sets this back
@@ -222,6 +257,45 @@ class RunState:
     tokens_were_derived: bool = False
 
     # ------------------------------------------------------------------
+    # WAS `AgentLoop._DETACHABLE`. Seven loose attributes that a delegation
+    # swapped per thread by name. They are per-run fields like any other now,
+    # and they are isolated because EVERYTHING here is: `_detached_evidence`
+    # installs a whole fresh record for the thread. The allowlist is gone, and
+    # with it the drift where a field added beside these seven was shared
+    # without anybody deciding that it should be.
+    # ------------------------------------------------------------------
+
+    #: Only what the harness actually observed may ground the final answer.
+    #: Detached for a subagent because a summary that grounds the claim it was
+    #: written to support is not evidence.
+    ledger: Any = field(default_factory=_new_ledger)
+
+    #: Every p-value this run has spent, for multiplicity correction. Reporting
+    #: a raw p after twenty tests is how false discoveries are manufactured.
+    #: It is the Benjamini-Hochberg DENOMINATOR, which is why a subagent's tests
+    #: are declared (see `_declare_spent_tests`) rather than added.
+    tests_run: list[dict[str, Any]] = field(default_factory=list)
+
+    #: Step index at which each feature was FIRST tested. Frozen on the first
+    #: test so a later re-test cannot move the bar a registration must clear.
+    first_test_step: dict[str, int] = field(default_factory=dict)
+
+    #: Tests that happened somewhere the denominator cannot see them.
+    uncounted_tests: list[dict[str, Any]] = field(default_factory=list)
+
+    #: Pre-registration ledger. A hypothesis stated BEFORE its test is a
+    #: prediction; the same claim written after seeing the result is a story.
+    registered: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    #: Verdicts, keyed the way `registered` is. Detached so an adversary
+    #: re-measuring a finding cannot supersede the parent's own verdict.
+    adjudications: dict[str, Any] = field(default_factory=dict)
+
+    #: The last walk-forward report this run produced, keyed by target so a
+    #: model of `revenue` cannot downgrade a hypothesis about `churn`.
+    walk_forward: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    # ------------------------------------------------------------------
     # PER-TURN. `begin_turn()` clears these. A reader outside the turn that
     # set them is reading a stale answer to a question about THIS turn, which
     # is precisely the confusion that put a per-turn value on a per-run object
@@ -280,11 +354,21 @@ class RunState:
         scoped = set(cls._PER_TURN) | set(cls._PER_STEP) | set(cls._WINDOWED)
         return tuple(n for n in cls.field_names() if n not in scoped)
 
+    def _reset(self, names: tuple[str, ...]) -> None:
+        """Put these fields back to their declared defaults.
+
+        Read off the dataclass rather than off a throwaway `RunState()`: the
+        record now owns an `EvidenceLedger`, and building a whole one to copy
+        one empty list out of it would allocate a ledger per step.
+        """
+        for f in fields(self):
+            if f.name in names:
+                setattr(self, f.name, f.default_factory()
+                        if f.default_factory is not MISSING else f.default)
+
     def begin_step(self) -> None:
         """Clear everything whose scope is one step."""
-        empty = RunState()
-        for name in self._PER_STEP:
-            setattr(self, name, getattr(empty, name))
+        self._reset(self._PER_STEP)
 
     def begin_turn(self) -> None:
         """Clear everything whose scope is one turn.
@@ -298,9 +382,7 @@ class RunState:
         having been declared in `_PER_TURN`, not by someone remembering to add
         a line next to the other one.
         """
-        empty = RunState()
-        for name in self._PER_TURN:
-            setattr(self, name, getattr(empty, name))
+        self._reset(self._PER_TURN)
 
     @classmethod
     def field_names(cls) -> tuple[str, ...]:
@@ -342,6 +424,20 @@ def demo() -> None:
     s2.step_produced.append("out.csv")
     s2.begin_step()
     assert s2.step_produced == [], "per-step field cleared"
+
+    # TWO RECORDS SHARE NOTHING. This is what makes the overlay isolation and
+    # not a second name for the same mutable objects: `_detached_evidence`
+    # installs a fresh RunState and every container on it has to be its own.
+    a, b = RunState(), RunState()
+    for name in RunState.field_names():
+        x, y = getattr(a, name), getattr(b, name)
+        if isinstance(x, (list, dict, set)) or hasattr(x, "items"):
+            assert x is not y, f"{name} is shared between two RunStates"
+    a.rate_clashes.append({"note": "subagent's"})
+    a.ledger.learn_columns(["invented"])
+    assert b.rate_clashes == [], "a gate input leaked between records"
+    assert "invented" not in (b.ledger.known_columns_original() or []), \
+        "the ledger leaked between records"
 
     # ground_refusals is WINDOWED, not per-turn. If this ever passes because
     # someone filed it per-turn, the ungrounded exit is dead.

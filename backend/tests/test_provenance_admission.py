@@ -121,7 +121,7 @@ def _step(loop, tool, action, index=1):
               if (tool in _MODEL_AUTHORING_TOOLS or tainted) else None)
     out, ok, err = loop._execute(tool, action, index)
     if before is not None:
-        written = loop._note_model_writes(before)
+        written, _check = loop._note_model_writes(before)
         if written:
             loop._replayer.remember_procedure(
                 written,

@@ -163,9 +163,20 @@ def test_a_missing_path_is_not_treated_as_authored(loop):
     assert loop._authored_by_the_model("") is False
 
 
-def test_a_failed_workspace_scan_marks_nothing(loop):
-    """A provenance check that kills runs is worse than the hole it closes, and
-    an empty `before` must not be read as "everything is new" — that would
-    quarantine the user's uploads."""
-    loop._note_model_writes({})
+def test_a_failed_workspace_scan_marks_nothing_and_says_so(loop):
+    """A provenance check that kills runs is worse than the hole it closes, so a
+    failed scan must not read as "everything is new" — that would quarantine the
+    user's uploads.
+
+    AND IT MUST NOT READ AS CLEAN EITHER, which is the half that was missing:
+    the failure came back as an empty list, indistinguishable from a step that
+    wrote nothing, so provenance switched itself off silently. `None` is now the
+    "could not look" value (`{}` means the workspace really is empty) and the
+    `Check` carries the fact.
+    """
+    written, check = loop._note_model_writes(None)
+    assert written == [], "a failed scan must not quarantine the user's uploads"
     assert not loop._model_written
+    assert check.ran is False, "a scan that could not be taken reported as taken"
+    assert check.verdict() is False, "unknown provenance collapsed to a pass"
+    assert "UNATTRIBUTED" in check.why

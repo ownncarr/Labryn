@@ -65,8 +65,11 @@ from app.engines import replay as _replay
 from app.engines import step_budget as _budget
 from app.engines.graph_recorder import GraphRecorder
 from app.engines.antihallucination import (
-    AntiHallucinationEngine, ClaimKind, EvidenceLedger, Evidence, EvidenceKind,
+    AntiHallucinationEngine, ClaimKind, Evidence, EvidenceKind,
 )
+# `ran=False is not passed=True`, already typed once. A second three-field
+# named tuple meaning the same thing is the drift this codebase keeps paying for.
+from app.engines.flow_inspector import Check as _Check
 from app.engines.capabilities import (
     CapabilityError,
     CapabilityRegistry,
@@ -841,6 +844,35 @@ if _EXTERNAL_SOURCE_KIND is not None:  # pragma: no cover - lights up when added
 #: the project root and denies only three paths, so a script can write anywhere
 #: a grounded tool can read.
 _MODEL_AUTHORING_TOOLS = frozenset({"run_python", "write_file"})
+
+#: WHEN THE HARNESS WATCHES THE WORKSPACE. Not the same set as the one above,
+#: and the difference is the hole this closes.
+#:
+#: `delegate` authors nothing itself. What it does is hold the parent's
+#: `_execute` while a subagent runs `run_python` and `write_file` -- both are in
+#: `adversary` and `screen`'s tool lists -- and the snapshot was taken on the
+#: PARENT step's tool name, which is `delegate`. So a subagent wrote a CSV, no
+#: snapshot was taken around the step, the file never entered `model_written`,
+#: `_authored_by_the_model` said False, `_provenance` admitted, and a figure read
+#: out of it grounded the parent's answer. Every other isolation held -- the
+#: subagent's ledger IS detached, its prose grounds nothing -- and the FILE
+#: walked past all of it.
+#:
+#: `_execute` also records authorship from what each tool REPORTS, which is the
+#: authoritative half and covers the subagent's own tool calls directly. This
+#: stays because a sandbox script writes paths nobody reports.
+_SNAPSHOT_TRIGGER = _MODEL_AUTHORING_TOOLS | {"delegate"}
+
+#: Tools whose reported output the run ACQUIRED rather than authored. A fetched
+#: file lands in the workspace looking exactly like an invented one, so the
+#: mtime backstop cannot tell them apart -- only the tool's own report can, and
+#: these are the tools that make one. Without this, watching `delegate` would
+#: quarantine every file a subagent legitimately went and got.
+#:
+#: ponytail: `open_page` can also write a verified table but returns no path for
+#: it, so a table it materialises inside a delegation is still marked authored.
+#: Give `acquire.open_page` a path in its candidates and add it here.
+_ACQUIRING_TOOLS = frozenset({"fetch_source", "read_document"})
 
 #: What counts as a file a figure could be READ OUT OF. A script also writes
 #: logs, plots and scratch text, and replaying the whole script to certify a
@@ -3164,6 +3196,18 @@ class Step:
     #: the paper and fetched the data and then did none of the analysis.
     #: REPORTED, not guessed. The capability already returns the path it wrote.
     produced: list[str] = field(default_factory=list)
+    #: DID THE AUTHORSHIP CHECK RUN FOR THIS STEP, and did it answer. None means
+    #: the step was never watched (its tool cannot write and its inputs were
+    #: clean), which is a different fact from "it was watched and the check could
+    #: not be taken".
+    #:
+    #: `_workspace_snapshot` fails open: it returns nothing on any exception, and
+    #: `_note_model_writes` then marked nothing. A snapshot failure therefore
+    #: read, everywhere downstream, as "this step wrote no files" -- provenance
+    #: silently switched off for that step with nothing saying so, on the one
+    #: step where a file could appear unattributed. `Check(ran=False)` is the
+    #: honest value: unknown is not clean.
+    provenance: Optional[_Check] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -3174,6 +3218,13 @@ class Step:
             "durationSec": round(self.duration_sec, 3), "errorClass": self.error_class,
             "groundingKind": self.grounding_kind,
             "produced": list(self.produced),
+            # `ran` FIRST and on its own key, because collapsing it into a
+            # boolean is the mistake `Check` exists to make impossible.
+            "provenance": (
+                None if self.provenance is None
+                else {"ran": self.provenance.ran, "passed": self.provenance.passed,
+                      "why": self.provenance.why}
+            ),
         }
 
 
@@ -3738,7 +3789,24 @@ class AgentLoop:
         # initialised at all and were therefore read with a guessed default
         # (`getattr(self, "_ground_refusals", 0)`). A gate that guesses the
         # wrong default does not crash; it judges wrongly and says nothing.
-        self.state = RunState()
+        #
+        # PER-THREAD OVERLAY, which is why `_tls` comes first: `self.state` is a
+        # property that asks this thread whether it is detached, and an
+        # assignment before `_tls` exists has nothing to ask. See
+        # `_detached_evidence` -- a delegation gets a whole fresh record rather
+        # than seven fields somebody listed, so a subagent's evidence, its rate
+        # clashes and its reported outputs all stop at the boundary together.
+        #
+        # MEASURED, and the reason the overlay exists at all: `_detached_evidence`
+        # used to SWAP fields on `self` and put them back on exit. That is correct
+        # for one caller and destructive for two -- with A and B detached at the
+        # same time, A restores the true parent state and B then restores what IT
+        # saved, which is A's detached ledger. Reproduced directly: a parent whose
+        # ledger held one real observation ended a two-thread run holding subagent
+        # A's, with its own evidence gone and nothing raised. A lock would have
+        # serialised the delegations and bought nothing.
+        self._tls = threading.local()
+        self._state = RunState()
         # max_calls DERIVED from the measured calls-per-step, not `max_steps + 4`.
         # See MEASURED_CALLS_PER_STEP: one step is 3.2 calls, so `+4` bought a
         # maxSteps=10 run five steps and then killed it.
@@ -3783,43 +3851,6 @@ class AgentLoop:
         # the harness answered "PRE-REGISTERED: yes" — turning the one check
         # that distinguishes a prediction from a story into a rubber stamp the
         # model could grant itself at will.
-        # PER-THREAD OVERRIDES for the seven fields below, so two delegations
-        # can run at once without eating each other's state.
-        #
-        # MEASURED, and the reason this exists: `_detached_evidence` used to
-        # SWAP these fields on `self` and put them back on exit. That is correct
-        # for one caller and destructive for two — with A and B detached at the
-        # same time, A restores the true parent state and B then restores what
-        # IT saved, which is A's detached ledger. The parent is left holding a
-        # subagent's ledger permanently. Reproduced directly: a parent whose
-        # ledger held one real observation ended a two-thread run holding
-        # subagent A's, with its own evidence gone and nothing raised.
-        #
-        # A lock would have serialised the delegations and bought nothing. A
-        # thread-local overlay makes the detachment private to the thread that
-        # asked for it, which is what "its own context" has to mean.
-        self._tls = threading.local()
-        self._registered: dict[str, dict[str, Any]] = {}
-        # Step index at which each feature was FIRST tested. Frozen on the first
-        # test so a later re-test cannot move the bar a registration must clear.
-        self._first_test_step: dict[str, int] = {}
-        # Every p-value this run has spent, for multiplicity correction. Reporting
-        # a raw p after twenty tests is how false discoveries are manufactured.
-        self._tests_run: list[dict[str, Any]] = []
-        # Tests that happened somewhere the denominator cannot see them.
-        self._uncounted_tests: list[dict[str, Any]] = []
-        # Only what the harness actually observed may ground the final answer.
-        self._ledger = EvidenceLedger()
-        # Verdicts, keyed the same way `self.registered` is. Written by
-        # `adjudicate` after every test; read by `finish` and by the report.
-        self._adjudications: dict[str, Any] = {}
-        # The last walk-forward report this run produced, and the target it was
-        # measured on. `adjudicate(robustness=...)` downgrades SUPPORTED to
-        # SUPPORTED_IN_SAMPLE_ONLY when it says NOT_ROBUST — a verdict written
-        # for exactly this and, until this field existed, with no producer
-        # anywhere in the product. Keyed by target so a model of `revenue`
-        # cannot downgrade a hypothesis about `churn`.
-        self._walk_forward_store: dict[str, dict[str, Any]] = {}
 
         # The plan is the pre-registration and the spine. Its hypotheses are
         # registered at step -1: they were on the record before the loop ran a
@@ -4426,6 +4457,10 @@ class AgentLoop:
             # nothing read it. `recovery.assess` does, off the run's own steps.
             #
             # Before `_execute`, because the value is in not spending the step.
+            # Bound BEFORE the branch, because `step.provenance` is read on
+            # every path and a name bound only inside the executing branch
+            # carries silently from the previous iteration on a refused step.
+            _prov: Optional[_Check] = None
             recovery = _recovery.assess(
                 tool, action, _recovery.attempts_from_steps(result.steps))
             if recovery.refuses:
@@ -4439,9 +4474,15 @@ class AgentLoop:
                 # the path the refusal below sends runs down.
                 _tainted_source = any(self._authored_by_the_model(_s)
                                      for _s in self._source_of(action))
-                _before = (self._workspace_snapshot()
-                           if (tool in _MODEL_AUTHORING_TOOLS or _tainted_source)
-                           else None)
+                # `_SNAPSHOT_TRIGGER`, NOT `_MODEL_AUTHORING_TOOLS`: `delegate`
+                # authors nothing itself and a subagent under it authors
+                # everything, so keying the watch on the parent step's tool name
+                # let a subagent's CSV walk past every provenance check in the
+                # product. `_watch` is separate from `_before is not None`
+                # because a snapshot that FAILED is also None, and "was not
+                # watched" and "could not be checked" are different facts.
+                _watch = tool in _SNAPSHOT_TRIGGER or _tainted_source
+                _before = self._workspace_snapshot() if _watch else None
                 # Initialised on EVERY path: the grounding label below is read
                 # unconditionally, and a name bound only inside the branch that
                 # writes a file raises on every step that does not.
@@ -4479,8 +4520,12 @@ class AgentLoop:
                             f"have its signature but not its conditions. Here is the "
                             f"full specification:\n{spec}"
                         )
-                if _before is not None:
-                    _written = self._note_model_writes(_before)
+                if _watch:
+                    # UNKNOWN IS RECORDED, not swallowed. `_prov.ran` False means
+                    # the snapshot could not be taken and anything this step
+                    # wrote is unattributed -- which used to be reported, all the
+                    # way downstream, as "this step wrote nothing".
+                    _written, _prov = self._note_model_writes(_before)
                     if _written:
                         # The script becomes the file's PROCEDURE. Only
                         # `run_python` has one: `write_file` puts bytes the model
@@ -4638,6 +4683,8 @@ class AgentLoop:
                 # Set once `step` exists. The evidence was already admitted
                 # above; this only labels the step that produced it.
                 step.grounding_kind = _declared_kind
+            # None on a step nothing watched; a Check on every step that was.
+            step.provenance = _prov
             # Same reason it is applied here and not in the constructor: the
             # dispatch has to have run first.
             step.produced = list(self._step_produced)
@@ -5154,20 +5201,29 @@ class AgentLoop:
         self.budget = dataclasses.replace(
             self.budget, max_total_tokens=tokens, max_calls=calls)
 
-    def _workspace_snapshot(self) -> dict[str, int]:
+    def _workspace_snapshot(self) -> Optional[dict[str, int]]:
         """Every file under the project, with its modification time.
 
-        Cheap by construction: a project workspace holds tens of files. Never
-        raises — a provenance check that kills runs is worse than the hole it
-        closes, so an unreadable workspace yields an empty snapshot, and an
-        empty `before` marks nothing (rather than marking everything).
+        Cheap by construction: a project workspace holds tens of files.
+
+        NEVER RAISES, and None IS NOT `{}`. A provenance check that kills runs is
+        worse than the hole it closes, so an unreadable workspace comes back as
+        None -- "could not look" -- while `{}` means it looked and the workspace
+        is empty, which is a real and different answer.
+
+        Both used to be `{}`, and `_note_model_writes` read `{}` as "mark
+        nothing". So any exception here silently switched provenance off for that
+        step and reported it as "the step wrote no files": the fail-open was
+        indistinguishable from a clean result, which is the hole, not a guard
+        against it. The partial-read path returned a HALF snapshot for the same
+        reason, and a half baseline marks every file it missed as model-written.
         """
         try:
             from app.engines import workspace_tools as wt
 
             root = wt.resolve_in_project(self.project_id, ".")
         except Exception:  # pragma: no cover - no workspace yet
-            return {}
+            return None
         out: dict[str, int] = {}
         try:
             for p in root.rglob("*"):
@@ -5177,27 +5233,93 @@ class AgentLoop:
                     except OSError:
                         continue
         except Exception:  # pragma: no cover - a workspace being written to
-            return out
+            return None
         return out
 
-    def _note_model_writes(self, before: dict[str, int]) -> list[str]:
-        """Mark everything new or changed since `before` as the model's.
+    def _note_model_writes(
+        self, before: Optional[dict[str, int]]
+    ) -> tuple[list[str], _Check]:
+        """THE BACKSTOP half of authorship: what changed on disk during a step.
 
-        Returns those paths, so the caller can record WHICH script produced
-        them — a file that cannot be attributed to a procedure can never be
-        replayed, and would be refused forever for a reason nobody could see.
+        Returns (paths, check).
 
-        An empty `before` means the snapshot failed, and marking the entire
-        workspace on that basis would quarantine the user's own uploads.
+        NOT THE AUTHORITATIVE HALF. `_record_authorship` is: a tool that writes
+        a file reports the path it wrote, and a report beats an inference. This
+        exists because a sandbox script writes wherever its cwd reaches and
+        reports only its stdout, so some files are named by nobody. A diff
+        cannot tell WHY a file appeared -- only that it did -- which is why
+        `acquired` has to be consulted below: a file a subagent FETCHED appears
+        in this diff looking exactly like one it invented.
+
+        THE CHECK IS THE POINT OF THE SECOND RETURN VALUE. `before is None`
+        means the baseline could not be taken; an empty list then means
+        "unknown", not "nothing was written", and a caller that cannot tell
+        those apart has provenance silently disabled for that step. `Check`
+        already carries that distinction and refuses to be collapsed into a
+        boolean -- see `flow_inspector.Check.verdict`.
         """
-        if not before:
-            return []
+        after = self._workspace_snapshot()
+        if before is None or after is None:
+            return [], _Check(
+                False, False,
+                "the workspace could not be read before or after this step, so "
+                "any file it wrote is UNATTRIBUTED. Unknown provenance, not clean.",
+            )
         written: list[str] = []
-        for path, mtime in self._workspace_snapshot().items():
+        for path, mtime in after.items():
             if before.get(path) != mtime:
+                # ACQUIRED, NOT AUTHORED. `fetch_source` and `read_document` say
+                # which file they brought in; without that, watching `delegate`
+                # would mark every file a subagent legitimately went and got as
+                # the model's own and then refuse to ground the data.
+                if path in self._acquired:
+                    continue
                 self._model_written.add(path)
                 written.append(path)
-        return written
+        return written, _Check(True, True, "")
+
+    def _record_authorship(
+        self, tool: str, action: dict[str, Any], reported: list[str]
+    ) -> None:
+        """THE AUTHORITATIVE half: record what the tool SAID about its own files.
+
+        `Step.produced` is already "REPORTED, not guessed -- the capability
+        already returns the path it wrote". This writes the same reports into
+        the provenance record instead of leaving a filesystem diff to guess at
+        them. It runs inside EVERY tool call, a subagent's included, so it knows
+        which tool made which file -- where the mtime diff runs once around a
+        whole `delegate` step and can only see that files appeared.
+
+        WHICH HALF OWNS WHAT, because the split is the whole design:
+
+          * RECORDED HERE, authoritative. `write_file` names the path it writes
+            in its own arguments. `fetch_source` and `read_document` return the
+            path they brought in. Those are declarations by the side that did it.
+          * LEFT TO THE MTIME BACKSTOP. `run_python` reports only its stdout --
+            the sandbox runs with cwd at the workspace root and a script can
+            write anywhere, so nobody names those paths and a diff is the only
+            thing that can find them. That is what `_note_model_writes` is for
+            and why it stays.
+
+        Both halves write `model_written`; only this one can write `acquired`,
+        because only a declaration distinguishes a file FETCHED from one
+        invented. A diff sees the same new bytes either way.
+        """
+        declared = list(reported)
+        if tool == "write_file" and action.get("path"):
+            declared.append(str(action["path"]))
+        for path in declared:
+            try:
+                from app.engines import workspace_tools as wt
+
+                resolved = str(
+                    wt.resolve_in_project(self.project_id, str(path)).resolve())
+            except Exception:
+                continue
+            if tool in _MODEL_AUTHORING_TOOLS:
+                self._model_written.add(resolved)
+            elif tool in _ACQUIRING_TOOLS:
+                self._acquired.add(resolved)
 
     def _authored_by_the_model(self, path: Any) -> bool:
         """Is this path a file the run wrote for itself?
@@ -8180,71 +8302,46 @@ class AgentLoop:
         return data
 
     # ------------------------------------------------------------------
-    #: The seven fields a delegation detaches, and the private attribute each
-    #: really lives in. One table, read by the properties below and by
-    #: `_detached_evidence`, so the two cannot come to disagree about what is
-    #: isolated -- which is exactly the drift that would leave one field shared
-    #: and silently corrupt the parent.
-    _DETACHABLE = {
-        "ledger": "_ledger",
-        "tests_run": "_tests_run",
-        "first_test_step": "_first_test_step",
-        "uncounted_tests": "_uncounted_tests",
-        "registered": "_registered",
-        "adjudications": "_adjudications",
-        "_walk_forward": "_walk_forward_store",
-    }
+    @property
+    def state(self) -> RunState:
+        """THIS THREAD'S run state.
 
-    def _current(self, name: str) -> Any:
-        """This THREAD's view of a detachable field.
+        A thread inside `_detached_evidence` sees its own `RunState`; every
+        other thread, the parent running the loop included, sees the real one.
+        That is the whole isolation, and it is now a property of the RECORD
+        rather than of a list of names.
 
-        A thread inside `_detached_evidence` sees its own object; every other
-        thread, including the parent running the loop, sees the real one. That
-        is the whole isolation: no swapping, so nothing to put back wrongly.
+        WHAT IT REPLACED. `_DETACHABLE` named seven fields -- ledger,
+        tests_run, first_test_step, uncounted_tests, registered, adjudications,
+        walk_forward -- and isolated exactly those. `RunState` held twenty-two
+        MORE, every one of them process-shared, and two were demonstrably
+        written from subagent threads: `rate_clashes`, which is a GATE INPUT and
+        could bounce the parent's finish over figures appearing in no step of
+        this run, and `step_produced`, one list appended from up to four
+        concurrent delegations and then read into `Step.produced`. A field added
+        beside the seven was shared without anyone deciding it should be, and
+        nothing said so. Inverting the default is the fix: isolation is what a
+        field GETS by being on this record.
+
+        No swapping, so nothing to put back wrongly: the overlay lives on the
+        thread and disappears with it.
         """
-        overrides = getattr(self._tls, "overrides", None)
-        if overrides and name in overrides:
-            return overrides[name]
-        return getattr(self, self._DETACHABLE[name])
+        # `_tls` via getattr: a subclass that builds a loop WITHOUT `__init__`
+        # (several tests do) still has to be able to set and read `state`, and a
+        # property that depends on construction order is a property that raises
+        # on the object it was meant to serve.
+        overlay = getattr(getattr(self, "_tls", None), "state", None)
+        return overlay if overlay is not None else self._state
 
-    @property
-    def ledger(self) -> Any:
-        return self._current("ledger")
-
-    @ledger.setter
-    def ledger(self, value: Any) -> None:
-        # Rebinding the ledger from inside a detachment would write the
-        # subagent's object into the parent's slot, which is the bug this whole
-        # mechanism exists to stop.
-        overrides = getattr(self._tls, "overrides", None)
-        if overrides and "ledger" in overrides:
-            overrides["ledger"] = value
+    @state.setter
+    def state(self, value: RunState) -> None:
+        # Rebinding from inside a detachment must replace the THREAD's record,
+        # not write a subagent's state into the parent's slot -- the bug the
+        # whole mechanism exists to stop, in its one remaining shape.
+        if getattr(getattr(self, "_tls", None), "state", None) is not None:
+            self._tls.state = value
         else:
-            self._ledger = value
-
-    @property
-    def tests_run(self) -> Any:
-        return self._current("tests_run")
-
-    @property
-    def first_test_step(self) -> Any:
-        return self._current("first_test_step")
-
-    @property
-    def uncounted_tests(self) -> Any:
-        return self._current("uncounted_tests")
-
-    @property
-    def registered(self) -> Any:
-        return self._current("registered")
-
-    @property
-    def adjudications(self) -> Any:
-        return self._current("adjudications")
-
-    @property
-    def _walk_forward(self) -> Any:
-        return self._current("_walk_forward")
+            self._state = value
 
     @contextmanager
     def _detached_evidence(self):
@@ -8253,8 +8350,7 @@ class AgentLoop:
         TWO CALLERS, one sentence. A subagent runs under this because its work
         is not this run's; `_execute` runs a provenance-refused step under it
         because a measurement over a file the model invented is not evidence
-        either. Both need the SAME seven fields, which is why they are listed
-        here once instead of at each site.
+        either.
 
         A subagent holds the parent's `_execute`, and `_execute` writes the
         parent's run state directly (`self.ledger.add_profile(...)`,
@@ -8262,19 +8358,19 @@ class AgentLoop:
         `profile_dataset` certified the parent's answer at confidence 1.0 for a
         figure that appears in no step of this run — a summary grounding the
         claim it was written to support, which is the exact collapse the
-        provenance system exists to prevent. This swap is the ONLY thing that
-        makes that sentence true; before it the sentence was written in five
-        places and enforced in none.
+        provenance system exists to prevent.
 
-        Six more fields ride along because they are the same defect in different
-        clothes: `tests_run` is the Benjamini-Hochberg denominator;
-        `first_test_step` froze at the subagent's step, so a hypothesis
-        registered before every parent test was reported as NOT pre-registered;
-        and `registered` / `adjudications` / `_walk_forward` let an adversary
-        re-measuring a finding supersede the parent's own verdict as "attempt 2".
+        A WHOLE FRESH RECORD, not seven named fields. The old form listed the
+        fields it isolated, so every other fact a run knows — `rate_clashes`,
+        `step_produced`, the refusal counters — stayed shared, and the list was
+        the only thing standing between a new field and silent cross-thread
+        corruption. Now the thread gets its own `RunState` and anything that
+        must cross back does so by an explicit, named copy-back at the
+        delegation site (`learn_columns`, `_adopt_provenance`) — a line a reader
+        can find.
 
-        Yields the detached state, because dropping it silently is the other way
-        to be wrong: see `_declare_subagent_tests`.
+        Yields the detached record, because dropping it silently is the other
+        way to be wrong: see `_declare_subagent_tests`.
         """
         # PER-THREAD, not swapped on `self`. The old form saved these fields,
         # replaced them, and restored them on exit — correct for one caller and
@@ -8282,26 +8378,55 @@ class AgentLoop:
         # saved, which is the first one's DETACHED state. Measured: a parent
         # holding one real observation ended a two-thread run holding subagent
         # A's ledger, its own evidence gone, nothing raised.
-        #
-        # Nothing is put back now, so there is nothing to put back wrongly: the
-        # override lives on this thread and disappears with it.
-        detached: dict[str, Any] = {
-            "ledger": EvidenceLedger(), "tests_run": [], "first_test_step": {},
-            "uncounted_tests": [], "registered": {}, "adjudications": {},
-            "_walk_forward": {},
-        }
+        detached = RunState()
+        # THE OBJECTIVE TRAVELS, because it is not evidence — it is what the run
+        # was asked, and `flow_inspector`'s reviewer reads it off the state to
+        # judge whether a reshape serves the question. Copied in rather than
+        # copied back: reading it cannot corrupt the parent.
+        detached.objective = self.state.objective
+        # AND SO DOES THE AUTHORSHIP RECORD, in BOTH directions. It is not
+        # evidence either -- it is what the run already knows about the
+        # workspace, and blanking it here makes the taint invisible to exactly
+        # the code that runs under a detachment. MEASURED while building this: a
+        # provenance-REFUSED `profile_dataset` runs detached, `_may_record` asks
+        # `_authored_by_the_model`, the detached record said "nobody wrote that"
+        # and the fabricated file's columns went into the persistent dependency
+        # graph -- the refusal's other half, undone by its own isolation.
+        detached.model_written = set(self.state.model_written)
+        detached.acquired = set(self.state.acquired)
         # NESTED DETACHMENTS RESTORE, rather than clear. A delegation inside a
         # delegation on one thread must return to the OUTER detachment and not
         # to the parent's real state.
-        previous = getattr(self._tls, "overrides", None)
-        self._tls.overrides = detached
+        previous = getattr(self._tls, "state", None)
+        self._tls.state = detached
         try:
             yield detached
         finally:
-            self._tls.overrides = previous
+            self._tls.state = previous
+
+    def _adopt_provenance(self, detached: RunState) -> None:
+        """Take a delegation's AUTHORSHIP record, and nothing else.
+
+        The one fact that must cross the boundary in this direction. Everything
+        else a subagent learned is detached on purpose — its measurements are
+        not this run's evidence — but who wrote which file is not a measurement,
+        it is the parent's protection, and a file the subagent authored must
+        stay unciteable after the delegation returns rather than only during it.
+
+        `acquired` crosses for the same reason in the other direction: a file
+        the subagent FETCHED is the user's data, not the model's, and without
+        this the parent's mtime diff would see it appear during the delegate
+        step and quarantine it.
+
+        Named and explicit, which is the point: a reader asking what crosses a
+        delegation boundary reads this method and `learn_columns`, not a list of
+        field names somebody kept up to date.
+        """
+        self._model_written |= detached.model_written
+        self._acquired |= detached.acquired
 
     def _declare_spent_tests(
-        self, source: str, step_index: int, detached: dict[str, Any], detail: str
+        self, source: str, step_index: int, detached: RunState, detail: str
     ) -> None:
         """Record multiplicity this run cannot count but which was still spent.
 
@@ -8312,14 +8437,14 @@ class AgentLoop:
         obligation — an FDR figure that quietly ignores spent tests is
         understated, which is the one direction it must never be wrong in.
 
-        MEASURED: the refused caller read `refused["ledger"]` and dropped
+        MEASURED: the refused caller read `refused.ledger` and dropped
         `tests_run` and `uncounted_tests` on the floor, so a model could spend
         unlimited tests against files it authored and the run reported a
         denominator of zero for them. Detached is not the same as never
         happened.
         """
-        sites = len(detached["tests_run"]) + sum(
-            int(u.get("detected_call_sites") or 0) for u in detached["uncounted_tests"]
+        sites = len(detached.tests_run) + sum(
+            int(u.get("detected_call_sites") or 0) for u in detached.uncounted_tests
         )
         if not sites:
             return
@@ -8332,7 +8457,7 @@ class AgentLoop:
         })
 
     def _declare_subagent_tests(
-        self, name: str, step_index: int, detached: dict[str, Any]
+        self, name: str, step_index: int, detached: RunState
     ) -> None:
         """Declare false-discovery budget a subagent spent that this run cannot count.
 
@@ -8525,14 +8650,20 @@ class AgentLoop:
             with self._detached_evidence() as refused:
                 observation, ok, error_class = self._produced_something(
                     tool, action, step_index)
-            self.ledger.learn_columns(refused["ledger"].known_columns_original())
+            # AUTHORSHIP IS NOT EVIDENCE, so it survives the refusal. A refused
+            # step can still WRITE a file -- and a file written during a step
+            # this run already declined to ground is the last one that may come
+            # back clean. Read off the detached record because that is where the
+            # dispatch reported into.
+            self._record_authorship(tool, action, refused.step_produced)
+            self.ledger.learn_columns(refused.ledger.known_columns_original())
             self._declare_spent_tests(
                 f"refused:{tool}", step_index, refused,
                 "{sites} statistical test(s) were run against a file this run "
                 "authored and refused to ground. Their p-values are not in the "
                 "Benjamini-Hochberg denominator — the evidence was discarded — but "
                 "they were spent, so the correction reported here is a floor.")
-            if refused["ledger"].items:
+            if refused.ledger.items:
                 logger.info("refused %s evidence measured over model-authored %s",
                             tool, self._named_source(action))
                 # AND THE MODEL IS TOLD. This used to be a `logger.info` and
@@ -8572,8 +8703,14 @@ class AgentLoop:
         # the replay that licensed them. `verdict` is None for an ordinary file
         # the model never touched, and there is nothing to disclose about that.
         mark = len(self.ledger.items) if verdict is not None else None
+        # WHERE THIS STEP'S REPORTED OUTPUTS START. `step_produced` is per-STEP
+        # for the parent loop but `_execute` re-enters once per subagent tool
+        # call inside one parent step, so the slice -- not the whole list -- is
+        # what THIS tool reported.
+        _reported_from = len(self._step_produced)
         observation, ok, error_class = self._produced_something(
             tool, action, step_index)
+        self._record_authorship(tool, action, self._step_produced[_reported_from:])
         if mark is not None:
             self.ledger.disclose_provenance(mark, verdict.as_meta())
         return observation, ok, error_class
@@ -9068,7 +9205,7 @@ class AgentLoop:
                 # stop it: that refuses the `delegate` TOOL, and this dispatch
                 # is harness-driven and never passes through tool-name refusal.
                 # Measured before this guard: 12 levels deep and still going.
-                if _escalate and not getattr(self._tls, "overrides", None):
+                if _escalate and getattr(self._tls, "state", None) is None:
                     try:
                         from app.engines import flow_inspector as _fi
 
@@ -9089,6 +9226,9 @@ class AgentLoop:
                                 step_index=step_index,
                                 context=f"The dataset is at {out.get('readBackAs') or path}.",
                             )
+                        # Same crossing as the `delegate` worker: the review's
+                        # measurements stay detached, its authorship does not.
+                        self._adopt_provenance(_detached)
                         # Its tests still count against multiplicity: they were
                         # spent, whoever spent them.
                         self._declare_subagent_tests("flow", step_index, _detached)
@@ -10313,6 +10453,12 @@ class AgentLoop:
                             # re-raised after the loop, so the single-job path
                             # behaves exactly as it did.
                             result, error = None, exc
+                    # THE ONE THING THAT CROSSES. Everything the subagent
+                    # measured stays detached; who wrote which file does not,
+                    # because that is the parent's protection and not the
+                    # subagent's evidence. Outside the `with`, so it writes the
+                    # PARENT's record. See `_adopt_provenance`.
+                    self._adopt_provenance(detached)
                     return name, result, detached, error
 
                 if len(jobs) == 1:
@@ -10810,7 +10956,26 @@ def _delegate_to_state(name: str) -> property:
     )
 
 
+#: Six of those fields are read WITHOUT the leading underscore across this file
+#: (`self.ledger`, `self.registered`, ...), because they used to be public
+#: properties over `_DETACHABLE`. These are plain naming aliases now, not
+#: isolation machinery: a name that drifts out of this tuple raises here, at
+#: import, where a name missing from an isolation allowlist raised nothing and
+#: corrupted the parent's evidence instead. `walk_forward` is not here -- it is
+#: read as `self._walk_forward`, which the loop below installs.
+_PUBLIC_STATE = (
+    "ledger", "tests_run", "first_test_step", "uncounted_tests",
+    "registered", "adjudications",
+)
+if not set(_PUBLIC_STATE) <= set(RunState.field_names()):
+    raise RuntimeError(
+        "_PUBLIC_STATE names a field RunState does not have: "
+        f"{sorted(set(_PUBLIC_STATE) - set(RunState.field_names()))}"
+    )
+
 for _field in RunState.field_names():
+    if _field in _PUBLIC_STATE:
+        setattr(AgentLoop, _field, _delegate_to_state(_field))
     _attr = f"_{_field}"
     # A field that ALREADY has a same-named attribute on the class is a name
     # collision, not a delegation -- refuse rather than shadow it silently.
