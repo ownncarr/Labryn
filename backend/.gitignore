@@ -39,3 +39,6 @@ _dab_truth.py
 # artifacts of a benchmark session, not source.
 _blade/
 scripts/blade/blade_*_run.json
+
+.conda-bench/
+.conda-home/

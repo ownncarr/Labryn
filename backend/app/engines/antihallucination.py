@@ -830,8 +830,11 @@ _NUM_GUARD = r"(?<![A-Za-z0-9_])(?<![A-Za-z]-)"
 #: Covers the three spellings that actually occur: LaTeX `\times` / `\cdot`,
 #: the Unicode multiplication sign, and a plain `x`. The exponent's braces are
 #: optional because `10^-46` is written as often as `10^{-46}`.
+_UNICODE_MINUS = "\u2212\u2012\u2013\u2014\u2010\ufe63\uff0d"
+_SIGN_RE = r"[-+" + _UNICODE_MINUS + r"]?"
+
 _SCI_NOTATION_RE = re.compile(
-    r"[-+]?\d+(?:\.\d+)?\s*"
+    _SIGN_RE + r"\d+(?:\.\d+)?\s*"
     r"(?:\\times|\\cdot|[\u00d7\u22c5*x])\s*"
     # NON-CAPTURING, deliberately. `_NUM_RE` embeds this pattern and
     # `fact_checker_engine` calls `_NUM_RE.findall()`, which returns the GROUP
@@ -860,10 +863,10 @@ _LATEX_THOUSANDS = re.compile(r"\{\s*,\s*\}|\\[,;:!]|\u2009|\u202f")
 _LATEX_PERCENT = re.compile(r"\\%")
 _NUM_RE = re.compile(
     "(?:" + _SCI_NOTATION_RE.pattern + ")"
-    r"|" + _NUM_GUARD + r"[-+]?\d{1,3}(?:\.\d{3})+,\d+"
+    r"|" + _NUM_GUARD + _SIGN_RE + r"\d{1,3}(?:\.\d{3})+,\d+"
     # `[\d,]` gains the LaTeX group separator `{,}` and the escaped percent
     # joins `%` as a suffix. Both are spellings of a figure, not new figures.
-    r"|" + _NUM_GUARD + r"[-+]?\d(?:[\d,]|\{,\})*(?<!,)(?:\.\d+)?"
+    r"|" + _NUM_GUARD + _SIGN_RE + r"\d(?:[\d,]|\{,\})*(?<!,)(?:\.\d+)?"
     r"(?:[eE][-+]?\d+)?(?:\\?%)?",
     re.I,
 )
@@ -1646,8 +1649,10 @@ def _normalize_number(token: str) -> Optional[str]:
         mantissa = mantissa.strip()
         raw = f"{mantissa or '1'}e{exponent.group(1)}"
     sign = ""
-    if raw[:1] in ("+", "-"):
+    if raw[:1] in ("+", "-") or raw[:1] in _UNICODE_MINUS:
         sign, raw = raw[0], raw[1:]
+        if sign in _UNICODE_MINUS:
+            sign = "-"
     if not raw:
         return None
     if "." in raw and "," in raw:

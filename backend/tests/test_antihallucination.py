@@ -79,6 +79,18 @@ def test_precision_is_respected_not_exact_match(ledger):
     assert not Gate.check("r = 0.512", ledger).safe
 
 
+def test_unicode_minus_is_a_sign_not_a_missing_positive_number():
+    """Models often write en-dashes/minus signs in prose; the gate must not
+    strip the sign and look for the positive value instead."""
+    led = EvidenceLedger()
+    led.add(Evidence(
+        kind=EvidenceKind.STATISTICAL_TEST,
+        content="adjusted coefficient = -0.17958603868434858 [-0.4144657940724984, 0.055293716703801205]",
+    ))
+    res = Gate.check("coefficient = –0.17959 with CI [−0.414, 0.055]", led)
+    assert res.safe, res.summary()
+
+
 def test_a_significance_threshold_is_not_treated_as_a_measurement(ledger):
     """'p < 0.05' states a threshold. Flagging it as ungrounded is noise."""
     res = Gate.check("The association was significant at p < 0.05.", ledger)

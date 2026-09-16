@@ -133,7 +133,17 @@ def mock_has_fired() -> bool:
 #: Generous rather than tight: a long structured completion over a big prompt
 #: legitimately takes a while, and killing honest work to catch a hang would be
 #: the worse trade. What it must not be is absent.
-REQUEST_TIMEOUT_SECONDS = 180
+def _request_timeout_seconds() -> int:
+    """How long one provider request may run before it is treated as failed.
+
+    Read from settings at client construction time so a benchmark process can
+    lower it with `LLM_REQUEST_TIMEOUT_SECONDS=30` without changing source.
+    """
+    try:
+        value = int(getattr(settings, "LLM_REQUEST_TIMEOUT_SECONDS", 180) or 180)
+    except (TypeError, ValueError):
+        return 180
+    return max(1, value)
 
 #: How OpenRouter should choose WHO serves each call.
 #:
@@ -534,7 +544,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
                 # Asked about the id AS GIVEN: an output cap is a property of
                 # the model, not of who is serving it.
                 max_tokens=_output_cap(provider, target),
-                timeout=REQUEST_TIMEOUT_SECONDS,
+                timeout=_request_timeout_seconds(),
             )
             # `extra_body`, NOT `model_kwargs`. The latter is spread into
             # `Completions.create()`, which rejects any argument the OpenAI SDK
@@ -563,7 +573,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
 
             llm = ChatOpenAI(model=target, api_key=settings.OPENAI_API_KEY,
                              temperature=temperature, max_tokens=_output_cap(provider, target),
-                             timeout=REQUEST_TIMEOUT_SECONDS)
+                             timeout=_request_timeout_seconds())
             _ACTIVE_MODEL.update(provider="openai", model=target, is_mock=False, reason="ok")
             logger.info("LLM resolved: openai/%s", target)
             return llm
@@ -578,7 +588,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
 
             llm = ChatAnthropic(model=target, api_key=settings.ANTHROPIC_API_KEY,
                                 temperature=temperature, max_tokens=_output_cap(provider, target),
-                                timeout=REQUEST_TIMEOUT_SECONDS)
+                                timeout=_request_timeout_seconds())
             _ACTIVE_MODEL.update(provider="anthropic", model=target, is_mock=False, reason="ok")
             logger.info("LLM resolved: anthropic/%s", target)
             return llm
@@ -594,7 +604,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
             llm = ChatGoogleGenerativeAI(
                 model=target, google_api_key=settings.GEMINI_API_KEY, temperature=temperature,
                 max_output_tokens=_output_cap("google", target),
-                timeout=REQUEST_TIMEOUT_SECONDS
+                timeout=_request_timeout_seconds()
             )
             _ACTIVE_MODEL.update(provider="google", model=target, is_mock=False, reason="ok")
             logger.info("LLM resolved: google/%s", target)

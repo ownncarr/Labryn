@@ -17,6 +17,7 @@ xAI and local-vLLM cases below have no branch anywhere in `llm_factory`; they
 work because a key prefix and a base URL are data.
 """
 import pytest
+import types
 
 from app.engines import llm_factory
 from app.engines.llm.providers import SPECS, spec_for_key
@@ -135,3 +136,30 @@ def test_a_placeholder_model_is_the_only_id_ever_rewritten(env):
     assert llm_factory._target_model("openai", "mock-labrynn-agent") != "mock-labrynn-agent"
     assert llm_factory._target_model("openai", "gpt-4o") == "gpt-4o"
     assert llm_factory._target_model("openai", "anything-else") == "anything-else"
+
+
+def test_provider_clients_use_the_configured_request_timeout(env, monkeypatch):
+    """A benchmark must be able to bound a wedged upstream per provider call.
+
+    The timeout existing as a constant is not enough: the measured DABstep hang
+    was a single HTTP read holding the whole run. The value has to reach the
+    ChatOpenAI constructor used by OpenRouter and every OpenAI-compatible host.
+    """
+    seen = {}
+
+    class FakeChatOpenAI:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "langchain_openai",
+        types.SimpleNamespace(ChatOpenAI=FakeChatOpenAI),
+    )
+    env.setattr(llm_factory.settings, "OPENROUTER_API_KEY", "sk-or-v1-abc", raising=False)
+    env.setattr(llm_factory.settings, "DEFAULT_MODEL", "openai/gpt-oss-20b", raising=False)
+    env.setattr(llm_factory.settings, "LLM_REQUEST_TIMEOUT_SECONDS", 17, raising=False)
+
+    llm_factory.get_llm("openai/gpt-oss-20b")
+
+    assert seen["timeout"] == 17
