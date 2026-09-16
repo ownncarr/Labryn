@@ -575,6 +575,14 @@ MEASURED_CALLS_PER_STEP = 3.2
 #: ELEVEN and spent 674,443 tokens reaching no answer.
 _MAX_BARREN_STEPS = 3
 
+#: Tools with their own repeat reporting, which the repeat guard leaves alone.
+#: `read_file` answers "have I seen these bytes" through `_reading_ledger`, as
+#: INFORMATION and never a refusal, and that is deliberate with its own tests:
+#: paging a long document is how you read a long document. A second answer to
+#: one question is the defect this file keeps meeting -- measured here, it
+#: suppressed that note outright.
+_REPORTS_ITS_OWN_REPEATS = frozenset({"read_file"})
+
 #: Calls the finish turn needs on top of the steps: the finish action itself,
 #: and one revision after a gate refusal. Not a safety margin — a margin is a
 #: guess, and a guess is what `+4` was.
@@ -9149,6 +9157,45 @@ class AgentLoop:
             "next thought, and read it with an offset."
         )
 
+    def _is_a_repeat_of_an_earlier_step(
+        self, tool: str, action: dict[str, Any], observation: str
+    ) -> bool:
+        """The same call, already made, that already returned exactly this.
+
+        THE FOURTH SHAPE OF NO PROGRESS, and the only one nothing watched:
+          * a step that returned nothing            -> the barren guard
+          * paging a file a script could query      -> the paging guard
+          * a repeated FAILING call                 -> `recovery.assess`
+          * a repeated SUCCEEDING call, same result -> this
+        `recovery` considers failures only, so a run could repeat an identical
+        successful call until its budget ran out with no guard able to see it.
+
+        MEASURED, BLADE `reading`: steps 10 to 21 were TWELVE consecutive
+        identical `list_files` calls, every one ok=True over the same workspace
+        root. The run spent 482,868 tokens and answered "I could not answer".
+
+        BOTH HALVES ARE REQUIRED. Identical arguments alone are not a repeat --
+        re-reading a file the run has just rewritten is the same call and a
+        genuinely different answer, and refusing it would break the ordinary
+        write-then-verify move. An identical ANSWER to an identical call is the
+        thing that bought nothing.
+
+        `recovery.fingerprint` decides what "the same call" means, because it
+        already owns that question: it drops the arguments that say nothing and
+        the commentary that changes every turn.
+        """
+        if tool in _REPORTS_ITS_OWN_REPEATS:
+            return False
+        mine = _recovery.fingerprint(tool, action)
+        for step in self._steps_so_far:
+            if not getattr(step, "ok", False) or step.tool != tool:
+                continue
+            if _recovery.fingerprint(step.tool, step.args or {}) != mine:
+                continue
+            if str(step.observation or "").strip() == observation:
+                return True
+        return False
+
     def _produced_something(
         self, tool: str, action: dict[str, Any], step_index: int = 0
     ) -> tuple[str, bool, Optional[str]]:
@@ -9180,20 +9227,36 @@ class AgentLoop:
         budget on nothing does.
         """
         observation, ok, error_class = self._dispatch(tool, action, step_index)
-        if not ok or str(observation or "").strip():
-            # Anything with content in it -- an error included -- is progress:
-            # the model learned something it did not know.
+        if not ok:
+            # A failure is content, and `recovery` already owns repetition of
+            # failures. Counting it here would refuse a step that engine is
+            # mid-way through handling, and tell the model two things about one
+            # problem.
+            self._barren_steps = 0
+            return observation, ok, error_class
+
+        said = str(observation or "").strip()
+        if said and not self._is_a_repeat_of_an_earlier_step(tool, action, said):
             self._barren_steps = 0
             return observation, ok, error_class
 
         self._barren_steps += 1
         asked = ", ".join(f"{k}={v!r}"[:60] for k, v in
                           _recovery.meaningful_args(action).items()) or "no arguments"
-        said = (f"{tool} returned nothing at all -- no content, no error. "
-                f"It was called with {asked}. An empty result usually means the "
-                "thing asked for is not there: a byte offset past the end of the "
-                "file, a path that exists but holds nothing, or a filter that "
-                "matched no rows.")
+        if said:
+            # PRODUCED NOTHING **NEW** — a different sentence from produced
+            # nothing, and saying the wrong one would be a lie about what just
+            # happened. The content is KEPT: the model is told the answer is the
+            # one it already has, not deprived of it.
+            said = (f"{tool} was already called with these arguments and "
+                    "returned exactly this, so this step added nothing the run "
+                    f"did not already have.\n\n{said}")
+        else:
+            said = (f"{tool} returned nothing at all -- no content, no error. "
+                    f"It was called with {asked}. An empty result usually means "
+                    "the thing asked for is not there: a byte offset past the "
+                    "end of the file, a path that exists but holds nothing, or "
+                    "a filter that matched no rows.")
         if self._barren_steps < _MAX_BARREN_STEPS:
             return said, True, None
         return (

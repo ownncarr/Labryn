@@ -190,3 +190,94 @@ def test_the_counter_is_windowed_not_per_turn():
     """
     assert "barren_steps" in al.RunState._WINDOWED
     assert "barren_steps" not in al.RunState._PER_TURN
+
+
+# ---------------------------------------------------------------------------
+# The fourth shape of no progress: a repeated call that already answered
+# ---------------------------------------------------------------------------
+SEARCH = {"pattern": "5942", "glob": "**/*"}
+FOUND = "pattern: 5942 glob: **/* match_count: 17 files_scanned: 9"
+
+
+def _earlier(loop, tool, args, observation, ok=True):
+    loop.state.steps_so_far = [
+        al.Step(index=0, thought="", tool=tool, args=args, observation=observation,
+                ok=ok, duration_sec=0.0)
+    ]
+
+
+def test_the_same_call_returning_the_same_answer_is_not_progress(loop):
+    """MEASURED, BLADE `reading`: steps 10 to 21 were TWELVE identical
+    `list_files` calls, every one ok=True over the same root. The run spent
+    482,868 tokens and answered "I could not answer".
+
+    `recovery` could not see it -- it considers FAILURES only, so an identical
+    SUCCESSFUL call was invisible to every guard in the loop.
+    """
+    _earlier(loop, "search_files", SEARCH, FOUND)
+    loop.scripted = [(FOUND, True, None)]
+    obs, ok, _ = loop._execute("search_files", dict(SEARCH))
+    assert loop.state.barren_steps == 1
+    assert "added nothing" in obs
+    # THE CONTENT IS KEPT. The model is told the answer is the one it already
+    # has, not deprived of it -- a refusal that also withholds is a punishment.
+    assert "match_count: 17" in obs
+    # And it must not claim the step returned nothing: it returned plenty.
+    assert "returned nothing at all" not in obs
+
+
+def test_the_same_call_with_a_different_answer_is_progress(loop):
+    """The control that keeps write-then-verify working.
+
+    Re-reading a file the run has just rewritten is the SAME call and a
+    genuinely different answer.
+    """
+    _earlier(loop, "profile_dataset", {"path": "a.csv"}, "rowCount: 30")
+    loop.scripted = [("rowCount: 5000 after the rewrite", True, None)]
+    loop._execute("profile_dataset", {"path": "a.csv"})
+    assert loop.state.barren_steps == 0
+
+
+def test_a_different_call_with_the_same_answer_is_progress(loop):
+    """Two searches that happen to match the same files are not a repeat.
+
+    Both halves of the test are load-bearing; either alone is a false-positive
+    machine.
+    """
+    _earlier(loop, "search_files", {"pattern": "x", "glob": "**/*"}, FOUND)
+    loop.scripted = [(FOUND, True, None)]
+    loop._execute("search_files", dict(SEARCH))
+    assert loop.state.barren_steps == 0
+
+
+def test_an_earlier_failure_is_not_the_answer_being_repeated(loop):
+    """`recovery` owns repeated failures; this owns repeated successes."""
+    _earlier(loop, "search_files", SEARCH, FOUND, ok=False)
+    loop.scripted = [(FOUND, True, None)]
+    loop._execute("search_files", dict(SEARCH))
+    assert loop.state.barren_steps == 0
+
+
+def test_read_file_is_left_to_its_own_repeat_reporting(loop):
+    """`read_file` already answers this question, as information not refusal.
+
+    `_reading_ledger` emits "ALREADY IN FRONT OF YOU", and
+    `test_the_note_is_information_and_never_a_refusal` plus
+    `test_reaching_past_a_cut_is_not_a_repeat` pin that design: paging a long
+    document is how you read a long document. Measured -- without this
+    exclusion the guard suppressed that note outright, which is two answers to
+    one question, the defect this codebase keeps meeting.
+    """
+    _earlier(loop, "read_file", {"path": "a.csv"}, "the same bytes")
+    loop.scripted = [("the same bytes", True, None)]
+    loop._execute("read_file", {"path": "a.csv"})
+    assert loop.state.barren_steps == 0
+
+
+def test_three_repeats_are_refused_like_three_empty_steps(loop):
+    """Same budget, same class: a run of steps that bought nothing."""
+    _earlier(loop, "search_files", SEARCH, FOUND)
+    loop.scripted = [(FOUND, True, None)]
+    for _ in range(3):
+        obs, ok, err = loop._execute("search_files", dict(SEARCH))
+    assert ok is False and err == "ProducedNothing", (ok, err)

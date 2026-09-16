@@ -589,19 +589,36 @@ def test_the_ceiling_really_moves_inside_a_real_run(tmp_path, monkeypatch):
     pid = "proj-moves"
     data = tmp_path / pid / "data"
     data.mkdir(parents=True, exist_ok=True)
+    # SEVERAL FILES, because profiling ONE of them repeatedly is now refused by
+    # `_produced_something`: an identical call returning an identical answer
+    # bought nothing, and after three of them the step fails and `recovery`
+    # refuses the rest as a byte-for-byte repeat. That is the correct behaviour
+    # and it is tested elsewhere -- but it makes a single-file loop the wrong
+    # VEHICLE for this test, which is about whether the ceiling wiring is a
+    # no-op. Each file is real progress, so the run earns its extension the way
+    # a real run does; the repeat at the end still proves work already done
+    # earns no second one.
+    for name in "abcdef":
+        pd.DataFrame({name: range(30), "b": [i * 1.5 for i in range(30)],
+                      "c": list("xyz") * 10}).to_csv(data / f"{name}.csv", index=False)
     pd.DataFrame({"a": range(30), "b": [i * 1.5 for i in range(30)],
                   "c": list("xyz") * 10}).to_csv(data / "d.csv", index=False)
 
     class _OnlyProfiles:
+        """Profiles a NEW file each turn, then repeats the last one forever."""
+
         def __init__(self, *a, **k):
-            pass
+            self.seen = 0
 
         def __call__(self, *a, **k):
             return self
 
         def complete(self, prompt, *, schema=None, budget=None, **k):
+            names = list("abcdef")
+            path = f"data/{names[min(self.seen, len(names) - 1)]}.csv"
+            self.seen += 1
             return CompletionResult(ok=True, source="model", data={
-                "thought": "look", "tool": "profile_dataset", "path": "data/d.csv"})
+                "thought": "look", "tool": "profile_dataset", "path": path})
 
     monkeypatch.setattr(al, "LabrynnLLM", _OnlyProfiles())
 
