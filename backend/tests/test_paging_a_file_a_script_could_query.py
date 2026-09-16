@@ -156,3 +156,81 @@ def test_the_refusal_is_classified():
     from app.engines import recovery as rec
 
     assert rec.classify("PagingInsteadOfQuerying") is rec.ErrorClass.RETRYABLE_MODIFIED
+
+
+# ---------------------------------------------------------------------------
+# It must not send the run to the one route that cannot be cited
+# ---------------------------------------------------------------------------
+def test_the_grounded_routes_are_named_before_the_scripted_one(loop):
+    """IT NAMED ONLY `run_python`, WHICH DOES NOT GROUND.
+
+    `_GROUNDING_TOOLS` excludes it, and `_inspect_rows` exists because of what
+    that costs: "the agent fell to `run_python` -- eight calls in one 18-step
+    run -- printing values that then could not be cited, because a figure a
+    script prints is the model's word."
+
+    So the refusal pushed a complying run into the exact failure another tool
+    was built to prevent. Both grounded tools read every suffix this guard
+    covers, so there is no shape that needs the scripted route first.
+    """
+    from app.engines.agent_loop import _GROUNDING_TOOLS
+
+    assert "run_python" not in _GROUNDING_TOOLS, "premise: it does not ground"
+    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
+    said = loop._paging_instead_of_querying("data/fees.json")
+
+    for tool in ("transform_data", "inspect_rows"):
+        assert tool in _GROUNDING_TOOLS
+        assert tool in said, f"the refusal never mentions {tool}"
+        assert said.index(tool) < said.index("run_python"), (
+            f"{tool} grounds and run_python does not; naming the scripted "
+            f"route first is how the run ends up unable to cite its own figure")
+    flat = " ".join(said.split())
+    assert "not a measurement" in flat, (
+        "a run told to use run_python must be told a printed figure is not a "
+        "MEASUREMENT, or it will cite one; calling it merely 'not a result' "
+        "says nothing about whether it can be cited")
+    assert "read back" in flat, (
+        "and it must name the way out: written to a file and read back")
+
+
+def test_a_rules_table_is_named_where_the_mistake_is_made(loop):
+    """`match_rules` "exists precisely for this and is almost never chosen".
+
+    DABstep 1273 and 1464 both died on it: `filter` reads an empty cell as a
+    value that fails the test, while in a rules table it means the rule is not
+    scoped by that column. The refusal is one of the few places the run is
+    already being told to switch tools, so it costs nothing to say which op.
+    """
+    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
+    said = loop._paging_instead_of_querying("data/fees.json")
+    flat = " ".join(said.split())
+    assert "match_rules" in flat
+    assert "NOT SCOPED" in flat
+    # Naming the op without saying what goes wrong is what the affordance block
+    # and the tool description already did, and "two models of very different
+    # sizes ignored both". The refusal has to state the failure: `filter` reads
+    # the empty cell as a value, and the row is dropped.
+    assert "fails the test" in flat, (
+        "it names match_rules but never says what `filter` does wrong, which is "
+        "the advice that was already measured not to work")
+    assert "filter" in flat
+
+
+def test_an_unreachable_route_is_never_named(loop):
+    """The guard's own rule: naming a route the run cannot take is a trap."""
+    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
+    loop.state.reachable_this_turn = {"read_file", "inspect_rows"}
+    said = loop._paging_instead_of_querying("data/fees.json")
+    assert said
+    assert "inspect_rows" in said
+    assert "transform_data" not in said
+    assert "run_python" not in said
+
+
+def test_it_stays_silent_when_no_route_at_all_is_reachable(loop):
+    """Refusing a read while offering nothing instead is a dead end, not a
+    redirection -- the run would have no move left."""
+    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
+    loop.state.reachable_this_turn = {"read_file", "finish"}
+    assert loop._paging_instead_of_querying("data/fees.json") == ""

@@ -9485,7 +9485,24 @@ class AgentLoop:
         if not name.lower().endswith(_QUERYABLE_SUFFIXES):
             return ""
         reach = self._reachable_this_turn
-        if reach is not None and "run_python" not in reach:
+        # THE GROUNDED ROUTES FIRST, and this used to name only `run_python`.
+        #
+        # `run_python` is the one route in this list that does NOT ground --
+        # `_GROUNDING_TOOLS` says so -- and `_inspect_rows` was built because of
+        # what that costs: "the agent fell to `run_python` -- eight calls in one
+        # 18-step run -- printing values that then could not be cited, because a
+        # figure a script prints is the model's word." So the guard refused a
+        # read and pointed the run at the exact failure another tool exists to
+        # prevent, and a run that complied could still not cite what it computed.
+        #
+        # Both named tools read every suffix this guard covers: `data_engine`
+        # loads parquet/json/jsonl/csv and `_inspect_rows` carries its own
+        # loader for the same set. Naming a route the run cannot take would be a
+        # trap, which is why each is named only while it is reachable.
+        grounded = [t for t in ("transform_data", "inspect_rows")
+                    if reach is None or t in reach]
+        scripted = reach is None or "run_python" in reach
+        if not grounded and not scripted:
             return ""
         pages = [s for s in self._steps_so_far
                  if s.tool == "read_file" and s.ok
@@ -9493,15 +9510,34 @@ class AgentLoop:
                  .replace("\\", "/").rsplit("/", 1)[-1] == name]
         if len(pages) < _PAGES_BEFORE_A_SCRIPT:
             return ""
+
+        routes = []
+        if "transform_data" in grounded:
+            routes.append(
+                "  transform_data(path, ops, output_path) — filter to the rows "
+                "you mean, aggregate them, derive the figure. Its `filter` op "
+                "takes the whole file at once. If this file is a table of RULES "
+                "rather than of observations, use the `match_rules` op instead: "
+                "an empty cell there means the rule is NOT SCOPED by that "
+                "column, and `filter` reads it as a value that fails the test.")
+        if "inspect_rows" in grounded:
+            routes.append(
+                "  inspect_rows(path, sort_by) — read the rows back in order, "
+                "as a measurement you may cite.")
+        if scripted:
+            routes.append(
+                "  run_python(code) — only for a shape neither of the above can "
+                "express. A figure a script PRINTS is your word, not a "
+                "measurement, so anything you compute there still has to be "
+                "written to a file and read back before it can be cited.")
         return (
             f"REFUSED. This run has already read {len(pages)} pages of {name}, "
             "and the next one costs the same again.\n\n"
-            f"{name} is a structured file, so a script can answer a question "
-            "about ALL of it in one step, while reading it in pieces spends the "
-            "run's budget carrying fragments through every later turn. Load it "
-            "in `run_python` -- `json.load` or `pandas.read_csv` -- compute the "
-            "answer there, and print the answer rather than the file.\n\n"
-            "If what you need really is a specific passage rather than a "
+            f"{name} is a structured file, so ONE step can answer a question "
+            "about all of it, while reading it in pieces spends the run's "
+            "budget carrying fragments through every later turn.\n\n"
+            + "\n".join(routes)
+            + "\n\nIf what you need really is a specific passage rather than a "
             "computation over the whole file, say which passage and why in your "
             "next thought, and read it with an offset."
         )
