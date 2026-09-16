@@ -833,6 +833,18 @@ _NUM_GUARD = r"(?<![A-Za-z0-9_])(?<![A-Za-z]-)"
 _UNICODE_MINUS = "\u2212\u2012\u2013\u2014\u2010\ufe63\uff0d"
 _SIGN_RE = r"[-+" + _UNICODE_MINUS + r"]?"
 
+#: SUPERSCRIPT EXPONENTS \u2014 the spelling a model reaches for when it is writing
+#: for a human rather than for a parser.
+#:
+#: MEASURED, BLADE `panda_nuts`: a p-value written as 7.7 \u00d7 10\u207b\u2076 parsed as TWO
+#: numbers, 7.7 and 10. Neither appears in the evidence, so both were UNGROUNDED,
+#: the answer failed the gate, and a run that had measured real statistics was
+#: filed UNCERTIFIED over its own typography. The ASCII spelling `10^-6` was
+#: already handled; the one a journal prints was not.
+_SUPERSCRIPT_DIGITS = "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"
+_SUPERSCRIPT_SIGN = "\u207b\u207a"
+_SUPERSCRIPT_EXPONENT = "[" + _SUPERSCRIPT_SIGN + "]?[" + _SUPERSCRIPT_DIGITS + "]+"
+
 _SCI_NOTATION_RE = re.compile(
     _SIGN_RE + r"\d+(?:\.\d+)?\s*"
     r"(?:\\times|\\cdot|[\u00d7\u22c5*x])\s*"
@@ -841,7 +853,7 @@ _SCI_NOTATION_RE = re.compile(
     # rather than the match as soon as the pattern has one — so a capturing
     # group here would have handed that engine bare exponents ("-46") in place
     # of every number in the text.
-    r"10\s*\^\s*\{?\s*(?:[-+]?\d+)\s*\}?",
+    r"10\s*(?:\^\s*\{?\s*(?:[-+]?\d+)\s*\}?|" + _SUPERSCRIPT_EXPONENT + r")",
     re.I,
 )
 
@@ -1238,6 +1250,29 @@ _HIGH_SUPERLATIVE_RE = re.compile(
 
 #: `-est` words that are not superlatives. Short list, and it only ever costs
 #: recall on a word that is not a ranking claim in the first place.
+#: A SUPERLATIVE INSIDE THE NAME OF A METHOD IS NOT A RANKING CLAIM.
+#:
+#: MEASURED, BLADE `panda_nuts`: "an ordinary LEAST-SQUARES regression" produced
+#: an UNGROUNDED superlative claim on the word "least", and the run — which had
+#: measured real statistics — was filed UNCERTIFIED for naming the method it
+#: used. `_NOT_SUPERLATIVE` could not help: "least" IS a superlative word, and
+#: what makes this one different is the phrase it sits in.
+#:
+#: Matched at the superlative's own offset, so only the leading word of the
+#: phrase is exempted — "the least-squares fit gave the LOWEST error" still
+#: raises a claim on "lowest", which is a real ranking assertion.
+#:
+#: Heuristic and DEMOTE-ONLY, like the order-axis name hints: it can suppress a
+#: claim, never create one, so the cost of a missing entry is a false refusal
+#: nobody could have grounded anyway, and the cost of a wrong entry is bounded
+#: to one phrase. Kept to terms that are genuinely method names.
+_METHOD_PHRASE_RE = re.compile(
+    r"(?:least[-\s]squares?|least[-\s]absolute|maximum[-\s]likelihood|"
+    r"minimum[-\s]variance|nearest[-\s]neighbou?rs?|best[-\s]subset|"
+    r"greatest[-\s]common|lowest[-\s]common|highest[-\s]posterior)\b",
+    re.I,
+)
+
 _NOT_SUPERLATIVE = frozenset({
     "test", "tests", "latest", "honest", "modest", "request", "requests",
     "interest", "rest", "best-known", "suggest", "suggests", "almost",
@@ -1262,7 +1297,12 @@ _UNIVERSAL_RE = re.compile(
 # covariate, not over the population, and there is no population claim in it to
 # support. The gate flagged it as an unsupported universal quantifier.
 _RATE_EXPRESSION_RE = re.compile(
-    r"\b(?:for|per|with)\s+(?:every|each)\b"
+    # `per ADDITIONAL year` is the same prose as `per EVERY year` and was not
+    # matched: this branch required `every`/`each` to follow. Widened to the
+    # increment words the branch below already lists, so one shape is recognised
+    # however it is spelled.
+    r"\b(?:for|per|with)\s+(?:every|each|additional|extra|further|"
+    r"a\s+one[-\s]unit|one[-\s]unit)\b"
     r"|\b(?:every|each)\s+(?:additional|extra|further|one|1|unit|"
     r"standard\s+deviation|sd|point|percentage\s+point)\b",
     re.I,
@@ -1636,6 +1676,17 @@ def _normalize_number(token: str) -> Optional[str]:
     raw = _LATEX_PERCENT.sub("%", raw)
     raw = _LATEX_THOUSANDS.sub(",", raw)
     raw = raw.rstrip("%").strip()
+    # SUPERSCRIPTS BECOME THE ASCII SPELLING FIRST, so the one exponent rule
+    # below reads both. Translating here rather than adding a second exponent
+    # pattern: two patterns for one notation is two answers to one question,
+    # and the second one drifts. Without this the superscript form matched as a
+    # single token and then normalised to NOTHING — the figure did not become
+    # two numbers any more, it disappeared, which grounds just as badly.
+    if any(ch in raw for ch in _SUPERSCRIPT_DIGITS + _SUPERSCRIPT_SIGN):
+        raw = raw.translate(str.maketrans(
+            _SUPERSCRIPT_DIGITS + _SUPERSCRIPT_SIGN, "0123456789-+"))
+        # `10⁻⁶` became `10-6`; the exponent rule wants `10^-6`.
+        raw = re.sub(r"(?<=10)(?=[-+]?\d)", "^", raw, count=1)
     # `9.34 \times 10^{-46}` -> `9.34e-46`, so the rest of this function and
     # every caller see an ordinary number. Done here rather than by rewriting
     # the answer text, because the claim's SPAN has to keep pointing at what
@@ -2191,6 +2242,8 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
         for m in regex.finditer(text):
             if kind is ClaimKind.SUPERLATIVE and m.group().lower() in _NOT_SUPERLATIVE:
                 continue
+            if kind is ClaimKind.SUPERLATIVE and _METHOD_PHRASE_RE.match(text, m.start()):
+                continue
             if kind is ClaimKind.CAUSAL and not _is_causal_assertion(text, m):
                 continue
             claims.append(Claim(kind, m.group(), m.span(), f"{kind.value} language: {m.group()!r}", text))
@@ -2224,6 +2277,22 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
     for m in _TEMPORAL_VERB_RE.finditer(text):
         _, sentence = sentence_at(m.start())
         if not _TIME_ANCHOR_RE.search(_mask_columns(sentence, forms)):
+            continue
+        # A CHANGE VERB IN RATE PROSE IS AN EFFECT DIRECTION, NOT A TREND.
+        #
+        # "Each extra year is associated with a 0.043-point INCREASE" is how a
+        # regression coefficient is written in English: it quantifies over
+        # INCREMENTS of a covariate. The covariate is often measured in time
+        # units -- age in years, tenure in months -- so it supplies a time
+        # anchor while making no claim about change over time at all.
+        #
+        # MEASURED, BLADE `panda_nuts`: exactly that sentence produced an
+        # UNGROUNDED temporal claim, and the run was filed UNCERTIFIED. The same
+        # prose already has an exemption for universal quantifiers
+        # (`_RATE_EXPRESSION_RE`, whose comment records "for every additional
+        # support ticket, the odds rise 11.1%" being flagged) -- the constant is
+        # reused rather than a second one written, because this is one shape.
+        if _RATE_EXPRESSION_RE.search(_mask_columns(sentence, forms)):
             continue
         verb_spans.append(m.span())
         claims.append(Claim(
