@@ -450,3 +450,99 @@ def test_the_unanswerable_brief_reports_a_check_not_a_claim_about_the_rows():
     brief = no_time_dimension_brief(_prof(_c("tier", values=["starter"], distinct=3)))
     assert "single" not in brief and "snapshot" not in brief
     assert "checked" in brief
+
+
+# ---------------------------------------------------------------------------
+# Two order detectors, one prompt. `order_columns` parses sampled values;
+# `data_engine.order_column` (through `dataset_nature`) runs the OWNERSHIP test
+# on the frame. They answer different questions and may differ; what the block
+# must never do is name a column as this dataset's axis as though the second
+# question had been asked and answered.
+# ---------------------------------------------------------------------------
+def _dyad_frame(players=120, referees=8, seed=4):
+    """The BLADE `soccer` shape at 1/150 scale: one row per (player, referee),
+    and the only date is the player's birthday -- constant within a player,
+    fewer distinct dates than players, and the rows are not in its order."""
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    born = pd.to_datetime("1980-01-01") + pd.to_timedelta(
+        rng.integers(0, 6000, players), unit="D")
+    rows = [(p, r) for p in range(players) for r in range(referees)]
+    return pd.DataFrame({
+        "playerShort": [f"p{p:04d}" for p, _ in rows],
+        "birthday": [str(born[p].date()) for p, _ in rows],
+        "refNum": [f"r{r:03d}" for _, r in rows],
+        "avgSkin": [round(float(rng.random()), 2) for _ in rows],
+        "redCards": [int(rng.poisson(0.1)) for _ in rows],
+    })
+
+
+def test_a_parsed_order_column_never_claims_to_be_the_clock(tmp_path):
+    """MEASURED, BLADE `soccer`. The profiler types `birthday` as a datetime, so
+    `order_columns` names it; `data_engine.order_column` refuses it as an
+    ATTRIBUTE of `playerShort` and `dataset_nature` reports CROSS_SECTIONAL.
+
+    `render_dataset` reconciles the two in a NOTE -- but only when a caller
+    hands it a nature, and NEITHER production caller does (`api/projects.py`
+    chat and `build_context` both call `render_dataset(profile)`). So the block
+    named `birthday` as this dataset's time axis, unqualified, in the same
+    prompt the agent loop had already been told CROSS_SECTIONAL by `load_data`.
+
+    The line must state what it measured. Not a second ownership test here --
+    that is the drift this whole pair of detectors exists to avoid.
+    """
+    from app.engines import dataset_nature as dn
+    from app.engines.context_engine import order_columns, render_dataset
+    from app.engines.data_engine import DataEngine, order_column
+
+    path = tmp_path / "dyads.csv"
+    frame = _dyad_frame()
+    frame.to_csv(path, index=False)
+    profile = DataEngine.profile_file(path).model_dump()
+
+    # The disagreement is real, and it is the two detectors being asked two
+    # different questions -- not one of them being wrong.
+    assert [o.name for o in order_columns(profile)] == ["birthday"]
+    assert order_column(frame) is None
+    assert dn.describe(path).ordering == dn.CROSS_SECTIONAL
+
+    block = render_dataset(profile)  # exactly how both production callers call it
+    assert "birthday" in block
+    assert "PARSED from sampled values" in block
+    assert "data_engine.order_column" in block
+
+
+def _daily_file(tmp_path, n=400):
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(1)
+    path = tmp_path / "prices.csv"
+    pd.DataFrame({
+        "date": pd.date_range("2021-01-03", periods=n, freq="D").astype(str),
+        "close": 100 + np.cumsum(rng.normal(size=n)),
+        "volume": rng.integers(1_000, 9_000, n),
+    }).to_csv(path, index=False)
+    return path
+
+
+def test_a_genuine_time_series_still_reports_its_axis_through_both_detectors(tmp_path):
+    """PAIRED CONTROL. A checker that stops correct work gets switched off: the
+    qualifier above must not cost a real series its axis in either detector, and
+    when they agree the block must carry no disagreement note."""
+    from app.engines import dataset_nature as dn
+    from app.engines.context_engine import order_columns, render_dataset
+    from app.engines.data_engine import DataEngine
+
+    path = _daily_file(tmp_path)
+    profile = DataEngine.profile_file(path).model_dump()
+    nature = dn.describe(path)
+
+    assert [o.name for o in order_columns(profile)] == ["date"]
+    assert nature.ordering == dn.TEMPORAL and nature.order_column == "date"
+
+    block = render_dataset(profile, nature=nature)
+    assert "Time/order columns: date" in block
+    assert "these two disagree" not in block

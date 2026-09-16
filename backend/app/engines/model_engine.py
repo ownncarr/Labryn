@@ -821,12 +821,6 @@ def _corrected_se(fold_scores: np.ndarray, fold_sizes: "Sequence[tuple[int, int]
 # ---------------------------------------------------------------------------
 # Leakage audit — deterministic, runs before training
 # ---------------------------------------------------------------------------
-#: A feature this close to the target is reported as almost certainly the target
-#: under another name. Named because it is now read TWICE -- by the advisory
-#: below and by the seam record that hands the flow inspector the same numbers.
-_LEAKY_CORRELATION = 0.98
-
-
 def _target_correlations(
     df: pd.DataFrame, target: str, task: str, numeric: list[str]
 ) -> dict[str, float]:
@@ -865,6 +859,23 @@ def _leakage_findings(
     splitter: dict[str, Any],
     correlations: dict[str, float],
 ) -> list[str]:
+    # ONE OWNER for "is this feature the target under another name":
+    # `verification_engine.NEAR_PERFECT_ASSOCIATION`. It is the line the leakage
+    # screen quarantines on, the line `dependency_graph` refuses to rank past,
+    # and the line `flow_inspector._the_target_does_not_survive_in_the_features`
+    # applies to the very `targetCorrelation` dict THIS module records at its
+    # own seam a few hundred lines below.
+    #
+    # This module held a private 0.98 for the same question. Its comment claimed
+    # the number was "read TWICE -- by the advisory below and by the seam
+    # record"; the seam records the raw correlations, not a threshold, so it had
+    # exactly one reader and one job. What the extra hundredth bought was a band
+    # -- 0.98 <= |r| < 0.99 -- in which the fit report told the user a column was
+    # "almost certainly the target under another name" while the inspector, the
+    # screen and the dependency graph, reading the same number, all said nothing.
+    # Two answers to one question is the drift class; the owner's answer wins.
+    from app.engines.verification_engine import NEAR_PERFECT_ASSOCIATION
+
     findings: list[str] = []
 
     dupes = int(df.duplicated().sum())
@@ -875,7 +886,7 @@ def _leakage_findings(
         )
 
     for col, r in correlations.items():
-        if abs(r) > _LEAKY_CORRELATION:
+        if abs(r) >= NEAR_PERFECT_ASSOCIATION:
             findings.append(
                 f"feature '{col}' correlates |r|={abs(r):.4f} with the target — almost certainly "
                 "the target under another name, or a post-outcome field"

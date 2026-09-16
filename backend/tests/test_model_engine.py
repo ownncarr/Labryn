@@ -795,3 +795,33 @@ def test_every_time_axis_is_dropped_not_just_the_one_chosen_to_split_on():
     for col in ("quarter", "month", "date"):
         assert "time/order column" in dropped[col]
 
+
+
+def test_the_leakage_advisory_reads_the_owners_threshold(no_llm):
+    """ONE question -- "is this feature the target under another name" -- must
+    have one answer.
+
+    `flow_inspector._the_target_does_not_survive_in_the_features` applies
+    `verification_engine.NEAR_PERFECT_ASSOCIATION` to the very
+    `targetCorrelation` dict this module records at its own split seam, and the
+    leakage screen quarantines on the same number. This module held a private
+    0.98 for the same question, so a column sitting between the two was called
+    "almost certainly the target under another name" in the fit report while
+    every other consumer of the identical correlation said nothing.
+
+    Asserted RELATIVE to the owner's constant, never against a literal: the
+    point is that there is one number, not which number it is.
+    """
+    from app.engines.model_engine import _leakage_findings
+    from app.engines.verification_engine import NEAR_PERFECT_ASSOCIATION
+
+    df = pd.DataFrame({"x": [0.0, 1.0, 2.0], "y": [0, 1, 0]})
+    split = {"time_col": "t", "order": None}  # the split half has nothing to say
+
+    at = _leakage_findings(df, "y", "binary", ["x"], split,
+                           {"x": float(NEAR_PERFECT_ASSOCIATION)})
+    assert any("'x'" in f and "another name" in f for f in at), at
+
+    below = _leakage_findings(df, "y", "binary", ["x"], split,
+                              {"x": float(NEAR_PERFECT_ASSOCIATION) - 0.005})
+    assert not any("'x'" in f for f in below), below

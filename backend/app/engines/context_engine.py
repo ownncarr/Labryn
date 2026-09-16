@@ -694,13 +694,42 @@ def render_dataset(
     # then printed "CROSS_SECTIONAL - no column orders these rows" while the
     # route staged a forecast plan off the very same turn.
     ordering = order_columns(profile)
-    lines.append(
-        "Time/order columns: " + "; ".join(str(o) for o in ordering)
-        if ordering else
-        "Time/order columns: none — no column is typed as a date and no column's "
-        "sampled values parse as dates or periods. That is what was checked; it "
-        "is not a claim about anything else in these rows."
-    )
+    if ordering:
+        # SCOPE, SAID WHERE THE COLUMN IS NAMED.
+        #
+        # This line answers "do these values parse as a point in time". It does
+        # NOT answer "is this column the clock these rows run on" - that is the
+        # ownership test in `data_engine.order_column`, it needs the FRAME, and
+        # no caller of this pure formatter holds one (see the 48.32s incident in
+        # the docstring above for why it will not be given one).
+        #
+        # MEASURED, BLADE `soccer`: 146,028 player-referee dyads whose only date
+        # is `birthday`. The profiler types it `datetime`, so it is named here;
+        # `order_column` refuses it as an ATTRIBUTE of `playerShort` and
+        # `dataset_nature` reports CROSS_SECTIONAL. The NOTE below reconciles
+        # the two - but ONLY when a caller supplies a nature, and the two
+        # production callers (`api/projects.py` chat and `build_context` above)
+        # both call `render_dataset(profile)` with none. So the prompt named
+        # `birthday` as this dataset's time axis, unqualified, in the same turn
+        # the agent loop had already been told CROSS_SECTIONAL by `load_data`.
+        #
+        # The fix is not a second ownership test here - that is the drift class
+        # this codebase keeps meeting. It is to stop the line claiming more than
+        # it measured, which is true whether or not a nature ever arrives.
+        lines.append(
+            "Time/order columns: " + "; ".join(str(o) for o in ordering)
+            + " — PARSED from sampled values. A date can be an attribute of an entity "
+            "(a birthday, one per player) and not this dataset's clock; only "
+            "data_engine.order_column decides that, from the whole file. Where the "
+            "ordering block below carries its verdict, that is the one measured on the "
+            "file; where there is no such block, this line has not been checked against it."
+        )
+    else:
+        lines.append(
+            "Time/order columns: none — no column is typed as a date and no column's "
+            "sampled values parse as dates or periods. That is what was checked; it "
+            "is not a claim about anything else in these rows."
+        )
     if nature is not None:
         # Carried even when UNREAD: "the file could not be read" is a different
         # thing to say than "these rows are cross-sectional", and the model has

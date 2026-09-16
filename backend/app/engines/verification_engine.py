@@ -537,6 +537,14 @@ def anova_diagnostics(groups: Sequence[Sequence[float]], alpha: float = 0.05) ->
 #: rank a leaked column as the single best handle on the target — which is the
 #: exact output `screen_leakage`'s own docstring calls "the most dangerous
 #: output this system can emit". One threshold, read from here.
+#:
+#: READERS, so a change here is made with its blast radius visible:
+#: `screen_leakage` below (|r| and eta^2, severity `quarantine`),
+#: `dependency_graph._near_perfect()`, `flow_inspector._near_perfect_association()`
+#: and `model_engine._leakage_findings`. The last of those carried its own 0.98
+#: until it was folded in here; the band between the two numbers was one where
+#: the fit report called a column the target restated and every other consumer
+#: of the same correlation said nothing.
 NEAR_PERFECT_ASSOCIATION = 0.99
 
 
