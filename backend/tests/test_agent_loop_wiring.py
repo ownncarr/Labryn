@@ -15,6 +15,8 @@ They run with no LLM configured, which is the shipping configuration today.
 import asyncio
 import json
 
+import re
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -628,3 +630,336 @@ def test_a_script_cannot_be_written_into_an_exportable_folder_in_any_case(path, 
     from app.engines.agent_loop import _export_lane_refusal
 
     assert bool(_export_lane_refusal(path)) is refused
+
+
+# ---------------------------------------------------------------------------
+# 9. An unadjusted association is not offered alone when the file can adjust it
+#
+# MEASURED over four BLADE runs: `mortgage` sent ten controls and scored 11/12,
+# `amtl` sent the three its QUESTION NAMED, and `soccer` and `fish` sent none —
+# on a harness that showed `test_hypothesis`'s full specification, including two
+# sentences about `controls`, on every one of those turns. The argument was
+# offered and described; it was not taken. So the harness fits the adjusted
+# model itself and reports both readings.
+# ---------------------------------------------------------------------------
+def _confounded(n=400, seed=7):
+    """x and y share a cause `c` and are otherwise unrelated.
+
+    The crude association is real and entirely spurious, which is the case an
+    unadjusted answer gets WRONG rather than merely incomplete.
+    """
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    c = rng.normal(0, 1, n)
+    return pd.DataFrame({
+        "c": c,
+        "x": c + rng.normal(0, 0.5, n),
+        "y": 2 * c + rng.normal(0, 0.5, n),
+    })
+
+
+def _write(project_id, df, name="d.csv"):
+    from app.engines import workspace_tools as wt
+
+    root = wt.project_root(project_id)
+    root.mkdir(parents=True, exist_ok=True)
+    df.to_csv(root / name, index=False)
+    return name
+
+
+def test_the_harness_fits_the_adjusted_model_the_run_did_not_ask_for(temp_workspace):
+    from app.engines.agent_loop import admissible_controls
+
+    df = _confounded()
+    offered, why = admissible_controls(df, "x", "y")
+    assert offered == ["c"], why
+
+    loop = AgentLoop("projadj")
+    path = _write("projadj", df)
+    action = {"path": path, "feature": "x", "target": "y"}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+
+    assert ok
+    # The model's own test is still the headline, with its diagnostics.
+    assert "TEST: pearson" in out
+    assert "ADJUSTED READING" in out
+    # BOTH readings, neither chosen.
+    assert "crude" in out and "adjusted" in out
+    assert "mediator" in out and "collider" in out
+    # AND THE RUN'S OWN ACTION IS NOT REWRITTEN. `analysis_spec` reads a run's
+    # controls back from this key, so writing the harness's set here would make
+    # the adjusted model the analysis THIS RUN CHOSE -- and it did not choose
+    # it. Measured on `fish`: three of four tests would have been recorded as
+    # adjusted for the target's own numerator, a mediator, which does not
+    # remove bias but creates it. The reading is on screen and in the ledger;
+    # the run adopts it by sending controls itself.
+    assert "controls" not in action, (
+        "the harness must not record its own guess as the run's analysis"
+    )
+
+
+def test_the_adjusted_estimate_is_the_one_the_crude_reading_got_wrong(temp_workspace):
+    """Not just present — different, and different in the right direction."""
+    from app.engines import multivariate as mv
+
+    df = _confounded()
+    fit = mv.analyse(df, "x", "y", controls=["c"])
+    crude = (fit["crude"]["focal"] or {})["estimate"]
+    adjusted = (fit["adjusted"]["focal"] or {})["estimate"]
+    assert crude > 1.0, "the spurious association is large"
+    assert abs(adjusted) < 0.3, "holding the shared cause fixed removes it"
+
+
+def test_a_genuinely_bivariate_question_is_not_forced_through_an_adjusted_model(
+        temp_workspace):
+    """THE CONTROL CASE. Nothing in the file qualifies, so nothing is held fixed."""
+    import numpy as np
+    import pandas as pd
+    from app.engines.agent_loop import admissible_controls
+
+    rng = np.random.default_rng(11)
+    n = 300
+    x = rng.normal(0, 1, n)
+    df = pd.DataFrame({
+        "x": x,
+        "y": 2 * x + rng.normal(0, 1, n),
+        "noise": rng.normal(0, 1, n),
+    })
+    offered, why = admissible_controls(df, "x", "y")
+    assert offered == []
+    assert "noise" not in offered and "associated with 'y'" in why
+
+    loop = AgentLoop("projbiv")
+    path = _write("projbiv", df)
+    action = {"path": path, "feature": "x", "target": "y"}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+    assert ok and "TEST: pearson" in out
+    assert "ADJUSTED READING: none" in out
+    assert "controls" not in action, "nothing was held fixed, so nothing is recorded"
+
+
+def test_a_restatement_of_the_feature_is_refused_as_a_control(temp_workspace):
+    """MEASURED on BLADE `soccer`: the top-ranked candidates were the player's
+    own identity columns, at association 1.0 with the skin-tone feature."""
+    import numpy as np
+    from app.engines.agent_loop import admissible_controls
+
+    rng = np.random.default_rng(5)
+    df = _confounded()
+    df["x_copy"] = df["x"] + rng.normal(0, 1e-6, len(df))
+    offered, _ = admissible_controls(df, "x", "y")
+    assert "x_copy" not in offered
+    assert offered == ["c"]
+
+
+def test_a_column_the_target_was_derived_from_is_refused_as_a_control(temp_workspace):
+    """A rate's own numerator is not a third variable. BLADE `amtl` derived
+    `amtl_rate = num_amtl / sockets` and `num_amtl` then measured as its
+    strongest predictor."""
+    import numpy as np
+    import pandas as pd
+    from app.engines.agent_loop import admissible_controls, derived_inputs
+
+    rng = np.random.default_rng(3)
+    n = 300
+    num = rng.poisson(5, n) + 1
+    sockets = rng.integers(20, 40, n)
+    df = pd.DataFrame({"num_amtl": num, "sockets": sockets,
+                       "age": rng.normal(40, 10, n)})
+    df["rate"] = df["num_amtl"] / df["sockets"]
+    steps = [{"tool": "transform_data", "args": {"ops": [
+        {"op": "derive", "name": "rate", "expression": "num_amtl / sockets"}]}}]
+
+    inputs = derived_inputs(steps, "rate")
+    assert inputs == {"num_amtl", "sockets"}
+    # The other derivation route reaches the same set.
+    assert derived_inputs(
+        [{"tool": "run_python",
+          "args": {"code": "df['rate'] = df['num_amtl'] / df['sockets']"}}],
+        "rate") == inputs
+    with_lineage, why = admissible_controls(df, "age", "rate", exclude=inputs)
+    assert "num_amtl" not in with_lineage and "sockets" not in with_lineage
+    # Without the lineage the same file offers exactly the columns the target
+    # is made of — which is what makes reading it worth the code.
+    blind, _ = admissible_controls(df, "age", "rate")
+    assert set(blind) & {"num_amtl", "sockets"}, "the association screen cannot see this"
+
+
+def test_a_column_tied_only_to_the_feature_is_never_offered(temp_workspace):
+    """Conditioning on an instrument-shaped variable amplifies confounding."""
+    import numpy as np
+    import pandas as pd
+    from app.engines.agent_loop import admissible_controls
+
+    rng = np.random.default_rng(13)
+    n = 500
+    c = rng.normal(0, 1, n)
+    w = rng.normal(0, 1, n)
+    df = pd.DataFrame({
+        "c": c, "w": w,
+        "x": c + w + rng.normal(0, 0.3, n),
+        "y": 2 * c + rng.normal(0, 0.5, n),
+    })
+    offered, _ = admissible_controls(df, "x", "y")
+    assert "c" in offered
+    assert "w" not in offered, "w moves x and not y; holding it fixed only hurts"
+
+
+def test_a_control_the_model_cannot_hold_fixed_is_refused_not_fitted(temp_workspace):
+    """The level cap is `multivariate`'s, asked rather than copied."""
+    import numpy as np
+    import pandas as pd
+    from app.engines import multivariate as mv
+    from app.engines.agent_loop import admissible_controls
+
+    rng = np.random.default_rng(17)
+    n = 600
+    df = _confounded(n=n, seed=17)
+    # A categorical that carries the shared cause but in far too many levels.
+    df["c_bucket"] = pd.cut(df["c"], bins=mv.MAX_LEVELS + 20).astype(str)
+    offered, _ = admissible_controls(df, "x", "y")
+    assert "c_bucket" not in offered
+    assert "c" in offered
+
+
+def test_the_runs_own_controls_are_never_overridden(temp_workspace):
+    """The other half of the control case: a run that DID choose gets its
+    choice. The harness supplies a reading only where none was made."""
+    df = _confounded()
+    df["extra"] = df["y"] * 0.5 + df["c"]
+    loop = AgentLoop("projown")
+    path = _write("projown", df)
+    action = {"path": path, "feature": "x", "target": "y", "controls": ["c"]}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+    assert ok and "TEST: multivariate" in out
+    assert action["controls"] == ["c"], "the model's own control set stands"
+    assert "ADJUSTED READING" not in out, "it already adjusted; nothing to add"
+
+
+def test_the_adjusted_estimate_is_citable_not_just_printed(temp_workspace):
+    """A number the run may not cite is a number it cannot report. The gate
+    reads the ledger, so the harness's own fit has to be in it."""
+    loop = AgentLoop("projcite")
+    path = _write("projcite", _confounded())
+    out, ok, _ = loop._execute(
+        "test_hypothesis", {"path": path, "feature": "x", "target": "y"}, step_index=1)
+    assert ok and "ADJUSTED READING" in out
+    adjusted = [e for e in loop.ledger.items
+                if str(e.ref_id or "").endswith(":test_hypothesis:adjusted")]
+    assert len(adjusted) == 1, "the adjusted fit must be admitted once"
+    assert "c" in (adjusted[0].meta or {}).get("measured_columns", [])
+    assert adjusted[0].can_ground
+
+
+def test_on_ordered_rows_the_second_reading_is_fitted_on_the_same_axis(temp_workspace):
+    """BLADE `soccer` took the temporal branch. An OLS adjusted estimate
+    printed beside a temporal fit would be the confident wrong number that
+    branch exists to refuse, so the second reading uses the same engine — and
+    the clock itself is never one of the columns held fixed."""
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(4)
+    n = 240
+    c = rng.normal(size=n)
+    df = pd.DataFrame({
+        "date": pd.date_range("2015-01-01", periods=n, freq="D"),
+        "c": c,
+        "x": c + rng.normal(0, 0.5, size=n),
+        "y": 2 * c + rng.normal(0, 0.5, size=n),
+    })
+    loop = AgentLoop("projts", save_pipeline=False)
+    path = _write("projts", df)
+    action = {"path": path, "feature": "x", "target": "y"}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+    assert ok and "TEST: timeseries" in out
+    assert "ADJUSTED READING" in out
+    assert "controls" not in action, "the harness does not rewrite the run's action"
+    # The clock is still never among the columns held fixed. Read off the LIST
+    # the note names, not the whole block: `date` legitimately appears in a
+    # timeseries reading as the axis it was fitted along, so searching the
+    # block would assert the opposite of what it means.
+    offered = re.search(r"associate with BOTH .*?: \[(.*?)\]", out)
+    assert offered, out[:400]
+    assert "date" not in offered.group(1), offered.group(1)
+
+
+def test_a_temporal_test_the_run_already_adjusted_gets_no_second_reading(temp_workspace):
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(4)
+    n = 240
+    c = rng.normal(size=n)
+    df = pd.DataFrame({
+        "date": pd.date_range("2015-01-01", periods=n, freq="D"),
+        "c": c,
+        "x": c + rng.normal(0, 0.5, size=n),
+        "y": 2 * c + rng.normal(0, 0.5, size=n),
+    })
+    loop = AgentLoop("projts2", save_pipeline=False)
+    path = _write("projts2", df)
+    action = {"path": path, "feature": "x", "target": "y", "controls": ["c"]}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+    assert ok and "ADJUSTED READING" not in out
+    assert action["controls"] == ["c"]
+
+
+def test_a_temporal_refusal_is_not_answered_by_an_ordinary_regression(temp_workspace):
+    """Three random walks. `timeseries` refuses a level fit between integrated
+    series; an OLS on the same columns returns a confident coefficient
+    (measured: -0.4317) for a relationship that does not exist. The second
+    reading has to inherit the refusal, not route around it."""
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    n = 300
+    df = pd.DataFrame({
+        "date": pd.date_range("2015-01-01", periods=n, freq="D"),
+        "c": np.cumsum(rng.normal(size=n)),
+        "x": np.cumsum(rng.normal(size=n)),
+        "y": np.cumsum(rng.normal(size=n)),
+    })
+    loop = AgentLoop("projwalk", save_pipeline=False)
+    path = _write("projwalk", df)
+    action = {"path": path, "feature": "x", "target": "y"}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+    assert ok and "TEST: timeseries" in out
+    assert "ADJUSTED READING: none" in out
+    assert "non-stationary" in out
+    assert "controls" not in action, "nothing was fitted, so nothing is claimed"
+
+
+def test_the_clock_is_never_one_of_the_columns_held_fixed(temp_workspace):
+    """A coarse clock — twenty quarters, twelve rows each — orders the rows AND
+    passes every control rule. It is still the axis, and an axis cannot also be
+    a covariate in a fit along it."""
+    import numpy as np
+    import pandas as pd
+    from app.engines.agent_loop import admissible_controls
+
+    rng = np.random.default_rng(6)
+    periods, per = 20, 12
+    n = periods * per
+    quarter = np.repeat(pd.date_range("2015-01-01", periods=periods, freq="QS").values, per)
+    trend = np.repeat((np.arange(periods) - periods / 2) / 8.0, per)
+    df = pd.DataFrame({
+        "quarter": quarter,
+        "x": trend + rng.normal(0, 0.3, n),
+        "y": 2 * trend + rng.normal(0, 0.3, n),
+    })
+    path = _write("projyear", df)
+    reread = pd.read_csv(__import__("app.engines.workspace_tools", fromlist=["x"])
+                         .project_root("projyear") / path)
+    offered, why = admissible_controls(reread, "x", "y")
+    assert offered == ["quarter"], why
+
+    loop = AgentLoop("projyear", save_pipeline=False)
+    action = {"path": path, "feature": "x", "target": "y"}
+    out, ok, _ = loop._execute("test_hypothesis", action, step_index=1)
+    assert ok and "TEST: timeseries" in out
+    assert "quarter" not in (action.get("controls") or [])
+    assert "ADJUSTED READING: none" in out and "clock ordering these rows" in out

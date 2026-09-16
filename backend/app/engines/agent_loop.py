@@ -2610,6 +2610,181 @@ _SANDBOX_REMEDIES: tuple[tuple[str, str, str], ...] = (
 )
 
 
+#: An adjusted reading is offered only for columns this file MEASURES as
+#: associated with BOTH sides of the pair under test. `multivariate`'s own
+#: published default rather than a number chosen here: a column tied to only
+#: one of the two cannot explain the link between them.
+_ADJUSTED_MIN_STRENGTH = 0.1
+#: How many may enter one model, strongest first.
+_ADJUSTED_MAX_CONTROLS = 5
+
+
+def derived_inputs(steps: Iterable[Any], column: str) -> set[str]:
+    """Columns THIS RUN computed `column` from, read off its own transform steps.
+
+    A control must not be an input to the thing it is being held fixed against.
+    MEASURED on BLADE `amtl`, where the run derived
+    ``amtl_rate = num_amtl / sockets`` and `num_amtl` then measured as the
+    strongest predictor of `amtl_rate` in the file — it is its numerator. A
+    screen that works only on associations cannot see that: the relation is
+    real, strong, and arithmetic. The run's own `derive` expression says it
+    outright, so it is read rather than inferred.
+
+    BOTH derivation routes are read — `transform_data`'s `derive` op and a
+    `frame['name'] = ...` assignment in `run_python` — because a run uses
+    whichever is to hand and a screen that covers one of them leaves the other
+    hole open. An empty set means "no derivation of that name is in these
+    steps", NEVER "this column was not derived": a file that arrived already
+    holding the derived column carries no such step, and the caller's note says
+    the mediator hazard is not settled by this.
+    """
+    out: set[str] = set()
+    assigned = re.compile(
+        r"""\[\s*['"]""" + re.escape(column) + r"""['"]\s*\]\s*=\s*([^\n]+)""")
+    for step in list(steps or []):
+        tool = getattr(step, "tool", None)
+        args = getattr(step, "args", None)
+        if isinstance(step, dict):
+            tool, args = step.get("tool"), step.get("args")
+        args = args or {}
+        if tool == "transform_data":
+            ops = args.get("ops")
+            for op in ops if isinstance(ops, (list, tuple)) else []:
+                if (isinstance(op, dict) and op.get("op") == "derive"
+                        and str(op.get("name") or "") == column):
+                    out |= set(re.findall(
+                        r"[A-Za-z_]\w*", str(op.get("expression") or "")))
+        elif tool == "run_python":
+            for rhs in assigned.findall(str(args.get("code") or "")):
+                out |= set(re.findall(r"[A-Za-z_]\w*", rhs))
+    # The frame's own name and the library handles are not columns.
+    out -= {column, "df", "frame", "data", "pd", "np", "pandas", "numpy"}
+    return out
+
+
+def admissible_controls(
+    df: Any, feature: str, target: str, *, exclude: Iterable[str] = (),
+) -> tuple[list[str], str]:
+    """Columns that MAY be held fixed when testing `feature` -> `target`.
+
+    Returns ``(columns, why)``. `why` says what the screen found when `columns`
+    is empty — "nothing qualified" and "this was never looked at" send a run to
+    opposite conclusions, so the empty case is never silent.
+
+    THE RULE, stated because a WRONG control set is worse than none:
+
+      1. measured to associate with the TARGET at >= `_ADJUSTED_MIN_STRENGTH`.
+         A column that does not move with the outcome cannot change the
+         estimate, and admitting it only spends degrees of freedom. Two kinds
+         qualify and they are ranked in this order:
+
+           * CONFOUNDER CANDIDATES — also associated with the feature. These are
+             the ones that can be biasing the crude estimate, and they are also
+             the only ones that can be a mediator or a collider (both of those
+             are downstream of the feature, so both move with it). Offered, and
+             the caller's note says exactly that.
+           * OUTCOME PREDICTORS — associated with the target and NOT with the
+             feature. Holding these fixed cannot move the focal estimate's
+             expectation; it sharpens it. They are also the SAFE half, for the
+             reason above: a column that barely moves with the feature is not
+             downstream of it, so it is neither a mediator nor a collider here.
+
+         A column associated with the FEATURE and NOT the target is refused
+         outright. It is an instrument-shaped variable, and conditioning on one
+         amplifies whatever unmeasured confounding remains rather than
+         removing any;
+      2. not identifier-like — a near-unique label associates with everything
+         and explains nothing (`multivariate.is_identifier_like`);
+      3. NOT A RESTATEMENT of either side: association with the feature or with
+         the target at or above `verification_engine.NEAR_PERFECT_ASSOCIATION`.
+         MEASURED on the `soccer` dyad table (146,028 rows), where
+         `confounder_candidates` ranked `playerShort` (1.0 with the feature),
+         `photoID` (1.0) and `player` (0.9985) top — every one of them the
+         player's own identity, because the skin-tone feature is constant
+         within a player. Holding a copy of the feature fixed removes the
+         variation under test. Without this rule the default candidate set on
+         that file IS the wrong control set;
+      4. NOT AN INPUT the run computed the feature or the target from
+         (`exclude`, from `derived_inputs`). Holding a derived column's own
+         numerator fixed is not adjustment, it is arithmetic;
+      5. the model must be able to hold it fixed, which
+         `multivariate._design_columns` is ASKED rather than its level cap being
+         copied here. One cut-off with two copies is one that drifts.
+
+    WHAT THIS CANNOT DO, and why nothing it returns may be presented as the
+    answer: a MEDIATOR (feature -> C -> target) and a COLLIDER
+    (feature -> C <- target) associate with both sides exactly as a confounder
+    does, and no arrangement of OBSERVED rows tells the three apart. Adjusting
+    for either makes the answer worse. So the caller reports the adjusted
+    estimate BESIDE the crude one and chooses neither — the same shape as the
+    `transform_data` sensitivity probe, and for the same measured reason.
+
+    The measurements themselves are `multivariate`'s: `association_strength`
+    (one 0-1 scale across mixed column types), `is_identifier_like` and
+    `_design_columns`. Only the two-tier RULE above lives here.
+    """
+    from app.engines import multivariate as _mv
+    from app.engines.verification_engine import NEAR_PERFECT_ASSOCIATION
+
+    confounders: list[tuple[float, str]] = []
+    predictors: list[tuple[float, str]] = []
+    refused: list[str] = []
+    rows = len(df)
+    # `or ()` on a pandas Index raises: an Index has no truth value. A defensive
+    # fallback that throws is worse than no fallback.
+    exclude = set(exclude)
+    for name in [str(c) for c in getattr(df, "columns", ())]:
+        if name in (feature, target):
+            continue
+        if name in exclude:
+            refused.append(
+                f"'{name}' is an input the run computed '{feature}' or '{target}' "
+                "from, so it is not a third variable at all")
+            continue
+        if _mv.is_identifier_like(df[name], rows):
+            continue
+        with_target = _mv.association_strength(df, name, target)
+        if with_target is None or with_target < _ADJUSTED_MIN_STRENGTH:
+            continue
+        with_feature = _mv.association_strength(df, name, feature)
+        if with_feature is None:
+            continue
+        if max(with_feature, with_target) >= NEAR_PERFECT_ASSOCIATION:
+            refused.append(
+                f"'{name}' restates the feature or the target (association "
+                f"{max(with_feature, with_target)}), so holding it fixed would "
+                "remove the variation under test")
+            continue
+        try:
+            _mv._design_columns(df, name)
+        except Exception as e:
+            refused.append(f"'{name}' cannot enter a model: {e}")
+            continue
+        # Ranked within a tier by the association that makes it admissible:
+        # the WEAKER of the two for a confounder candidate (a column tied
+        # strongly to only one side cannot explain the pair), the target one
+        # for an outcome predictor.
+        if with_feature >= _ADJUSTED_MIN_STRENGTH:
+            confounders.append((min(with_feature, with_target), name))
+        else:
+            predictors.append((with_target, name))
+    confounders.sort(reverse=True)
+    predictors.sort(reverse=True)
+    kept = [n for _, n in confounders + predictors][:_ADJUSTED_MAX_CONTROLS]
+    if kept:
+        return kept, ""
+    if refused:
+        return [], (
+            "every column associated with '" + target + "' was refused as a "
+            "control — " + "; ".join(refused[:_ADJUSTED_MAX_CONTROLS])
+        )
+    return [], (
+        f"no other column in this file is associated with '{target}' at "
+        f"{_ADJUSTED_MIN_STRENGTH} or more, so there is nothing here that holding "
+        "fixed could change"
+    )
+
+
 def _sandbox_remedy(stderr: str, code: str) -> str:
     """A remedy for a failure whose cause is a convention of this harness.
 
@@ -9825,6 +10000,117 @@ class AgentLoop:
                         f"{list(df.columns)}", False, "InvalidArguments",
                     )
 
+                # THE ADJUSTED READING, RUN RATHER THAN ASKED FOR.
+                #
+                # MEASURED over four BLADE runs. `mortgage` sent ten controls
+                # and scored 11/12; `amtl` sent the three the QUESTION TEXT
+                # named; `soccer` and `fish` sent none at all and answered a
+                # causal question with one and four unadjusted associations.
+                # Nothing in the harness differed between them: `test_hypothesis`
+                # is in `_DATASET_REACHABLE`, so its full block — including the
+                # two sentences of HOW TO THINK telling the model to hold columns
+                # fixed — was on screen every turn, and `controls` had its own
+                # described key in the wire schema's discriminated branch. The
+                # argument was offered and described; it was not taken. That is
+                # the fifth measurement of the finding the sensitivity probe
+                # below records: TELLING DOES NOT WORK, so the harness runs the
+                # other reading itself.
+                #
+                # NOTHING IS DECIDED, and the crude test is NOT replaced. The
+                # headline below stays whichever test the model's own arguments
+                # chose — with its assumption diagnostics, which on `fish`
+                # caught a pearson/spearman gap of 0.62 that a regression would
+                # not have reported. The adjusted fit is appended beside it,
+                # both estimates on screen, and the run has to say which it
+                # means.
+                #
+                # THE HARNESS DOES NOT WRITE ITS GUESS ONTO THE RUN'S ACTION.
+                #
+                # An earlier version set `action["controls"]` to the fitted set,
+                # so `analysis_spec` would read the adjusted model back as the
+                # analysis THIS RUN CHOSE. It did not choose it. The probe's
+                # whole principle, two paragraphs up, is that nothing is
+                # decided -- and recording the harness's control set as the
+                # run's stated analysis is deciding, in the one place a reader
+                # cannot see that it happened.
+                #
+                # MEASURED, and this is why it matters rather than being a
+                # scruple. Replaying `fish`: three of the four tests would have
+                # been recorded as adjusted for `fish_caught`, and
+                # `fish_per_hour = fish_caught / hours` -- the target's own
+                # numerator, a MEDIATOR. Conditioning on one does not remove
+                # bias, it creates it. `derived_inputs` cannot catch that case
+                # because the file arrived in the workspace already derived, so
+                # no `derive` step exists to read -- which is not a benchmark
+                # artefact but an ordinary user uploading a CSV that already
+                # has a rate column in it.
+                #
+                # So both readings go on screen and into the ledger, where they
+                # are citable and visibly the harness's, and the run adopts
+                # them by SENDING controls itself -- at which point the analysis
+                # it states is one it actually chose.
+                adjusted_note = ""
+                offered: list[str] = []
+                why = ""
+                if not controls and not stratify_by:
+                    try:
+                        offered, why = admissible_controls(
+                            df, feature, target,
+                            exclude=(derived_inputs(self._steps_so_far, target)
+                                     | derived_inputs(self._steps_so_far, feature)),
+                        )
+                    except Exception:  # pragma: no cover - never break a test
+                        logger.debug("the control screen failed", exc_info=True)
+                        offered, why = [], "the control screen could not be run on this file"
+
+                def _adjusted_note(second: dict[str, Any]) -> str:
+                    """Both readings, or the reason there is only one.
+
+                    `second` is fitted by the SAME engine the headline used —
+                    `multivariate` on exchangeable rows, `timeseries` on ordered
+                    ones. An OLS adjusted fit printed beside a temporal refusal
+                    would be exactly the confident wrong number that branch
+                    exists to refuse.
+                    """
+                    if (second.get("status") == "ok"
+                            and (second.get("adjusted") or {}).get("available")):
+                        self.ledger.add_test(
+                            second,
+                            ref_id=f"step-{step_index}:test_hypothesis:adjusted",
+                            columns=[feature, target, *offered],
+                        )
+                        return (
+                            "\n\nADJUSTED READING — the harness ran this; you did not ask "
+                            "for it. The test above holds nothing fixed. These columns "
+                            "are measured, in this file, to associate with BOTH "
+                            f"'{feature}' and '{target}', so each is a candidate "
+                            f"explanation of their association: {offered}. The same "
+                            "association with them held fixed:\n"
+                            + self._multivariate_detail(second)
+                            + "\n\nWHAT MAY BE A CONTROL HERE: a column associated with "
+                            "both sides at "
+                            f"{_ADJUSTED_MIN_STRENGTH} or more, that is not a near-perfect "
+                            "restatement of either, that is not an identifier, and that "
+                            "the model can hold fixed. Everything else was refused.\n"
+                            "THE LIMIT, and the reason neither number is chosen for you: "
+                            "a mediator (X -> C -> Y) and a collider (X -> C <- Y) "
+                            "associate with both sides exactly as a confounder does, and "
+                            "these rows cannot tell the three apart. Adjusting for a "
+                            "mediator or a collider makes the answer WORSE. If any of "
+                            f"{offered} is a consequence of '{feature}' rather than a "
+                            "cause of it, the crude estimate is the right one — say which "
+                            "reading you mean and why. This step's `controls` records the "
+                            "set that was fitted."
+                        )
+                    return (
+                        "\n\nADJUSTED READING: none — "
+                        + (why if not offered else
+                           "the adjusted model did not fit: "
+                           + str(second.get("reason") or "no reason reported"))
+                        + ". Nothing is held fixed above and nothing could be, so as "
+                        "far as these rows can tell this association is bivariate."
+                    )
+
                 # ---- ordered rows: temporal, not cross-sectional ----------
                 # Both branches below assume the rows are EXCHANGEABLE. Measured
                 # through this tool on 200 pairs of independent random walks,
@@ -9868,6 +10154,23 @@ class AgentLoop:
                             False, "ExecutionFailed",
                         )
                     refused = ts.get("status") == "refused"
+                    if not controls and not stratify_by:
+                        # Fitted on the SAME axis as the headline. A control
+                        # cannot also be the clock, so one that is the ordering
+                        # column is dropped rather than fought over.
+                        dropped = [c for c in offered if c == order["column"]]
+                        offered = [c for c in offered if c != order["column"]]
+                        if dropped and not offered:
+                            why = (
+                                f"the only admissible column was '{order['column']}', which "
+                                "is the clock ordering these rows and so cannot also be "
+                                "held fixed in a fit along it"
+                            )
+                        adjusted_note = _adjusted_note(
+                            _ts.analyse(df, feature, target, controls=offered,
+                                        order_by=order["column"])
+                            if offered else {}
+                        )
                     # `observed_from_result` recognises multivariate's
                     # crude/adjusted FitResult shape by the presence of
                     # `reversal`. `timeseries` emits the identical blocks and no
@@ -9925,7 +10228,7 @@ class AgentLoop:
                             f"measure={ts.get('effect_measure')}"
                             + (f"  controls={controls}" if controls else "")
                         ),
-                        detail=self._temporal_detail(ts),
+                        detail=self._temporal_detail(ts) + adjusted_note,
                     )
 
                 # ---- adjusted / stratified -------------------------------
@@ -10042,6 +10345,13 @@ class AgentLoop:
                 for key in ("eta_squared", "omega_squared"):
                     if diag.get(key) is not None:
                         legacy[key] = diag[key]
+                if not controls and not stratify_by:
+                    from app.engines import multivariate as _mv_probe
+
+                    adjusted_note = _adjusted_note(
+                        _mv_probe.analyse(df, feature, target, controls=offered)
+                        if offered else {}
+                    )
                 return self._finish_test(
                     result=legacy, feature=feature, target=target, p_value=p_value,
                     n_used=int(len(pair)), step_index=step_index,
@@ -10049,7 +10359,7 @@ class AgentLoop:
                         f"TEST: {'pearson' if numeric else 'anova'}  feature={feature}  "
                         f"target={target}  n={len(pair)}"
                     ),
-                    detail=_obs(diag)[:2500],
+                    detail=_obs(diag)[:2500] + adjusted_note,
                 )
 
             if tool == "test_precedence":
