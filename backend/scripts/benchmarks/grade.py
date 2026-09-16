@@ -86,13 +86,32 @@ class Verdict:
 
 
 def _numbers(text: str) -> list[float]:
-    out: list[float] = []
-    for token in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", text or ""):
-        try:
-            out.append(float(token))
-        except ValueError:
-            pass
-    return out
+    """Figures in a piece of text, read by the module that owns the question.
+
+    THIS WAS A SECOND IMPLEMENTATION AND IT WAS WRONG. It matched `[-+]?` --
+    ASCII signs only -- so an answer written with a UNICODE MINUS parsed as
+    POSITIVE: "−0.948103" came back as 0.948103, and a CORRECT answer to
+    DABstep 1871, whose gold is -0.94810300000017, scored as wrong. Not a
+    failure to parse, which would at least be visible: a silent sign flip.
+
+    `antihallucination` owns "what is a figure in this text" for the whole
+    product, and it already handles the unicode minus family, scientific
+    notation, LaTeX spellings and thousands separators. A grader with its own
+    weaker copy is two answers to one question -- the defect this effort keeps
+    meeting -- with the grader's copy deciding whether the product looks right.
+
+    The import is deliberate and unguarded: a grader that silently fell back to
+    a weaker parser would be the same defect wearing a try/except.
+    """
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from app.engines.antihallucination import _numbers_in
+
+    return _numbers_in(text or "")
 
 
 def _looks_like_a_list(text: str) -> bool:
