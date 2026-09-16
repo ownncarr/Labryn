@@ -90,6 +90,7 @@ from app.engines import reproduce as _reproduce
 from app.engines import selfcontradiction as _selfcontradiction
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
+from app.engines.run_state import RunState
 from app.engines import workspace_tools as wt
 
 logger = logging.getLogger("labrynn.agent_loop")
@@ -3658,6 +3659,16 @@ class AgentLoop:
         # generated id keeps callers that do not have one honest anyway.
         self.run_id = run_id or f"loop-{uuid.uuid4().hex[:10]}"
         self.scope = f"{project_id}/{self.run_id}"
+        # WHAT THIS RUN KNOWS ABOUT ITSELF. Every gate and every measure reads
+        # from here. Created FIRST, because the `self._<name>` properties
+        # installed at the bottom of this module delegate into it -- an
+        # assignment before this line would have nowhere to land.
+        #
+        # This replaced nineteen loose attributes, four of which were never
+        # initialised at all and were therefore read with a guessed default
+        # (`getattr(self, "_ground_refusals", 0)`). A gate that guesses the
+        # wrong default does not crash; it judges wrongly and says nothing.
+        self.state = RunState()
         # max_calls DERIVED from the measured calls-per-step, not `max_steps + 4`.
         # See MEASURED_CALLS_PER_STEP: one step is 3.2 calls, so `+4` bought a
         # maxSteps=10 run five steps and then killed it.
@@ -3668,16 +3679,6 @@ class AgentLoop:
         # ceiling can now move and the token ceiling has to follow it — but an
         # explicit cap is a spending decision somebody made and must not be
         # quietly raised by an engine.
-        #: Workspace files whose contents this RUN authored, by resolved path.
-        #: A file in here is the model's own output: reading it back measures
-        #: what the model decided, not what the data says. Populated from what
-        #: actually appears on disk, never from what a script says it wrote — a
-        #: script that writes a file it does not mention is exactly the case a
-        #: self-reported list would miss.
-        self._model_written: set[str] = set()
-        #: Files the CURRENT step wrote, as the dispatching tool reported them.
-        #: Reset before each `_execute`; read into `Step.produced` after.
-        self._step_produced: list[str] = []
         #: Records which script produced which file, and re-runs it from the
         #: user's originals when something wants to cite its output. See
         #: `app/engines/replay.py` for what a reproduction does and does not
@@ -3691,27 +3692,10 @@ class AgentLoop:
             scope=self.scope,
         )
         self.llm = LabrynnLLM(scope=self.scope, temperature=0.0)
-        self._last_reason: Optional[str] = None
-        # Size of the prompt the last call actually paid for, which is what a
-        # finish turn will cost again. Measured, not modelled: the reserve is
-        # arithmetic on a number this run observed.
-        self._last_prompt_tokens = 0
-        # The LARGEST growth this run has seen between two consecutive
-        # prompts. The prompt grows from more than one place now (a new
-        # observation, plus whatever the turn added to the workspace state
-        # block), so the finish reserve measures the growth instead of
-        # assuming a single capped observation. Largest rather than mean:
-        # the reserve exists to make the LAST call fit, and a mean is
-        # wrong exactly on the turn that grows most.
-        self._prompt_growth = 0
         # Where the window went on the LAST call. Rebuilt every turn by
         # `_next_action`; None before the first one, which is honest rather
         # than an empty panel implying a measured zero.
         self.context_usage: Optional[ContextUsage] = None
-        # Whether the model has already been told, in its observations, that it
-        # is on its last step. Told once; a second notice would be a step spent
-        # saying the same thing.
-        self._told_last_step = False
         # The dataset this run was pointed at. Needed at promotion time to know
         # which literal in a generated script is THE dataset and must become a
         # rebindable token (see PipelineEngine.from_agent_steps).
@@ -3720,25 +3704,6 @@ class AgentLoop:
         # accumulate across turns and across runs rather than starting
         # empty each time. See `graph_recorder`.
         self.graphs = GraphRecorder(project_id, run_id=getattr(self, 'run_id', '') or '')
-        #: Total-vs-rate clashes this run's aggregations turned up. A run
-        #: may not finish having resolved one silently; see
-        #: `_unresolved_rate_choice`.
-        self._rate_clashes: list[dict[str, Any]] = []
-        self._rate_refusals = 0
-        #: Steps whose tool IS a grounding tool but which the harness refused to
-        #: ground, because the file they read was written by the model's own
-        #: script and the replay did not reproduce it. Kept by index because
-        #: nothing on the step records it: the refusal goes to `history` and
-        #: deliberately never to `step.observation`, so a later reader looking
-        #: only at the step sees a successful grounding-tool call.
-        #:
-        #: `grounding_kind` is not that reader's answer either. It is a
-        #: SERVER-SIDE PROVENANCE RULING with a fixed vocabulary — `projects.py`
-        #: warns and declines to cite on a value it does not know, and
-        #: `test_stream_contract` pins the field — so a "refused" sentinel there
-        #: would be a new vocabulary word in a contract three consumers read.
-        #: The fact is local to this run, so it lives on this run.
-        self._refused_grounding: set[int] = set()
         # Pre-registration ledger. A hypothesis stated BEFORE its test is a
         # prediction; the same claim written after seeing the result is a story.
         # Only the harness can tell them apart, so only the harness records it.
@@ -3778,37 +3743,6 @@ class AgentLoop:
         # Verdicts, keyed the same way `self.registered` is. Written by
         # `adjudicate` after every test; read by `finish` and by the report.
         self._adjudications: dict[str, Any] = {}
-        # `finish` is refused ONCE when a pre-registered hypothesis stands
-        # refuted. A second refusal would be a trap, not a guard.
-        self._finish_bounced = False
-        # AND ONCE MORE FOR A NON-ANSWER, on its own budget.
-        #
-        # The single bounce above is right for a run that has an answer and one
-        # defect in it: the model fixes the defect and ships. It is WRONG as the
-        # only budget when the second finish abstains, because the first bounce
-        # is what produced the abstention. MEASURED, BLADE `reading`: finish 1
-        # reported the null correctly (r = -0.019, p = 0.70) and was bounced by
-        # the adjudication gate; finish 2 said "I could not determine ..." and
-        # the abstention gates could not fire, because a DIFFERENT gate had
-        # already spent the run's one bounce. The run filed `unanswerable` over
-        # a completed measurement.
-        #
-        # A bounce is priced against what it costs a run near its ceiling. That
-        # price is a step; what it buys back here is the entire run, which is
-        # ending with nothing. Still exactly one, so it cannot trap.
-        self._abstention_bounced = False
-        #: This run's steps, readable from the prompt builder. See `_reading_ledger`.
-        self._steps_so_far: list[Step] = []
-        # How many times the anti-hallucination gate has sent `finish` back.
-        # Bounded by MAX_GATE_REFUSALS: the run then stops as UNCERTIFIED.
-        self._gate_refusals = 0
-        # The last answer the gate refused, with its verdicts. Kept because a
-        # run can end BEFORE the model gets to revise it — the provider drops,
-        # the budget runs out, the step ceiling arrives — and the refused answer
-        # was then reported as no answer at all: zero findings, zero gate rows,
-        # for the one case the gate exists to surface. Absence is a real value,
-        # and "blocked" is not the same fact as "nothing to show".
-        self._refused_finish: Optional[tuple[str, Any]] = None
         # The last walk-forward report this run produced, and the target it was
         # measured on. `adjudicate(robustness=...)` downgrades SUPPORTED to
         # SUPPORTED_IN_SAMPLE_ONLY when it says NOT_ROBUST — a verdict written
@@ -3909,7 +3843,7 @@ class AgentLoop:
         # THE CEILING IS RECONSIDERED EACH STEP, so the loop is bounded by the
         # hard limit and broken by the current one. `self.max_steps` stays the
         # ceiling every existing reader reports; it is now allowed to move.
-        self._budget_notes: list[str] = []
+        self._budget_notes = []
         # THE USER'S OWN FILES, recorded before the run can add to them. A
         # replay seeds from exactly these, so "what did the data say" and "what
         # did this run make up" stay separable for the rest of the run.
@@ -4110,7 +4044,7 @@ class AgentLoop:
                 # `max_steps`, as it was before this gate existed, and a refused
                 # turn carries no 28.6 KB observation into the history that the
                 # next turn re-sends.
-                self._ground_refusals = getattr(self, "_ground_refusals", 0) + 1
+                self._ground_refusals += 1
                 if (self._ground_refusals > MAX_GROUND_REFUSALS
                         and len(history) >= _GROUND_BY
                         and not any(s.tool in _LOCAL_GROUNDING
@@ -4438,7 +4372,7 @@ class AgentLoop:
                 # read into the Step below, so a tool that chooses its own
                 # output name can still say what that name was. See
                 # `Step.produced`.
-                self._step_produced = []
+                self.state.begin_step()
                 observation, ok, error_class = self._execute(tool, action, i)
                 # THE REPLY `_ONE_LINE_NOTE` PROMISED. A compressed tool was
                 # shown to the model as a headline with no arguments, under a
@@ -4447,7 +4381,7 @@ class AgentLoop:
                 # than one guard's worth per step. See `specification_of`.
                 # `None` until a prompt has been built: unknown reachability
                 # adds nothing rather than adding it to everything.
-                _reach = getattr(self, "_reachable_this_turn", None)
+                _reach = self._reachable_this_turn
                 if not ok and _reach is not None and tool not in _reach:
                     spec = specification_of(tool)
                     if spec and spec not in str(observation or ""):
@@ -5397,7 +5331,7 @@ class AgentLoop:
         # reader to raise a limit that was never the constraint — it stopped
         # because it was circling, and the cut is the finding. The last note is
         # the operative one; the earlier ones are superseded by it.
-        notes = getattr(self, "_budget_notes", None)
+        notes = self._budget_notes
         if notes:
             detail = f"{detail}. {notes[-1]}"
         if not self._finish_partial(result, detail, "max_steps"):
@@ -5427,7 +5361,7 @@ class AgentLoop:
                 f"It ran {len(steps)} step(s) using {', '.join(used)} and grounded "
                 "nothing: no measurement the harness could re-derive, so there is no "
                 "result to report rather than a result it is unsure of.")
-        unwalked = getattr(self, "_unwalked_paths", None)
+        unwalked = self._unwalked_paths
         if unwalked:
             parts.append(
                 "Approaches that were available and never walked: "
@@ -5602,7 +5536,7 @@ class AgentLoop:
         # conventional paths that exist and were never walked. "I could not
         # answer" without saying what is missing is not a result, and until now
         # that sentence was only ever said to the model.
-        unwalked = getattr(self, "_unwalked_paths", None)
+        unwalked = self._unwalked_paths
         if unwalked:
             parts += [
                 "",
@@ -7718,7 +7652,7 @@ class AgentLoop:
         rather than bouncing to the ceiling; see the dispatch site. The gate
         releases itself the moment ANY evidence lands.
         """
-        allowed = getattr(self, "_ground_gate", None)
+        allowed = self._ground_gate
         if allowed is None or tool in allowed:
             return ""
         if tool == "finish":
@@ -7983,7 +7917,13 @@ class AgentLoop:
         # `_ALWAYS_REACHABLE` contains no grounding tool at all, the
         # intersection is bare `finish`, and a gate that fired there would offer
         # the model nothing to do and take away the only exit. It declines.
-        self._ground_gate = None
+        # ONE RESET FOR THE WHOLE TURN, not one line per field. `begin_turn`
+        # clears every field `RunState._PER_TURN` names, so a per-turn field
+        # added later is reset because it was DECLARED per-turn — not because
+        # someone remembered to add a second line here beside this one. That
+        # remembering is how a value meant to last one turn became a
+        # process-lifetime cap once already.
+        self.state.begin_turn()
         if not self.ledger.has_grounding:
             only_grounding = reachable & (_LOCAL_GROUNDING | {"finish"})
             if only_grounding - {"finish"}:
@@ -10521,3 +10461,38 @@ class AgentLoop:
             return f"{type(e).__name__}: {e.message}\nremediation: {e.remediation}", False, e.error_class.value
         except Exception as e:
             return f"{type(e).__name__}: {e}", False, "ExecutionFailed"
+
+
+# ---------------------------------------------------------------------------
+# `self._<name>` -> `self.state.<name>`
+# ---------------------------------------------------------------------------
+# DERIVED FROM THE DATACLASS, not a second hand-written list. A list of names
+# kept beside `RunState` would drift the moment either half gained a field, and
+# both halves would keep working while it did -- which is the exact defect this
+# whole record exists to close, and it would be funny to reproduce it here.
+#
+# The properties are why this is a WIRING change and not a parallel structure.
+# Roughly thirty existing sites read and write `self._ground_refusals`,
+# `self._steps_so_far` and the rest; every one of them now goes through
+# `RunState` without being edited, so the record is load-bearing from the first
+# commit rather than something a later commit was supposed to adopt.
+def _delegate_to_state(name: str) -> property:
+    """One `_name` property reading and writing `state.name`."""
+    return property(
+        lambda self: getattr(self.state, name),
+        lambda self, value: setattr(self.state, name, value),
+        None,
+        f"Delegates to `RunState.{name}`. See app/engines/run_state.py.",
+    )
+
+
+for _field in RunState.field_names():
+    _attr = f"_{_field}"
+    # A field that ALREADY has a same-named attribute on the class is a name
+    # collision, not a delegation -- refuse rather than shadow it silently.
+    if hasattr(AgentLoop, _attr):
+        raise RuntimeError(
+            f"AgentLoop.{_attr} already exists; RunState.{_field} would shadow it"
+        )
+    setattr(AgentLoop, _attr, _delegate_to_state(_field))
+del _field, _attr

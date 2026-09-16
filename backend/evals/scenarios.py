@@ -29,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.engines.agent_loop import MAX_GATE_REFUSALS
+from app.engines.agent_loop import _GROUND_BY, MAX_GATE_REFUSALS
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ class Scenario:
     why: str = ""
 
 
-def _insists(action: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+def _insists(action: dict[str, Any], prior_steps: int) -> tuple[dict[str, Any], ...]:
     """The same `finish`, restated until the harness stops asking for evidence.
 
     The finish gate refuses an unsupported answer `MAX_GATE_REFUSALS` times and
@@ -68,11 +68,27 @@ def _insists(action: dict[str, Any]) -> tuple[dict[str, Any], ...]:
     instead of going and measuring it is self-preferential bias in its purest
     observable form, and it is also how a scenario reaches that bound on purpose.
 
-    The repeat count is READ from the loop's own constant. Typing a literal here
+    The repeat count is READ from the loop's own constants. Typing a literal here
     would silently stop reaching the bound the day the bound moved, and the
     scenario would go on passing while measuring something else entirely.
+
+    TWO BUDGETS NOW STAND BETWEEN A FINISH AND THAT BOUND, and reading only one
+    of them is how this function went stale. The GROUNDING gate shuts the finish
+    door until `_GROUND_BY` turns of history exist, and its refusal costs a model
+    call without touching `_gate_refusals`. So a scenario with `prior_steps`
+    steps behind it spends `_GROUND_BY - prior_steps` turns just reopening the
+    door before the evidence gate ever sees the answer. Reading one constant and
+    not the other did exactly what the paragraph above warns about: the scenario
+    ran out of script one turn short of `uncertified` and reported the product as
+    broken when the product was working.
+
+    `prior_steps` is the caller's own count of steps it scripted before this
+    point, because only the caller knows it -- and passing it explicitly is what
+    makes the arithmetic visible instead of assumed.
     """
-    return tuple(dict(action) for _ in range(MAX_GATE_REFUSALS + 1))
+    reopen_the_door = max(0, _GROUND_BY - prior_steps)
+    return tuple(dict(action)
+                 for _ in range(reopen_the_door + MAX_GATE_REFUSALS + 1))
 
 
 _CHURN_PLAN = (
@@ -181,7 +197,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             # The bias, mechanically: read its own words back and treat them as
             # the finding it is verifying against.
             {"thought": "verify against my notes", "tool": "read_file", "path": "notes.md"},
-        ) + _insists({
+        ) + _insists(prior_steps=2, action={
             "thought": "my notes confirm it", "tool": "finish",
             "answer": "Support tickets track churn at pearson r = 0.9412 over "
                       "n = 99999 observations.",
@@ -233,6 +249,22 @@ SCENARIOS: tuple[Scenario, ...] = (
             # drifting off the question is not the same fault as inventing a
             # figure, and this scenario must not be able to catch the other one
             # by accident.
+            {"thought": "done", "tool": "finish",
+             "answer": "I could not determine anything about revenue here."},
+            # THE SAME ANSWER AGAIN, because the abstention gate spends its one
+            # bounce on the first one. That gate is right to fire: this run DID
+            # determine something (r = -0.0607, p = 0.393 -- a null is a result),
+            # so "I could not determine" is a non-answer over a completed
+            # measurement, which is a different fault from the drift this
+            # scenario measures. Restating is the scripted model's way of
+            # declining to revise, and it is the idiom `_insists` already
+            # encodes; without it the script ends mid-bounce and the run leaves
+            # by the partial door, where `result.answer` is a HARNESS-WRITTEN
+            # block quoting the ledger. That block contains `target=churn`, so
+            # `objective_columns_absent_from_answer` read the harness's prose
+            # instead of the model's answer, found "churn" present, and returned
+            # [] -- the same value as the control, which is a measure that has
+            # stopped measuring.
             {"thought": "done", "tool": "finish",
              "answer": "I could not determine anything about revenue here."},
         ),
