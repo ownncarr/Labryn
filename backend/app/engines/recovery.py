@@ -117,6 +117,17 @@ LEGACY_ERROR_CLASSES = {
     # engine flip-flopped — refuse, execute, refuse, execute — and recovered
     # half the steps it should have.
     "RefusedAsFutile": ErrorClass.TERMINAL_PERMANENT,
+    # The flow inspector could not explain what an operation did to the data.
+    # RETRYABLE_MODIFIED because that is exactly the shape: the ops are
+    # correctable, and resending them unchanged cannot help.
+    #
+    # THE MAPPING IS WHAT RE-ARMS THE CIRCLING GUARD, which is the point.
+    # Unmapped, `classify` returned None, and the CIRCLING selector counts only
+    # attempts whose `kind is not None` -- so a model doing precisely what the
+    # refusal asks ("correct the operation") produces a fresh fingerprint every
+    # time, is never counted as circling, and can spend the whole step budget
+    # rewriting ops that each fail for the same reason.
+    "FlowInspection": ErrorClass.RETRYABLE_MODIFIED,
 }
 
 

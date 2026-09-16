@@ -71,13 +71,25 @@ def test_the_inspector_records_every_op_even_when_it_finds_nothing(dataset):
 def test_a_rate_summed_as_a_total_halts_the_step(dataset):
     """The total-vs-rate clash, caught at the seam instead of at the answer.
 
-    `rate` is bounded in [0, 1] by construction. Summing it per group produces
-    24.75, which is not a rate and is not a total of anything -- it is the
-    arithmetic mistake that the answer gate can only ever REFUSE, hours later,
-    once the figure is already in a conclusion. Here it is caught in the op that
-    made it, where it can still be corrected.
+    `rate` is bounded in [0, 1] by construction: rate = i/200 for i in 0..99, so
+    it runs [0, 0.495]. Region alternates n, s, so group n holds the even i and
+    group s the odd. Summing per group gives (0+2+...+98)/200 = 12.25 and
+    (1+3+...+99)/200 = 12.5 -- hand-computed here rather than recomputed with
+    pandas, so this test cannot agree with the implementation by repeating its
+    mistake.
+
+    Neither number is a rate and neither is a total of anything. It is the
+    arithmetic mistake the answer gate can only ever REFUSE, hours later, once
+    the figure is already in a conclusion. Here it is caught in the op that made
+    it, where it can still be corrected.
+
+    THIS TEST DID NOT RUN ITS OWN SCENARIO UNTIL NOW. It passed `group_by`,
+    which the engine does not read -- it reads `by` -- so for its whole life it
+    silently ran a WHOLE-FRAME aggregate and asserted on 24.75, the sum of all
+    100 rates. It was green, and it was measuring something its docstring did
+    not describe.
     """
-    flow = _flow(dataset, [{"op": "aggregate", "group_by": ["region"],
+    flow = _flow(dataset, [{"op": "aggregate", "by": ["region"],
                             "agg": {"rate": "sum"}}])
     halting = [v for v in flow["violations"] if v["severity"] == "halt"]
     assert halting, f"the escape from [0, 1] must halt: {flow['violations']}"
@@ -86,7 +98,8 @@ def test_a_rate_summed_as_a_total_halts_the_step(dataset):
     # back to the data; "[0, 0.495] -> [24.75, 24.75]" is the finding itself.
     why = next(v["why"] for v in halting
                if v["check"] == "_a_proportion_stays_a_proportion")
-    assert "0.495" in why and "24.75" in why, why
+    assert "0.495" in why, why
+    assert "12.25" in why and "12.5" in why, why
 
 
 def test_a_mean_over_the_same_rate_does_not_halt(dataset):
@@ -97,7 +110,7 @@ def test_a_mean_over_the_same_rate_does_not_halt(dataset):
     wearing a measurement's name, which reads the same on a clean run and a
     faulty one.
     """
-    flow = _flow(dataset, [{"op": "aggregate", "group_by": ["region"],
+    flow = _flow(dataset, [{"op": "aggregate", "by": ["region"],
                             "agg": {"rate": "mean"}}])
     halting = [v for v in flow["violations"] if v["severity"] == "halt"]
     assert not halting, f"a mean keeps a rate a rate: {halting}"
@@ -159,12 +172,32 @@ def test_a_silent_retype_halts():
 
 
 def test_the_same_retype_under_an_op_that_exists_to_retype_is_fine():
-    """The paired control for the test above."""
+    """The paired control for the test above.
+
+    The op here is `astype`, not `cast`. `cast` was the original spelling and it
+    is not an operation this engine has -- which is the whole defect the op
+    vocabulary carried: a name in the exemption set that the engine never emits
+    exempts nothing, and the real op it was standing in for was left to halt.
+    """
     before = fi.Shape("table", 100, ("a",), {"a": "object"}, {"a": 0}, {}, None, False)
     after = fi.Shape("table", 100, ("a",), {"a": "float64"}, {"a": 0}, {}, None, False)
     led = fi.FlowLedger()
-    found = led.record("data_engine", "model_engine", "cast", before, after)
+    found = led.record("data_engine", "model_engine", "astype", before, after)
     assert not [v for v in found if v.severity == "halt"], found
+
+
+def test_an_integer_widening_to_float_is_not_a_retype_defect():
+    """int64 -> float64 is a fact of pandas life, not a number becoming text.
+
+    Halting on it broke the most common analysis operation in the product: a
+    groupby mean of an integer column. The defect this check exists for is the
+    numeric/non-numeric CROSSING -- float64 -> object, a number becoming a
+    string -- which is what silently moves a coefficient.
+    """
+    before = fi.Shape("table", 100, ("a",), {"a": "int64"}, {"a": 0}, {}, None, False)
+    after = fi.Shape("table", 100, ("a",), {"a": "float64"}, {"a": 0}, {}, None, False)
+    led = fi.FlowLedger()
+    assert not led.record("data_engine", "model_engine", "select", before, after)
 
 
 # ---------------------------------------------------------------------------

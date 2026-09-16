@@ -2093,12 +2093,17 @@ def transform_dataset(
     # inspector fingerprints both sides and asks whether the change is one this
     # op could legitimately have made.
     flow = _flow.FlowLedger()
+    after_op: Any = None
 
     for i, raw in enumerate(ops):
         if not isinstance(raw, dict):
             raise TransformError(f"op {i} is not an object")
         name = str(raw.get("op") or "").strip()
-        before_op = _flow.shape_of(df)
+        # CARRIED FORWARD, not recomputed. The frame at the top of this
+        # iteration is the frame the previous one fingerprinted as `after`;
+        # re-reading it costs a full isna + min/max pass over every column,
+        # which on a wide frame is ~0.25s of pure watching per op.
+        before_op = after_op if after_op is not None else _flow.shape_of(df)
         if name == "join":
             df, detail = DataTransformer.join(df, raw, base_dir)
         elif name in _OPS:
@@ -2111,8 +2116,9 @@ def transform_dataset(
         # with the objective in hand. Refusing at this depth would also make the
         # sensitivity probe -- which re-runs the same ops under the other
         # defensible reading -- unable to run the very comparison it exists for.
+        after_op = _flow.shape_of(df)
         flow.record("data_engine", "data_engine", name,
-                    before=before_op, after=_flow.shape_of(df), args=raw)
+                    before=before_op, after=after_op, args=raw)
         # Carried on the frame itself, and re-set every iteration: `attrs`
         # propagation through pandas is not guaranteed, and the op that needs
         # the alias is usually the one straight after the aggregate.
@@ -2239,8 +2245,9 @@ def transform_dataset(
 # ONE definition of "which column orders these rows in time", detected by
 # PARSING THE VALUES.
 #
-# What it replaces, and why. `model_engine._detect_time_column` accepted a
-# column only if it was datetime dtype OR its NAME contained one of
+# What it replaces, and why. `model_engine._detect_time_column` — since DELETED,
+# because the replacement shipped and the superseded one sat there uncalled —
+# accepted a column only if it was datetime dtype OR its NAME contained one of
 # date/time/ts/timestamp/period. Measured on 400 rows of the same daily values
 # under ten different column names:
 #

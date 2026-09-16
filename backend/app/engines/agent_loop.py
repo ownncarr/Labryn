@@ -1809,17 +1809,29 @@ SYSTEM_RULES = [
     "Braces inside an f-string are format expressions, so writing the block that way "
     "raises `ValueError: Invalid format specifier` before anything is printed and the "
     "step is lost. `json.dumps` also serialises numpy floats, which `str()` does not.",
-    "- FIGURES. To put a chart in your answer, do not describe one and do not draw "
-    "one: print ONE MEASURED ROW PER BAR and the harness draws it. "
+    # THE EXAMPLE IS THE CONTRACT, so the example carries `series_by`. The
+    # canonical block here used to split a chart with `"series": "under 12
+    # months"` and `"within": "tenure terciles"` -- captions, naming no column,
+    # so the harness could not redo the split and the shape the model was
+    # instructed to print was the one shape that could never be certified. The
+    # fix is mostly not this sentence: `cross_check_grouped_aggregate` INFERS
+    # the splitting column from the labels where the file makes it unambiguous,
+    # because this codebase has measured about seven times that telling a model
+    # to add a field moves less than doing the work in the harness. The pairing
+    # is spelled out anyway for the cases inference cannot settle, and it is
+    # spelled as a SCHEMA -- two keys that mirror `by`/`group`, which the model
+    # already fills correctly -- rather than as a rule to remember.
+    "- FIGURES. Never describe or draw a chart: print ONE MEASURED ROW PER BAR and "
+    "the harness draws it. "
     "<<<LABRYNN_RESULT>>>{\"measure\":\"rate\",\"of\":\"churn\","
-    "\"by\":\"support_tickets\",\"within\":\"tenure terciles\","
-    "\"series\":\"under 12 months\",\"group\":\"0\",\"value\":17.2,"
-    "\"unit\":\"%\",\"n\":2348}<<<END>>> — one block per bar; omit `series` for a "
-    "single-series chart, and add \"projected\": true to a bucket that is still "
-    "filling. You cannot author a bar you did not measure: the title, the axes and "
-    "the bar order are derived from these fields, so a bar with no row behind it "
-    "simply does not exist. Coefficient tables are drawn the same way, from the "
-    "per-feature blocks you already print.",
+    "\"by\":\"support_tickets\",\"group\":\"0\","
+    "\"series_by\":\"tenure_band\",\"series\":\"under 12 months\","
+    "\"value\":17.2,\"unit\":\"%\",\"n\":2348}<<<END>>> — one block per bar. "
+    "A SPLIT NAMES ITS COLUMN AND ITS LEVEL, as `by`/`group` do: `series_by`/"
+    "`series`, or `within_by`/`within` for a whole-figure filter; omit both for a "
+    "single series. A caption names no column, cannot be re-derived, and draws "
+    "nothing. Add \"projected\": true to a bucket still filling. Coefficient "
+    "tables come from the per-feature blocks you already print.",
     "- PLACING A FIGURE. Figures are numbered in the order you printed their "
     "blocks. Write [[figure 1]] on its own line in your final answer to put it "
     "there — before the paragraph that reads it, after the one that sets it up. "
@@ -3199,6 +3211,24 @@ STOP_REASONS: dict[str, str] = {
                       "every strategy. Try a different model.",
     "model_unavailable": "The model layer stopped answering partway through the run. The "
                          "steps already executed are real; the run is incomplete.",
+    # NOT `schema_failure` ("try a different model") and NOT `model_unavailable`
+    # ("the layer stopped answering"). The PROMPT exceeded the model's input
+    # window: the provider answered, the key is fine, and the model is fine. It
+    # gets its own door because it is the one stop whose remedy is about the
+    # RUN'S DATA rather than the provider — and because it used to arrive here
+    # wearing `schema_failure`'s clothes, having stripped three capabilities off
+    # the model on the way. See `_CONTEXT_ERRORS` in llm/client.py.
+    "context_overflow": "The prompt exceeded the model's input context window. Nothing is "
+                        "wrong with the model or the key: re-run with less in context (a "
+                        "narrower question, fewer or smaller files), or use a model with a "
+                        "larger context window.",
+    # The model ANSWERED, and the answer was no. This was reported as
+    # `model_unavailable` — identical to a dropped TCP connection — so the user
+    # was told the provider had gone away and retried a request that will be
+    # refused the same way every time.
+    "model_refused": "The model declined to answer on safety grounds. It did reply; it "
+                     "refused. Re-phrase the objective or use a different model — retrying "
+                     "the same request will be refused identically.",
     # NOT a synonym for "finished with warnings". The agent produced an answer
     # and the gate could not trace part of it to anything the harness measured,
     # after every revision it was allowed. The measurements stand; the answer is
@@ -3312,13 +3342,46 @@ STOP_REASONS.update({
 PARTIAL_REASONS = frozenset(r for r in STOP_REASONS if r.endswith(_PARTIAL_SUFFIX))
 
 
-def classify_stop(reason: Optional[str], first_step: bool = True) -> str:
-    """Map the LLM layer's own refusal text onto an actionable stop reason.
+#: `CompletionResult.kind` -> the door. The layer computes the cause; this maps
+#: it onto what the user has to DO about it. Two kinds share a door on purpose:
+#: a 429 and an open breaker are both "wait and retry", and `truncated`,
+#: `capability` and `local` all end with no usable structured answer.
+_KIND_STOP: dict[str, str] = {
+    "budget": "budget_exhausted",
+    "no_provider": "no_model",
+    "auth": "auth_failed",
+    "unreachable": "provider_unreachable",
+    "rate_limit": "provider_unreachable",
+    "context": "context_overflow",
+    "refusal": "model_refused",
+    "capability": "schema_failure",
+    "truncated": "schema_failure",
+    "local": "schema_failure",
+    "transport": "model_unavailable",
+}
 
-    CompletionResult already distinguishes all four causes; only the loop
-    flattened them. Read the layer's words rather than re-deriving the cause —
-    two independent judgements about the same failure eventually disagree.
+
+def classify_stop(reason: Optional[str], first_step: bool = True, kind: str = "") -> str:
+    """Map the LLM layer's own failure onto an actionable stop reason.
+
+    `CompletionResult.kind` is the layer's own classification as a VALUE, and it
+    wins whenever it is present. The docstring here used to claim
+    CompletionResult "already distinguishes all four causes"; it distinguished
+    them in PROSE, so this was a chain of substring tests and two of the causes
+    — "model refused: ..." and "provider call failed: ..." — fell through
+    together: a model answering NO was reported identically to a dropped TCP
+    connection.
     """
+    door = _KIND_STOP.get(kind or "")
+    if door:
+        return door
+
+    # THE PROSE BRANCHES BELOW ARE THE FALLBACK, NOT DEAD CODE. DO NOT DELETE.
+    #
+    # `kind` is empty on every CompletionResult built before it existed — rows
+    # already persisted, results replayed from a stored run, and every stub or
+    # injected fake in the tests, which construct CompletionResult directly with
+    # a reason and nothing else. Those all still have to land on the right door.
     text = (reason or "").lower()
     if "budget refused" in text:
         return "budget_exhausted"
@@ -3936,7 +3999,11 @@ class AgentLoop:
                 # refusal, an open circuit breaker and a schema failure as well
                 # as a genuinely absent provider — four facts needing four
                 # different user actions, reported as one.
-                reason = classify_stop(self._last_reason, first_step=(i == 0))
+                reason = classify_stop(
+                    self._last_reason, first_step=(i == 0),
+                    # The layer's own classification, when it made one. Falls
+                    # back to reading `self._last_reason` when it did not.
+                    kind=getattr(self, "_last_kind", ""))
                 detail = self._last_reason or "the LLM layer gave no reason"
                 # A budget refusal on a run that MEASURED something is not a
                 # failure, and must not delete what it measured. The headroom
@@ -8058,6 +8125,10 @@ class AgentLoop:
                 f"object was required"
                 + (f" ({len(data)} items)" if isinstance(data, list) else "")
             )
+            # The layer's own cause, carried as a value. `res.ok` with a non-dict
+            # payload is a SUCCESS path and has no kind, which is correct: that
+            # is the unrecognised case `classify_stop` reads the prose for.
+            self._last_kind = getattr(res, "kind", "")
             logger.info("Agent loop halted: %s", self._last_reason)
             return None
         return data
@@ -8886,18 +8957,38 @@ class AgentLoop:
                 # could not see at all, and blind-and-satisfied is the state
                 # every silent-failure in this codebase has come out of.
                 _escalate = _flow_report.get("escalations") or []
-                if _escalate:
+                # NOT WHILE ALREADY DETACHED. `_dispatch` runs inside
+                # `_detached_evidence` for a subagent's own tools and for a
+                # provenance-refused step, and the flow subagent HAS
+                # `transform_data` -- so a review could dispatch a review, 8
+                # steps wide at every level. `REFUSED_TO_SUBAGENTS` does not
+                # stop it: that refuses the `delegate` TOOL, and this dispatch
+                # is harness-driven and never passes through tool-name refusal.
+                # Measured before this guard: 12 levels deep and still going.
+                if _escalate and not getattr(self._tls, "overrides", None):
                     try:
                         from app.engines import flow_inspector as _fi
 
-                        _review = _subagent.run(
-                            "flow",
-                            _fi.review_brief(_flow_report, self._objective),
-                            project_id=pid, execute=self._execute, llm=self.llm,
-                            budget=self.budget, registry=self.registry,
-                            step_index=step_index,
-                            context=f"The dataset is at {out.get('readBackAs') or path}.",
-                        )
+                        # DETACHED, like every other subagent. Without this the
+                        # reviewer's `profile_dataset` landed in the PARENT'S
+                        # ledger -- measured, +2 entries and has_grounding
+                        # flipped True -- which is verbatim the collapse
+                        # `_detached_evidence` exists to prevent: a summary
+                        # grounding the claim it was written to support. This
+                        # was the only `_subagent.run` call site in the file
+                        # that was not wrapped.
+                        with self._detached_evidence() as _detached:
+                            _review = _subagent.run(
+                                "flow",
+                                _fi.review_brief(_flow_report, self._objective),
+                                project_id=pid, execute=self._execute, llm=self.llm,
+                                budget=self.budget, registry=self.registry,
+                                step_index=step_index,
+                                context=f"The dataset is at {out.get('readBackAs') or path}.",
+                            )
+                        # Its tests still count against multiplicity: they were
+                        # spent, whoever spent them.
+                        self._declare_subagent_tests("flow", step_index, _detached)
                     except Exception:  # pragma: no cover - never break a transform
                         _review = None
                     # `verdicts[0]` is "suspect", which is ALSO what an

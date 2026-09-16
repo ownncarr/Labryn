@@ -65,20 +65,38 @@ _MIN_ROWS_FOR_RATIO = 20
 _COLLAPSE_RATIO = 0.5
 
 #: Operations that may legitimately change the row count, and in which
-#: direction. DERIVED INTO the checks rather than re-listed inside each one:
-#: three checks need this fact and three hand-written copies is how two of them
-#: come to disagree.
-_MAY_DROP_ROWS = frozenset({"filter", "dropna", "drop_duplicates", "sample",
-                            "head", "query", "groupby", "aggregate", "pivot",
-                            "resample", "join", "merge", "split"})
-_MAY_ADD_ROWS = frozenset({"join", "merge", "concat", "append", "resample",
-                           "pivot", "explode", "unstack"})
+#: direction.
+#:
+#: THESE ARE THE ENGINE'S OWN OP NAMES, and `demo()` asserts it. The first
+#: version of this file was written in pandas vocabulary -- `drop_duplicates`,
+#: `groupby`, `fillna`, `merge`, `query`, `head` -- and SEVENTEEN of the
+#: twenty-six names were not operations that exist, while seven real ops
+#: (`dedupe`, `drop`, `impute`, `match_rules`, `outliers`, `select`, `sort`)
+#: appeared nowhere. The comment sitting here congratulated itself on three
+#: checks sharing one set instead of keeping three copies that could disagree
+#: -- while the set disagreed with the only consumer it has.
+#:
+#: Measured cost of that: `dedupe` read as an unexplained collapse, `scale`
+#: read as a proportion escaping its bounds, and a groupby mean of an integer
+#: column -- the most common analysis operation in this product -- read as a
+#: silent retype. Every one failed the step.
+_MAY_DROP_ROWS = frozenset({"filter", "dedupe", "outliers", "aggregate",
+                            "pivot", "resample", "join", "match_rules"})
+_MAY_ADD_ROWS = frozenset({"join", "pivot", "resample"})
 
-#: Operations that exist to add or change columns. Anything else changing a
-#: column's TYPE is doing it by accident.
-_MAY_RETYPE = frozenset({"derive", "cast", "astype", "parse_dates", "encode",
-                         "normalise", "normalize", "scale", "fillna", "rename"})
+#: Operations that exist to add or change columns, plus the ones that change a
+#: type as an unavoidable consequence of what they do: an aggregate's mean of an
+#: integer column is a float, a join's unmatched rows make an integer column
+#: nullable, an impute's fill value may widen.
+_MAY_RETYPE = frozenset({"astype", "encode", "scale", "impute", "derive",
+                         "aggregate", "pivot", "resample", "join",
+                         "match_rules", "rename"})
 
+#: Operations whose PURPOSE is to move numbers onto a different scale. A
+#: proportion leaving [0, 1] under one of these is the operation working --
+#: z-scores are negative by construction -- so the bounds check does not apply.
+#: `aggregate` is deliberately NOT here: summing a rate is the defect.
+_MAY_RESCALE = frozenset({"scale", "encode", "derive", "astype"})
 
 class Check(NamedTuple):
     """Did the check run, and did it pass.
@@ -159,6 +177,13 @@ class Violation:
     #: The split exists because a wrong-but-recoverable shape change is worth a
     #: step, and a merely surprising one is not worth killing a run over.
     severity: str = "halt"
+    #: Did the check actually RUN. False means the harness was blind here, which
+    #: is a different fact from "it looked and disliked what it saw" -- and it
+    #: is the only one worth a subagent's time. Kept on the violation because
+    #: `escalations` used to select on severity=="note" and therefore escalated
+    #: every ordinary aggregate: half of all clean transforms bought an 8-step
+    #: LLM worker under a comment promising the gate was narrow.
+    ran: bool = True
 
     def __str__(self) -> str:
         return f"{self.handoff.where}: {self.why}"
@@ -182,7 +207,16 @@ def _a_column_does_not_vanish_unannounced(h: Handoff) -> Check:
     if not lost:
         return Check(True, True, "every column survived")
     # A select/drop/aggregate says in its own arguments which columns it keeps.
+    # SELECT/AGGREGATE/PIVOT NAME WHAT THEY KEEP, NOT WHAT THEY DROP. The
+    # first version asked whether the LOST columns were named in the arguments,
+    # which is backwards for every op that survives by selection -- so a plain
+    # `select` of two columns reported the other six as vanishing unannounced,
+    # and every aggregate and pivot did the same. Measured: 8 of 16 realistic
+    # transforms raised this, and because `escalations` selected on any note,
+    # half of all clean work bought an 8-step LLM worker.
     declared = {str(v) for v in _flatten(h.args)}
+    if set(h.after.columns) <= declared | set(h.before.columns) & declared:
+        return Check(True, True, "the surviving columns are named in the arguments")
     undeclared = tuple(c for c in lost if c not in declared)
     if not undeclared:
         return Check(True, True, "the lost columns are named in the arguments")
@@ -205,13 +239,21 @@ def _a_dtype_does_not_change_by_accident(h: Handoff) -> Check:
         return Check(True, True, "this handoff carries no typed columns")
     if h.operation in _MAY_RETYPE:
         return Check(True, True, f"{h.operation} may change types")
+    # A WIDENING IS NOT A RETYPE DEFECT. int64 -> float64 is a fact of pandas
+    # life -- a mean, a fill, an unmatched join row -- and halting on it broke
+    # the most common analysis op in the product. The measured defect was
+    # float64 -> OBJECT: a number becoming text, which is what silently moves a
+    # coefficient. So the check is the numeric/non-numeric crossing, not
+    # inequality.
     moved = [f"{c}: {h.before.dtypes[c]} -> {h.after.dtypes[c]}"
              for c in h.before.dtypes
-             if c in h.after.dtypes and h.before.dtypes[c] != h.after.dtypes[c]]
+             if c in h.after.dtypes
+             and _numeric(h.before.dtypes[c]) != _numeric(h.after.dtypes[c])]
     if not moved:
         return Check(True, True, "every shared column kept its type")
     return Check(True, False,
-                 f"{h.operation} does not change types, but " + "; ".join(moved))
+                 f"{h.operation} does not change what a column IS, but "
+                 + "; ".join(moved))
 
 
 def _rows_do_not_collapse_without_a_filter(h: Handoff) -> Check:
@@ -244,15 +286,44 @@ def _nulls_are_not_injected(h: Handoff) -> Check:
         return Check(False, False, "one side of the handoff has no recorded shape")
     if not (h.before.nulls or h.after.nulls):
         return Check(True, True, "this handoff carries no counted columns")
-    if h.operation in _MAY_ADD_ROWS or h.operation in _MAY_RETYPE:
+    # A JOIN IS NOT EXEMPT, it is the whole point. The first version exempted
+    # every op in _MAY_ADD_ROWS and _MAY_RETYPE -- which is to say it exempted
+    # `join`, the exact operation its own docstring cites ("a key did not
+    # match"). Measured: a left join that left 95 of 100 rows null passed
+    # clean and was not even escalated.
+    #
+    # A join legitimately nulls SOME rows. What it may not do quietly is null
+    # MOST of them, because that is a key that does not match, and every mean
+    # downstream then has a denominator nobody announced.
+    rows = h.after.rows or 0
+    if h.operation in _MAY_RETYPE and h.operation not in _MAY_ADD_ROWS:
         return Check(True, True, f"{h.operation} may introduce nulls")
-    gained = [f"{c}: {h.before.nulls[c]} -> {h.after.nulls[c]}"
-              for c in h.before.nulls
-              if c in h.after.nulls and h.after.nulls[c] > h.before.nulls[c]]
-    if not gained:
+    # NEW COLUMNS COUNT. Looking only at columns present BEFORE misses the
+    # signature of the defect this check exists for: a left join whose key does
+    # not match brings its right-hand columns in almost entirely null, and those
+    # columns did not exist a moment ago. Measured: 195 of 200 rows unmatched,
+    # and this check saw nothing at all because `extra` was not in `before`.
+    added = {c: h.after.nulls[c] - h.before.nulls.get(c, 0)
+             for c in h.after.nulls
+             if h.after.nulls[c] > h.before.nulls.get(c, 0)}
+    if not added:
         return Check(True, True, "no column gained nulls")
+    if h.operation in _MAY_ADD_ROWS:
+        # Tolerated up to the point where the join stopped matching.
+        heavy = {c: n for c, n in added.items()
+                 if rows >= _MIN_ROWS_FOR_RATIO and n > rows * _COLLAPSE_RATIO}
+        if not heavy:
+            return Check(True, True,
+                         f"{h.operation} nulled some rows, which it may")
+        return Check(True, False,
+                     f"{h.operation} left most rows with no value in "
+                     + ", ".join(f"{c} ({n} of {rows})" for c, n in heavy.items())
+                     + " -- that is a key that did not match, and every mean "
+                       "downstream now has a denominator nobody announced")
     return Check(True, False,
-                 f"{h.operation} introduced missing values: " + "; ".join(gained))
+                 f"{h.operation} introduced missing values: "
+                 + "; ".join(f"{c}: {h.before.nulls[c]} -> {h.after.nulls[c]}"
+                             for c in added))
 
 
 def _a_proportion_stays_a_proportion(h: Handoff) -> Check:
@@ -265,6 +336,9 @@ def _a_proportion_stays_a_proportion(h: Handoff) -> Check:
     """
     if not (h.before.known and h.after.known):
         return Check(False, False, "one side of the handoff has no recorded shape")
+    if h.operation in _MAY_RESCALE:
+        return Check(True, True, f"{h.operation} exists to move numbers onto "
+                                 "another scale")
     if not h.before.ranges:
         return Check(True, True, "nothing numeric was bounded before this operation")
     escaped = []
@@ -273,6 +347,12 @@ def _a_proportion_stays_a_proportion(h: Handoff) -> Check:
             continue
         if not (_finite(lo) and _finite(hi)) or lo < 0.0 or hi > 1.0:
             continue  # was not a proportion to begin with
+        # AN INTEGER COLUMN INSIDE [0, 1] IS AN INDICATOR, NOT A PROPORTION.
+        # Counting the flagged rows per group is the point of a 0/1 column, and
+        # reading that as "a rate summed as a total" halted an entirely correct
+        # analysis. A proportion is a float.
+        if not _numeric(h.before.dtypes.get(col, ""), floats_only=True):
+            continue
         a_lo, a_hi = h.after.ranges[col]
         if not (_finite(a_lo) and _finite(a_hi)):
             continue
@@ -325,6 +405,11 @@ CHECKS: tuple[Callable[[Handoff], Check], ...] = (
 #: recorded and reported. Laundering and an unexplained retype change the
 #: NUMBER; a column vanishing is usually the model doing what it meant to.
 _HALTING = frozenset({
+    # Most rows losing a value is a number-moving defect by this module's own
+    # standard: every mean downstream gets a smaller denominator and nothing
+    # says so. It was a note while it was also exempt on `join` -- the op its
+    # own docstring cites -- so it could neither see the defect nor stop it.
+    "_nulls_are_not_injected",
     "_a_dtype_does_not_change_by_accident",
     "_a_proportion_stays_a_proportion",
     "_provenance_does_not_launder",
@@ -346,13 +431,14 @@ def inspect_handoff(h: Handoff) -> list[Violation]:
         except Exception as exc:  # a check must never break the run it guards
             out.append(Violation(h, check.__name__,
                                  f"the check itself raised {type(exc).__name__}: {exc}",
-                                 "note"))
+                                 "note", ran=False))
             continue
         if verdict.verdict():
             continue
         severity = ("note" if not verdict.ran
                     else "halt" if check.__name__ in _HALTING else "note")
-        out.append(Violation(h, check.__name__, verdict.why, severity))
+        out.append(Violation(h, check.__name__, verdict.why, severity,
+                             ran=verdict.ran))
     return out
 
 
@@ -411,16 +497,32 @@ class FlowLedger:
             AND a changed column set -- which is where a wrong grouping key or a
             fan-out join hides while every individual check passes.
         """
-        unchecked = {v.handoff.seq for v in self._violations if v.severity == "note"}
+        # BLINDNESS, not disapproval. Selecting on severity=="note" escalated
+        # every ordinary select, aggregate and pivot.
+        unchecked = {v.handoff.seq for v in self._violations if not v.ran}
         out = []
         for h in self._handoffs:
-            reshaped = (
-                h.before.known and h.after.known
-                and h.before.rows is not None and h.after.rows is not None
-                and h.before.rows != h.after.rows
-                and set(h.before.columns) != set(h.after.columns)
-            )
-            if h.seq in unchecked or reshaped:
+            # RESHAPING IS NOT SUSPICIOUS BY ITSELF. The first version escalated
+            # on "rows changed and columns changed", which is the DEFINITION of
+            # an aggregate -- so every groupby in the product bought an 8-step
+            # LLM worker, under a comment promising the gate was narrow.
+            #
+            # What earns a second opinion is where a predicate cannot reach:
+            #   * the harness was BLIND (a check could not run);
+            #   * a JOIN, which is the one op whose correctness lives entirely
+            #     in a key relationship no shape can show -- a fan-out, a
+            #     mismatched key, a silent inner-join drop;
+            #   * a row count that moved a long way under an op that does NOT
+            #     declare it reshapes, which no check covers because no check
+            #     knows what that op was for.
+            moved = (h.before.rows is not None and h.after.rows is not None
+                     and h.before.rows >= _MIN_ROWS_FOR_RATIO
+                     and abs(h.after.rows - h.before.rows)
+                     > h.before.rows * _COLLAPSE_RATIO)
+            declares = h.operation in _MAY_DROP_ROWS or h.operation in _MAY_ADD_ROWS
+            if (h.seq in unchecked
+                    or h.operation == "join"
+                    or (moved and not declares)):
                 out.append(h)
         return tuple(out)
 
@@ -437,7 +539,7 @@ class FlowLedger:
             ],
             "violations": [
                 {"seq": v.handoff.seq, "where": v.handoff.where, "check": v.check,
-                 "why": v.why, "severity": v.severity}
+                 "why": v.why, "severity": v.severity, "ran": v.ran}
                 for v in self._violations
             ],
             "halting": len(self.halting()),
@@ -561,7 +663,13 @@ def _shape_of(value: Any, source: Optional[str],
                if isinstance(value, (int, float)) and not isinstance(value, bool)
                and _finite(value) else {})
         return Shape("scalar", None, (), {}, {}, rng, source, authored)
-    return Shape("scalar", None, (), {}, {}, {}, source, authored)
+    # NOT `Shape("scalar", ...)`. An object this function could not read is
+    # UNKNOWN, and the catch-all that used to sit here returned known=True --
+    # so five of the six checks reported "ran and passed" on a value nothing had
+    # been able to look at. That is precisely the fail-open this module's own
+    # docstring says the Check type makes impossible, arriving one layer below
+    # the type. An unrecognised object is absent.
+    return Shape(source=source, authored_by_model=authored)
 
 
 def _flatten(obj: Any) -> list[Any]:
@@ -571,6 +679,19 @@ def _flatten(obj: Any) -> list[Any]:
     if isinstance(obj, (list, tuple, set, frozenset)):
         return [x for v in obj for x in _flatten(v)]
     return [obj]
+
+
+def _numeric(dtype: str, floats_only: bool = False) -> bool:
+    """Is this dtype a number, as pandas spells it.
+
+    ONE SPELLING, used by the dtype check and the bounds check. Two copies of
+    "what counts as numeric" is how two checks come to disagree about the same
+    column -- the defect this whole module watches for, reproduced inside it.
+    """
+    d = str(dtype).lower()
+    if floats_only:
+        return d.startswith("float")
+    return d.startswith(("int", "float", "uint")) or d in {"bool", "boolean"}
 
 
 def _finite(x: Any) -> bool:
@@ -645,7 +766,23 @@ def demo() -> None:
     assert shape_of([1, 2, 3]).rows == 3
     assert shape_of(0.5).ranges == {"value": (0.5, 0.5)}
 
-    # 9. CHECKS is the whole registry -- no check may exist and not be wired.
+    # 9. THE OP VOCABULARY IS THE ENGINE'S, not pandas's. This assertion is the
+    #    whole fix for the worst defect this file has had: the three sets were
+    #    written in pandas vocabulary and 17 of 26 names were not operations
+    #    that exist, so `dedupe`, `scale` and a groupby mean of an integer
+    #    column all failed the step. One import, one comparison, and that class
+    #    of mistake is not committable.
+    from app.engines.data_engine import OP_NAMES
+
+    vocabulary = _MAY_DROP_ROWS | _MAY_ADD_ROWS | _MAY_RETYPE | _MAY_RESCALE
+    unknown = vocabulary - set(OP_NAMES)
+    assert not unknown, (
+        f"these are not operations the engine has: {sorted(unknown)}. "
+        "A name here that the engine does not use exempts nothing and guards "
+        "nothing; a real op missing from here halts correct work."
+    )
+
+    # 9b. CHECKS is the whole registry -- no check may exist and not be wired.
     here = globals()
     defined = {n for n, o in here.items()
                if isinstance(o, types.FunctionType) and n.startswith("_a_")
@@ -668,4 +805,10 @@ def demo() -> None:
 
 
 if __name__ == "__main__":  # pragma: no cover
+    # The self-check imports the engine's op registry, so it needs the package
+    # on the path when this file is run directly.
+    import pathlib as _pl
+    import sys as _sys
+
+    _sys.path.insert(0, str(_pl.Path(__file__).resolve().parents[2]))
     demo()
