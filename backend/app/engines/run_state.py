@@ -159,6 +159,24 @@ class RunState:
     #: Refusals issued over an unresolved total-vs-rate choice.
     rate_refusals: int = 0
 
+    #: Filter choices the sensitivity probe found to be CONTESTED -- the op list
+    #: re-run with the rows the filter excluded kept, giving a different answer.
+    #: Recorded for the same reason `rate_clashes` is: a run may not finish on a
+    #: reading it never acknowledged choosing.
+    #:
+    #: MEASURED, DABstep 1273. `filter is_credit == True` dropped 21 of 144
+    #: GlobalCard fee rules whose `is_credit` is UNSET -- rules that apply to
+    #: credit AND to everything else, because an empty constraint is not a
+    #: failed test. n=123 gives 0.117667; n=144 gives 0.120132, the true answer.
+    #: The harness computed the other reading, put it in the observation
+    #: LABELLED, and the run answered 0.117667 anyway. That is the sixth
+    #: measurement here of "telling the model does not work" and the starkest:
+    #: it was handed the correct number and did not take it.
+    sensitivity_clashes: list[dict[str, Any]] = field(default_factory=list)
+
+    #: Refusals issued over an unresolved filter reading.
+    reading_refusals: int = 0
+
     #: Total-vs-rate clashes this run's aggregations turned up. A run may not
     #: finish having resolved one silently; see `_unresolved_rate_choice`.
     rate_clashes: list[dict[str, Any]] = field(default_factory=list)

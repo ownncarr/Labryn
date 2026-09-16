@@ -4482,6 +4482,24 @@ class AgentLoop:
                     )
                     continue
 
+                # THE SAME CONDITION FOR A CONTESTED FILTER READING. The
+                # sensitivity probe already re-ran the run's own op list with
+                # the excluded rows kept and reported BOTH numbers. Measured on
+                # DABstep 1273, the run answered from the contested reading
+                # anyway — five steps after being handed the other one, in an
+                # observation it could scroll past. An observation is not a
+                # gate, and this is the same finish condition a total-vs-rate
+                # clash already earns.
+                open_readings = self._unresolved_reading_choice(answer)
+                if open_readings and self._reading_refusals < MAX_GATE_REFUSALS:
+                    self._reading_refusals += 1
+                    observation = self._reading_choice_refusal(open_readings)
+                    history.append(
+                        f"[step {i}] finish\nthought: {thought}\n"
+                        f"result (REFUSED):\n{observation}"
+                    )
+                    continue
+
                 # THE FINISH GATE. The model's own words are checked against
                 # what was observed BEFORE the loop is allowed to end, because
                 # "looks done" is the only other signal available and it is the
@@ -6160,6 +6178,88 @@ class AgentLoop:
             "a named column, a wider date range, a file that was never attached. "
             "\"I could not answer\" without saying what is missing is not a result.")
         return "\n".join(lines)
+
+    def _reading_choice_refusal(self, clashes: list[dict[str, Any]]) -> str:
+        """Put BOTH numbers in front of the answer, at the moment it is made.
+
+        The probe already said all of this, in the observation of the step that
+        made the choice. On DABstep 1273 that was five steps before the finish
+        and the run answered from the contested reading regardless. Here it
+        arrives against the ANSWER — which is the only place a choice between
+        two numbers can actually be made.
+        """
+        parts = [
+            "REFUSED. Your answer rests on a filter choice nothing has settled.",
+            "",
+        ]
+        for clash in clashes[:3]:
+            cols = ", ".join(str(c) for c in (clash.get("columns") or [])) or "a column"
+            parts += [
+                f"  You EXCLUDED the rows holding no value in {cols}.",
+                f"    your reading : {_obs(clash.get('mine'))[:200]}",
+                f"    the other    : {_obs(clash.get('other'))[:200]}",
+            ]
+        parts += [
+            "",
+            "An empty cell can mean 'this rule is not scoped by that column' "
+            "rather than 'this row fails that test'. In a rules table — a fee "
+            "schedule, a tax table, an eligibility matrix — the first reading is "
+            "usually the right one, and dropping those rows drops the rules that "
+            "apply to EVERY case.",
+            "",
+            "Either reading may be correct and the harness is not choosing for "
+            "you. Say which one your answer uses and why, or re-run under the "
+            "other. An answer that names neither is not grounded, it is picked.",
+        ]
+        return "\n".join(parts)
+
+    def _unresolved_reading_choice(self, answer: str) -> list[dict[str, Any]]:
+        """Contested filter readings this answer never acknowledges.
+
+        The sibling of `_unresolved_rate_choice`, and it exists for the same
+        reason: a run may choose either reading, but not without seeing the
+        other. Where that one guards a total against a rate, this guards a
+        filter that dropped rows holding NO VALUE in the column it tested --
+        which is one reading of an empty cell, and keeping them is the other.
+
+        MEASURED, DABstep 1273. The harness re-ran the run's own op list with
+        those rows kept, found 0.120132 against the run's 0.117667, and put both
+        in the observation with a note saying the two differ. The run answered
+        0.117667. It was handed the correct number, labelled, and did not take
+        it -- so the observation is not enough and this is the finish condition.
+
+        DELIBERATELY GENEROUS, like its sibling: quoting the other figure
+        anywhere, or naming the column the choice turned on, counts as having
+        seen it. The aim is to stop a SILENT choice, never to dictate which
+        choice is made -- excluding unscoped rows is a legitimate reading and a
+        harness that insisted otherwise would be wrong exactly as often.
+        """
+        if not answer:
+            return []
+        said = str(answer).lower()
+        open_ones = []
+        for clash in self._sensitivity_clashes:
+            if any(str(c).lower() in said for c in (clash.get("columns") or [])):
+                continue
+            # THE NUMBER ITSELF COUNTS AS HAVING SEEN IT. Reuses
+            # `antihallucination._numbers_in`, which is the module that owns
+            # "what is a figure in this text" -- a second extractor here would
+            # be two answers to one question, which is the defect class this
+            # file keeps meeting.
+            from app.engines.antihallucination import _numbers_in
+
+            other = _numbers_in(_obs(clash.get("other")))
+            said_numbers = _numbers_in(str(answer))
+            # QUOTED TO FEWER DECIMALS IS STILL QUOTED. Set intersection refused
+            # an answer saying "0.120132" because the stored reading is
+            # 0.1201319444 -- the run HAD acknowledged the other number and was
+            # bounced for writing it the way a person writes it. A gate that
+            # fires on the correct behaviour is worse than no gate.
+            if other and any(math.isclose(a, b, rel_tol=1e-4)
+                             for a in said_numbers for b in other):
+                continue
+            open_ones.append(clash)
+        return open_ones
 
     def _unresolved_rate_choice(self, answer: str) -> list[dict[str, Any]]:
         """Clashes this answer never acknowledges.
@@ -9642,6 +9742,16 @@ class AgentLoop:
                             "one you mean and why -- an answer that does not is "
                             "not grounded, it is picked."),
                     }
+                    # ON THE RECORD, not only in this observation. The probe put
+                    # the other reading on screen five steps before the finish;
+                    # measured on DABstep 1273, the run answered from the
+                    # contested one anyway. A choice nothing settled is a finish
+                    # condition, exactly as a total-vs-rate clash is.
+                    self._sensitivity_clashes.append({
+                        "columns": list(probe.get("columns") or []),
+                        "mine": out.get("result"),
+                        "other": probe.get("result"),
+                    })
                 # THE DERIVED COLUMNS JOIN THE ENTITY UNIVERSE.
                 #
                 # `EvidenceLedger.known_columns()` was fed by `add_profile` and
