@@ -126,20 +126,43 @@ def assess_health(stopped_reason: str, answer: str) -> tuple[bool, str]:
     Separate from correctness ON PURPOSE, and checked FIRST: a run that did not
     finish has not made a claim, so there is nothing for a gold answer to match
     and a text comparison would be measuring the harness's own failure prose.
+
+    THE VERDICT COMES FROM THE PRODUCT, and this function is now only the
+    explanation of it. `LoopResult.health` owns "did this run work" for the
+    whole system; a second definition here is the same defect as the number
+    parser this file already gave up -- a grader's private copy, deciding
+    whether the product looks right, free to drift from what the product
+    believes about itself. The header above states the cost: a grader that
+    cannot tell a failure from a success "manufactures the belief that the
+    system works".
+
+    The import is deliberate and unguarded, for the reason `_numbers` gives:
+    a silent fallback to a weaker local copy is the same defect wearing a
+    try/except.
     """
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from app.engines.agent_loop import LoopResult
+
     reason = str(stopped_reason or "").strip().lower()
     said = str(answer or "").strip()
+    healthy = LoopResult(answer=said, stopped_reason=reason).health()["run_health"]
+    if healthy:
+        return True, "the run finished and produced an answer"
+    # WHY, decided here because only a grader needs the sentence. The three
+    # cases are distinguishable from the same two inputs the verdict used.
     if not said:
         return False, "the run produced no answer at all"
     if not any(reason.startswith(h) or h in reason for h in _HEALTHY):
         return False, f"the run did not finish: stopped_reason={reason!r}"
-    low = said.lower()
-    for phrase in _HARNESS_NON_ANSWERS:
-        if phrase in low:
-            return False, (
-                f"the answer is the harness's own non-answer prose ({phrase!r}), "
-                "which means the run reported that it could not conclude")
-    return True, "the run finished and produced an answer"
+    hit = next((p for p in _HARNESS_NON_ANSWERS if p in said.lower()), "")
+    return False, (
+        f"the answer is the harness's own non-answer prose ({hit!r}), "
+        "which means the run reported that it could not conclude")
 
 
 def compare(expected: str, answer: str) -> tuple[bool, str, str]:
@@ -237,6 +260,28 @@ def demo() -> None:
     wrong = grade("0.120132", "the fee is 0.117667", "finished")
     assert wrong.run_health and not wrong.benchmark_correct
     assert "0.117667" in wrong.why_correct
+
+    # 7. THE VERDICT IS THE PRODUCT'S, not this file's. If the two ever
+    #    disagree the grader is measuring something Labrynn does not believe
+    #    about itself, which is how a private copy drifts unnoticed.
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    _root = _Path(__file__).resolve().parents[2]
+    if str(_root) not in _sys.path:
+        _sys.path.insert(0, str(_root))
+    from app.engines.agent_loop import LoopResult as _LR
+
+    for answer, reason in (
+        ("NL", "finished"),
+        ("Not Applicable", "budget_partial"),
+        ("PARTIAL RESULT - no conclusion", "max_steps_partial"),
+        ("", "finished"),
+        ("Not Applicable - the data has no such column.", "finished"),
+    ):
+        mine, _why = assess_health(reason, answer)
+        theirs = _LR(answer=answer, stopped_reason=reason).health()["run_health"]
+        assert mine is theirs, (answer, reason, mine, theirs)
 
     print("grade: ok")
 

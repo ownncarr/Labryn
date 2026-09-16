@@ -4014,6 +4014,44 @@ def _hypothesis_from(data: dict[str, Any]) -> Any:
         return None
 
 
+#: `stopped_reason` values meaning the run reached an answer under its own
+#: power. Everything else -- budget_partial, max_steps_partial, ungrounded,
+#: uncertified, schema_failure, model_unavailable -- is a run that did not.
+_HEALTHY_STOPS = ("finished", "complete")
+
+#: Phrases the harness itself emits when it did NOT answer. A gold answer can
+#: be any of them (DABstep task 70's is "Not Applicable"), which is exactly why
+#: matching the text is never enough on its own.
+_HARNESS_NON_ANSWERS = (
+    "partial result", "i could not determine", "could not answer",
+    "no conclusion", "the run stopped",
+)
+
+#: What the user can DO about each door. A stop reason names what happened; on
+#: its own it leaves them to work out whether to raise a ceiling, fix a key, or
+#: read the answer anyway.
+_NEXT_ACTION = {
+    "budget_exhausted": "Raise the token ceiling or narrow the question; the "
+                        "measurements taken so far stand.",
+    "max_steps": "Raise max_steps; the work so far stands, the conclusion does not.",
+    "uncertified": "The answer asserts something the run did not measure. Read "
+                   "`gate.blocking` for which claim.",
+    "ungrounded": "Nothing was measured, so nothing could be asserted. Check the "
+                  "dataset is attached and readable.",
+    "schema_failure": "The model would not produce a valid action. Try a "
+                      "different model.",
+    "model_unavailable": "The provider stopped answering. Check /health for "
+                         "routing and credentials.",
+    "auth_failed": "The provider rejected the credential. Check the API key.",
+    "provider_unreachable": "The provider is rate-limiting or unreachable; wait "
+                            "and retry.",
+    "no_model": "No provider is configured; set one in backend/.env.",
+    "context_overflow": "The prompt outgrew the model's window; narrow the "
+                        "question or attach a smaller file.",
+    "model_refused": "The model declined to answer this objective.",
+}
+
+
 @dataclass
 class LoopResult:
     steps: list[Step] = field(default_factory=list)
@@ -4044,6 +4082,52 @@ class LoopResult:
     #: (`continue`), so it builds no Step, and a reader of the persisted run
     #: could not tell an answer accepted first time from one sent back twice.
     gate_refusals: int = 0
+    #: How many pieces of evidence the ledger held when the run ended. The
+    #: ledger dies with the loop, so without this a reader of the persisted run
+    #: cannot tell one that grounded twenty things from one that grounded none.
+    evidence_count: int = 0
+
+    def health(self) -> dict[str, Any]:
+        """The five facts a consumer needs, computed in ONE place.
+
+        WHY THIS IS HERE AND NOT IN THE CALLER. `scripts/benchmarks/grade.py`
+        had its own `assess_health`, and a second definition of "did this run
+        work" is the defect that file's own header describes: a grader that
+        cannot tell a failure from a success "does not merely lose information,
+        it manufactures the belief that the system works". It also had its own
+        number parser, which carried a unicode-minus bug that silently flipped
+        the sign of a correct answer. Same shape, same fix -- the product owns
+        the question and the grader reads the answer.
+
+        The five are deliberately INDEPENDENT. `run_health` is whether Labrynn
+        did its job; `answer_certified` is whether the gate let the answer
+        stand; `evidence_count` is how much was measured. A run can be healthy
+        and uncertified, or unhealthy while holding real measurements -- every
+        partial result is exactly that, which is why they must not be collapsed
+        into one "ok".
+        """
+        reason = str(self.stopped_reason or "").strip().lower()
+        said = str(self.answer or "").strip()
+        healthy = bool(said) and any(
+            reason.startswith(h) or h in reason for h in _HEALTHY_STOPS)
+        if healthy:
+            for phrase in _HARNESS_NON_ANSWERS:
+                if phrase in said.lower():
+                    # The harness's OWN prose for "I could not conclude". Task
+                    # 70's gold answer is literally "Not Applicable", so a
+                    # reader matching text alone scores a dead run correct.
+                    healthy = False
+                    break
+        return {
+            "run_health": healthy,
+            "answer_certified": healthy and not (self.gate or {}).get("blocking"),
+            "evidence_count": int(self.evidence_count or 0),
+            "stopped_reason": str(self.stopped_reason or ""),
+            "next_action": _NEXT_ACTION.get(
+                reason.replace("_partial", ""),
+                "Read the answer; the run finished under its own power."
+                if healthy else "Read `stopped_detail` for what stopped it."),
+        }
     #: Where the window went on the LAST call of this run, by category, plus
     #: the run's cumulative spend. Rebuilt every turn, so what a consumer reads
     #: is the shape of the prompt actually sent -- not a running average, which
@@ -5519,6 +5603,15 @@ class AgentLoop:
         # raises: this runs on the way out.
         self._replayer.cleanup()
         result.gate_refusals = self._gate_refusals
+        # HOW MUCH THIS RUN ACTUALLY MEASURED, carried out because nothing else
+        # could: the ledger lives on the loop and dies with it, so a reader of
+        # the persisted run could not tell a run that grounded twenty things
+        # from one that grounded none. `run_health` needs it and so does anyone
+        # deciding whether a partial result is worth reading.
+        try:
+            result.evidence_count = len(self.ledger.items())
+        except Exception:  # pragma: no cover - a count is never worth the run
+            result.evidence_count = 0
         if result.answer is None and self._refused_finish is not None:
             # The run died before the model could revise a refused answer. Report
             # it FLAGGED — gate.safe False, blocking verdicts attached, confidence

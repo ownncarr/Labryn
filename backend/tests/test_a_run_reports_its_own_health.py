@@ -1,0 +1,141 @@
+"""Five facts about a run, computed once, so no consumer has to infer them.
+
+A `stopped_reason` alone left every reader deriving the same conclusions by
+hand, and `scripts/benchmarks/grade.py` did exactly that -- its own
+`assess_health`, a second definition of "did this run work", free to drift from
+what the product believes about itself. That file's own header names the cost:
+a grader that cannot tell a failure from a success "does not merely lose
+information, it manufactures the belief that the system works". It had already
+given up its private number parser for the same reason, after a unicode-minus
+bug silently flipped the sign of a correct answer.
+
+THE FIVE ARE INDEPENDENT ON PURPOSE. A run can be healthy and uncertified, or
+unhealthy while holding real measurements -- every partial result is exactly
+that. Collapsing them into one "ok" is the defect, not the convenience.
+
+Every test calls the code. None reads source text.
+"""
+import pytest
+
+from app.engines.agent_loop import LoopResult
+
+
+def _h(**kw):
+    return LoopResult(**kw).health()
+
+
+# ---------------------------------------------------------------------------
+# run_health
+# ---------------------------------------------------------------------------
+def test_a_finished_run_with_an_answer_is_healthy():
+    assert _h(answer="NL", stopped_reason="finished")["run_health"] is True
+
+
+@pytest.mark.parametrize("reason", [
+    "max_steps_partial", "budget_partial", "ungrounded", "uncertified",
+    "schema_failure_partial", "model_unavailable", "auth_failed",
+])
+def test_a_run_that_did_not_finish_is_not_healthy(reason):
+    assert _h(answer="something", stopped_reason=reason)["run_health"] is False
+
+
+def test_an_empty_answer_is_never_healthy():
+    assert _h(answer="", stopped_reason="finished")["run_health"] is False
+
+
+def test_the_harnesss_own_non_answer_prose_is_not_an_answer():
+    """DABstep task 70's GOLD ANSWER is literally "Not Applicable", so a reader
+    matching text alone scores a dead run correct. The run has to be asked
+    first."""
+    assert _h(answer="PARTIAL RESULT - 2 measuring steps and no conclusion",
+              stopped_reason="finished")["run_health"] is False
+    assert _h(answer="I could not determine this.",
+              stopped_reason="finished")["run_health"] is False
+
+
+def test_the_same_words_honestly_earned_still_count():
+    """NON-VACUITY, and the line the phrase list must not cross: "Not
+    Applicable" from a run that finished having established it is a complete,
+    correct outcome."""
+    assert _h(answer="Not Applicable - the data has no such column.",
+              stopped_reason="finished")["run_health"] is True
+
+
+# ---------------------------------------------------------------------------
+# answer_certified, evidence_count -- separate facts
+# ---------------------------------------------------------------------------
+def test_a_healthy_run_can_still_be_uncertified():
+    said = _h(answer="The rate is 0.4.", stopped_reason="finished",
+              gate={"blocking": [{"claim": "0.4"}]})
+    assert said["run_health"] is True
+    assert said["answer_certified"] is False, (
+        "the gate blocked a claim and the run is still being reported certified")
+
+
+def test_an_unhealthy_run_is_never_certified():
+    assert _h(answer="x", stopped_reason="uncertified")["answer_certified"] is False
+
+
+def test_an_unhealthy_run_may_still_hold_measurements():
+    """Every partial result is this, and it is why the two are separate: the
+    work stands, the conclusion does not."""
+    said = _h(answer="PARTIAL RESULT - no conclusion",
+              stopped_reason="max_steps_partial", evidence_count=7)
+    assert said["run_health"] is False
+    assert said["evidence_count"] == 7
+
+
+# ---------------------------------------------------------------------------
+# next_action
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("reason,word", [
+    ("budget_exhausted", "ceiling"),
+    ("max_steps", "max_steps"),
+    ("uncertified", "gate.blocking"),
+    ("ungrounded", "dataset"),
+    ("auth_failed", "API key"),
+    ("no_model", "backend/.env"),
+])
+def test_each_door_says_what_to_do_about_it(reason, word):
+    """A stop reason names what happened; on its own it leaves the user to work
+    out whether to raise a ceiling, fix a key, or read the answer anyway."""
+    assert word in _h(answer="x", stopped_reason=reason)["next_action"]
+
+
+def test_a_partial_door_gives_the_same_advice_as_its_door():
+    """`<door>_partial` is the same door. Two entries would drift."""
+    assert (_h(answer="x", stopped_reason="budget_exhausted_partial")["next_action"]
+            == _h(answer="x", stopped_reason="budget_exhausted")["next_action"])
+
+
+def test_an_unknown_door_still_points_somewhere():
+    said = _h(answer="x", stopped_reason="something_new")["next_action"]
+    assert "stopped_detail" in said
+
+
+# ---------------------------------------------------------------------------
+# One definition
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("answer,reason", [
+    ("NL", "finished"),
+    ("Not Applicable", "budget_partial"),
+    ("PARTIAL RESULT - no conclusion", "max_steps_partial"),
+    ("", "finished"),
+    ("Not Applicable - the data has no such column.", "finished"),
+    ("the fee is 0.117667", "finished"),
+])
+def test_the_benchmark_grader_agrees_with_the_product(answer, reason):
+    """If these disagree the grader is measuring something Labrynn does not
+    believe about itself -- which is how a private copy drifts unnoticed, and
+    how every conclusion drawn from it inherits the drift."""
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    scripts = root / "scripts" / "benchmarks"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import grade
+
+    theirs, _why = grade.assess_health(reason, answer)
+    assert theirs is _h(answer=answer, stopped_reason=reason)["run_health"]
