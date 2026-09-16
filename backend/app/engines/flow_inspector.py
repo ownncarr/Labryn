@@ -388,6 +388,305 @@ def _provenance_does_not_launder(h: Handoff) -> Check:
     return Check(True, True, "the source is not model-authored")
 
 
+# ---------------------------------------------------------------------------
+# THE MODEL BOUNDARY
+# ---------------------------------------------------------------------------
+# The seam above is between two SHAPES of a table. This one is between a table
+# and a CLAIM, and it is where a confidently wrong answer is actually made: a
+# split that puts the same row on both sides, a time series cut at random, a
+# feature that restates the target. None of those raises, none of them shows up
+# in the shape of anything, and every one of them moves the score UPWARDS --
+# which is the direction nobody investigates.
+#
+# THE OP NAMES ARE DEFINED HERE AND IMPORTED BY `model_engine`, the same
+# correction the op vocabulary above needed: a seam recorded under a name the
+# checks do not know is a seam nothing watches, and it looks identical to a
+# clean one. `demo()` asserts these do not collide with `data_engine.OP_NAMES`,
+# because a model check firing on an `aggregate` would be the mirror mistake.
+
+#: The handoff from the loaded frame to the design matrix the folds are cut in.
+SPLIT = "split"
+#: The handoff from the design matrix to the number the run will report.
+SCORE = "score"
+
+#: A headline skill score at or above this is NOTED. It is not evidence of a
+#: defect -- see `_a_score_is_not_too_good_for_the_task` -- so it never halts.
+_TOO_GOOD = 0.99
+
+
+def fold_facts(splits: Any, *, order_key: Any = None, ids: Any = None) -> dict[str, Any]:
+    """What a split actually did, counted where it happened.
+
+    `splits` is what every sklearn splitter yields: ``(train_positions,
+    test_positions)`` per fold. `order_key` and `ids` are positionally aligned
+    with the rows the splitter saw -- the time axis and the entity key, if the
+    caller has them.
+
+    RECORDED, NOT INFERRED, for the same reason as every other handoff: fold
+    membership exists only inside the call that produced it, and a reader
+    reconstructing it later from the splitter's name would be guessing at
+    exactly the thing that went wrong. Counting is not judging -- whether an
+    overlap of 17 ids is legitimate is the check's question, not this one's.
+
+    Never raises. A fact it could not count is `None`, and a check reading
+    `None` reports that it could not run rather than that it passed.
+
+    ponytail: plain Python sets over the fold indices, so this module keeps its
+    stdlib-only import list (it is imported by `data_engine` itself). That is
+    O(rows) per fold -- about 0.1s on the 100k-row cap, next to four
+    cross-validated fits. If a bigger cap ever makes it visible, vectorise with
+    numpy HERE; do not count fewer folds.
+    """
+    out: dict[str, Any] = {"nFolds": 0, "folds": [], "idsTotal": None}
+    try:
+        # NaN/NaT keys are DROPPED FROM THE COMPARISON, not compared. Every
+        # comparison against NaT is False, so leaving them in makes `min()`
+        # return a value nothing is after, and the look-ahead count comes back
+        # 0 -- a fail-open in the one check whose whole job is to fail closed.
+        keys = list(order_key) if order_key is not None else None
+        id_values = [str(v) for v in ids] if ids is not None else None
+        if id_values is not None:
+            out["idsTotal"] = len(set(id_values))
+        for train, test in splits:
+            tr = [int(i) for i in train]
+            te = [int(i) for i in test]
+            fold: dict[str, Any] = {
+                "train": len(tr), "test": len(te),
+                "sharedRows": len(set(tr) & set(te)),
+                "sharedIds": None, "trainAfterTest": None,
+            }
+            if id_values is not None:
+                fold["sharedIds"] = len({id_values[i] for i in tr}
+                                        & {id_values[i] for i in te})
+            if keys is not None:
+                readable = [keys[i] for i in te if keys[i] == keys[i]]
+                if readable and tr:
+                    earliest = min(readable)
+                    fold["trainAfterTest"] = sum(
+                        1 for i in tr if keys[i] == keys[i] and keys[i] > earliest)
+            out["folds"].append(fold)
+        out["nFolds"] = len(out["folds"])
+    except Exception as exc:
+        out["error"] = f"fold membership could not be counted: {type(exc).__name__}: {exc}"
+    return out
+
+
+def _cv(h: Handoff) -> Any:
+    """The fold facts on a split handoff, or None."""
+    cv = h.args.get("cv")
+    return cv if isinstance(cv, dict) and cv.get("folds") else None
+
+
+def _near_perfect_association() -> Optional[float]:
+    """The quarantine threshold, from the module that owns it.
+
+    `verification_engine.NEAR_PERFECT_ASSOCIATION` is already the one number
+    that decides "this column restates the target" for the leakage screen and
+    the dependency graph. Retyping it here would make a third answer to a
+    question that has one -- the mistake the op vocabulary above cost a whole
+    review to learn. Imported lazily because `verification_engine` pulls in the
+    data stack and this module is imported by `data_engine` itself.
+    """
+    try:
+        from app.engines.verification_engine import NEAR_PERFECT_ASSOCIATION
+
+        return float(NEAR_PERFECT_ASSOCIATION)
+    except Exception:
+        return None
+
+
+def _train_and_test_do_not_share_rows(h: Handoff) -> Check:
+    """A row, or an entity, on both sides of a fold boundary.
+
+    The score then contains some amount of the model recalling rows it was
+    fitted on, and there is no metric that says so: contamination moves the
+    number UP, and a good number is the one nobody asks about.
+
+    THE CEILING, stated. An entity key NOBODY DECLARED is not caught here:
+    `idColumn` is only set when the engine chose to split on it. That is
+    deliberate -- the same entity appearing in two folds of a TIME split is the
+    normal shape of panel data, and halting on it would stop correct work every
+    run, which is how a checker gets switched off.
+    """
+    if h.operation != SPLIT:
+        return Check(True, True, "not a train/test split")
+    cv = _cv(h)
+    if cv is None:
+        return Check(False, False,
+                     "no fold membership was recorded at this split, so nothing "
+                     "could be counted on either side of it")
+    id_col = cv.get("idColumn")
+    bad = []
+    for i, f in enumerate(cv["folds"]):
+        if f.get("sharedRows"):
+            bad.append(f"fold {i}: {f['sharedRows']} of its {f.get('test')} test "
+                       f"rows are also training rows")
+        if id_col and f.get("sharedIds"):
+            bad.append(f"fold {i}: {f['sharedIds']} of {cv.get('idsTotal')} "
+                       f"'{id_col}' values appear on both sides")
+    if not bad:
+        return Check(True, True,
+                     f"{len(cv['folds'])} folds, no row or declared id on both sides")
+    return Check(True, False,
+                 "train and test are not disjoint, so part of this score is the "
+                 "model recalling rows it was fitted on: " + "; ".join(bad))
+
+
+def _an_ordered_split_keeps_the_future_out_of_training(h: Handoff) -> Check:
+    """A split that declares itself time-ordered, with training rows after test.
+
+    No judgement in this one: the split SAID its folds are ordered, and the row
+    positions say they are not. That is a contradiction between two facts, which
+    is why it halts while its neighbour below only notes.
+    """
+    if h.operation != SPLIT:
+        return Check(True, True, "not a train/test split")
+    cv = _cv(h)
+    if cv is None:
+        return Check(False, False, "no fold membership was recorded at this split")
+    if not cv.get("timeColumn"):
+        return Check(True, True, "this split did not claim to be time-ordered")
+    blind = [i for i, f in enumerate(cv["folds"]) if f.get("trainAfterTest") is None]
+    if blind:
+        return Check(False, False,
+                     f"the folds are ordered by '{cv['timeColumn']}' but folds "
+                     f"{blind} carried no readable order values, so look-ahead "
+                     "could not be counted")
+    bad = [f"fold {i}: {f['trainAfterTest']} of its {f['train']} training rows come "
+           f"after the earliest of its {f['test']} test rows"
+           for i, f in enumerate(cv["folds"]) if f["trainAfterTest"]]
+    if not bad:
+        return Check(True, True,
+                     f"all {len(cv['folds'])} folds train only at or before their "
+                     f"test window on '{cv['timeColumn']}'")
+    return Check(True, False,
+                 f"the folds claim to be ordered by '{cv['timeColumn']}' "
+                 f"({cv.get('splitter')}) and are not: " + "; ".join(bad))
+
+
+def _a_time_ordered_frame_is_not_split_at_random(h: Handoff) -> Check:
+    """Rows that have a time axis, cut into folds that ignore it.
+
+    A NOTE, not a halt, and the line between this and the check above is the
+    line between a contradiction and a judgement. Random CV over a file that
+    happens to carry a date is ordinary practice in cross-sectional work; the
+    same split over a series is look-ahead leakage. Nothing in a shape says
+    which one this is, so this reports the count and lets a reader decide.
+    """
+    if h.operation != SPLIT:
+        return Check(True, True, "not a train/test split")
+    cv = _cv(h)
+    if cv is None:
+        return Check(False, False, "no fold membership was recorded at this split")
+    if cv.get("timeColumn"):
+        return Check(True, True, "the folds are time-ordered")
+    order = cv.get("orderColumn")
+    if not order:
+        return Check(True, True, "nothing orders these rows in time")
+    after = [(i, f) for i, f in enumerate(cv["folds"]) if f.get("trainAfterTest")]
+    if not after:
+        return Check(True, True,
+                     f"'{order}' orders these rows but no fold trains on a row "
+                     "later than its test window")
+    worst_i, worst = max(after, key=lambda pair: pair[1]["trainAfterTest"])
+    return Check(True, False,
+                 f"'{order}' orders these rows in time over "
+                 f"{cv.get('orderPeriods')} distinct periods, but the folds are "
+                 f"{cv.get('splitter')}: in {len(after)} of {len(cv['folds'])} of "
+                 f"them the model trains on the future of its own test window "
+                 f"(worst is fold {worst_i}, {worst['trainAfterTest']} of "
+                 f"{worst['train']} training rows). Sort the rows by "
+                 f"'{order}' before training, or say why these rows are not a series")
+
+
+def _the_target_does_not_survive_in_the_features(h: Handoff) -> Check:
+    """The answer, or a restatement of it, inside the design matrix.
+
+    Three shapes, all of which produce a real, reproducible, spectacular and
+    worthless number: the target column itself left in; a column the leakage
+    screen already QUARANTINED still fitted -- quarantine surfaces a column, it
+    does not remove it, so nothing downstream stops it being modelled; and a
+    feature whose correlation with the target is at the screen's own
+    near-perfect threshold.
+    """
+    if h.operation != SPLIT:
+        return Check(True, True, "not a train/test split")
+    design = h.args.get("design")
+    if not isinstance(design, dict) or not h.after.known:
+        return Check(False, False,
+                     "no fitted design was recorded at this split, so what the "
+                     "model was given could not be compared to the target")
+    features = set(h.after.columns)
+    bad = []
+    target = design.get("target")
+    if target and target in features:
+        bad.append(f"the target '{target}' is itself one of the {len(features)} "
+                   "fitted features")
+    survived = sorted(set(design.get("quarantined") or ()) & features)
+    if survived:
+        bad.append(f"{len(survived)} of {len(features)} fitted columns were "
+                   f"quarantined by the leakage screen and fitted anyway: "
+                   + ", ".join(survived))
+    correlations = {c: float(r) for c, r in (design.get("targetCorrelation") or {}).items()
+                    if c in features}
+    threshold = _near_perfect_association()
+    if correlations and threshold is None:
+        return Check(False, False,
+                     "the near-perfect-association threshold could not be read "
+                     "from verification_engine, so a feature restating the "
+                     "target could not be judged")
+    near = {c: r for c, r in correlations.items() if abs(r) >= (threshold or 2.0)}
+    if near:
+        bad.append("at or past the screen's own quarantine threshold of "
+                   f"{threshold:g}: "
+                   + ", ".join(f"{c} (r={r:+.4f})" for c, r in sorted(near.items())))
+    if not bad:
+        return Check(True, True,
+                     f"none of the {len(features)} fitted features restates "
+                     f"'{target}'")
+    return Check(True, False,
+                 "the target survived into what the model was fitted on, so the "
+                 "score measures the answer being read rather than predicted: "
+                 + "; ".join(bad))
+
+
+def _a_score_is_not_too_good_for_the_task(h: Handoff) -> Check:
+    """Near-perfect skill, reported as somewhere to look.
+
+    A NOTE, AND IT CANNOT BE MORE THAN A NOTE, deliberately. A score is not
+    evidence about its own honesty: a deterministic relationship in the data --
+    a formula column, a lookup, a physical identity -- produces exactly this
+    number without a defect anywhere, and halting a run over a high score would
+    mean this harness refuses the easy problems and accepts the hard ones. What
+    IS true is that near-perfect skill and undetected leakage look identical
+    from here, and the checks above are the ones that can tell them apart. So
+    this says what the number was, next to what the trivial predictor got, and
+    stops.
+    """
+    if h.operation != SCORE:
+        return Check(True, True, "not a scoring handoff")
+    score = h.args.get("score")
+    if not isinstance(score, dict):
+        return Check(False, False, "no score was recorded at this seam")
+    value = score.get("value")
+    if value is None:
+        return Check(True, True, "nothing was selected, so there is no score to read")
+    value = float(value)
+    metric = score.get("metric") or "score"
+    if value < _TOO_GOOD:
+        return Check(True, True, f"{metric}={value:.4f} is not near-perfect")
+    baseline = score.get("baseline")
+    return Check(True, False,
+                 f"{score.get('model')} scores {metric}={value:.4f} against a "
+                 f"trivial baseline of "
+                 + (f"{float(baseline):.4f}" if baseline is not None else "nothing measured")
+                 + f" on {score.get('rows')} rows and {score.get('features')} "
+                 f"features ({score.get('task')}). Removing {value:.1%} of the "
+                 "trivial predictor's loss is what undetected leakage and a "
+                 "genuinely deterministic relationship look like in equal "
+                 "measure -- this is a note, not a finding")
+
+
 #: Every check, in one tuple. `inspect_handoff` iterates this; adding a check is
 #: adding a function here and nothing else. A list of check NAMES kept anywhere
 #: else would be the drift seam -- so there isn't one, and `demo()` asserts that
@@ -399,6 +698,11 @@ CHECKS: tuple[Callable[[Handoff], Check], ...] = (
     _nulls_are_not_injected,
     _a_proportion_stays_a_proportion,
     _provenance_does_not_launder,
+    _train_and_test_do_not_share_rows,
+    _an_ordered_split_keeps_the_future_out_of_training,
+    _a_time_ordered_frame_is_not_split_at_random,
+    _the_target_does_not_survive_in_the_features,
+    _a_score_is_not_too_good_for_the_task,
 )
 
 #: Checks whose failure is worth interrupting the run for. The rest are
@@ -414,6 +718,20 @@ _HALTING = frozenset({
     "_a_proportion_stays_a_proportion",
     "_provenance_does_not_launder",
     "_rows_do_not_collapse_without_a_filter",
+    # THE MODEL BOUNDARY. Each of these three is a fact contradicting another
+    # fact, not a judgement: rows on both sides of a split the splitter says are
+    # disjoint; training rows after the test window of folds that say they are
+    # ordered; the target inside the matrix the model was fitted on. Each one
+    # moves the reported score UP, which is the direction nobody investigates,
+    # so each is worth the step it costs.
+    #
+    # NOT HERE, deliberately: `_a_time_ordered_frame_is_not_split_at_random`
+    # (random CV over a file that carries a date is ordinary cross-sectional
+    # practice) and `_a_score_is_not_too_good_for_the_task` (a score is not
+    # evidence about its own honesty). Both report their numbers as notes.
+    "_train_and_test_do_not_share_rows",
+    "_an_ordered_split_keeps_the_future_out_of_training",
+    "_the_target_does_not_survive_in_the_features",
 })
 
 
@@ -782,14 +1100,53 @@ def demo() -> None:
         "nothing; a real op missing from here halts correct work."
     )
 
+    # 9a. THE MIRROR MISTAKE. The model-boundary ops must not collide with a
+    #     data op, or every `aggregate` in the product would be asked which
+    #     column it split on and answer nothing.
+    assert not ({SPLIT, SCORE} & set(OP_NAMES)), (
+        f"a model-boundary op name is also a data op: {sorted({SPLIT, SCORE} & set(OP_NAMES))}")
+
+    # 9c. THE MODEL BOUNDARY, both halves. A contaminated split is caught with
+    #     its numbers; the same split done correctly says nothing at all.
+    dirty = {"cv": {"folds": [{"train": 80, "test": 20, "sharedRows": 7,
+                               "sharedIds": None, "trainAfterTest": 0}],
+                    "splitter": "KFold", "timeColumn": None, "orderColumn": None,
+                    "idColumn": None},
+             "design": {"target": "y", "quarantined": [], "targetCorrelation": {}}}
+    dshape = Shape("table", 100, ("x",), {"x": "float64"}, {"x": 0}, {}, None, False)
+    v = led.record("data_engine", "model_engine", SPLIT, dshape, dshape, dirty)
+    assert any(x.check == "_train_and_test_do_not_share_rows" and x.severity == "halt"
+               for x in v), v
+    assert "7 of its 20 test rows" in " ".join(x.why for x in v), \
+        "a violation without the numbers sends the reader back to the data"
+
+    clean = {"cv": {"folds": [{"train": 80, "test": 20, "sharedRows": 0,
+                               "sharedIds": 0, "trainAfterTest": 0}],
+                    "splitter": "TimeSeriesSplit", "timeColumn": "date",
+                    "orderColumn": "date", "idColumn": "customer"},
+             "design": {"target": "y", "quarantined": [], "targetCorrelation": {"x": 0.3}}}
+    assert not led.record("data_engine", "model_engine", SPLIT, dshape, dshape, clean), \
+        "an ordinary time-ordered fit must raise nothing, not even a note"
+
     # 9b. CHECKS is the whole registry -- no check may exist and not be wired.
+    #
+    # BY SIGNATURE, not by name prefix. The prefix list that used to sit here
+    # (`_a_`, `_rows_`, `_nulls_`, `_provenance_`) described the four checks
+    # that existed when it was written, so a fifth check under any other name
+    # was invisible to the assertion that exists to find exactly that -- and the
+    # model-boundary checks added later are named `_train_...`, `_an_...`,
+    # `_the_...`. A check IS a function of one `Handoff` returning a `Check`;
+    # that is what this asks. (`from __future__ import annotations` makes the
+    # annotations strings, which is why these compare against names.)
     here = globals()
     defined = {n for n, o in here.items()
-               if isinstance(o, types.FunctionType) and n.startswith("_a_")
-               or isinstance(o, types.FunctionType) and n.startswith("_rows_")
-               or isinstance(o, types.FunctionType) and n.startswith("_nulls_")
-               or isinstance(o, types.FunctionType) and n.startswith("_provenance_")}
+               if isinstance(o, types.FunctionType)
+               and getattr(o, "__annotations__", {}).get("return") == "Check"
+               and getattr(o, "__annotations__", {}).get("h") == "Handoff"}
     wired = {c.__name__ for c in CHECKS}
+    assert len(defined) >= len(CHECKS), (
+        f"the scan itself broke: it found {len(defined)} check-shaped functions "
+        f"for {len(CHECKS)} wired checks")
     assert defined <= wired, f"a check exists but is not in CHECKS: {defined - wired}"
     assert _HALTING <= wired, f"_HALTING names a check that does not exist: {_HALTING - wired}"
 

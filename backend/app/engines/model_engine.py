@@ -83,6 +83,7 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from app.engines import flow_inspector as _flow
 from app.engines.data_engine import order_column, order_key, order_kind
 from app.schemas import model as model_contract
 from app.schemas.experiment import ModelExperiment
@@ -478,9 +479,18 @@ def _unusable_target_reason(y: pd.Series, column: str) -> Optional[str]:
     n = len(y)
     if distinct < 2:
         return f"the only candidate column '{column}' has {distinct} distinct non-null value(s)"
-    if _is_time_axis(y):
+    axis = _time_axis(y)
+    if axis.verdict():
         return (f"the only candidate column '{column}' is a time/order axis, which orders rows "
                 "rather than being a thing to predict")
+    if not axis.ran:
+        # UNKNOWN IS NOT "NO". This column was never chosen by anyone -- it is a
+        # guess -- and a guess nothing could characterise is not one to train a
+        # regression on. The cost is a supervised run declined on a file whose
+        # candidate column is pathological; the alternative cost is a model of
+        # the calendar with a good-looking score on it.
+        return (f"the only candidate column '{column}' could not be characterised: {axis.why}. "
+                "A column that may be a clock is not guessed at as a target")
     numericish = pd.api.types.is_numeric_dtype(y) and not pd.api.types.is_bool_dtype(y)
     if not numericish and distinct > 20:
         return (f"the only candidate column '{column}' has {distinct:,} distinct non-numeric "
@@ -524,12 +534,41 @@ def _infer_task(y: Optional[pd.Series], *, no_target_reason: Optional[str] = Non
     )
 
 
-def _is_time_axis(series: pd.Series) -> bool:
-    """Does this column order rows in time? The ONE canonical detector."""
+def _time_axis(series: pd.Series) -> _flow.Check:
+    """Does this column order rows in time? The ONE canonical detector, tri-state.
+
+    ``ran=False`` means the detector could not tell, and THAT IS NOT "no". This
+    used to `return False` on any exception, which is the fail-open shape this
+    codebase keeps paying for: a leakage screen that threw left `leakage = None`,
+    the caller read it as clean, and a finding built on a target proxy certified
+    itself.
+
+    What it cost HERE, measured on the two callers:
+
+      * `_split_columns` drops every time axis from the feature matrix. A
+        detector that answers "no" when it means "I could not look" admits that
+        column as a FEATURE -- and a period column next to a shuffled splitter
+        lets the model read a period's target level off other rows in the same
+        period. That file's own docstring records the size of it: KFold R2
+        -0.0001 against an honest out-of-time R2 of -2.82.
+      * `_unusable_target_reason` refuses to GUESS a clock as a target. Failing
+        open there trains a regression on the calendar.
+
+    Both errors move the reported score UPWARDS, and nobody investigates a model
+    that scored well. So unknown is treated as "yes, a time axis" by both
+    callers, and the cost is stated where it is paid: a column the detector
+    could not read is dropped from the features (the model loses a column, and
+    `dropped` says why), or a guessed target is declined (the run routes to the
+    unsupervised families, which name themselves in the refusal).
+    """
     try:
-        return order_kind(series) is not None
-    except Exception:  # pragma: no cover - a pathological column
-        return False
+        found = order_kind(series) is not None
+    except Exception as exc:  # a pathological column
+        return _flow.Check(False, False,
+                           f"the time-axis detector raised "
+                           f"{type(exc).__name__}: {exc}")
+    return _flow.Check(True, found,
+                       "parses as a time axis" if found else "does not order rows in time")
 
 
 def _split_columns(
@@ -562,8 +601,20 @@ def _split_columns(
         distinct = int(s.nunique(dropna=True))
         if time_col is not None and col == time_col:
             dropped[col] = "time/order column (used for ordering, not as a feature)"
-        elif _is_time_axis(s):
+            continue
+        # ONE detector call per column: `order_kind` parses values, and asking it
+        # the same question three times in one elif-chain is three passes.
+        axis = _time_axis(s)
+        if axis.verdict():
             dropped[col] = "time/order column (a second time axis is not a feature)"
+        elif not axis.ran:
+            # FAIL CLOSED. A column the detector could not read MIGHT order these
+            # rows, and admitting it as a feature next to a shuffled splitter is
+            # the look-ahead route this function exists to close. Dropping it
+            # costs the model one column and says so; admitting it costs a score
+            # that is too high and says nothing.
+            dropped[col] = (f"possible time/order column: {axis.why}; "
+                            "a column that may order rows is not admitted as a feature")
         elif distinct <= 1:
             dropped[col] = f"constant ({distinct} distinct value)"
         elif pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
@@ -718,15 +769,23 @@ def _choose_splitter(df: pd.DataFrame, target: str, task: str, n_splits: int) ->
     }
 
 
-def _fold_sizes(split: dict[str, Any], X: pd.DataFrame, y: pd.Series) -> list[tuple[int, int]]:
-    """``[(n_train, n_test), ...]`` from the splitter itself, not from arithmetic."""
+def _fold_indices(split: dict[str, Any], X: pd.DataFrame, y: pd.Series) -> list:
+    """``[(train_positions, test_positions), ...]``, from the splitter itself.
+
+    THE MEMBERSHIP, not a summary of it. `_fold_sizes` below wants the two
+    lengths and the flow inspector wants which rows -- and a second call site
+    that re-derived "which rows" from the splitter's NAME would be guessing at
+    exactly the fact that goes wrong.
+    """
     try:
-        return [
-            (int(len(tr)), int(len(te)))
-            for tr, te in split["splitter"].split(X, y, groups=split["groups"])
-        ]
+        return list(split["splitter"].split(X, y, groups=split["groups"]))
     except Exception:  # pragma: no cover - a splitter that will fail in CV anyway
         return []
+
+
+def _fold_sizes(split: dict[str, Any], X: pd.DataFrame, y: pd.Series) -> list[tuple[int, int]]:
+    """``[(n_train, n_test), ...]`` from the splitter itself, not from arithmetic."""
+    return [(int(len(tr)), int(len(te))) for tr, te in _fold_indices(split, X, y)]
 
 
 def _corrected_se(fold_scores: np.ndarray, fold_sizes: "Sequence[tuple[int, int]]") -> float:
@@ -762,12 +821,49 @@ def _corrected_se(fold_scores: np.ndarray, fold_sizes: "Sequence[tuple[int, int]
 # ---------------------------------------------------------------------------
 # Leakage audit — deterministic, runs before training
 # ---------------------------------------------------------------------------
+#: A feature this close to the target is reported as almost certainly the target
+#: under another name. Named because it is now read TWICE -- by the advisory
+#: below and by the seam record that hands the flow inspector the same numbers.
+_LEAKY_CORRELATION = 0.98
+
+
+def _target_correlations(
+    df: pd.DataFrame, target: str, task: str, numeric: list[str]
+) -> dict[str, float]:
+    """Pearson r between each numeric feature and the target, computed ONCE.
+
+    Read by `_leakage_findings` for its advisory string and recorded at the
+    model seam for `flow_inspector`, so the two cannot come to disagree about
+    the same column -- which is the whole defect class the inspector watches
+    for, and one worth not reproducing inside its own supplier.
+
+    Empty for multiclass: a Pearson correlation against an unordered label is
+    not defined, and a number computed anyway would be a made-up one.
+    """
+    if task not in ("binary", "regression") or not numeric:
+        return {}
+    y = df[target]
+    if task == "binary":
+        codes = pd.Categorical(y).codes.astype(float)
+        codes[pd.isna(y).to_numpy()] = np.nan
+        y_num = pd.Series(codes, index=y.index)
+    else:
+        y_num = pd.to_numeric(y, errors="coerce")
+    out: dict[str, float] = {}
+    for col in numeric:
+        r = pd.to_numeric(df[col], errors="coerce").corr(y_num)
+        if r is not None and not pd.isna(r):
+            out[col] = float(r)
+    return out
+
+
 def _leakage_findings(
     df: pd.DataFrame,
     target: str,
     task: str,
     numeric: list[str],
     splitter: dict[str, Any],
+    correlations: dict[str, float],
 ) -> list[str]:
     findings: list[str] = []
 
@@ -778,21 +874,12 @@ def _leakage_findings(
             "folds are leakage that no group key catches"
         )
 
-    if task in ("binary", "regression") and numeric:
-        y = df[target]
-        if task == "binary":
-            codes = pd.Categorical(y).codes.astype(float)
-            codes[pd.isna(y).to_numpy()] = np.nan
-            y_num = pd.Series(codes, index=y.index)
-        else:
-            y_num = pd.to_numeric(y, errors="coerce")
-        for col in numeric:
-            r = pd.to_numeric(df[col], errors="coerce").corr(y_num)
-            if r is not None and not pd.isna(r) and abs(r) > 0.98:
-                findings.append(
-                    f"feature '{col}' correlates |r|={abs(r):.4f} with the target — almost certainly "
-                    "the target under another name, or a post-outcome field"
-                )
+    for col, r in correlations.items():
+        if abs(r) > _LEAKY_CORRELATION:
+            findings.append(
+                f"feature '{col}' correlates |r|={abs(r):.4f} with the target — almost certainly "
+                "the target under another name, or a post-outcome field"
+            )
 
     if splitter["time_col"] is None:
         # The screen keys on the canonical detector, not on
@@ -1188,6 +1275,7 @@ class ModelEngine:
         X = df[numeric + categorical]
         scoring, headline, metric_human = _scoring(task)
         metric_name = f"{metric_human} ({n_splits}-fold {split['name']} CV)"
+        correlations = _target_correlations(df, target, task, numeric)
 
         report.update({
             "task": task,
@@ -1208,7 +1296,8 @@ class ModelEngine:
             "metric_name": metric_name,
             "metric_key": headline,
             "pipeline_steps": ["ColumnTransformer(impute+scale | impute+onehot)", "estimator"],
-            "leakage_findings": _leakage_findings(df, target, task, numeric, split),
+            "leakage_findings": _leakage_findings(df, target, task, numeric, split,
+                                                  correlations),
             # The OTHER leakage question, and not this module's to answer.
             # `_leakage_findings` above is about the SPLIT (is a time axis being
             # crossed, does a group key straddle folds); whether a FEATURE
@@ -1220,6 +1309,61 @@ class ModelEngine:
             "leakage_screen": _leakage_screen(dataset_profile, df[numeric + categorical + [target]],
                                               target),
         })
+        # WHAT CROSSED THE BOUNDARY INTO THE FIT.
+        #
+        # `data_engine` has watched the seam between two ops since the inspector
+        # shipped, and it is the right seam for a retype that moves a
+        # coefficient. It is not the seam where a confidently wrong ANSWER is
+        # made. That happens here: the same row on both sides of a fold, a
+        # series cut at random, the target still sitting in the design matrix.
+        # None of those raises, none shows in the shape of anything, and every
+        # one of them moves the score UP -- and nobody investigates a model that
+        # scored well.
+        #
+        # RECORDED, NOT INFERRED, like every other handoff: fold membership
+        # exists only inside the call that produced it. The facts go in; the
+        # judgement stays in `flow_inspector`, which is the only place that can
+        # be pointed at a handoff and asked whether it is legal.
+        flow = _flow.FlowLedger()
+        order_detail = split.get("order") or {}
+        order_values = (order_key(df[order_detail["column"]])
+                        if order_detail.get("column") in df.columns else None)
+        design_shape = _flow.shape_of(X)
+        flow.record(
+            "data_engine", "model_engine", _flow.SPLIT,
+            before=_flow.shape_of(df), after=design_shape,
+            args={
+                # Named so the column checks can tell a deliberate drop from a
+                # column that vanished: see `_a_column_does_not_vanish_unannounced`.
+                "target": target,
+                "dropped": sorted(dropped),
+                "cv": {
+                    **_flow.fold_facts(
+                        _fold_indices(split, X, y),
+                        order_key=order_values,
+                        # ONLY A DECLARED KEY. An entity the engine did not split
+                        # on is not contamination -- the same customer in two
+                        # folds of a TIME split is the normal shape of panel
+                        # data. See the ceiling note on the check itself.
+                        ids=(df[split["group_col"]] if split["group_col"] else None),
+                    ),
+                    "splitter": split["name"],
+                    "timeColumn": split["time_col"],
+                    "orderColumn": order_detail.get("column"),
+                    "orderPeriods": order_detail.get("n_periods"),
+                    "idColumn": split["group_col"],
+                },
+                "design": {
+                    "target": target,
+                    # QUARANTINE SURFACES A COLUMN, IT DOES NOT REMOVE ONE. The
+                    # screen above names what it distrusts and the fit proceeds
+                    # on it regardless; until now nothing compared the two lists.
+                    "quarantined": (report["leakage_screen"].get("quarantined_columns") or []),
+                    "targetCorrelation": correlations,
+                },
+            },
+        )
+
         if task == "binary" and class_counts:
             # AP is meaningless without the base rate next to it.
             report["positive_rate"] = round(min(class_counts.values()) / n_rows, 6)
@@ -1291,6 +1435,25 @@ class ModelEngine:
                     )
 
             cls._select(report, headline)
+            # THE SECOND MODEL SEAM: the design matrix becomes a number the run
+            # will report. The rows do not change here -- scoring reads them --
+            # so both shapes are the design matrix, and the CLAIM travels in the
+            # arguments, because a claim is not a shape.
+            champion = next((c for c in report["candidates"]
+                             if c["status"] == "selected"), None)
+            flow.record(
+                "model_engine", "run_report", _flow.SCORE,
+                before=design_shape, after=design_shape,
+                args={"score": {
+                    "metric": headline,
+                    "model": champion["name"] if champion else None,
+                    "value": champion["mean"] if champion else None,
+                    "baseline": (report.get("baseline") or {}).get("mean"),
+                    "task": task,
+                    "rows": n_rows,
+                    "features": report["n_features"],
+                }},
+            )
             cls._permutation_gate(report, X, y, preprocessor, split, headline, scoring, spent, time_budget)
             cls._robustness_gate(report, df, target, X, preprocessor, task,
                                  max(0.0, time_budget - spent))
@@ -1333,6 +1496,23 @@ class ModelEngine:
                     except Exception as exc:  # disk full, permissions
                         report["artifact_note"] = f"could not write the model artifact: {exc}"
                         logger.warning("model artifact not written: %s", exc)
+
+        # THE INSPECTOR'S VERDICT ON THE MODEL SEAMS, as data and as caveats.
+        #
+        # Data, because the caller decides what a halting violation is worth --
+        # the same contract `transform_dataset` hands the loop. Caveats too,
+        # because this report's caveats are what reach a reader, and a finding
+        # that lives only in a nested key nobody opens guards nothing. A check
+        # that could NOT run stays in `flow` alone: "we did not look" belongs on
+        # the record, but it is not a finding about this model.
+        report["flow"] = flow.report()
+        for v in flow.violations:
+            if not v.ran:
+                continue
+            report["caveats"].append(
+                ("the flow inspector could not explain this fit: " if v.severity == "halt"
+                 else "flow note: ") + v.why
+            )
 
         report["caveats"].append(
             "no hyperparameters were searched, so these scores carry no selection-optimism bias; "
