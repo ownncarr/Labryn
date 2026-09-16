@@ -67,7 +67,6 @@ TESTS = "tests"                # test -> hypothesis
 SUPPORTS = "supports"          # test -> hypothesis, verdict held
 REFUTES = "refutes"            # test -> hypothesis, verdict broke it
 INCONCLUSIVE = "does_not_settle"   # test ran and could not decide
-REPORTS = "reports"            # finding -> what it says
 RESTS_ON = "rests_on"          # finding -> test / claim / dataset
 CITES = "cites"                # claim -> source
 PRODUCED = "produced"          # intent -> artifact (via consent)

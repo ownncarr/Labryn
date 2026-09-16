@@ -518,50 +518,6 @@ class DatasetSynthesisEngine:
         return result.frame, transformations, resolutions
 
     @classmethod
-    def _combine(
-        cls, frames: list[tuple[Path, pd.DataFrame]]
-    ) -> tuple[pd.DataFrame, list[str], list[EntityResolutionRecord]]:
-        """Combine sources, recording only joins that actually happened."""
-        transformations: list[str] = []
-        resolutions: list[EntityResolutionRecord] = []
-
-        if len(frames) == 1:
-            path, df = frames[0]
-            transformations.append(f"Loaded single source '{path.name}' ({len(df)} rows, {len(df.columns)} columns)")
-            return df.copy(), transformations, resolutions
-
-        base_path, base = frames[0]
-        base = base.copy()
-        transformations.append(f"Base source '{base_path.name}' ({len(base)} rows, {len(base.columns)} columns)")
-
-        for path, df in frames[1:]:
-            shared = [c for c in base.columns if c in df.columns]
-            if shared:
-                key = shared[0]
-                before = len(base)
-                base = base.merge(df, on=key, how="left", suffixes=("", f"__{path.stem}"))
-                transformations.append(
-                    f"Left-joined '{path.name}' on shared key '{key}' "
-                    f"({before} -> {len(base)} rows; join keys shared: {shared})"
-                )
-                resolutions.append(
-                    EntityResolutionRecord(
-                        raw_entity=path.name,
-                        canonical_entity=base_path.name,
-                        matched_sources=[base_path.name, path.name],
-                        join_key=key,
-                    )
-                )
-            else:
-                before = len(base)
-                base = pd.concat([base, df], ignore_index=True, sort=False)
-                transformations.append(
-                    f"Concatenated '{path.name}' (no shared column with base; "
-                    f"{before} -> {len(base)} rows, union of columns)"
-                )
-        return base, transformations, resolutions
-
-    @classmethod
     def _clean_and_validate(cls, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str], list[str]]:
         """Apply cleaning steps and record what was measured, not what was hoped."""
         transformations: list[str] = []

@@ -71,6 +71,13 @@ class GraphRecorder:
         Never raises: a graph is a record of the run, and a malformed payload
         must not end the run that produced it.
         """
+        # LEARNS_FROM is CONSULTED, not merely declared. It sat beside the
+        # branches below as documentation of the coupling and nothing read it,
+        # so the two could disagree without anything noticing — which is the
+        # failure mode a list-of-record exists to prevent. Now a branch added
+        # without an entry is dead, visibly, on its first call.
+        if tool not in LEARNS_FROM:
+            return
         if not isinstance(payload, Mapping):
             return
         basis = f"step-{step}:{tool}"
@@ -148,6 +155,36 @@ class GraphRecorder:
             self._dirty = True
         except Exception:  # pragma: no cover
             logger.warning("graph recorder: finding not recorded", exc_info=True)
+
+    def observe_artifact(self, kind: str, name: str, *, basis: str) -> Optional[str]:
+        """A model, pipeline or dataset this project produced.
+
+        `KnowledgeGraph.add_artifact` is the only writer of ARTIFACT nodes and
+        PRODUCED edges and had no caller at all, so every graph in the product
+        recorded the questions, the tests and the findings and then stopped
+        exactly where the thing the user keeps comes into existence.
+
+        The PRODUCED edge is drawn from the run's most recent INTENT node,
+        which is what "the turn that asked for it" means here — `add_artifact`
+        will not draw it against a node the graph does not hold, so an artifact
+        produced on a path that never recorded an intent lands as a bare node
+        rather than as an invented attribution.
+        """
+        if not name:
+            return None
+        try:
+            from app.engines import knowledge_graph as kg
+
+            intents = self.knowledge.graph.of_kind(kg.INTENT)
+            node = self.knowledge.add_artifact(
+                kind, name, basis=basis,
+                asked_by=intents[-1].id if intents else "",
+            )
+            self._dirty = True
+            return node.id
+        except Exception:  # pragma: no cover - a graph must never end a run
+            logger.warning("graph recorder: artifact not recorded", exc_info=True)
+            return None
 
     # ------------------------------------------------------------------
     def persist(self, *, force: bool = False) -> None:

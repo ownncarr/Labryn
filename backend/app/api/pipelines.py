@@ -223,6 +223,22 @@ def list_project_pipelines(project_id: str) -> list[dict[str, Any]]:
     return store.list_pipelines(project_id)
 
 
+@router.get("/projects/{project_id}/export-manifest")
+def export_manifest(project_id: str) -> dict[str, Any]:
+    """What leaves Labrynn and what does not, stated as data.
+
+    THE ROUTE THAT WAS ALREADY CITED. `PipelineEngine.export_pipeline` refuses
+    every export with "GET /api/projects/{projectId}/export-manifest lists
+    exactly what is available" — and that endpoint did not exist. A refusal
+    that points at nothing is worse than a bare one: the user is told there is
+    a door, goes to it, and finds a 404 where the reassurance was supposed to
+    be. `export_manifest` has been written and documented in four places since
+    the module was; it only ever needed serving.
+    """
+    _require_project(project_id)
+    return PipelineEngine.export_manifest(project_id)
+
+
 @router.get("/pipelines/{pipeline_id}")
 def get_pipeline(pipeline_id: str, version: Optional[int] = None) -> dict[str, Any]:
     record = store.get_pipeline(pipeline_id, version=version)

@@ -1597,7 +1597,35 @@ class PipelineEngine:
                 "pipeline promotion for %s dropped %d unbindable step(s): %s",
                 project_id, len(skipped), " | ".join(skipped[:3]),
             )
-        return cls.save(project_id, name, steps, dropped=skipped, provenance=provenance)
+        if run_id:
+            # THE LINK BACK TO THE INVESTIGATION. `run_id` was accepted and
+            # never read: both callers pass one (`api/pipelines.py` off the
+            # wire as `body.runId`, `agent_loop` its own run) and a promoted
+            # pipeline still came out with no record of which run produced it,
+            # so "where did this come from" was unanswerable from the store.
+            #
+            # Recorded as `provenance.createdByRunId` rather than as a column
+            # of its own, because that is where `engines/provenance` already
+            # records it for every other artifact, and `_public_pipeline`
+            # already puts `provenance` on the wire. `setdefault`: a caller
+            # that stamped its own run wins over this one.
+            provenance = dict(provenance or {})
+            provenance.setdefault("createdByRunId", run_id)
+        pipeline_id = cls.save(project_id, name, steps, dropped=skipped, provenance=provenance)
+        # The graph learns that this project produced something. Here rather
+        # than in each caller: promotion has two doors (the API and the loop)
+        # and a record written at one of them is the gap this codebase has
+        # already paid for repeatedly.
+        try:
+            from app.engines.graph_recorder import GraphRecorder
+
+            recorder = GraphRecorder(project_id, run_id=run_id or "")
+            recorder.observe_artifact("pipeline", name,
+                                      basis=f"run:{run_id}" if run_id else "promotion")
+            recorder.persist()
+        except Exception:  # pragma: no cover - a record must not cost the artifact
+            logger.warning("pipeline %s not recorded on the graph", pipeline_id, exc_info=True)
+        return pipeline_id
 
     @classmethod
     def save(

@@ -625,20 +625,6 @@ def _order_info(df: pd.DataFrame, target: str, *, path: Optional[str] = None) ->
     return order_column(df, exclude=[target])
 
 
-def _detect_time_column(df: pd.DataFrame, target: str) -> Optional[str]:
-    """The column that orders these rows, if the file is (nearly) sorted by it.
-
-    ``monotone_frac`` is the gate for *ordered folds specifically*: folds may be
-    ordered only when the rows are. A time column that is present but shuffled
-    is still detected -- ``_order_info`` returns it and ``_leakage_findings``
-    raises the advisory -- it just cannot be used to split.
-    """
-    info = _order_info(df, target)
-    if info is None or info["monotone_frac"] < 0.95:
-        return None
-    return info["column"]
-
-
 def _detect_group_column(df: pd.DataFrame, target: str, n_splits: int) -> tuple[Optional[str], str]:
     """A repeated entity key whose target is near-constant within group.
 

@@ -362,10 +362,33 @@ _CMP_WORDS = {
 }
 
 
+#: Significance named as a WORD rather than as a number: "the effect is not
+#: statistically significant", "p fails to reach significance". A model writes
+#: this at least as often as it writes a threshold, and `_CONDITION_RE` requires
+#: a numeric right-hand side, so every one of them parsed to nothing — and a
+#: hypothesis whose only falsifier parsed to nothing cannot be adjudicated at
+#: all. The threshold such a phrase means is the caller's `alpha`; there is no
+#: other number it could mean.
+_NOT_SIGNIFICANT_RE = re.compile(
+    r"\b(?:not|fails?\s+to\s+(?:reach|attain)|does\s+not\s+reach|no)\b[^.;]{0,40}?"
+    r"\bsignifican",
+    re.I,
+)
+
+
 def parse_falsifier(text: str, alpha: float = 0.05) -> list[Falsifier]:
     """Turn a prose falsifier into structure. Returns [] when nothing parses —
     which is itself informative: an unparseable falsifier cannot adjudicate, and
     ``adjudicate`` reports that instead of guessing.
+
+    ``alpha`` is the significance level the CALLER registered, and it is used
+    only where the prose names significance without naming a number. It never
+    overrides a threshold the text states: "the p-value >= 0.05" parses to 0.05
+    even when the hypothesis was registered at 0.01, because rewriting a
+    pre-registered falsifier to a level its author did not write is the one
+    thing a parser of pre-registrations must not do. Both callers already
+    computed and passed this and the body read it nowhere, so a run registered
+    at alpha = 0.01 adjudicated its worded falsifiers at nothing at all.
     """
     out: list[Falsifier] = []
     if not text:
@@ -386,6 +409,12 @@ def parse_falsifier(text: str, alpha: float = 0.05) -> list[Falsifier]:
         except ValueError:
             continue
         out.append(Falsifier(statistic=statistic, comparator=comparator, threshold=threshold))
+    # Only when the text stated no p-value condition of its own: a worded
+    # phrase beside an explicit threshold is the same condition said twice,
+    # and adding a second one at a different level would let a hypothesis be
+    # refuted by its own restatement.
+    if not any(f.statistic == "p_value" for f in out) and _NOT_SIGNIFICANT_RE.search(text):
+        out.append(Falsifier(statistic="p_value", comparator=">=", threshold=float(alpha)))
     # Deduplicate while preserving order.
     seen: set[tuple[str, str, float]] = set()
     unique: list[Falsifier] = []

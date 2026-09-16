@@ -223,10 +223,6 @@ class Graph:
     def of_kind(self, kind: str) -> list[Node]:
         return [n for n in self._nodes.values() if n.kind == kind]
 
-    def incident(self, node_id: str) -> list[Edge]:
-        return [e for e in self._edges.values()
-                if e.source == node_id or e.target == node_id]
-
     def neighbours(self, node_id: str, *, kinds: Optional[Iterable[str]] = None,
                    incoming: bool = False) -> list[tuple]:
         """`(neighbour_id, edge)` pairs.

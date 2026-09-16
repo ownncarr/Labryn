@@ -404,7 +404,11 @@ async def start_workflow(req: StartWorkflowRequest, background_tasks: Background
         constraints = req.constraints.model_dump()
         stored_path = None
 
-    await gate_objective(objective, dataset_dict or existing.get("datasetProfile"))
+    # BOUND, not discarded. `gate_objective` says in its own headline that it
+    # RETURNS THE READING, and the sibling door at /agent binds it; this one
+    # called it as a bare statement, so the `understand` call this route pays
+    # for on every start bought a pass/fail and nothing else.
+    reading = await gate_objective(objective, dataset_dict or existing.get("datasetProfile"))
     dataset_path = stored_path or (req.dataset.filePath if req.dataset else None)
 
     initial_state = {
@@ -444,6 +448,21 @@ async def start_workflow(req: StartWorkflowRequest, background_tasks: Background
     )
     run_id = open_run(project_id, objective)
     initial_state["run_id"] = run_id
+
+    # WHERE THE READING GOES on this path. The graph engine takes no
+    # `understanding` — `LabrynnState` does not declare one and LangGraph drops
+    # an undeclared key silently — so the consumer is the knowledge graph, the
+    # same one `/chat` and the agent loop hand their reading to. Without this
+    # the graph for a graph-mode run has no INTENT node, so `why()` has no root
+    # to walk from and every finding in it is unattributable to a request.
+    try:
+        from app.engines.graph_recorder import GraphRecorder
+
+        recorder = GraphRecorder(project_id, run_id=run_id)
+        if recorder.observe_intent(reading, basis=f"run:{run_id}"):
+            recorder.persist()
+    except Exception:  # pragma: no cover - a record must never cost the run
+        logger.warning("could not record the objective on the graph", exc_info=True)
 
     # Run LangGraph execution in background
     background_tasks.add_task(run_graph_execution, project_id, initial_state)

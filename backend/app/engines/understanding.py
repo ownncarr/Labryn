@@ -720,6 +720,21 @@ def understand(
     volatile: list[str] = list(context_blocks or [])
     if not volatile and dataset_summary:
         volatile.append(f"ATTACHED DATASET:\n{dataset_summary}")
+    elif has_dataset:
+        # `has_dataset` was accepted and never read, while both callers computed
+        # it and passed it — so on the two paths where the model is NOT handed a
+        # summary it was asked to read the turn as if the workspace were empty.
+        # That is not a small difference to the questions on the schema:
+        # `needs_dataset` and `asks_to_fetch_data` both turn on whether there is
+        # already data here, and "predict churn" against an attached file reads
+        # as analysis while the same words against nothing read as a request to
+        # go and find some.
+        #
+        # Two paths reach this branch. `/workflows/start` passes the boolean and
+        # no summary at all. `/chat` passes a summary that the line above DROPS
+        # whenever context blocks are present, which is most turns — so the fact
+        # a dataset exists was reaching the model on neither.
+        volatile.append("A DATASET IS ATTACHED to this workspace.")
     volatile.append(f"USER MESSAGE:\n{text}")
 
     # ONE derivation of the window, shared with the assembler that fills it.

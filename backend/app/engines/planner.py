@@ -217,26 +217,6 @@ class Plan:
             method=str(d.get("method") or "deterministic"),
         )
 
-    def as_brief(self) -> str:
-        """Human-readable, for showing the user before compute is spent."""
-        lines = [f"PLAN: {self.objective}", "", self.approach, "", "Steps:"]
-        lines += [f"  {i}. {s.action} — {s.purpose}" for i, s in enumerate(self.steps, 1)]
-        if self.hypotheses:
-            lines += ["", "Hypotheses (pre-registered):"]
-            lines += [
-                f"  • {h.get('claim')}\n    falsified if: {h.get('falsifier')}"
-                for h in self.hypotheses
-            ]
-        if self.rival_explanations:
-            lines += ["", "Rival explanations to rule out:"]
-            lines += [f"  • {r}" for r in self.rival_explanations]
-        if self.risks:
-            lines += ["", "Risks:"]
-            lines += [f"  • {r}" for r in self.risks]
-        if self.success_criteria:
-            lines += ["", f"Done when: {self.success_criteria}"]
-        return "\n".join(lines)
-
 
 def _deterministic_plan(
     objective: str, target: Optional[str], constraints: Optional[list[str]] = None

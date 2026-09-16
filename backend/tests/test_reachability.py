@@ -28,6 +28,7 @@ it pins a BUDGET: the known-unreferenced set may not grow silently.
 import ast
 import inspect
 import pathlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -220,6 +221,49 @@ def test_the_allowed_list_does_not_outlive_its_entries():
     assert not gone, f"allowed unreachable modules that no longer exist: {sorted(gone)}"
 
 
+def _public_defs(tree: ast.Module):
+    """Every public symbol an engine module offers, module level AND method.
+
+    THE HOLE THIS CLOSES. This walked `tree.body` only, so a dead capability
+    was invisible the moment it sat inside a class — which, in an engine layer
+    built out of classes, is where most capabilities sit. One sweep found seven,
+    including the only writer of the knowledge graph's artifact nodes (so the
+    graph contained none) and a registry teardown method nothing could call. A
+    method is a capability; the `class` line in front of it is not an exemption.
+
+    NOTHING IS NAMED HERE ON PURPOSE. The corpus this measures against includes
+    the test tree, so a symbol quoted in this docstring is a symbol this check
+    then reads as referenced — writing the findings down here is how the check
+    stops seeing them. Every one of those seven went green the moment it was
+    listed above, which is the reason this paragraph exists instead of a list.
+
+    FIELDS ARE NOT SCANNED, deliberately. `run_state.RunState` declares a dozen
+    attributes that a naive field scan calls unread every time, because they are
+    reached through `self._<name>` delegating properties installed at the bottom
+    of `agent_loop`. An assignment is not a definition of behaviour, and a scan
+    that cannot see a property installed at runtime should not be given a vote.
+    """
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            yield node.name
+        # A SUBCLASS'S METHODS ARE DISPATCHED BY ITS BASE, which is the same
+        # exemption the module docstring already grants a route handler: the
+        # thing that calls it is not in this repository. `_ColumnRef` derives
+        # from `ast.NodeTransformer` and `visit_Name` is called by the stdlib's
+        # own visitor, by name, from a table this scan cannot see — and it read
+        # as dead every time. Every based class in `engines` today is one of
+        # these (Enum, Exception, HTMLParser, NodeTransformer, nn.Module,
+        # BaseChatModel, NamedTuple), so nothing real is lost.
+        #
+        # THE CEILING, stated: a genuinely dead method added to a subclass is
+        # invisible here. The alternative — resolving base classes to decide
+        # which names they dispatch — is a type checker, and this is a test.
+        if isinstance(node, ast.ClassDef) and not node.bases:
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    yield item.name
+
+
 def test_the_engines_carry_no_unreferenced_public_function():
     """Measured at ONE when this was written — `acquire.find_and_attach`, a
     "backwards-compatible wrapper" with nothing behind it, now deleted.
@@ -233,6 +277,15 @@ def test_the_engines_carry_no_unreferenced_public_function():
     and would make this fail on 115 symbols the day it was written. Being
     exercised by a test is evidence a symbol is deliberately public; having
     neither a caller nor a test is the thing worth finding.
+
+    THAT RULE IS KEPT FOR METHODS TOO, and it was reconsidered rather than
+    inherited. The argument for tightening it is that a method exercised only by
+    its own unit test is reached by nothing a user can reach. The argument
+    against is that it is also how every deliberately-public method of a
+    well-factored class looks, so tightening here would not surface dead
+    capability, it would surface the test suite — and a check that fires on
+    hundreds of healthy symbols is a check somebody switches off. Neither a
+    caller NOR a test remains the line.
     """
     sources = _sources()
     tests = {p: p.read_text(encoding="utf-8", errors="replace")
@@ -253,16 +306,283 @@ def test_the_engines_carry_no_unreferenced_public_function():
         # `aggregate_to_key`, which `combine()` constructs and calls on the line
         # below them. Dead means "appears nowhere but its own definition".
         corpus = "\n".join(list(sources.values()) + list(tests.values()))
-        for node in tree.body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                continue
-            if node.name.startswith("_"):
+        for name in _public_defs(tree):
+            if name.startswith("_"):
                 continue
             # Once = the `def`/`class` line itself. Anything more is a use.
-            if corpus.count(node.name) <= 1:
-                dead.append(f"{path.name}::{node.name}")
+            if corpus.count(name) <= 1:
+                dead.append(f"{path.name}::{name}")
     assert not dead, (
         f"public engine symbols nothing else references: {sorted(dead)}. "
         "Wire it up or delete it — an uncalled capability is carried by every "
         "review and works right up until someone relies on it."
     )
+
+
+# ----------------------------------------------------------------------
+# 5. THE FIXES THIS CHECK WOULD HAVE CAUGHT
+# ----------------------------------------------------------------------
+# Every test below INVOKES the thing it is about. None of them assert on source
+# text: a check that greps for a call site passes on a call site that has been
+# commented out, and a controlled experiment here showed that shape catching
+# almost nothing.
+@pytest.fixture()
+def _db(temp_workspace, monkeypatch):
+    from app import store
+
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
+    store.upsert_project("reach-1", name="reach")
+    (temp_workspace / "reach-1" / "data").mkdir(parents=True, exist_ok=True)
+    return store
+
+
+def _promote(run_id):
+    from app.engines.pipeline_engine import PipelineEngine
+
+    return PipelineEngine.from_agent_steps(
+        "reach-1", "monthly",
+        [{"tool": "run_python", "ok": True, "thought": "count",
+          "args": {"code": "print('ROWS', 1)\n"}}],
+        run_id=run_id,
+    )
+
+
+def test_a_promoted_pipeline_records_the_run_it_was_promoted_from(_db):
+    """`run_id` came off the wire and was dropped on the floor, so a client
+    linking a pipeline back to its investigation linked it to nothing."""
+    record = _db.get_pipeline(_promote("run-77"))
+    assert (record.get("provenance") or {}).get("createdByRunId") == "run-77"
+
+
+def test_a_pipeline_promoted_without_a_run_invents_no_link(_db):
+    """The other half: absent is absent. A provenance naming a run that never
+    existed would be worse than one naming none."""
+    record = _db.get_pipeline(_promote(None))
+    assert "createdByRunId" not in (record.get("provenance") or {})
+
+
+def test_promoting_a_pipeline_puts_an_artifact_on_the_knowledge_graph(_db):
+    """The graph held intents, tests and findings and stopped exactly where the
+    thing the user keeps comes into existence: the only writer of those nodes
+    had no caller, so no graph in the product contained one."""
+    from app.engines import knowledge_graph as kg
+    from app.engines.graph_recorder import GraphRecorder
+
+    _promote("run-78")
+    nodes = GraphRecorder("reach-1").knowledge.graph.of_kind(kg.ARTIFACT)
+    assert [n.label for n in nodes] == ["monthly"]
+    assert nodes[0].attrs.get("artifactKind") == "pipeline"
+
+
+def test_an_artifact_is_joined_to_the_turn_that_asked_for_it(temp_workspace):
+    """The PRODUCED edge, which is the point of the node: an artifact nobody
+    asked for and an artifact the user asked for are exactly the distinction the
+    consent gate exists to draw."""
+    from app.engines import knowledge_graph as kg
+    from app.engines.graph_recorder import GraphRecorder
+    from app.engines.understanding import Understanding
+
+    rec = GraphRecorder("reach-2")
+    intent = rec.observe_intent(
+        Understanding(restatement="build me a monthly pipeline",
+                      user_goal="repeatable", reasoning=""),
+        basis="message:1")
+    produced = rec.observe_artifact("pipeline", "monthly", basis="run:1")
+    edges = [e for e in rec.knowledge.graph.edges if e.kind == kg.PRODUCED]
+    assert [(e.source, e.target) for e in edges] == [(intent, produced)]
+
+
+def test_the_recorder_learns_only_from_the_tools_it_declares(temp_workspace):
+    """LEARNS_FROM was a written-down coupling that nothing enforced, so the
+    tuple and the branches beside it could disagree in silence."""
+    from app.engines import graph_recorder as gr
+
+    rec = gr.GraphRecorder("reach-3")
+    rec.observe_tool("profile_dataset", {"columns": [{"name": "amount"}]}, step=1)
+    before = len(rec.dependency.graph.nodes)
+    assert before, "the declared tool was dropped"
+    # Not in LEARNS_FROM, and shaped exactly like one that is.
+    rec.observe_tool("profile_dataset_v2", {"columns": [{"name": "region"}]}, step=2)
+    assert len(rec.dependency.graph.nodes) == before
+
+
+def test_understanding_tells_the_model_a_dataset_is_attached(monkeypatch):
+    """`has_dataset` was computed by both callers and read by neither, so the
+    paths that pass no summary asked the model to read the turn as if the
+    workspace were empty."""
+    from app.engines import llm as llm_pkg
+    from app.engines import understanding as U
+
+    seen: list[list[str]] = []
+
+    class _Fake:
+        def __init__(self, *a, **k):
+            pass
+
+        def complete(self, plan, **kwargs):
+            seen.append(list(plan.volatile))
+            # The prompt is the subject; a refusal short-circuits the rest.
+            return SimpleNamespace(ok=False, data=None, reason="captured")
+
+    # `understand` does `from app.engines.llm import LabrynnLLM` INSIDE the
+    # function, so the package attribute is the one it resolves.
+    monkeypatch.setattr(llm_pkg, "LabrynnLLM", _Fake)
+
+    U.understand("predict churn", has_dataset=True, context_blocks=["MEMORY: x"])
+    U.understand("predict churn", has_dataset=False, context_blocks=["MEMORY: x"])
+    attached = "A DATASET IS ATTACHED to this workspace."
+    assert attached in seen[0], seen[0]
+    assert attached not in seen[1], seen[1]
+
+
+def test_a_worded_significance_falsifier_takes_the_registered_alpha():
+    """Both callers computed `alpha` and passed it; the body read it nowhere, so
+    a falsifier naming significance in words parsed to nothing at all, and a
+    hypothesis with no parsed falsifier cannot be adjudicated."""
+    from app.engines.adjudicate import parse_falsifier
+
+    parsed = parse_falsifier("the churn gap is not statistically significant", alpha=0.01)
+    assert [(f.statistic, f.comparator, f.threshold) for f in parsed] == [
+        ("p_value", ">=", 0.01)]
+
+
+def test_a_stated_threshold_is_never_rewritten_to_the_registered_alpha():
+    """The limit on the above. Rewriting a pre-registered falsifier to a level
+    its author did not write is the one thing this parser must not do."""
+    from app.engines.adjudicate import parse_falsifier
+
+    parsed = parse_falsifier("the p-value >= 0.05, so it is not significant", alpha=0.01)
+    assert [(f.statistic, f.comparator, f.threshold) for f in parsed] == [
+        ("p_value", ">=", 0.05)]
+
+
+def test_a_lazily_rendered_listing_is_re_read_with_scrolling(monkeypatch):
+    """A one-shot render reads above the fold, so a paginated source came back
+    as "found no downloadable data files on it" - the one thing it was not.
+    The method that scrolls had no call site anywhere in the product."""
+    from app.engines import acquire, browser
+
+    first = browser.RenderedPage(url="https://example.com/d", finalUrl="https://example.com/d",
+                                 html="<html></html>", ok=True, status=200,
+                                 method="playwright")
+    grown = browser.RenderedPage(
+        url="https://example.com/d", finalUrl="https://example.com/d",
+        html='<a href="https://example.com/a.csv">a</a>', ok=True, status=200,
+        method="playwright-session")
+    scrolled: list[int] = []
+
+    class _Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def goto(self, url, **kw):
+            return first
+
+        def scroll(self, times=3, **kw):
+            scrolled.append(times)
+            return 2  # two scrolls actually moved the page
+
+        def snapshot(self, *, url=""):
+            return grown
+
+    monkeypatch.setattr(browser, "fetch_page", lambda url, **kw: first)
+    monkeypatch.setattr(browser, "BrowserSession", _Session)
+    monkeypatch.setattr(acquire, "probe", lambda url: acquire.Candidate(url=url, title="a"))
+
+    candidates, note = acquire.links_on_page("https://example.com/d")
+    assert scrolled, "the lazy listing was never scrolled"
+    assert "no downloadable data files" not in note, note
+    assert any("a.csv" in (c.url or "") for c in candidates), note
+
+
+def test_a_fixed_page_is_not_rescanned_after_scrolling(monkeypatch):
+    """`scroll` returning 0 IS the answer - the page is a fixed list - and it is
+    taken at its word rather than re-parsed for the same nothing."""
+    from app.engines import acquire, browser
+
+    page = browser.RenderedPage(url="https://example.org/d", finalUrl="https://example.org/d",
+                                html="<html></html>", ok=True, status=200, method="httpx")
+    snapshots: list[int] = []
+
+    class _Session:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def goto(self, url, **kw):
+            return page
+
+        def scroll(self, times=3, **kw):
+            return 0
+
+        def snapshot(self, *, url=""):
+            snapshots.append(1)
+            return page
+
+    monkeypatch.setattr(browser, "fetch_page", lambda url, **kw: page)
+    monkeypatch.setattr(browser, "BrowserSession", _Session)
+
+    _, note = acquire.links_on_page("https://example.org/d")
+    assert not snapshots
+    assert "no downloadable data files" in note, note
+
+
+def test_starting_a_run_keeps_the_reading_it_paid_for(temp_workspace, monkeypatch):
+    """`gate_objective` says in its own headline that it RETURNS THE READING,
+    and /workflows/start called it as a bare statement - so the `understand`
+    call every start pays for bought a pass/fail and nothing else, and a
+    graph-mode run's knowledge graph had no INTENT node to walk `why()` from.
+    """
+    from fastapi.testclient import TestClient
+
+    from app import store
+    from app.engines import knowledge_graph as kg
+    from app.engines import understanding as U
+    from app.engines.graph_recorder import GraphRecorder
+    from app.main import app
+
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
+    store.upsert_project("reach-start", name="s", objective="")
+    monkeypatch.setattr("app.api.workflows.run_graph_execution", lambda *a, **k: None)
+    monkeypatch.setattr(
+        U, "understand",
+        lambda message, **kw: U.Understanding(
+            restatement="what drives revenue", user_goal="explain revenue", reasoning=""),
+    )
+
+    r = TestClient(app, raise_server_exceptions=False).post("/api/workflows/start", json={
+        "projectId": "reach-start", "objective": "what drives revenue",
+        "constraints": {"maxRamMb": 512, "maxTimeMin": 1, "hardware": "CPU Only"},
+        "autonomyMode": "supervised",
+    })
+    assert r.status_code == 200, r.text
+
+    intents = GraphRecorder("reach-start").knowledge.graph.of_kind(kg.INTENT)
+    assert [n.label for n in intents] == ["what drives revenue"]
+
+
+def test_the_export_manifest_is_served_where_the_refusal_says_it_is(_db):
+    """Every export refusal in the product ends "GET /api/projects/{projectId}/
+    export-manifest lists exactly what is available" - and that route did not
+    exist. A refusal pointing at a 404 is worse than a bare one: the user is
+    told there is a door and goes to find it missing."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.api.pipelines import router as pipelines_router
+
+    api = FastAPI()
+    api.include_router(pipelines_router, prefix="/api")
+    body = TestClient(api).get("/api/projects/reach-1/export-manifest")
+    assert body.status_code == 200, body.text
+    payload = body.json()
+    # The split the moat rests on, both halves present and stated as data.
+    assert payload["exportable"] and "pipeline_definition" in payload["not_exportable"]
+    assert TestClient(api).get("/api/projects/no-such/export-manifest").status_code == 404

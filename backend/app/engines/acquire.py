@@ -1830,6 +1830,40 @@ def _sha256_file(path: str) -> str:
     return digest.hexdigest()
 
 
+def _after_scrolling(url: str, page: Any, found: list) -> tuple[Any, list]:
+    """Re-read `url` in a warm browser that SCROLLS, when one read found nothing.
+
+    `BrowserSession.scroll` returns how many scrolls actually moved the page —
+    its own docstring calls that "the difference between an infinite list and a
+    fixed one" — and it had no call site anywhere in the product. So a lazily
+    rendered listing was read once, above the fold, and reported as "found no
+    downloadable data files on it", which is the one thing it was not. That is
+    the ordinary shape of an agency's export page: the links arrive as you
+    scroll.
+
+    ONLY ON THE PATH THAT WAS ALREADY REPORTING FAILURE. The ~1s browser launch
+    and the scroll pauses are never paid by a page that worked, and a page that
+    does not grow when scrolled costs nothing to re-scan because it is not
+    re-scanned — `scroll` returning 0 is the fixed-list answer, and it is taken
+    at its word.
+
+    Never raises: this runs after a successful read, and losing that read to a
+    failed attempt at a better one would be a strict loss.
+    """
+    from app.engines import browser
+
+    try:
+        with browser.BrowserSession() as session:
+            fresh = session.goto(url)
+            if not fresh.ok or not session.scroll():
+                return page, found
+            grown = session.snapshot(url=url)
+            return grown, browser.extract_data_links(grown)
+    except Exception as e:
+        logger.info("Could not re-read %s with scrolling: %s", url, e)
+        return page, found
+
+
 def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Candidate], str]:
     """Render a page and return the data files it links to.
 
@@ -1868,6 +1902,9 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
         found = browser.extract_data_links(page)
     except Exception as e:  # pragma: no cover
         return [], f"Read the page but could not scan it for data links: {e}"
+
+    if not found:
+        page, found = _after_scrolling(url, page, found)
 
     # The table on the page is considered BEFORE anything is called a failure:
     # for a statistical agency the table IS the dataset, and there is often no

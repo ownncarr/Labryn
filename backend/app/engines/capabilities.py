@@ -639,9 +639,6 @@ class CapabilityRegistry:
         self._caps[cap.id] = cap
         return cap
 
-    def unregister(self, capability_id: str) -> None:
-        self._caps.pop(capability_id, None)
-
     # -- lookup / listing ---------------------------------------------
     def __contains__(self, capability_id: object) -> bool:
         return capability_id in self._caps
