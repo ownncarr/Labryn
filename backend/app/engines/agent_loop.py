@@ -11914,6 +11914,35 @@ class AgentLoop:
                 results_in = action.get("results") or []
                 if not claims_in and not results_in and not str(
                     action.get("values_path") or "").strip():
+                    # IS THERE A PAPER HERE AT ALL? Asked BEFORE the arguments,
+                    # because the two failures need opposite things and only one
+                    # of them is about arguments.
+                    #
+                    # `reachable_tools` already leaves `reproduce` out of a turn
+                    # with no document -- correctly -- but the compressed schema
+                    # deliberately keeps EVERY tool callable, so the model can
+                    # "call one anyway and the harness replies with exactly the
+                    # arguments it wants". That discovery route is right; what
+                    # was wrong is the reply. A run with no paper was told which
+                    # ARGUMENTS were missing, so it kept trying to supply them.
+                    #
+                    # MEASURED, BLADE `teachingratings`: EIGHT of twelve steps
+                    # were `reproduce` on a CSV task with no document anywhere in
+                    # the workspace. Nothing it could have sent would have
+                    # worked, and nothing said so.
+                    reachable = self._reachable_this_turn
+                    if reachable is not None and "reproduce" not in reachable:
+                        return (
+                            "reproduce has nothing to work on here. It reproduces a "
+                            "PAPER -- it becomes available once a document is in the "
+                            "workspace, and this run has none, so no arguments would "
+                            "make this call succeed.\n\n"
+                            "If there is a paper to reproduce, acquire it first "
+                            "(`fetch_source` or `read_document`). If the objective is "
+                            "a question about the attached data, the tools that answer "
+                            f"it are: {', '.join(sorted(reachable))}.",
+                            False, "NotApplicableHere",
+                        )
                     return (
                         "reproduce needs 'claims' (the figures the paper states, with "
                         "the paper's own method for each and a tolerance, registered "

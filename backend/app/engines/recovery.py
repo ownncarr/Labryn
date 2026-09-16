@@ -109,6 +109,12 @@ LEGACY_ERROR_CLASSES = {
     # `teachingratings`: ten `list_files` calls carrying `url`, all ok=True on
     # the default glob, because nothing classified this at all.
     "WrongArgument": ErrorClass.RETRYABLE_MODIFIED,
+    # THE TOOL IS FINE AND THIS WORKSPACE IS NOT THE PLACE FOR IT. No argument
+    # changes that, so it is TERMINAL rather than retryable-modified: `reproduce`
+    # with no document in the workspace cannot be fixed by sending better
+    # arguments, and telling the run to correct them is what produced eight
+    # identical attempts on BLADE `teachingratings`.
+    "NotApplicableHere": ErrorClass.TERMINAL_PERMANENT,
     # A consent gate declined. Re-asking with the same call cannot grant it.
     "NotRequested": ErrorClass.TERMINAL_PERMANENT,
     # Genuinely ambiguous — a script that raised may raise for a reason the
