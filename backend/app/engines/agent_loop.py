@@ -531,6 +531,29 @@ def delivered(observation: str, tool: str = "", start: int = 0,
 #: unspecified budget is. It used to be a literal in the constructor with no
 #: field anywhere that could raise it, so a user whose run died at
 #: `budget_exhausted` had no action available to them at all.
+#: Formats a script can QUERY, as opposed to prose it can only read. Paging a
+#: paper is how you read a paper; paging a 531 KB JSON through the context
+#: window is the wrong tool for a file that answers a question in one line of
+#: pandas or json.load.
+_QUERYABLE_SUFFIXES = (".json", ".jsonl", ".csv", ".tsv", ".parquet")
+
+#: Pages of ONE queryable file before the harness stops paying for the next one.
+#:
+#: MEASURED, DABstep 1871 -- a task whose historical failure is already recorded
+#: in this file's grounding-gate comment. Eight of its ten steps were `read_file`
+#: paging fees.json and merchant_data.json. Every read returned real content, so
+#: the barren-step guard was right to stay silent and the re-read note was right
+#: not to fire: no bytes were repeated and paging past a cut is deliberately not
+#: a repeat. Each step was progress by every per-step measure available, and the
+#: aggregate was fatal -- 578,243 tokens, and a finish turn that had grown to
+#: need 60,197 it no longer had.
+#:
+#: THREE, because two reads of a structured file is orientation and the fourth
+#: is a strategy. DABstep 1464 answered the same family of question by loading
+#: the whole file in ONE `run_python` step and got all 416 ids exactly right, so
+#: the route this names is not a suggestion -- it is the one that works.
+_PAGES_BEFORE_A_SCRIPT = 3
+
 DEFAULT_MAX_TOKENS = 200_000
 
 #: MEASURED on an alpha run of 28 professional tasks against the live backend:
@@ -8810,6 +8833,45 @@ class AgentLoop:
             self.ledger.disclose_provenance(mark, verdict.as_meta())
         return observation, ok, error_class
 
+    def _paging_instead_of_querying(self, path: str) -> str:
+        """Refuse the Nth page of a file a script could answer in one step.
+
+        NOT A RE-READ GUARD. `_reading_ledger` already notes when a run asks for
+        bytes it was handed a moment ago, and that note is deliberately
+        information and never a refusal -- paging past a cut is legitimate, and
+        a rule that called it circling would stop honest work on a long
+        document. This asks a different question: is the FILE one a script can
+        query, and has this run now spent more of itself paging it than reading
+        it would ever be worth?
+
+        It refuses only while `run_python` is actually reachable. Naming a route
+        the run cannot take would be a trap rather than a redirection.
+        """
+        name = str(path or "").replace("\\", "/").rsplit("/", 1)[-1]
+        if not name.lower().endswith(_QUERYABLE_SUFFIXES):
+            return ""
+        reach = self._reachable_this_turn
+        if reach is not None and "run_python" not in reach:
+            return ""
+        pages = [s for s in self._steps_so_far
+                 if s.tool == "read_file" and s.ok
+                 and str((s.args or {}).get("path") or "")
+                 .replace("\\", "/").rsplit("/", 1)[-1] == name]
+        if len(pages) < _PAGES_BEFORE_A_SCRIPT:
+            return ""
+        return (
+            f"REFUSED. This run has already read {len(pages)} pages of {name}, "
+            "and the next one costs the same again.\n\n"
+            f"{name} is a structured file, so a script can answer a question "
+            "about ALL of it in one step, while reading it in pieces spends the "
+            "run's budget carrying fragments through every later turn. Load it "
+            "in `run_python` -- `json.load` or `pandas.read_csv` -- compute the "
+            "answer there, and print the answer rather than the file.\n\n"
+            "If what you need really is a specific passage rather than a "
+            "computation over the whole file, say which passage and why in your "
+            "next thought, and read it with an offset."
+        )
+
     def _produced_something(
         self, tool: str, action: dict[str, Any], step_index: int = 0
     ) -> tuple[str, bool, Optional[str]]:
@@ -8951,6 +9013,12 @@ class AgentLoop:
                     offset = 0
                 raw = str(action.get("path") or "")
                 path, repaired, found_offset = _repaired_path(pid, raw)
+                # PAGING A QUERYABLE FILE IS THE WRONG TOOL, and the refusal
+                # goes here rather than after the read so the run does not pay
+                # for the page it is being told not to take.
+                paging = self._paging_instead_of_querying(path)
+                if paging:
+                    return paging, False, "PagingInsteadOfQuerying"
                 if found_offset is not None and not action.get("offset"):
                     offset = found_offset
                 out = wt.read_file(pid, path, offset=offset)

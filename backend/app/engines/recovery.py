@@ -133,6 +133,11 @@ LEGACY_ERROR_CLASSES = {
     # for something else is. See `AgentLoop._produced_something` for the
     # measured run that spent 674,443 tokens on eleven of these.
     "ProducedNothing": ErrorClass.RETRYABLE_MODIFIED,
+    # The run was paging a structured file a script could query whole.
+    # RETRYABLE_MODIFIED: another offset is not a correction, another
+    # TOOL is. Mapped for the same reason the two above are -- an
+    # unmapped class is invisible to the circling guard that bounds it.
+    "PagingInsteadOfQuerying": ErrorClass.RETRYABLE_MODIFIED,
 }
 
 
