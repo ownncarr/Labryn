@@ -12,6 +12,9 @@ The load-bearing assertions, in order of importance to the product:
   4. every registered input schema stays inside the cross-provider portable
      subset, checked at registration time.
 """
+import inspect
+from typing import Optional
+
 import pytest
 
 from app.config import settings
@@ -32,6 +35,7 @@ from app.engines.capabilities import (
     probe_environment,
     probe_model_capabilities,
     register_builtins,
+    schema_of,
     validate_portable_schema,
 )
 
@@ -414,6 +418,128 @@ def test_non_portable_schemas_are_rejected_at_registration(registry, schema):
 def test_duplicate_registration_is_rejected(registry):
     with pytest.raises(ValueError):
         register_builtins(registry)
+
+
+# ----------------------------------------------------------------------
+# 4b. schema_of — THE STRUCTURAL HALF IS DERIVED, SO IT CANNOT DRIFT
+# ----------------------------------------------------------------------
+# `data_transform` once shipped an `input_schema` with no `output_root` while
+# its handler took one: a 100%-broken capability under a green suite. The fix
+# is not another comparison test — after derivation "schema properties ==
+# signature parameters" is a TAUTOLOGY that would stay green if `schema_of`
+# returned {} on both sides. These tests check the three things that are NOT
+# tautological: the mapping itself (against fixtures with known signatures),
+# the raise that makes an undocumented parameter uncommittable, and that the
+# live registry's 17 schemas actually satisfy the functions they dispatch to.
+
+def _fx_all_shapes(
+    required_str: str,
+    maybe_str: Optional[str] = None,
+    names: Optional[list[str]] = None,
+    flag: bool = True,
+    count: int = 7,
+    ratio: float = 0.5,
+    free: dict = None,
+    anything: list = None,
+) -> dict:
+    """Fixture. Never called — only its signature is read."""
+
+
+def _fx_one_arg(only: str) -> dict:
+    """Fixture. Never called."""
+
+
+_FX_DOCS = {name: f"doc for {name}" for name in (
+    "required_str", "maybe_str", "names", "flag", "count", "ratio", "free", "anything",
+)}
+
+
+def test_schema_of_reads_types_off_the_signature():
+    schema = schema_of(_fx_all_shapes, _FX_DOCS)
+    props = schema["properties"]
+    assert schema["type"] == "object"
+    assert props["required_str"]["type"] == "string"
+    assert props["maybe_str"]["type"] == "string", "Optional[X] is X's JSON type"
+    assert props["names"] == {"type": "array", "items": {"type": "string"},
+                              "description": "doc for names"}
+    assert props["flag"]["type"] == "boolean"
+    assert props["count"]["type"] == "integer"
+    assert props["ratio"]["type"] == "number"
+    assert props["free"]["type"] == "object"
+    assert props["anything"] == {"type": "array", "description": "doc for anything"}, (
+        "a bare `list` gets no `items` — the hand-written schemas did not invent one"
+    )
+
+
+def test_schema_of_required_is_the_no_default_parameters():
+    schema = schema_of(_fx_all_shapes, _FX_DOCS)
+    assert schema["required"] == ["required_str"], (
+        "every other parameter has a default, so every other one is optional"
+    )
+    assert schema_of(_fx_one_arg, {"only": "d"})["required"] == ["only"]
+
+
+def test_schema_of_never_emits_a_default():
+    """`_web_search.max_results` defaults to 0 while its bounds are (1, MAX).
+
+    Publishing a signature default would publish a value the same capability's
+    own bounds reject. So no property may ever carry one.
+    """
+    for prop in schema_of(_fx_all_shapes, _FX_DOCS)["properties"].values():
+        assert "default" not in prop
+    live = get_registry()
+    for cap in live.list():
+        for name, prop in cap.input_schema["properties"].items():
+            assert "default" not in prop, f"{cap.id}.{name} published a default"
+
+
+def test_schema_of_merges_extra_verbatim():
+    schema = schema_of(_fx_one_arg, {"only": ("pick one", {"enum": ["a", "b"]})})
+    assert schema["properties"]["only"] == {
+        "type": "string", "description": "pick one", "enum": ["a", "b"],
+    }
+
+
+# -- THE NEGATIVE CONTROL ----------------------------------------------
+# This is the test that proves the mechanism. Delete it and the guarantee is
+# gone: `schema_of` would quietly emit a schema missing a parameter the handler
+# takes, which is exactly the `output_root` defect. The raise happens at module
+# import, so the registry cannot be built at all — drift stops being committable
+# rather than becoming something a later test might notice.
+def test_a_parameter_with_no_docs_entry_raises():
+    docs = {k: v for k, v in _FX_DOCS.items() if k != "count"}
+    with pytest.raises(ValueError) as exc:
+        schema_of(_fx_all_shapes, docs)
+    assert "count" in str(exc.value)
+
+
+def test_a_docs_entry_with_no_parameter_raises():
+    with pytest.raises(ValueError) as exc:
+        schema_of(_fx_one_arg, {"only": "d", "ghost": "removed last week"})
+    assert "ghost" in str(exc.value)
+
+
+def test_every_live_schema_binds_to_its_handler():
+    """`bind()` does full arity resolution WITHOUT invoking the function.
+
+    Two binds per capability: every declared property must be an argument the
+    handler accepts, and the required set alone must be a callable invocation.
+
+    ITS BLIND SPOT, stated so nobody mistakes this for the guarantee: a
+    parameter that exists on the signature but is MISSING from the schema
+    passes both binds when it has a default — which is precisely the historical
+    `output_root` bug. Nothing a bind can see catches that; the raise in
+    `test_a_parameter_with_no_docs_entry_raises` is what makes it impossible.
+    """
+    caps_ = get_registry().list()
+    assert len(caps_) == 17, "update this count deliberately when a capability is added"
+    for cap in caps_:
+        sig = inspect.signature(cap.fn)
+        props = cap.input_schema["properties"]
+        required = cap.input_schema["required"]
+        sig.bind(**{name: None for name in props})
+        sig.bind(**{name: None for name in required})
+        assert set(required) <= set(props)
 
 
 # ----------------------------------------------------------------------

@@ -26,6 +26,7 @@ number because it never produces one.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import os
@@ -34,7 +35,8 @@ import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Optional
+from types import UnionType
+from typing import Any, Callable, Optional, Union, get_args, get_origin, get_type_hints
 
 from app.config import settings
 from app.engines.data_engine import DataEngine
@@ -440,6 +442,97 @@ def validate_portable_schema(schema: dict[str, Any], _depth: int = 1) -> None:
             # reliability win available. So require them at registration.
             raise ValueError(f"property {name!r} must have a description")
         validate_portable_schema(sub, _depth + 1)
+
+
+#: Annotation -> portable JSON type. `bool` before `int` is not needed here
+#: (these are dict keys, not isinstance checks) but `bool` must be present, or
+#: a boolean argument would fall through to the `int` entry it subclasses.
+_JSON_TYPES: dict[Any, str] = {
+    str: "string",
+    bool: "boolean",
+    int: "integer",
+    float: "number",
+    dict: "object",
+    list: "array",
+}
+
+
+def _json_type(ann: Any) -> dict[str, Any]:
+    """One resolved annotation -> the portable `{"type": ...}` it maps to.
+
+    `Optional[X]` is X's type (a JSON schema in the portable subset cannot say
+    "or null" — `anyOf` is non-portable — and every Optional here means "may be
+    omitted", which `required` already carries). `list[str]` gains `items`;
+    a bare `list`/`dict` gets none, which is what the hand-written schemas did.
+    """
+    origin = get_origin(ann)
+    if origin is Union or origin is UnionType:
+        inner = [a for a in get_args(ann) if a is not type(None)]
+        if len(inner) != 1:
+            raise ValueError(f"cannot map union annotation to one JSON type: {ann!r}")
+        return _json_type(inner[0])
+    if origin is not None:                      # list[str], dict[str, Any], ...
+        if origin not in _JSON_TYPES:
+            raise ValueError(f"cannot map annotation to a portable JSON type: {ann!r}")
+        out: dict[str, Any] = {"type": _JSON_TYPES[origin]}
+        args = get_args(ann)
+        if origin is list and args:
+            out["items"] = _json_type(args[0])
+        return out
+    if ann in _JSON_TYPES:
+        return {"type": _JSON_TYPES[ann]}
+    raise ValueError(f"cannot map annotation to a portable JSON type: {ann!r}")
+
+
+def schema_of(
+    fn: Callable[..., Any],
+    docs: dict[str, Any],
+) -> dict[str, Any]:
+    """Build an `input_schema` FROM the handler it dispatches to.
+
+    The STRUCTURAL half — which arguments exist, what JSON type each is, which
+    are required — is read off `inspect.signature` + `get_type_hints`, so it
+    cannot disagree with the function. The half a signature does not carry
+    stays hand-written and arrives in `docs`, keyed by parameter name, as
+    either a description string or a ``(description, extra)`` pair whose
+    `extra` (an `enum`, a nested `items`) is merged verbatim.
+
+    ``set(docs) != set(params)`` RAISES, and that raise is the whole mechanism:
+    a parameter added to a handler with no `docs` entry — or a `docs` entry for
+    a parameter that was removed — fails at module import, before `REGISTRY`
+    exists. The drift that shipped `data_transform` with no `output_root` in
+    its schema (a 100%-broken capability under a green suite) stops being a
+    thing that can be committed, rather than a thing a test happens to notice.
+
+    NO `default` is ever emitted. `_web_search.max_results` defaults to 0 as an
+    UNSET sentinel while its own `bounds` are (1, MAX_SEARCH_RESULTS) —
+    publishing that default would publish a value the same schema forbids.
+    Numeric bounds likewise stay off the schema and on `Capability.bounds`:
+    they are outside the cross-provider portable subset (see
+    `_NON_PORTABLE_KEYS`) and are enforced in Python.
+    """
+    sig = inspect.signature(fn)
+    hints = get_type_hints(fn)
+    names = [p.name for p in sig.parameters.values()
+             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)]
+    missing = sorted(set(names) - set(docs))
+    extra_docs = sorted(set(docs) - set(names))
+    if missing or extra_docs:
+        raise ValueError(
+            f"{getattr(fn, '__name__', fn)}: docs must name exactly the parameters "
+            f"the function takes; undocumented={missing} not-a-parameter={extra_docs}"
+        )
+    props: dict[str, Any] = {}
+    required: list[str] = []
+    for name in names:
+        if name not in hints:
+            raise ValueError(f"{getattr(fn, '__name__', fn)}.{name} has no type annotation")
+        doc = docs[name]
+        description, extra = doc if isinstance(doc, tuple) else (doc, {})
+        props[name] = {**_json_type(hints[name]), "description": description, **extra}
+        if sig.parameters[name].default is inspect.Parameter.empty:
+            required.append(name)
+    return {"type": "object", "properties": props, "required": required}
 
 
 @dataclass(frozen=True)
@@ -2322,14 +2415,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "row and column counts, a preview, and a heuristic target-column candidate. "
             "All values are measured from the file; nothing is inferred by a model."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "file_path": {"type": "string",
-                              "description": "Absolute path to the dataset file to profile."},
-            },
-            "required": ["file_path"],
-        },
+        input_schema=schema_of(_profile_dataset, {
+            "file_path": "Absolute path to the dataset file to profile.",
+        }),
         output_type="DatasetProfile",
         fn=_profile_dataset,
         requires=Requires(dataset=True),
@@ -2349,22 +2437,13 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "which is why it grounds. Not a query language: filtering and aggregation "
             "live in transform_data."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "dataset_path": {"type": "string",
-                                 "description": "Absolute path to the dataset file."},
-                "sort_by": {"type": "string",
-                            "description": "Column to order by. Omit to keep file order."},
-                "columns": {"type": "array", "items": {"type": "string"},
-                            "description": "Columns to return. Omit for all."},
-                "descending": {"type": "boolean",
-                               "description": "Highest first. Default true."},
-                "limit": {"type": "integer",
-                          "description": f"Rows to return, capped at {MAX_INSPECT_ROWS}."},
-            },
-            "required": ["dataset_path"],
-        },
+        input_schema=schema_of(_inspect_rows, {
+            "dataset_path": "Absolute path to the dataset file.",
+            "sort_by": "Column to order by. Omit to keep file order.",
+            "columns": "Columns to return. Omit for all.",
+            "descending": "Highest first. Default true.",
+            "limit": f"Rows to return, capped at {MAX_INSPECT_ROWS}.",
+        }),
         output_type="RowListing",
         fn=_inspect_rows,
         requires=Requires(dataset=True),
@@ -2383,18 +2462,11 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "no_target, so 'we measured and found nothing' is distinguishable from 'your "
             "target column name is a typo'. Candidates are never invented to fill the list."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "dataset_path": {"type": "string",
-                                 "description": "Absolute path to the dataset file."},
-                "target": {"type": "string",
-                           "description": "Name of the target/outcome column to rank against."},
-                "max_signals": {"type": "integer",
-                                "description": "Maximum number of ranked signals to return."},
-            },
-            "required": ["dataset_path", "target"],
-        },
+        input_schema=schema_of(_rank_signals, {
+            "dataset_path": "Absolute path to the dataset file.",
+            "target": "Name of the target/outcome column to rank against.",
+            "max_signals": "Maximum number of ranked signals to return.",
+        }),
         output_type="RankedSignals",
         fn=_rank_signals,
         requires=Requires(dataset=True),
@@ -2422,14 +2494,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "in the rows or from a user's assertion, never from association strength: nothing "
             "here licenses 'X drives Y'."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "dataset_path": {"type": "string",
-                                 "description": "Absolute path to the dataset file to map."},
-            },
-            "required": ["dataset_path"],
-        },
+        input_schema=schema_of(_map_relationships, {
+            "dataset_path": "Absolute path to the dataset file to map.",
+        }),
         output_type="RelationshipMap",
         fn=_map_relationships,
         requires=Requires(dataset=True),
@@ -2446,14 +2513,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "is malformed — which is how the harness knows a test did not actually run, "
             "instead of reporting a finding nobody computed."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "stdout": {"type": "string",
-                           "description": "Captured stdout from a sandbox execution."},
-            },
-            "required": ["stdout"],
-        },
+        input_schema=schema_of(_parse_result_block, {
+            "stdout": "Captured stdout from a sandbox execution.",
+        }),
         output_type="object|null",
         fn=_parse_result_block,
         requires=Requires(),
@@ -2471,22 +2533,14 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "artifacts. A non-zero exit is returned as success=False; hitting a harness "
             "ceiling raises Timeout or BudgetExceeded instead."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "code": {"type": "string", "description": "Python source to execute."},
-                "dataset_path": {"type": "string",
-                                 "description": "Path bound to DATASET_PATH inside the script."},
-                "max_time_sec": {"type": "integer",
-                                 "description": "Wall-clock ceiling in seconds."},
-                "max_ram_mb": {"type": "integer",
-                               "description": "Peak RSS ceiling in MB, including child processes."},
-                "project_id": {"type": "string",
-                               "description": "Project whose workspace becomes the working "
-                                              "directory. Omit only for project-less use."},
-            },
-            "required": ["code"],
-        },
+        input_schema=schema_of(_execute_python, {
+            "code": "Python source to execute.",
+            "dataset_path": "Path bound to DATASET_PATH inside the script.",
+            "max_time_sec": "Wall-clock ceiling in seconds.",
+            "max_ram_mb": "Peak RSS ceiling in MB, including child processes.",
+            "project_id": "Project whose workspace becomes the working "
+                          "directory. Omit only for project-less use.",
+        }),
         output_type="ExecutionResult",
         fn=_execute_python,
         requires=Requires(sandbox=True),
@@ -2520,40 +2574,32 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "whose key is not unique on the right-hand side is REFUSED rather than silently "
             "multiplying rows, and an operation that leaves zero rows stops the chain."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "dataset_path": {"type": "string",
-                                 "description": "Absolute path to the input data file."},
-                "ops": {"type": "array",
-                        "description": (
-                            "Ordered operations. Each is an object with 'op' plus that op's "
-                            "arguments, e.g. {'op':'dedupe','subset':['id']}, "
-                            "{'op':'impute','columns':['age'],'strategy':'median'}, "
-                            "{'op':'join','right':'lookup.csv','on':['id'],'how':'left'}, "
-                            "{'op':'resample','on':'date','freq':'ME','agg':'sum'}, "
-                            "{'op':'encode','columns':['plan'],'method':'onehot'}, "
-                            "{'op':'scale','columns':['spend'],'method':'standard'}, "
-                            "{'op':'outliers','columns':['spend'],'method':'iqr',"
-                            "'action':'remove'}, {'op':'filter','query':'spend > 0'}."
-                        )},
-                "output_path": {"type": "string",
-                                "description": "Relative path for the result, resolved "
-                                               "against `output_root` when one is given "
-                                               "and against the source's directory "
-                                               "otherwise. Defaults to "
-                                               "<source>__transformed.csv."},
-                "output_root": {"type": "string",
-                                "description": (
-                                    "Directory a relative `output_path` is resolved "
-                                    "against. The agent loop passes the workspace root, "
-                                    "so `path` and `output_path` mean the same thing in "
-                                    "one call; callers with no workspace omit it and the "
-                                    "result lands beside the source."
-                                )},
-            },
-            "required": ["dataset_path", "ops"],
-        },
+        input_schema=schema_of(_data_transform, {
+            "dataset_path": "Absolute path to the input data file.",
+            "ops": (
+                "Ordered operations. Each is an object with 'op' plus that op's "
+                "arguments, e.g. {'op':'dedupe','subset':['id']}, "
+                "{'op':'impute','columns':['age'],'strategy':'median'}, "
+                "{'op':'join','right':'lookup.csv','on':['id'],'how':'left'}, "
+                "{'op':'resample','on':'date','freq':'ME','agg':'sum'}, "
+                "{'op':'encode','columns':['plan'],'method':'onehot'}, "
+                "{'op':'scale','columns':['spend'],'method':'standard'}, "
+                "{'op':'outliers','columns':['spend'],'method':'iqr',"
+                "'action':'remove'}, {'op':'filter','query':'spend > 0'}."
+            ),
+            "output_path": "Relative path for the result, resolved "
+                           "against `output_root` when one is given "
+                           "and against the source's directory "
+                           "otherwise. Defaults to "
+                           "<source>__transformed.csv.",
+            "output_root": (
+                "Directory a relative `output_path` is resolved "
+                "against. The agent loop passes the workspace root, "
+                "so `path` and `output_path` mean the same thing in "
+                "one call; callers with no workspace omit it and the "
+                "result lands beside the source."
+            ),
+        }),
         output_type="TransformRecord",
         fn=_data_transform,
         requires=Requires(dataset=True),
@@ -2608,38 +2654,27 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "reason for each, so a family that was declined cannot be mistaken for one that "
             "does not exist. Reports the baseline, the selection reason and every caveat."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "dataset_path": {"type": "string",
-                                 "description": "Absolute path to the training data file."},
-                "target": {"type": "string",
-                           "description": "Target column. Omitted, the profiler's candidate is used."},
-                "project_id": {"type": "string",
-                               "description": "Project whose models/ directory receives the artifact."},
-                "run_id": {"type": "string",
-                           "description": "Run this training belongs to; prefixes the model ids."},
-                "max_ram_mb": {"type": "integer", "description": "RAM ceiling for the fits."},
-                "max_time_min": {"type": "integer", "description": "Wall-clock budget in minutes."},
-                # The enum is READ OFF `_CATALOGUE`, never retyped: the values a
-                # caller may pass and the families the dispatch knows how to run
-                # are one fact, and the drift between two copies of it is the
-                # defect this whole area exists to prevent. `_check_arguments`
-                # enforces the enum, so an unknown family is refused before any
-                # file is opened.
-                "family": {
-                    "type": "string",
-                    "enum": list(FAMILY_IDS),
-                    "description": (
-                        "Which family to fit. Omitted, the first family this file qualifies "
-                        "for is used, which is the supervised tournament whenever there is a "
-                        "target. A family the data does not suit is REFUSED with the measured "
-                        "reason and the families that would work."
-                    ),
-                },
-            },
-            "required": ["dataset_path"],
-        },
+        input_schema=schema_of(_train_model, {
+            "dataset_path": "Absolute path to the training data file.",
+            "target": "Target column. Omitted, the profiler's candidate is used.",
+            "project_id": "Project whose models/ directory receives the artifact.",
+            "run_id": "Run this training belongs to; prefixes the model ids.",
+            "max_ram_mb": "RAM ceiling for the fits.",
+            "max_time_min": "Wall-clock budget in minutes.",
+            # The enum is READ OFF `_CATALOGUE`, never retyped: the values a
+            # caller may pass and the families the dispatch knows how to run
+            # are one fact, and the drift between two copies of it is the
+            # defect this whole area exists to prevent. `_check_arguments`
+            # enforces the enum, so an unknown family is refused before any
+            # file is opened.
+            "family": (
+                "Which family to fit. Omitted, the first family this file qualifies "
+                "for is used, which is the supervised tournament whenever there is a "
+                "target. A family the data does not suit is REFUSED with the measured "
+                "reason and the families that would work.",
+                {"enum": list(FAMILY_IDS)},
+            ),
+        }),
         output_type="TournamentResult",
         fn=_train_model,
         requires=Requires(dataset=True),
@@ -2658,16 +2693,10 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "file missing any of those features is REFUSED rather than scored with nulls "
             "standing in for data the model never saw. Extra columns are ignored and named."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "artifact_path": {"type": "string",
-                                  "description": "Path recorded on the model as artifactPath."},
-                "dataset_path": {"type": "string",
-                                 "description": "Absolute path to the file to score."},
-            },
-            "required": ["artifact_path", "dataset_path"],
-        },
+        input_schema=schema_of(_score_model, {
+            "artifact_path": "Path recorded on the model as artifactPath.",
+            "dataset_path": "Absolute path to the file to score.",
+        }),
         output_type="ScoreResult",
         fn=_score_model,
         requires=Requires(dataset=True),
@@ -2694,34 +2723,26 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "carries the user's credential and the destination is chosen by the far end. "
             "Nothing is parsed and nothing is verified here — profile the file to measure it."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "url": {"type": "string",
-                        "description": "The exact https URL to fetch, as the user gave it."},
-                "headers": {"type": "object",
-                            "description": (
-                                "Request headers, e.g. {\"Authorization\": \"Bearer "
-                                "${FRED_API_KEY}\"}. A ${NAME} is the NAME of a credential "
-                                "this workspace stores; never paste the value itself."
-                            )},
-                "params": {"type": "object",
-                           "description": (
-                               "Query parameters appended to the url at the moment of the "
-                               "call, e.g. {\"api_key\": \"${FRED_API_KEY}\"} — the shape "
-                               "FRED and most public data APIs authenticate with. This is "
-                               "where a query-string credential belongs: `headers` and "
-                               "`params` are the only two arguments a ${NAME} may sit in, "
-                               "and the only two never echoed into the run record, the "
-                               "provenance sidecar or a refusal. Ordinary parameters "
-                               "(series_id, dates) belong in the url, which IS recorded."
-                           )},
-                "project_id": {"type": "string",
-                               "description": "Project whose data/ directory receives the "
-                                              "response. Supplied by the run."},
-            },
-            "required": ["url", "project_id"],
-        },
+        input_schema=schema_of(_external_api_fetch, {
+            "url": "The exact https URL to fetch, as the user gave it.",
+            "headers": (
+                "Request headers, e.g. {\"Authorization\": \"Bearer "
+                "${FRED_API_KEY}\"}. A ${NAME} is the NAME of a credential "
+                "this workspace stores; never paste the value itself."
+            ),
+            "params": (
+                "Query parameters appended to the url at the moment of the "
+                "call, e.g. {\"api_key\": \"${FRED_API_KEY}\"} — the shape "
+                "FRED and most public data APIs authenticate with. This is "
+                "where a query-string credential belongs: `headers` and "
+                "`params` are the only two arguments a ${NAME} may sit in, "
+                "and the only two never echoed into the run record, the "
+                "provenance sidecar or a refusal. Ordinary parameters "
+                "(series_id, dates) belong in the url, which IS recorded."
+            ),
+            "project_id": "Project whose data/ directory receives the "
+                          "response. Supplied by the run.",
+        }),
         output_type="FetchedResponse",
         fn=_external_api_fetch,
         # `sandbox` is declared for the WRITABLE-WORKSPACE half of it (see
@@ -2754,18 +2775,11 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "200 and is not a dataset, and attaching it would put an HTML file where the "
             "rest of the run expects rows."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "url": {"type": "string",
-                        "description": "The exact URL of the FILE, not of the page "
-                                       "describing it."},
-                "project_id": {"type": "string",
-                               "description": "Project whose data/ directory receives the "
-                                              "file. Supplied by the run."},
-            },
-            "required": ["url", "project_id"],
-        },
+        input_schema=schema_of(_source_fetch, {
+            "url": "The exact URL of the FILE, not of the page describing it.",
+            "project_id": "Project whose data/ directory receives the "
+                          "file. Supplied by the run.",
+        }),
         output_type="AttachedSource",
         fn=_source_fetch,
         # `sandbox` for the writable-workspace half, exactly as
@@ -2794,17 +2808,10 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "figure a paper claims is a claim, and reproducing it means measuring the "
             "data yourself."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "path": {"type": "string",
-                         "description": "Workspace-relative path of the document."},
-                "project_id": {"type": "string",
-                               "description": "Project the document belongs to. Supplied "
-                                              "by the run."},
-            },
-            "required": ["path", "project_id"],
-        },
+        input_schema=schema_of(_document_read, {
+            "path": "Workspace-relative path of the document.",
+            "project_id": "Project the document belongs to. Supplied by the run.",
+        }),
         output_type="ReadDocument",
         fn=_document_read,
         # Writes the text file and any table CSV into the workspace.
@@ -2828,44 +2835,38 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "values are READ because they are properties of this run, and storing them "
             "would adjudicate a previous run's numbers and call it a reproduction."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                # DECLARED IN FULL, not `{"type": "object"}`. An object with no
-                # properties is not portable: a provider that cannot carry a
-                # free-form field drops whatever is put in it, so the claims
-                # would arrive empty and every verdict would be not_attempted
-                # while the step reported success. Same failure the four
-                # comments in ACTION_SCHEMA record for `args`, `name`, `query`,
-                # `slug` and `value_key`, and `test_free_form_maps_survive_the_wire`
-                # is what caught it here.
-                "claims": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "quantity": {"type": "string"},
-                            "claimed": {"type": "number"},
-                            "method": {"type": "array", "items": {"type": "string"}},
-                            "tolerance": {"type": "number"},
-                            "unit": {"type": "string"},
-                            "source": {"type": "string"},
-                            "beats": {"type": "string"},
-                            "parts": {"type": "array", "items": {"type": "string"}},
-                        },
-                        "required": ["id", "quantity", "claimed", "method", "tolerance"],
+        input_schema=schema_of(_reproduction_check, {
+            # `items` DECLARED IN FULL, not left off a bare `{"type": "array"}`.
+            # An object with no properties is not portable: a provider that
+            # cannot carry a free-form field drops whatever is put in it, so the
+            # claims would arrive empty and every verdict would be not_attempted
+            # while the step reported success. Same failure the four comments in
+            # ACTION_SCHEMA record for `args`, `name`, `query`, `slug` and
+            # `value_key`, and `test_free_form_maps_survive_the_wire` is what
+            # caught it here. The signature says `claims: list` and can say no
+            # more, so this shape arrives through `extra` — already AT
+            # `_MAX_SCHEMA_DEPTH`; nothing may be nested inside it.
+            "claims": ("The paper's pre-registered claims.", {
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "quantity": {"type": "string"},
+                        "claimed": {"type": "number"},
+                        "method": {"type": "array", "items": {"type": "string"}},
+                        "tolerance": {"type": "number"},
+                        "unit": {"type": "string"},
+                        "source": {"type": "string"},
+                        "beats": {"type": "string"},
+                        "parts": {"type": "array", "items": {"type": "string"}},
                     },
-                    "description": "The paper's pre-registered claims.",
+                    "required": ["id", "quantity", "claimed", "method", "tolerance"],
                 },
-                "values_path": {"type": "string",
-                                "description": "Workspace-relative file mapping claim "
-                                               "id to the value measured this run."},
-                "project_id": {"type": "string",
-                               "description": "Supplied by the run."},
-            },
-            "required": ["claims", "values_path", "project_id"],
-        },
+            }),
+            "values_path": "Workspace-relative file mapping claim "
+                           "id to the value measured this run.",
+            "project_id": "Supplied by the run.",
+        }),
         output_type="ReproductionVerdict",
         fn=_reproduction_check,
         # Writes the protocol into the workspace; reads a file from it.
@@ -2892,17 +2893,13 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "configured the engine is a scholarly index, and the result says so rather "
             "than pretending to be the web."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "query": {"type": "string",
-                          "description": "The question, in words. Not a URL and not a filename."},
-                "max_results": {"type": "integer",
-                                "description": "How many results to return, up to "
-                                               f"{MAX_SEARCH_RESULTS}."},
-            },
-            "required": ["query"],
-        },
+        input_schema=schema_of(_web_search, {
+            "query": "The question, in words. Not a URL and not a filename.",
+            # No `default` is published for this: the signature default is 0, an
+            # UNSET sentinel, and `bounds` below forbid 0. The one place the
+            # ceiling is stated is MAX_SEARCH_RESULTS, read above.
+            "max_results": f"How many results to return, up to {MAX_SEARCH_RESULTS}.",
+        }),
         output_type="SearchResults",
         fn=_web_search,
         # `network`, and nothing else: no model, no sandbox, no dataset. This
@@ -2943,14 +2940,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "text is the unrendered shell, with a `remediation` naming what to do about "
             "it. It returns what the page SAYS; whether that is true is not answered here."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "url": {"type": "string",
-                        "description": "The exact https URL of the page or PDF to read."},
-            },
-            "required": ["url"],
-        },
+        input_schema=schema_of(_web_read_page, {
+            "url": "The exact https URL of the page or PDF to read.",
+        }),
         output_type="ReadPage",
         fn=_web_read_page,
         # As `web_search`: reaches the network, writes nothing, needs no model.
@@ -2979,28 +2971,18 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "a withdrawal an unattended run undoes is not a withdrawal, so re-enabling it "
             "has to be a deliberate act."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "slug": {"type": "string",
-                         "description": "Slug of a signal this workspace has declared."},
-                "value_key": {"type": "string",
-                              "description": "Key holding the answer in the file this node "
-                                             "reads, e.g. 'r'."},
-                "kind": {"type": "string",
-                         "description": "'number' (default) or 'text'. A numeric signal "
-                                        "refuses a non-number rather than stringifying it."},
-                "dataset_path": {"type": "string",
-                                 "description": "File the value is read from. Supplied by "
-                                                "the run — ${DATASET} or this node's own input."},
-                "project_id": {"type": "string",
-                               "description": "Workspace that owns the signal. Supplied by the run."},
-                "run_id": {"type": "string",
-                           "description": "Run this publish belongs to; recorded on the "
-                                          "value as producedByRun. Supplied by the run."},
-            },
-            "required": ["slug", "value_key", "dataset_path", "project_id"],
-        },
+        input_schema=schema_of(_signal_publish, {
+            "slug": "Slug of a signal this workspace has declared.",
+            "value_key": "Key holding the answer in the file this node "
+                         "reads, e.g. 'r'.",
+            "kind": "'number' (default) or 'text'. A numeric signal "
+                    "refuses a non-number rather than stringifying it.",
+            "dataset_path": "File the value is read from. Supplied by "
+                            "the run — ${DATASET} or this node's own input.",
+            "project_id": "Workspace that owns the signal. Supplied by the run.",
+            "run_id": "Run this publish belongs to; recorded on the "
+                      "value as producedByRun. Supplied by the run.",
+        }),
         output_type="PublishedSignal",
         fn=_signal_publish,
         # NOT `dataset`. `probe_environment` tests the dataset argument with a
@@ -3033,16 +3015,9 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "NOT a measurement: it is something sources say, and the source count is "
             "part of the fact."
         ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "project_id": {
-                    "type": "string",
-                    "description": "The workspace whose knowledge base to read.",
-                },
-            },
-            "required": ["project_id"],
-        },
+        input_schema=schema_of(_knowledge_context, {
+            "project_id": "The workspace whose knowledge base to read.",
+        }),
         output_type="KnowledgeContext",
         fn=_knowledge_context,
         # It reads rows and judges nothing, so it needs no model — which is also
