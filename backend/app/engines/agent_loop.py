@@ -4356,6 +4356,35 @@ class AgentLoop:
         # single tool, which is the strongest form of pre-registration available.
         self.plan = plan
         self.plan_steps: list[dict[str, Any]] = []
+        self._adopt_plan(plan)
+
+    def _plan_for(self, objective: str) -> Any:
+        """A plan for this objective, or None if planning is not worth a call.
+
+        NEVER RAISES AND NEVER BLOCKS THE RUN. A planner failure must cost the
+        run nothing: `planner.plan` already falls back to its deterministic plan
+        on any provider problem, and this catches the rest.
+        """
+        try:
+            from app.engines.planner import plan as build_plan
+
+            return build_plan(objective, project_id=self.project_id,
+                              target=getattr(self, "target", None) or None)
+        except Exception:  # pragma: no cover - a plan is never worth the run
+            logger.debug("could not plan this objective", exc_info=True)
+            return None
+
+    def _adopt_plan(self, plan: Any) -> None:
+        """Install a plan as the spine and the step -1 pre-registration.
+
+        ONE IMPLEMENTATION, because there are now two ways in. A caller may
+        hand a plan to the constructor -- the API does -- and `run` builds one
+        when nobody did. A second copy of this loop beside the first is the
+        defect this file keeps meeting; it would drift the moment either half
+        learned a new field.
+        """
+        self.plan = plan
+        self.plan_steps = []
         if plan is not None:
             for i, s in enumerate(getattr(plan, "steps", []) or []):
                 self.plan_steps.append({
@@ -4450,6 +4479,25 @@ class AgentLoop:
         # the objective, and the flow inspector's reviewer cannot judge
         # whether a reshape serves the question without knowing it.
         self._objective = objective
+        # A SPINE, EVEN WHEN THE CALLER DID NOT BRING ONE.
+        #
+        # `planner.plan` has always existed and does what a plan is for: state
+        # the approach before compute is spent, give the loop something to
+        # execute against so step 9 still serves the original question, and put
+        # hypotheses on the record at step -1, which the comment above calls
+        # "the strongest form of pre-registration available".
+        #
+        # Only `app/api` ever passed one. Every other entry point -- including
+        # `scripts/blade/run_task.py`, which is how every benchmark in this
+        # effort was measured -- constructed the loop without it, so `self.plan`
+        # was None, `_mark_plan_step` returned immediately, and nothing was
+        # pre-registered. The engine was built, tested and unreachable from the
+        # path it was being judged on.
+        #
+        # Built HERE rather than in `__init__` because it needs the objective,
+        # and a caller who already planned is left alone.
+        if self.plan is None:
+            self._adopt_plan(self._plan_for(objective))
         # Written BEFORE the loop: a workspace has an intent and a direction
         # from the moment it exists, not only if the run reaches the end.
         self._record_workspace_state(objective)
