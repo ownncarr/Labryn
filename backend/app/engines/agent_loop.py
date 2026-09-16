@@ -5572,7 +5572,15 @@ class AgentLoop:
         """
         try:
             from app.engines.investigation import InvestigationEngine
-            from app.engines.verification_engine import cross_check_measurement
+            from app.engines.verification_engine import (
+                cross_check_grouped_aggregate,
+                cross_check_measurement,
+            )
+            # DELIBERATELY the renderer's own parser. `artifacts.from_steps` is
+            # what draws the chart, so grounding a step must cover exactly the
+            # blocks that reader will find in it -- a second regex here could
+            # certify a set of bars slightly different from the set drawn.
+            from app.engines.artifacts import _blocks_in
         except Exception:  # pragma: no cover - defensive
             return None, ""
 
@@ -5604,8 +5612,8 @@ class AgentLoop:
         # It failed OPEN and quietly: the run continued, the claim simply went
         # uncorroborated, and the observation said so in a line nobody reads.
         # Resolved here because this is the layer that knows the project.
-        check = cross_check_measurement(
-            block, self._resolved_dataset_path(), )
+        dataset_path = self._resolved_dataset_path()
+        check = cross_check_measurement(block, dataset_path)
         if check.get("agrees") is True:
             self.ledger.add_test(
                 block,
@@ -5615,10 +5623,39 @@ class AgentLoop:
             return EvidenceKind.RESULT_BLOCK.value, (
                 "\nGROUNDING: admitted. " + str(check.get("reason") or "") + "\n"
             )
+
+        # A CHART is not a pair of columns, so the channel above returns early
+        # for one: its blocks carry `measure`/`by`/`group`, one per bar. That
+        # made every chart ungroundable, and once the provenance gate closed
+        # `artifacts.from_steps` to steps with no grounding, ungroundable meant
+        # UNRENDERABLE -- a chart of perfectly real measured data could no
+        # longer be drawn. The answer is not a looser gate but the second
+        # derivation channel these blocks never had: same file, same group-by,
+        # same aggregate, compared bar by bar.
+        #
+        # Over ALL the step's blocks, not the first. Grounding is recorded per
+        # step and this reader's verdict admits the whole step, so checking one
+        # bar would let the other eleven ride in unchecked.
+        chart_blocks = _blocks_in(observation)
+        chart = cross_check_grouped_aggregate(chart_blocks, dataset_path)
+        if chart.get("agrees") is True:
+            for bar in chart_blocks:
+                self.ledger.add_test(
+                    bar,
+                    ref_id=f"step-{step_index}:run_python",
+                    columns=[c for c in (bar.get("by"), bar.get("of")) if c],
+                )
+            return EvidenceKind.RESULT_BLOCK.value, (
+                "\nGROUNDING: admitted. " + str(chart.get("reason") or "") + "\n"
+            )
+
+        # Whichever channel actually had something to say. A step carrying bars
+        # was refused BY THE CHART CHANNEL, and handing it the pairwise "names
+        # no feature and target" would send it to fix a block it never wrote.
+        reason = (chart if chart.get("bars") else check).get("reason")
         return None, (
             "\nGROUNDING: REFUSED. " + str(
-                check.get("reason")
-                or "the harness could not independently re-derive this statistic"
+                reason or "the harness could not independently re-derive this statistic"
             )
             + " Nothing from this step entered the evidence ledger.\n"
         )

@@ -835,6 +835,36 @@ DERIVED_QUANTITY_ROUTE = (
 )
 
 
+def _load_for_recomputation(dataset_path: Optional[str]) -> tuple[Optional[pd.DataFrame], str]:
+    """The raw rows, or the reason a re-derivation channel cannot read them.
+
+    ONE copy of these four guards, because there are now two channels that need
+    the same four answers. The relative-path one is the sentence that took
+    longest to find and is the reason this is shared rather than retyped: it
+    fails OPEN and quietly -- the run carries on and the claim simply goes
+    uncorroborated -- so a second channel growing its own vaguer wording is how
+    the same fault would come to be diagnosable in one file and invisible in
+    the other. This module has no project in scope, so a workspace-relative
+    path resolves against the SERVER's working directory, which is not where
+    the data is.
+    """
+    if not dataset_path:
+        return None, "No dataset path supplied; the independent recomputation channel is unavailable."
+    path = Path(dataset_path)
+    if not path.is_absolute():
+        return None, (
+            f"Dataset path {dataset_path!r} is relative, and this channel has no workspace "
+            "to resolve it against. Pass an absolute path (the caller that owns the project "
+            "should resolve it, e.g. workspace_tools.resolve_in_project)."
+        )
+    if not path.exists():
+        return None, f"Dataset file not found at {path}; cannot re-derive independently."
+    try:
+        return _read_sample(path), ""
+    except Exception as e:
+        return None, f"Dataset could not be read for independent recomputation: {e}"
+
+
 def audit_measurement(
     dataset_path: Optional[str],
     feature: str,
@@ -850,32 +880,9 @@ def audit_measurement(
     """
     out: dict[str, Any] = {"available": False, "channel": "independent_recomputation",
                            "feature": feature, "target": target}
-    if not dataset_path:
-        out["reason"] = "No dataset path supplied; the independent recomputation channel is unavailable."
-        return out
-    path = Path(dataset_path)
-    if not path.is_absolute():
-        # Said explicitly rather than folded into "not found". This module has
-        # no project in scope, so a workspace-relative path resolves against
-        # the SERVER's working directory -- which silently disabled the
-        # strongest verification channel in the product for every caller that
-        # passed the relative spelling every tool in the loop uses. It failed
-        # open: the run carried on and the claim simply went uncorroborated.
-        # Naming the cause means the next caller fixes it in one reading
-        # instead of concluding the file is missing.
-        out["reason"] = (
-            f"Dataset path {dataset_path!r} is relative, and this channel has no workspace "
-            "to resolve it against. Pass an absolute path (the caller that owns the project "
-            "should resolve it, e.g. workspace_tools.resolve_in_project)."
-        )
-        return out
-    if not path.exists():
-        out["reason"] = f"Dataset file not found at {path}; cannot re-derive independently."
-        return out
-    try:
-        df = _read_sample(path)
-    except Exception as e:
-        out["reason"] = f"Dataset could not be read for independent recomputation: {e}"
+    df, why = _load_for_recomputation(dataset_path)
+    if df is None:
+        out["reason"] = why
         return out
 
     if feature not in df.columns or target not in df.columns:
@@ -1185,6 +1192,416 @@ def _p_agrees(stated: float, recomputed: float) -> bool:
     return abs(math.log10(stated) - math.log10(recomputed)) <= _P_TAIL_DECADES
 
 
+# ---------------------------------------------------------------------------
+# The second re-derivation channel: grouped aggregations (what charts are made of)
+# ---------------------------------------------------------------------------
+#
+# `cross_check_measurement` above re-derives a statistic over a PAIR of columns,
+# so it needs `feature` and `target` and returns early without them. A chart row
+# names neither -- it carries `measure`/`of`/`by`/`group`/`value`, one block per
+# bar (`artifacts._grouped_bar_chart`) -- so it could never be cross-checked,
+# could never earn a `groundingKind`, and once the provenance gate closed it
+# could never be drawn either, however real its numbers were.
+#
+# The answer is not a looser gate. A grouped aggregation is, if anything, MORE
+# cleanly re-derivable than a correlation: read the source file, perform the
+# same group-by and the same aggregate, and compare the per-group results with
+# what the block charted. That is this channel, in the same shape and under the
+# same contract as the one above, including the part that matters most -- it
+# refuses the groupings that would agree with it BY CONSTRUCTION.
+
+#: `measure` names this channel can recompute, mapped to the pandas aggregate.
+#: A `measure` outside this map is not called a lie; it is simply not
+#: re-derivable here, and the refusal says which ones are.
+_GROUPED_AGGREGATIONS: dict[str, str] = {
+    "mean": "mean", "average": "mean", "avg": "mean",
+    # A rate/share/proportion of a 0/1 (or two-level) column IS its mean. The
+    # scale is handled separately -- see `_percent_scales`.
+    "rate": "mean", "share": "mean", "proportion": "mean",
+    "percent": "mean", "percentage": "mean", "pct": "mean",
+    "median": "median",
+    "sum": "sum", "total": "sum",
+    "count": "size", "n": "size", "rows": "size", "frequency": "size",
+    "min": "min", "minimum": "min", "max": "max", "maximum": "max",
+    "std": "std", "stdev": "std", "sd": "std",
+}
+
+#: Aggregates that are the GROUP KEY ITSELF when a column is grouped by itself.
+#: `size` is not one of them: the count of rows per level of a column is a
+#: histogram, which is a real reading of the file.
+_IDENTITY_UNDER_SELF_GROUPING = frozenset({"mean", "median", "min", "max", "std", "sum"})
+
+
+def _finite(value: Any) -> Optional[float]:
+    """A finite float, or None. NaN and inf are not measurements.
+
+    NaN matters here beyond tidiness: every comparison against NaN is False, so
+    an unguarded `abs(claimed - nan) > tol` reads as AGREEMENT. A group whose
+    aggregate does not exist would have certified whatever was charted for it.
+    """
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def _group_key(value: Any) -> str:
+    """One spelling for a group label, on both sides of the comparison.
+
+    A block prints its group as a string ("0"); the column it came from may
+    hold 0, 0.0 or "0". Comparing the raw spellings would report a fabrication
+    every time a script grouped by an integer column that pandas read as float.
+    """
+    text = str(value).strip()
+    try:
+        number = float(text)
+    except (TypeError, ValueError):
+        return text.casefold()
+    return str(int(number)) if number == int(number) else repr(number)
+
+
+def _grouped_tolerance(claimed: float) -> float:
+    """How far one charted bar may sit from the re-derived one.
+
+    Two allowances, both mechanical. Float noise, RELATIVE to the magnitude,
+    because a bar can be 0.17 or 1.7e9 and no single absolute epsilon serves
+    both. And half a unit in the last place the block actually printed: a
+    script that charted 17.2 for a re-derived 17.23891 rounded for display,
+    which is not two channels disagreeing, it is one number written shorter.
+    The allowance is read off the claim's OWN precision, so a block that prints
+    full precision is held to full precision.
+    """
+    noise = max(1e-12, abs(claimed) * 1e-9)
+    text = repr(float(claimed))
+    if "e" in text or "E" in text:
+        return noise
+    decimals = len(text.split(".", 1)[1].rstrip("0")) if "." in text else 0
+    return max(noise, 0.5 * 10.0 ** -decimals)
+
+
+def _percent_scales(rows: list[dict[str, Any]], measure: str) -> tuple[float, ...]:
+    """The factors a percentage chart may have applied to the fraction it measured.
+
+    A rate of a 0/1 column re-derives as 0.172 and is charted as 17.2 with
+    `unit: "%"`. That is a unit convention, not a discrepancy, so both readings
+    are allowed -- but ONE of them must explain EVERY bar. Picking a scale per
+    bar would be fitting the check to the claim.
+    """
+    units = {str(r.get("unit") or "").strip().casefold() for r in rows}
+    if measure in ("percent", "percentage", "pct") or units & {"%", "pct", "percent", "percentage"}:
+        return (1.0, 100.0)
+    return (1.0,)
+
+
+def cross_check_grouped_aggregate(
+    blocks: Optional[Iterable[dict[str, Any]]],
+    dataset_path: Optional[str],
+) -> dict[str, Any]:
+    """Re-derive a CHART's bars from the source file and compare, bar by bar.
+
+    The sibling of `cross_check_measurement`, with the same return contract --
+    ``{"available": bool, "agrees": bool|None, "channel": str, "reason": str}``
+    and the same meaning for `agrees=False`, which is BLOCKING: a bar the source
+    data does not produce means one of the two channels is wrong, and the honest
+    output of that is "the channels disagree", never the charted value anyway.
+
+    It takes ALL of a step's result blocks, not one, because a chart is one
+    block per bar and grounding is recorded per step: certifying the first bar
+    and admitting the step would let the other eleven ride in unchecked.
+
+    Like the channel above it never trusts the block against itself. It reads
+    the file, performs the group-by and the aggregate itself, and only then
+    looks at what was charted.
+
+    WHAT IT REFUSES BY NAME. An aggregation can be arranged to reproduce itself
+    without the data ever having been consulted, and an agreement obtained that
+    way is worse than no check at all -- it manufactures confidence. Refused:
+      * grouping a column by ITSELF (mean/median/min/max/sum/std of X within
+        levels of X is the level, by construction -- the `feature == target` of
+        this channel);
+      * a single group, which is the whole dataset under another name and
+        performs no grouping at all;
+      * a group key that is unique per row, where every "group" is one row and
+        every aggregate is the identity function on it;
+      * a constant `of` column, whose every group reproduces whatever the
+        grouping was, because there was only ever one value to average.
+    """
+    out: dict[str, Any] = {"available": False, "agrees": None, "channel": "independent_regroup"}
+    rows = [
+        b for b in (blocks or [])
+        if isinstance(b, dict)
+        and str(b.get("by") or "").strip()
+        and b.get("group") is not None and str(b.get("group")).strip() != ""
+        and _finite(b.get("value")) is not None
+    ]
+    if not rows:
+        out["reason"] = (
+            "No block here charts a bar: this channel re-derives grouped aggregations, which are "
+            "blocks carrying `measure`, `by`, `group` and a finite `value`."
+        )
+        return out
+
+    #: How many bars this channel found, so a caller can tell "this step has no
+    #: chart in it" from "this step has a chart and it did not check out".
+    out["bars"] = len(rows)
+
+    bys = {str(b["by"]).strip() for b in rows}
+    if len(bys) != 1:
+        out["reason"] = (
+            "The bars name more than one x axis (" + ", ".join(sorted(repr(b) for b in bys))
+            + "). Two axes are two figures over different groupings; this channel re-derives one "
+            "grouping and will not certify a step whose shape it cannot account for."
+        )
+        return out
+    by = bys.pop()
+
+    # A `series` or a `within` is a LABEL the script wrote, not a column the
+    # file has: nothing in the block says which column or filter produced that
+    # subset, so the split cannot be reproduced. Refusing is the whole point --
+    # certifying the bars of a split we cannot perform would certify the axis
+    # and guess the subset.
+    splits = sorted({str(b.get(k) or "").strip() for b in rows for k in ("series", "within")} - {""})
+    if splits:
+        out["reason"] = (
+            "The bars name a split (" + ", ".join(repr(s) for s in splits) + ") as a label rather "
+            "than as a column, so this channel cannot reproduce the subset each bar was measured "
+            "over and will not certify bars it cannot recompute. A single-series chart over a "
+            "column the file already has is re-derivable."
+        )
+        return out
+    if any(b.get("projected") for b in rows):
+        out["reason"] = (
+            "A bar marked `projected: true` is arithmetic over a bucket still filling, not a "
+            "finished reading of the file, so there is nothing in the data to re-derive it against."
+        )
+        return out
+
+    measures = {str(b.get("measure") or "").strip().casefold() for b in rows}
+    if len(measures) != 1:
+        out["reason"] = (
+            "The bars are not all the same measure (" + ", ".join(sorted(repr(m) for m in measures))
+            + "), so they do not describe one aggregation this channel could perform."
+        )
+        return out
+    measure = measures.pop()
+    agg = _GROUPED_AGGREGATIONS.get(measure)
+    if agg is None:
+        out["reason"] = (
+            f"This channel re-derives {', '.join(sorted(set(_GROUPED_AGGREGATIONS)))} per group and "
+            f"nothing else; these bars measure {measure!r}." + DERIVED_QUANTITY_ROUTE
+        )
+        return out
+
+    ofs = {str(b.get("of") or "").strip() for b in rows}
+    if len(ofs) != 1:
+        out["reason"] = (
+            "The bars aggregate more than one column (" + ", ".join(sorted(repr(o) for o in ofs))
+            + "); that is not one chart and not one re-derivable aggregation."
+        )
+        return out
+    of = ofs.pop()
+    if agg != "size" and not of:
+        out["reason"] = (
+            f"The bars claim a {measure} but do not name (`of`) the column it was taken over, so "
+            "there is nothing to re-derive."
+        )
+        return out
+
+    # DEGENERATE, and the closest analogue here of `feature == target`.
+    if of and agg in _IDENTITY_UNDER_SELF_GROUPING and of.casefold() == by.casefold():
+        out["reason"] = (
+            f"The chart takes the {measure} of {of!r} grouped by {of!r}. Within one level of a "
+            "column every row holds that level, so each bar is its own group key (or zero, for a "
+            "spread) by construction and re-deriving it agrees without the data having said "
+            "anything. This is not a measurement and nothing in the chart is grounded by it."
+        )
+        return out
+
+    # Last block for a bar wins, matching `artifacts._grouped_bar_chart`: a
+    # script that measured the same bar twice recomputed it, and the later
+    # reading is the one it meant. Two readers disagreeing about which value a
+    # chart shows is its own defect.
+    claimed: dict[str, float] = {}
+    n_claimed: dict[str, Optional[float]] = {}
+    # The label AS THE BLOCK SPELLED IT, kept beside the normalised key the
+    # matching runs on. A refusal that quotes 'c' at a chart whose bar says 'C'
+    # sends the reader looking for a bar that is not there.
+    labels: dict[str, str] = {}
+    for b in rows:
+        key = _group_key(b["group"])
+        claimed[key] = float(_finite(b["value"]))
+        n_claimed[key] = _finite(b.get("n"))
+        labels[key] = str(b["group"]).strip()
+
+    # DEGENERATE: a group-by that yields one group performed no grouping.
+    if len(claimed) < 2:
+        out["reason"] = (
+            f"The chart claims {len(claimed)} group. A group-by that produces a single group is the "
+            "whole dataset under another name: no grouping was performed, so reproducing that one "
+            "number is not evidence that one was. A re-derivable chart names at least two groups."
+        )
+        return out
+
+    df, why = _load_for_recomputation(dataset_path)
+    if df is None:
+        out["reason"] = why
+        return out
+    out["rows_read"] = int(len(df))
+    if len(df) >= READ_ROW_CAP:
+        out["available"] = True
+        out["truncated"] = True
+        out["reason"] = (
+            f"The file is larger than the {READ_ROW_CAP:,}-row read cap, so this channel and the "
+            "script did not aggregate the same rows. The bars cannot be compared, and a gap "
+            "produced by the cap would not be evidence of anything."
+        )
+        return out
+
+    needed = [c for c in (by, of) if c]
+    missing = [c for c in needed if c not in df.columns]
+    if missing:
+        out["reason"] = (
+            f"{', '.join(repr(m) for m in missing)} is not a column in the data, so this channel "
+            "cannot re-derive the chart: it recomputes aggregates over columns the file already "
+            "has, and retrying this block cannot change that." + DERIVED_QUANTITY_ROUTE
+        )
+        return out
+
+    out["available"] = True
+    keys = df[by].map(_group_key)
+    wanted = keys.isin(set(claimed))
+    unmatched = sorted(set(claimed) - set(keys[wanted].unique()))
+    if unmatched:
+        # NOT a disagreement. Buckets ("4 or more"), a filtered subset or a
+        # derived grouping are all honest things a script does, and this
+        # channel simply cannot rebuild them -- `agrees=False` is blocking and
+        # would accuse an honest run of fabricating.
+        shown = ", ".join(repr(labels[u]) for u in unmatched[:4])
+        out["reason"] = (
+            f"{len(unmatched)} of the chart's {len(claimed)} groups are not values of {by!r} in the "
+            f"file ({shown}{', ...' if len(unmatched) > 4 else ''}). The bars stand over buckets or "
+            "a subset this channel cannot reconstruct, so it cannot certify them. That is not a "
+            "disagreement about a number." + DERIVED_QUANTITY_ROUTE
+        )
+        return out
+
+    frame = pd.DataFrame({"g": keys})
+    if agg != "size":
+        y = pd.to_numeric(df[of], errors="coerce")
+        if y.isna().all():
+            levels = list(pd.Series(df[of]).dropna().unique())
+            if len(levels) != 2:
+                out["reason"] = (
+                    f"{of!r} is neither numeric nor two-level, so there is no per-group "
+                    f"{measure} to re-derive."
+                )
+                return out
+            y = df[of].map({levels[0]: 0, levels[1]: 1}).astype(float)
+        frame["y"] = y
+    frame = frame[wanted]
+    if "y" in frame.columns:
+        frame = frame.dropna(subset=["y"])
+    if frame.empty:
+        out["reason"] = (
+            f"No row of the file survives into the charted groups of {by!r}, so there is nothing "
+            "to aggregate."
+        )
+        return out
+
+    grouped = frame.groupby("g", observed=True)
+    sizes = grouped.size()
+
+    # DEGENERATE: every "group" is one row, so every aggregate is the identity
+    # function on that row and reproducing it says only that the row exists.
+    if int(sizes.max()) <= 1:
+        out["reason"] = (
+            f"Every charted group of {by!r} holds exactly one row, so {by!r} is a per-row key and "
+            f"each bar's {measure} is that row's own value. An aggregation over groups of one is "
+            "the identity: re-deriving it agrees by construction and grounds nothing."
+        )
+        return out
+
+    # DEGENERATE: a constant column reproduces under ANY grouping, so agreement
+    # says nothing about the grouping that was claimed.
+    if of and agg != "size" and int(frame["y"].nunique(dropna=True)) <= 1:
+        out["reason"] = (
+            f"{of!r} holds a single value across every charted row, so every group's {measure} is "
+            "that value whatever the data was grouped by. The re-derivation agrees by construction "
+            "and the chart is not evidence of a difference between groups."
+        )
+        return out
+
+    derived_series = sizes.astype(float) if agg == "size" else getattr(grouped["y"], agg)()
+    derived = {str(k): _finite(v) for k, v in derived_series.items()}
+
+    # ONE scale must explain EVERY bar; the scales are the unit convention, not
+    # a free parameter fitted per bar.
+    best: Optional[tuple[float, list[tuple[str, float, Optional[float], float]]]] = None
+    for scale in _percent_scales(rows, measure):
+        misses: list[tuple[str, float, Optional[float], float]] = []
+        for key, claim in claimed.items():
+            got = derived.get(key)
+            if got is None:
+                misses.append((key, claim, None, float("inf")))
+                continue
+            gap = abs(claim - got * scale)
+            if gap > _grouped_tolerance(claim):
+                misses.append((key, claim, got * scale, gap))
+        if best is None or len(misses) < len(best[1]):
+            best = (scale, misses)
+    scale, misses = best  # type: ignore[misc]
+
+    subject = f"{measure} of {of}" if of else measure
+    out.update({
+        "statistic_name": f"{agg}_by_group",
+        "groups_checked": len(claimed),
+        "scale": scale,
+        "n_used": int(len(frame)),
+    })
+    if misses:
+        key, claim, got, gap = max(misses, key=lambda m: m[3])
+        out["agrees"] = False
+        out["misses"] = [
+            {"group": labels[k], "charted": c, "re_derived": g, "gap": d} for k, c, g, d in misses
+        ]
+        out["reason"] = (
+            f"Independently re-derived the {subject} by {by} from {len(df)} raw rows: "
+            f"{len(misses)} of {len(claimed)} bars do not reproduce. Worst is group "
+            f"{labels[key]!r}, "
+            f"charted as {claim:.6g} but " + (
+                "absent from the re-derived aggregate" if got is None
+                else f"re-derived as {got:.6g}, a gap of {gap:.6g}"
+            ) + ". A bar the source file does not produce is not a rounding difference: the two "
+            "channels did not see the same data."
+        )
+        return out
+
+    out["agrees"] = True
+    out["reason"] = (
+        f"Independently re-derived the {subject} by {by} from {len(df)} raw rows: all "
+        f"{len(claimed)} charted bars reproduce"
+        + (" (read as percentages of the re-derived fraction)" if scale != 1.0 else "")
+        + f", over {int(len(frame))} rows in {len(claimed)} groups."
+    )
+
+    # Stamp what reproduced onto each block, the same way the pairwise channel
+    # does, so `EvidenceLedger.add_test` admits the bars and drops whatever else
+    # was printed beside them. `n` is verified per bar against the group size
+    # this channel counted -- a bar's honest value does not certify a row count
+    # nobody checked.
+    for b in rows:
+        key = _group_key(b["group"])
+        verified = [k for k in ("value", "group", "by", "of", "measure", "unit")
+                    if b.get(k) not in (None, "")]
+        stated_n = n_claimed.get(key)
+        counted = _finite(sizes.get(key))
+        if stated_n is not None and counted is not None and abs(stated_n - counted) <= 0.5:
+            verified.append("n")
+        b[VERIFIED_KEYS_FIELD] = verified
+    return out
+
+
 class VerificationEngine:
     """Pre-flight code validation, drift, and the deterministic rigor suite.
 
@@ -1202,6 +1619,7 @@ class VerificationEngine:
     screen_leakage = staticmethod(screen_leakage)
     audit_measurement = staticmethod(audit_measurement)
     cross_check_measurement = staticmethod(cross_check_measurement)
+    cross_check_grouped_aggregate = staticmethod(cross_check_grouped_aggregate)
     ErrorBudget = ErrorBudget
 
     @classmethod
