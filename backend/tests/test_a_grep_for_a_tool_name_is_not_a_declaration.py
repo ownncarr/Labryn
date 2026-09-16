@@ -26,11 +26,30 @@ DATASET = "data/reading.csv"
 TOOLS = sorted(ACTION_SCHEMA["properties"]["tool"]["enum"])
 
 
-def test_the_hole_is_real_and_is_where_it_was_said_to_be():
-    """PIN THE PREMISE. If `query_graph` ever gains an argument on a dataset
-    turn this test fails loudly rather than the suite quietly proving nothing.
+def test_no_tool_is_offered_on_a_dataset_turn_with_nothing_it_accepts():
+    """PIN THE PREMISE -- and the premise turned out to have a cause.
+
+    This read `_tool_branch("query_graph", DATASET) == (set(), set())`, pinning
+    the one tool whose empty branch made the guard above two vacuous truths.
+    `query_graph` now accepts `target` and `why`, and the reason it did not is
+    the defect rather than a design: the TOOLS block wrote its signature
+    `query_graph(target|column|why)` while `_property_owners` splits a signature
+    on COMMAS, so that parsed as ONE argument named "target|column|why" and all
+    three real ones were owned by nobody. The 30 false routes into `query_graph`
+    were downstream of a typo in a signature.
+
+    So the premise is now asked of EVERY tool instead of pinned on one. An empty
+    branch anywhere re-opens exactly the same hole, and this is the shape of
+    assertion that would have found this one.
     """
-    assert _tool_branch("query_graph", DATASET) == (set(), set())
+    offered = {t: _tool_branch(t, DATASET) for t in TOOLS}
+    argumentless = sorted(t for t, b in offered.items() if b is not None and not b[0])
+    assert not argumentless, (
+        f"{argumentless} are offered with nothing they accept, which makes "
+        f"`_tool_named_in_payload`'s residue guard vacuous for them")
+    # NON-VACUITY: this turn must actually offer tools, or the loop above
+    # asserts nothing at all.
+    assert sum(b is not None for b in offered.values()) >= 10, offered
 
 
 @pytest.mark.parametrize("declared,key,value", [

@@ -102,6 +102,13 @@ LEGACY_ERROR_CLASSES = {
     # "the arguments you sent are not acceptable" is the definition of
     # RETRYABLE_MODIFIED: correctable, but never by sending them again.
     "InvalidArguments": ErrorClass.RETRYABLE_MODIFIED,
+    # The call named another tool's argument and none of its own, so it was not
+    # run. Same class as above and for a sharper reason: the refusal names the
+    # argument this tool reads, so the next attempt has everything it needs and
+    # an identical retry is exactly what must not happen. MEASURED, BLADE
+    # `teachingratings`: ten `list_files` calls carrying `url`, all ok=True on
+    # the default glob, because nothing classified this at all.
+    "WrongArgument": ErrorClass.RETRYABLE_MODIFIED,
     # A consent gate declined. Re-asking with the same call cannot grant it.
     "NotRequested": ErrorClass.TERMINAL_PERMANENT,
     # Genuinely ambiguous — a script that raised may raise for a reason the

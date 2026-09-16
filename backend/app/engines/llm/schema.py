@@ -189,9 +189,15 @@ def mapping_schema(description: str) -> dict[str, Any]:
         "description": description + " Send one {column, value} entry per pair.",
         "items": {
             "type": "object",
+            # NO INNER DESCRIPTIONS. `description` above already names the shape
+            # AND gives a worked example ("column 'cases' value 'sum'"), so "the
+            # key." and "what it maps to." restated it -- and this generator is
+            # called once per transform op, so the pair rode SIX TIMES in the
+            # wire schema of every call. `is_mapping_schema` recognises the form
+            # by these property NAMES, so nothing downstream reads the prose.
             "properties": {
-                "column": {"type": "string", "description": "the key."},
-                "value": {"type": "string", "description": "what it maps to."},
+                "column": {"type": "string"},
+                "value": {"type": "string"},
             },
             "required": ["column", "value"],
         },

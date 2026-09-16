@@ -583,6 +583,154 @@ _MAX_BARREN_STEPS = 3
 #: suppressed that note outright.
 _REPORTS_ITS_OWN_REPEATS = frozenset({"read_file"})
 
+#: Arguments every action may carry, whoever the tool is. `thought` would
+#: otherwise be reported as `design_pipeline`'s argument, because that is the one
+#: branch that reads it.
+_UNIVERSAL_ARGS = frozenset({"thought", "tool"})
+
+
+def _arguments_each_tool_reads() -> dict[str, frozenset[str]]:
+    """Which argument names each tool actually reads, READ OFF `_dispatch`.
+
+    DERIVED, NOT ENUMERATED. A hand-written table of tool arguments is a second
+    answer to a question `_dispatch` already answers, and this file has been
+    bitten three times by exactly that: the flow inspector's op vocabulary was
+    written in pandas spelling and falsely halted real steps, and a `demo()`
+    guard scanned names so the three checks added after it were invisible to it.
+    Twenty-eight branches move; a list beside them does not.
+
+    Cached on the module because it parses this file's own source.
+    """
+    global _TOOL_ARGS
+    if _TOOL_ARGS is not None:
+        return _TOOL_ARGS
+
+    import ast
+
+    def keys_under(node: Any) -> set[str]:
+        found: set[str] = set()
+        for n in ast.walk(node):
+            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "get" and isinstance(n.func.value, ast.Name)
+                    and n.func.value.id == "action" and n.args
+                    and isinstance(n.args[0], ast.Constant)
+                    and isinstance(n.args[0].value, str)):
+                found.add(n.args[0].value)
+            if (isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+                    and n.value.id == "action" and isinstance(n.slice, ast.Constant)
+                    and isinstance(n.slice.value, str)):
+                found.add(n.slice.value)
+        return found
+
+    # THE FILE, NOT THE LIVE CLASS. `inspect.getsource(AgentLoop._dispatch)`
+    # needs `AgentLoop` to exist, and `PROPERTY_OWNERS` -- one of this map's
+    # callers -- is built at module exec time, thousands of lines before the
+    # class statement runs. Reading the source off disk answers the same
+    # question at any moment, including that one.
+    try:
+        module = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):  # pragma: no cover - source unavailable
+        _TOOL_ARGS = {}
+        return _TOOL_ARGS
+    tree = next((n for n in ast.walk(module)
+                 if isinstance(n, ast.FunctionDef) and n.name == "_dispatch"), None)
+    if tree is None:  # pragma: no cover - renamed without updating this
+        _TOOL_ARGS = {}
+        return _TOOL_ARGS
+
+    reads: dict[str, frozenset[str]] = {}
+    for stmt in ast.walk(tree):
+        if not isinstance(stmt, ast.If):
+            continue
+        test = stmt.test
+        if not (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name)
+                and test.left.id == "tool" and len(test.ops) == 1):
+            continue
+        op, comp = test.ops[0], test.comparators[0]
+        names: list[str] = []
+        if isinstance(op, ast.Eq) and isinstance(comp, ast.Constant):
+            names = [comp.value]
+        elif isinstance(op, ast.In) and isinstance(comp, (ast.Tuple, ast.Set, ast.List)):
+            names = [e.value for e in comp.elts
+                     if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        keys = frozenset(keys_under(stmt)) - _UNIVERSAL_ARGS
+        for name in names:
+            if isinstance(name, str) and keys:
+                reads[name] = keys
+    _TOOL_ARGS = reads
+    return _TOOL_ARGS
+
+
+_TOOL_ARGS: Optional[dict[str, frozenset[str]]] = None
+
+
+def _owners_from_dispatch() -> dict[str, set[str]]:
+    """`_arguments_each_tool_reads` turned inside out: argument -> its tools."""
+    owners: dict[str, set[str]] = {}
+    for tool, args in _arguments_each_tool_reads().items():
+        for arg in args:
+            owners.setdefault(arg, set()).add(tool)
+    return owners
+
+
+def _wrong_tools_argument(tool: str, action: dict[str, Any]) -> str:
+    """A call that names NONE of its tool's arguments and one of another's.
+
+    MEASURED, BLADE `teachingratings`: eleven `list_files` calls, ten of them
+    `{"url": ""}`. `_dispatch` reads `pattern`, found nothing, substituted the
+    default `**/*`, listed the whole workspace and returned ok=True -- so the
+    model was told its call SUCCEEDED, saw the same listing every time, and had
+    no way to learn that the argument it wrote was dropped on the floor. The run
+    spent sixteen steps and 188,725 tokens and reached one measuring step.
+
+    The repeat guard fired on eight of those calls and refused three, which
+    bounded the damage without ever naming the cause: "you already asked this"
+    is true and useless when the run does not know its argument is being
+    discarded. A guard on the SYMPTOM cannot fix an input the harness silently
+    throws away -- the same lesson as every other one here, that an absent check
+    is not a passed check.
+
+    TWO CONDITIONS, AND BOTH ARE THE POINT:
+
+      * the tool got NONE of its own arguments. One of its own means the call is
+        well formed and any extra key is harmless noise -- and the harness's own
+        empty-match advice asks for `{"path": null, "pattern": "**/*"}`, so a
+        rule that objected to spare keys would refuse the call it just demanded.
+      * at least one key belongs to a DIFFERENT tool. An unrecognised key is a
+        typo or a stray, not evidence the model confused two calling
+        conventions, and refusing on it would punish noise rather than confusion.
+
+    Absent either, this says nothing: a bare `{}` is a legal call to a tool with
+    defaults, and it stays legal.
+    """
+    reads = _arguments_each_tool_reads()
+    mine = reads.get(tool)
+    if not mine:
+        # `delegate` and `knowledge_context` read the whole action or none of
+        # it, so there is no set of "its own arguments" to be missing.
+        return ""
+    # Presence, not truth: `{"url": ""}` is the measured case, and a key whose
+    # value is empty was still the key the model chose to write.
+    sent = {k for k, v in action.items() if v is not None and k not in _UNIVERSAL_ARGS}
+    if sent & mine:
+        return ""
+    elsewhere = {k: sorted(t for t, keys in reads.items() if k in keys and t != tool)
+                 for k in sorted(sent)}
+    elsewhere = {k: owners for k, owners in elsewhere.items() if owners}
+    if not elsewhere:
+        return ""
+    wrong = "; ".join(f"`{k}` is {', '.join(owners[:3])}'s argument"
+                      for k, owners in elsewhere.items())
+    return (
+        f"{tool} does not read " + ", ".join(f"`{k}`" for k in elsewhere) + " -- "
+        f"{wrong}. {tool} reads {', '.join(sorted(mine))}, and none of those was "
+        f"given, so this call carried no instruction it could act on. It was NOT "
+        f"run: running it would have used the default for every argument and "
+        f"returned a success that had nothing to do with what was asked. "
+        f"Re-emit it with " + " or ".join(f"`{k}`" for k in sorted(mine)) + " set."
+    )
+
+
 #: Calls the finish turn needs on top of the steps: the finish action itself,
 #: and one revision after a gate refusal. Not a safety margin — a margin is a
 #: guess, and a guess is what `+4` was.
@@ -1358,6 +1506,42 @@ ACTION_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "Regular expression for search_files (searches file CONTENTS).",
         },
+        # INSTRUCTED THEN UNIMPLEMENTED, the mirror of this file's other defect.
+        # The tool spec has read `inspect_rows(path, sort_by, columns,
+        # descending, limit)` all along and `_dispatch` reads all five -- but
+        # only `path` was ever declared here, and `llm.schema` forces
+        # `additionalProperties: false` for strict mode. So on a strict provider
+        # the four were REJECTED, and on a lenient one silently dropped: every
+        # call took the defaults, unsorted and capped at 20. "Which regions are
+        # worst", the case the spec names, was unreachable by any spelling.
+        # Found by the derivation in `_arguments_each_tool_reads`, which asks
+        # the question a hand-written table cannot: does the dispatcher read
+        # anything the model is never offered.
+        # KEPT SHORT ON PURPOSE. `capabilities` requires a description on every
+        # declared property, and gives the reason this defect proves: argument
+        # names and descriptions "carry most of the discriminating signal for
+        # ... argument filling". The TOOLS block names the argument too, so
+        # anything past one clause is paid on every call to restate it.
+        #
+        # TWO OF SIX, AND THE CHOICE IS MEASURED. `_dispatch` also reads
+        # `columns`, `descending` and `limit` for inspect_rows and `column` for
+        # query_graph. Declaring all six put the alpha preamble at 8,725 against
+        # its 8,640 ceiling and inverted `test_the_swap_is_net_cheaper`;
+        # declaring these two fits both. They are the two that make an otherwise
+        # IMPOSSIBLE question askable -- ordering a listing, and walking a
+        # finding back to what it rests on. The other four only refine a call
+        # that already works: without them inspect_rows still reads 20 rows,
+        # highest first, all columns, which is the case its own branch argues is
+        # the common one. The signatures below no longer offer them.
+        "sort_by": {"type": "string", "description": "inspect_rows: order rows by this column."},
+        # THE SAME GAP, A SECOND TIME, found by the same derivation. The spec
+        # reads `query_graph(target|column|why)` and the branch reads all three;
+        # only `target` was declared, so two of the three questions this tool
+        # answers could not be asked. `why` is the provenance walk -- the chain
+        # from what the user asked to the sentence in question -- which shipped
+        # unreachable.
+        "why": {"type": "string",
+                "description": "query_graph: quote a finding to trace it back."},
         "action": {
             "type": "string",
             "description": (
@@ -1522,8 +1706,10 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "required": ["subagent", "objective"],
             },
             "description": (
-                "For delegate: FURTHER subagents to run AT THE SAME TIME as the one in "
-                "`subagent`, each {subagent, objective}. They run concurrently and cost "
+                # First sentence only, again: the emphasis was carrying the cost
+                # and the next sentence says the same thing plainly.
+                "For delegate: more subagents to run beside `subagent`, each "
+                "{subagent, objective}. They run concurrently and cost "
                 "one step between them instead of one each. Only use it for jobs that do "
                 "not depend on each other — each sees none of this conversation and none "
                 "of the others' work."
@@ -1602,8 +1788,12 @@ ACTION_SCHEMA: dict[str, Any] = {
         "max_lag": {
             "type": "integer",
             "description": (
-                "For test_precedence: how many periods either side of zero to profile the "
-                "cross-correlation over. Default 12."
+                # Only the FIRST SENTENCE ships (`_clip`), so its length is what
+                # every call pays. "how many periods either side of zero to
+                # profile the cross-correlation over" said in 96 characters what
+                # the name and the type already halve.
+                "For test_precedence: periods either side of zero to profile. "
+                "Default 12."
             ),
         },
         "url": {
@@ -1674,8 +1864,14 @@ ACTION_SCHEMA: dict[str, Any] = {
                 },
             },
             "description": (
-                "For record_hypothesis: the falsifier as machine-checkable conditions, each "
-                "{statistic, comparator, threshold} — e.g. "
+                # THE EXAMPLE IS A SECOND SENTENCE NOW. `_clip` ships the first
+                # one and caps it, and the cap landed immediately after "e.g." —
+                # so every call carried a description promising an example and
+                # then stopping. Short first sentence, example after it: the
+                # clipped form is complete, and the full form is unchanged for
+                # anything that reads it whole.
+                "For record_hypothesis: the falsifier as {statistic, comparator, "
+                "threshold} conditions. For example "
                 "[{\"statistic\":\"odds_ratio\",\"comparator\":\"<=\",\"threshold\":1.0}, "
                 "{\"statistic\":\"p_value\",\"comparator\":\">=\",\"threshold\":0.05}]. "
                 "Free text in 'falsifier' is parsed into these when you omit them, but "
@@ -2012,7 +2208,13 @@ SYSTEM_RULES = [
     "and admits it as evidence. Printing a number grounds nothing; writing one does",
     "  profile_dataset(path)         — measured schema, nulls, cardinality, target guess",
     "  rank_signals(path, target)    — features ranked by measured association",
-    "  inspect_rows(path, sort_by, columns, descending, limit)  — READ THE ROWS "
+    # `(path, sort_by, columns, descending, limit)` until the schema was checked
+    # against this line: FOUR of the five were never declared in ACTION_SCHEMA,
+    # and `llm.schema` forces `additionalProperties: false`, so a strict
+    # provider REJECTED any call that took this signature at its word and a
+    # lenient one dropped the arguments silently. `sort_by` is now declared;
+    # the other three are not, and are not offered here either.
+    "  inspect_rows(path, sort_by)  — READ THE ROWS "
     "BACK, sorted, as a measurement. This is how a listing gets reported: "
     "'which regions are worst' needs the regions and their values in order, and "
     "printing them from run_python produces figures you may not cite. Pair it with "
@@ -2129,7 +2331,11 @@ SYSTEM_RULES = [
     # returns it on, so the spec does not repeat the ranking semantics — it
     # says what the tool is for and gets out of the way. The preamble is a
     # per-call cost on every turn of every run; see ALPHA_RUN_CEILING.
-    "  query_graph(target|column|why) — WHAT THIS PROJECT ALREADY MEASURED, across runs. "
+    # `(target|column|why)`, and `_property_owners` splits a signature on
+    # COMMAS — so this read as ONE argument named "target|column|why" and the
+    # three real ones were owned by nobody. Written with commas now, and
+    # `column` dropped because it was never declared in ACTION_SCHEMA either.
+    "  query_graph(target, why) — WHAT THIS PROJECT ALREADY MEASURED, across runs. "
     "target=X: what bears on X and how good the evidence is. column=Y: what moves with Y. "
     "why=\"a sentence\": the chain from what the user asked to that claim. No arguments: "
     "what is still open. CHECK IT BEFORE map_relationships — the pair may already be "
@@ -2429,7 +2635,15 @@ _TOOLS_END = next(
     len(SYSTEM_RULES),
 )
 
-_SENTENCE_END = re.compile(r"(?<=[.?!;])\s")
+#: A sentence boundary, and NOT the full stop inside "e.g." or "i.e.".
+#:
+#: It was `(?<=[.?!;])\s` alone, so the abbreviation ended the sentence and
+#: `_clip` handed the model a description terminating in "— e.g." with the
+#: example cut off. Five properties carry one, `falsifiers` among them: its
+#: whole job is to show the {statistic, comparator, threshold} shape by example,
+#: and the example was exactly the part removed. A dangling "e.g." is worse than
+#: no example -- it says one is coming and then does not arrive.
+_SENTENCE_END = re.compile(r"(?<![eE]\.g\.)(?<![iI]\.e\.)(?<=[.?!;])\s")
 _SIGNATURE = re.compile(r"^\s*([a-z_]+)\(([^)]*)\)")
 
 
@@ -2974,6 +3188,35 @@ def _property_owners() -> dict[str, set[str]]:
             arg = arg.strip()
             if arg and arg != "...":
                 owners.setdefault(arg, set()).add(name)
+    # AND WHAT `_dispatch` ACTUALLY READS -- because the block above reads
+    # PROSE, and prose drifts from the code it describes. It had, five ways:
+    # `family` was filed under design_pipeline while `train_model` reads it,
+    # `objective` under delegate while design_pipeline reads it, and `target`
+    # listed five tools where eight read it -- so `record_hypothesis` lost its
+    # `target` description on exactly the turns it was the reachable tool.
+    # `query_graph`'s signature was written `(target|column|why)`, which splits
+    # on commas into ONE argument named "target|column|why", so its three real
+    # arguments had no owner at all and fell through to the design_pipeline
+    # catch-all below.
+    #
+    # THE CODE WINS, BUT ONLY ABOUT TOOLS IT CAN SEE. A union would keep the
+    # prose's wrong owners beside the right ones -- `output_path` would stay
+    # `run_python`'s, which does not read it -- and this table decides which
+    # descriptions ride in EVERY call, so a wrong owner is prose paid for on
+    # turns that cannot use it.
+    #
+    # BUT A FLAT REPLACEMENT IS WRONG TOO, AND IT REGRESSED HERE FIRST:
+    # `delegate` hands the whole action to a subagent rather than reading keys
+    # off it, so no `action.get` names `objective` in its branch and the
+    # replacement took `objective` away from the one tool that REQUIRES it.
+    # `finish` and `summarise` are answered by the loop and are not in the
+    # branch table at all. So a prose owner survives unless the dispatcher was
+    # readable for that tool and did not read that argument -- silence from a
+    # branch nobody can read is not evidence.
+    readable = set(_arguments_each_tool_reads())
+    derived = _owners_from_dispatch()
+    for arg in set(owners) | set(derived):
+        owners[arg] = (owners.get(arg, set()) - readable) | derived.get(arg, set())
     for prop in ACTION_SCHEMA["properties"]:
         if prop not in owners and prop not in _TURN_PROPERTIES:
             owners.setdefault(prop, set()).add("design_pipeline")
@@ -9332,6 +9575,15 @@ class AgentLoop:
         stopped. More steps do not hurt this product; confidently spending a
         budget on nothing does.
         """
+        misfire = _wrong_tools_argument(tool, action)
+        if misfire:
+            # BEFORE `_dispatch`, not after. The defect is that running it
+            # SUCCEEDS: every argument falls back to its default and the model
+            # is handed a result that answers a question it did not ask. There
+            # is no observation here worth keeping, so the call does not happen.
+            self._barren_steps = 0
+            return misfire, False, "WrongArgument"
+
         observation, ok, error_class = self._dispatch(tool, action, step_index)
         if not ok:
             # A failure is content, and `recovery` already owns repetition of
@@ -10936,7 +11188,11 @@ class AgentLoop:
                 # To the OBSERVATION only, never to the rows: they are the
                 # tool's real output and must arrive intact.
                 _contradiction = _selfcontradiction.note(out.get("rows") or [])
-                seen = [str(c) for c in (out.get("columns") or [])]
+                # `fileColumns`, not `columns`: the latter describes THIS
+                # RESULT and is narrowed by a `columns=` request, so registering
+                # it taught the universe only what the call asked for.
+                seen = [str(c) for c in
+                        (out.get("fileColumns") or out.get("columns") or [])]
                 if seen:
                     self.ledger.add(Evidence(
                         kind=EvidenceKind.DATASET_PROFILE,

@@ -958,6 +958,15 @@ def _inspect_rows(
     # demonstration, and the gate used to refuse names this tool had just
     # printed.
     out["columns"] = [str(c) for c in df.columns]
+    # AND UNDER A KEY THE NARROWING BELOW DOES NOT OVERWRITE. Both comments in
+    # this function are right and they were fighting over one key: `columns`
+    # must describe THIS RESULT (a caller referencing a column the rows do not
+    # carry meets a KeyError), and the run needs the FILE's list as evidence
+    # that a sibling column exists. The second assignment won, so a narrowed
+    # read taught the entity universe only what it asked for -- and the gate
+    # then refused a sentence naming a column of a file this run had just read,
+    # which is the exact failure the first comment cites.
+    out["fileColumns"] = list(out["columns"])
     if columns:
         missing = [c for c in columns if c not in df.columns]
         if missing:
@@ -975,9 +984,8 @@ def _inspect_rows(
         # reading it back would reference a column its own rows do not have and
         # meet a KeyError a step later.
         #
-        # The file's full list is not lost: it is inlined in the
-        # `column_missing` detail right above, which is the one place a caller
-        # needs it, and `profile_dataset` is the tool whose job that is.
+        # The file's full list is not lost: `fileColumns` above holds it, which
+        # is what the run registers as evidence.
         out["columns"] = [str(c) for c in df.columns]
 
     if sort_by:
