@@ -1,0 +1,101 @@
+"""Stage a DABstep task as a Labrynn workspace, and run it.
+
+Usage: run_dabstep.py <task_id> [max_steps]
+
+DABstep gives every task the SAME context directory -- payments.csv, fees.json,
+merchant_data.json, the two code tables and the manual -- and a question. All of
+that is copied in verbatim; nothing task-specific is added, and the task's own
+`guidelines` (the answer FORMAT the benchmark requires) rides with the question
+exactly as the benchmark states it.
+
+The gold answer is deliberately NOT passed to the run. It is written into the
+artifact afterwards so `grade.py` can score it, which is the only place it may
+appear: a runner that knows the answer is a runner that can leak it.
+"""
+import json
+import os
+import pathlib
+import shutil
+import sys
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+# run from backend/; python puts THIS file's dir on the path, not the cwd
+sys.path.insert(0, os.getcwd())
+
+HERE = pathlib.Path(__file__).resolve().parent
+DAB = pathlib.Path(os.environ.get("DABSTEP_DIR", "_dab"))
+
+#: The context every DABstep task is given. Copied whole, because deciding
+#: which of these a question needs is the task.
+CONTEXT = (
+    "payments.csv", "fees.json", "merchant_data.json",
+    "merchant_category_codes.csv", "acquirer_countries.csv",
+    "payments-readme.md", "manual.md",
+)
+
+TASK_ID = str(sys.argv[1])
+MAX_STEPS = int(sys.argv[2]) if len(sys.argv) > 2 else 25
+
+tasks = {str(json.loads(line)["task_id"]): json.loads(line)
+         for line in (DAB / "scorable.jsonl").read_text(encoding="utf-8").splitlines()
+         if line.strip()}
+if TASK_ID not in tasks:
+    raise SystemExit(f"no task {TASK_ID}; {len(tasks)} available")
+task = tasks[TASK_ID]
+
+project = f"dabstep-{TASK_ID}"
+ws = pathlib.Path("workspace") / project / "data"
+ws.mkdir(parents=True, exist_ok=True)
+for name in CONTEXT:
+    src = DAB / name
+    if src.exists():
+        shutil.copy(src, ws / name)
+
+from app.engines.agent_loop import AgentLoop  # noqa: E402
+
+# `payments.csv` as the dataset: it is the transaction table every question is
+# ultimately about, and the others are lookups beside it.
+loop = AgentLoop(project, max_steps=MAX_STEPS, save_pipeline=False,
+                 dataset_path="data/payments.csv")
+objective = (
+    str(task["question"])
+    + "\n\nThe context files are in data/: payments.csv (the transactions), "
+    "fees.json (the fee rules), merchant_data.json, "
+    "merchant_category_codes.csv, acquirer_countries.csv, and manual.md which "
+    "defines every term. Read manual.md before deciding what a term means."
+    + f"\n\nANSWER FORMAT (required): {task['guidelines']}"
+)
+result = loop.run(objective, "data/payments.csv")
+
+steps = [
+    {"index": i, "tool": s.tool, "args": s.args, "ok": s.ok,
+     "observation": str(s.observation or "")}
+    for i, s in enumerate(result.steps or [], 1)
+]
+out = HERE / f"dabstep_{TASK_ID}_run.json"
+out.write_text(json.dumps({
+    "dataset": f"dabstep-{TASK_ID}",
+    "task_id": TASK_ID,
+    "level": task.get("level"),
+    "question": task["question"],
+    "guidelines": task.get("guidelines", ""),
+    # Written AFTER the run, never handed to it.
+    "expected": task.get("answer", ""),
+    "status": getattr(result, "run_status", None),
+    "stopped": getattr(result, "stopped_reason", ""),
+    "detail": getattr(result, "stopped_detail", "") or "",
+    "answer": result.answer or "",
+    "health": result.health() if hasattr(result, "health") else {},
+    "steps": steps,
+}, indent=2, default=str), encoding="utf-8")
+
+print("=" * 74)
+print("TASK     :", TASK_ID, f"({task.get('level')})")
+print("QUESTION :", task["question"][:200])
+print("EXPECTED :", str(task.get("answer"))[:120])
+print("ANSWER   :", (result.answer or "")[:400])
+print("status=%s stopped=%s steps=%s" % (
+    getattr(result, "run_status", None), getattr(result, "stopped_reason", ""),
+    len(steps)))
+print("RUN JSON:", out)

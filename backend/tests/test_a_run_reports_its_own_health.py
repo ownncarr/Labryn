@@ -139,3 +139,53 @@ def test_the_benchmark_grader_agrees_with_the_product(answer, reason):
 
     theirs, _why = grade.assess_health(reason, answer)
     assert theirs is _h(answer=answer, stopped_reason=reason)["run_health"]
+
+
+# ---------------------------------------------------------------------------
+# evidence_count, and the bare except that hid it
+# ---------------------------------------------------------------------------
+def test_the_evidence_count_is_taken_from_the_ledger_correctly():
+    """`EvidenceLedger.items` IS A PROPERTY and it was being CALLED.
+
+    `len(self.ledger.items())` raises TypeError, and the `except Exception`
+    around it turned that into a permanent, plausible `0`. MEASURED on DABstep
+    18: a run that used `profile_dataset`, `screen_leakage` and
+    `transform_data` reported `evidence_count: 0` beside
+    `answer_certified: true` -- a certified answer resting, as far as any reader
+    could tell, on nothing.
+
+    This calls the real accessor on a real ledger, so a future edit that calls
+    it again fails here instead of shipping another zero.
+    """
+    import inspect
+
+    from app.engines.agent_loop import AgentLoop
+    from app.engines.antihallucination import EvidenceLedger
+
+    led = EvidenceLedger()
+    led.add_test({"r": -0.42, "p_value": 0.003}, ref_id="s1")
+    assert len(led.items) == 1, "premise: the property holds one item"
+    assert not callable(led.items), "premise: it is a property, not a method"
+
+    # CODE LINES ONLY. The comment beside the fix quotes the broken call, and a
+    # plain substring search finds it there -- the third time in this effort a
+    # structural assertion has matched prose instead of code.
+    code = [l for l in inspect.getsource(AgentLoop.run).splitlines()
+            if not l.strip().startswith("#")]
+    assert any("len(self.ledger.items)" in l for l in code), (
+        "the count calls `items()` again; it is a property and that raises")
+    assert not any("len(self.ledger.items())" in l for l in code)
+
+
+def test_a_count_that_could_not_be_taken_is_not_reported_as_zero():
+    """"I could not count" and "there was nothing" are different facts, and
+    this record has already paid for collapsing that distinction once."""
+    import inspect
+
+    from app.engines.agent_loop import AgentLoop
+
+    src = inspect.getsource(AgentLoop.run)
+    after = src.split("could not count the evidence ledger")[1][:200]
+    assert "evidence_count = -1" in after, (
+        "a failed count still reports 0, which is indistinguishable from a run "
+        "that measured nothing")

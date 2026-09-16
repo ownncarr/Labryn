@@ -5565,10 +5565,21 @@ class AgentLoop:
         # the persisted run could not tell a run that grounded twenty things
         # from one that grounded none. `run_health` needs it and so does anyone
         # deciding whether a partial result is worth reading.
+        # `items` IS A PROPERTY. It was called -- `len(self.ledger.items())` --
+        # which raises TypeError, and the broad `except` below turned that into
+        # a permanent, plausible zero. MEASURED on DABstep 18: a run that used
+        # `profile_dataset`, `screen_leakage` and `transform_data` reported
+        # `evidence_count: 0` and `answer_certified: true`, which reads as a
+        # certified answer resting on nothing.
+        #
+        # -1, not 0, when the count cannot be taken. "I could not count" and
+        # "there was nothing" are different facts and this record has paid for
+        # collapsing that distinction before.
         try:
-            result.evidence_count = len(self.ledger.items())
+            result.evidence_count = len(self.ledger.items)
         except Exception:  # pragma: no cover - a count is never worth the run
-            result.evidence_count = 0
+            logger.warning("could not count the evidence ledger", exc_info=True)
+            result.evidence_count = -1
         # AND WHAT THE GATES CONCLUDED, which lived only on the loop. Taken on
         # the way out rather than periodically: nothing resumes a run mid-flight
         # today, and a snapshot written every step would be a cost paid on every
