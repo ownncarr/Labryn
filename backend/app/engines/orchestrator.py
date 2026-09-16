@@ -93,6 +93,41 @@ def _restore_error_budget(carried: Any, *, run_id: str) -> ErrorBudget:
     return budget
 
 
+#: Whether graph checkpoints actually survive a restart, recorded when the
+#: checkpointer is built and readable by anything that reports status.
+#:
+#: `durable` is None until an orchestrator has been constructed -- "not yet
+#: known" is a third state and reporting it as either of the other two is the
+#: kind of manufactured belief this codebase keeps paying for.
+_CHECKPOINTS: dict[str, Any] = {"durable": None, "kind": "", "file": "", "detail": ""}
+
+
+def _record_checkpoint_state(durable: bool, kind: str, file: str, detail: str) -> None:
+    _CHECKPOINTS.update(durable=bool(durable), kind=kind, file=file, detail=detail)
+
+
+def checkpoint_health() -> dict[str, Any]:
+    """What a restart would cost right now.
+
+    MEMORY CHECKPOINTS ARE A DEGRADED MODE, NOT A CONFIGURATION. The fallback
+    exists so a missing optional dependency cannot stop the service starting,
+    which is right -- but it was announced only in a log line, while `/health`
+    went on reporting "healthy", so a long paper reproduction could be running
+    on state that a restart deletes and nothing visible said so.
+    """
+    state = dict(_CHECKPOINTS)
+    durable = state.get("durable")
+    if durable is None:
+        state["summary"] = "no orchestrator has been built yet in this process"
+    elif durable:
+        state["summary"] = "checkpoints persist to sqlite and survive a restart"
+    else:
+        state["summary"] = (
+            "checkpoints are IN MEMORY ONLY and will be lost on restart"
+            + (f" ({state['detail']})" if state.get("detail") else ""))
+    return state
+
+
 class LabrynnOrchestrator:
     """LangGraph Cyclic Orchestration Engine for Labrynn Research Workflows."""
 
@@ -116,6 +151,7 @@ class LabrynnOrchestrator:
             # threadpool FastAPI runs sync work on.
             conn = sqlite3.connect(str(db), check_same_thread=False)
             logger.info("LangGraph checkpointer: sqlite at %s", db)
+            _record_checkpoint_state(True, "sqlite", db.name, "")
             return SqliteSaver(conn)
         except Exception as e:
             logger.warning(
@@ -123,6 +159,11 @@ class LabrynnOrchestrator:
                 "Runs will not survive a restart.",
                 e,
             )
+            # A LOG LINE IS NOT A STATUS. This fallback is the difference
+            # between a paper reproduction surviving a restart and being lost,
+            # and the only place it was ever said was a warning nobody reads
+            # mid-run. `/health` reported "healthy" throughout.
+            _record_checkpoint_state(False, "memory", "", f"{type(e).__name__}: {e}")
             return MemorySaver()
 
     def _build_graph(self):

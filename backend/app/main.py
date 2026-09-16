@@ -186,10 +186,37 @@ app.include_router(signals_public_router)
 
 @app.get("/health")
 async def health_check():
-    from app.engines.llm_factory import configured_model
+    from app.engines.llm_factory import configured_model, quarantined_endpoints
+    from app.engines.orchestrator import checkpoint_health
+
+    # DEGRADATIONS ARE COLLECTED, NOT ASSUMED ABSENT. `status` was the literal
+    # string "healthy" on every response this service had ever sent, which is
+    # the same defect as a grader that returns CORRECT without looking: it does
+    # not fail to report a problem, it reports the absence of one.
+    persistence = checkpoint_health()
+    quarantined = list(quarantined_endpoints())
+    degradations: list[dict[str, str]] = []
+    if persistence.get("durable") is False:
+        degradations.append({
+            "area": "persistence",
+            "detail": str(persistence.get("summary") or ""),
+            "impact": "work in progress is lost if this process restarts",
+        })
+    if quarantined:
+        degradations.append({
+            "area": "routing",
+            "detail": "upstream endpoint(s) taken out of the funnel this run: "
+                      + ", ".join(quarantined),
+            "impact": "fewer endpoints are available to serve model calls",
+        })
 
     return {
-        "status": "healthy",
+        # Still 200, and still the liveness answer: a service with no durable
+        # checkpoints is degraded, not dead, and restarting it would lose the
+        # very work the field is warning about.
+        "status": "degraded" if degradations else "healthy",
+        "degradations": degradations,
+        "persistence": persistence,
         # The provider is configured in backend/.env, never in the UI. Reporting
         # it here is what lets Settings show which model is live instead of
         # offering key fields that would be ignored.
