@@ -892,10 +892,12 @@ _SNAPSHOT_TRIGGER = _MODEL_AUTHORING_TOOLS | {"delegate"}
 #: these are the tools that make one. Without this, watching `delegate` would
 #: quarantine every file a subagent legitimately went and got.
 #:
-#: ponytail: `open_page` can also write a verified table but returns no path for
-#: it, so a table it materialises inside a delegation is still marked authored.
-#: Give `acquire.open_page` a path in its candidates and add it here.
-_ACQUIRING_TOOLS = frozenset({"fetch_source", "read_document"})
+#: `open_page` is here because it MATERIALISES a verified table into the project
+#: and now reports the path it wrote, the same as the other two. Before that it
+#: could not be listed: a tool that writes a file and names it nowhere cannot be
+#: told apart from the model inventing one, so a table a subagent scraped was
+#: claimed by the mtime backstop and refused as evidence.
+_ACQUIRING_TOOLS = frozenset({"fetch_source", "read_document", "open_page"})
 
 #: What counts as a file a figure could be READ OUT OF. A script also writes
 #: logs, plots and scratch text, and replaying the whole script to certify a
@@ -9263,6 +9265,25 @@ class AgentLoop:
                         # one publishing a measurement it had already computed.
                         body += f"--- how to fix it ---\n{remedy}\n"
 
+                # A GUARD REFUSAL SURVIVES A SWALLOWED EXCEPTION.
+                #
+                # The block above appends stderr only on a NON-ZERO exit, so a
+                # script that tripped a sandbox guard, CAUGHT the PermissionError
+                # and exited 0 reported the attempt to nobody — under a sandbox
+                # docstring promising "an attempt is on the run record even when
+                # the script swallows the exception". `security_events` was
+                # parsed, attached and serialized, and grep found no consumer
+                # anywhere in app/. This is the consumer.
+                #
+                # Unconditional, deliberately: the whole point is the case where
+                # the script succeeded. The same one-liner is still owed to
+                # `orchestrator` and `fragment_runtime`, which drop stderr on a
+                # zero exit the same way.
+                body += "".join(
+                    f"--- sandbox refused ---\n{_event}\n"
+                    for _event in (res.get("security_events") or [])
+                )
+
                 # A test run here spends the same false-discovery budget as one
                 # run through test_hypothesis, but produces no p-value this
                 # process can read, so it cannot enter the BH denominator. It is
@@ -10813,6 +10834,16 @@ class AgentLoop:
                 if not url:
                     return "open_page needs 'url'.", False, "InvalidArguments"
                 out = acquire.open_page(url, pid)
+                # REPORTED FOR PROMOTION, the same as `fetch_source`. A table
+                # that exists only as HTML is written INTO the project here, and
+                # nothing downstream can derive its name from this step's
+                # arguments -- the URL is not the filename. Without this the
+                # `_ACQUIRING_TOOLS` entry above is inert and the mtime backstop
+                # still claims the file.
+                for _cand in (out.get("candidates") or []):
+                    if _cand.get("path"):
+                        self._step_produced.append(
+                            wt.relative_in_project(pid, _cand["path"]))
                 # `note` is load-bearing: gated, robots and error are three
                 # different facts and only one of them means "there is no data
                 # here". Concluding "the page is empty" from an empty candidate
