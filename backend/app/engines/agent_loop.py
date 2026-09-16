@@ -8695,6 +8695,52 @@ class AgentLoop:
             )
         return ("\n\nMULTIPLICITY: " + "; ".join(parts) + ".") if parts else ""
 
+    #: Figures and column names carried on the citable-facts block. Bounded
+    #: because this rides on EVERY turn: a profile of a wide file can put ~150
+    #: numbers in the ledger, and restating all of them would cost more than the
+    #: observation they came from.
+    _CITABLE_FIGURES = 40
+    _CITABLE_COLUMNS = 40
+
+    def _citable_facts(self) -> str:
+        """The operands an answer may use, read off the ledger that judges it.
+
+        ONE SOURCE. These are not a summary written beside the evidence, they
+        are `EvidenceLedger`'s own accessors -- the same ones
+        `AntiHallucinationEngine.check` consults. A second list of "what was
+        measured" would drift from the gate and the model would be shown facts
+        the gate then refused.
+
+        `measured_numbers` rather than `numbers`, deliberately: the latter is
+        every figure in the grounding text including a profile's raw sample
+        values, ~150 arbitrary numbers, which would read as a licence to cite
+        any of them.
+        """
+        led = getattr(self, "ledger", None)
+        if led is None or not getattr(led, "has_grounding", False):
+            return ""
+        try:
+            figures = list(led.measured_numbers())[: self._CITABLE_FIGURES]
+            columns = sorted(led.known_columns())[: self._CITABLE_COLUMNS]
+        except Exception:  # pragma: no cover - a prompt block is never fatal
+            return ""
+        if not figures and not columns:
+            return ""
+        lines = ["MEASURED SO FAR — the only figures and columns an answer may cite."]
+        if figures:
+            lines.append(
+                "  figures: " + ", ".join(f"{v:g}" for v in figures)
+                + (" …" if len(figures) == self._CITABLE_FIGURES else ""))
+        if columns:
+            lines.append(
+                "  columns: " + ", ".join(columns)
+                + (" …" if len(columns) == self._CITABLE_COLUMNS else ""))
+        lines.append(
+            "  A figure not here is one this run has not measured. Arithmetic ON "
+            "these is fine and the harness re-derives it; a number that appears "
+            "from nowhere is what the finish gate refuses.")
+        return "\n".join(lines)
+
     def _note_exploratory(self, feature: str, why: str) -> None:
         """Record that an inferential test ran without a prediction behind it.
 
@@ -8977,6 +9023,24 @@ class AgentLoop:
             + (("\n\n" + read_so_far) if read_so_far else "")
             + (("\n\n" + tried) if tried else ""),
         ))
+
+        # THE FACTS THE GATE WILL CHECK THE ANSWER AGAINST, shown to the model
+        # that has to write it.
+        #
+        # `AntiHallucinationEngine.check` grounds every figure in the answer
+        # against `self.ledger`, and until now this prompt consulted that ledger
+        # for exactly one thing -- `has_grounding`, a boolean. The measurements
+        # themselves reached the finish turn only as the agent's own prose in
+        # HISTORY, which drops turns past `_HISTORY_KEEP`. So a run that
+        # measured a figure at step 2 and wrote its answer at step 14 was judged
+        # against a number it could no longer see.
+        #
+        # This is not the sixth repetition of "tell the model to behave
+        # differently". It is data the model provably lacks: the operands it is
+        # permitted to cite. Rebuilt every turn, so it cannot scroll out.
+        citable = self._citable_facts()
+        if citable:
+            volatile.append(Section(CAT_STATE, citable))
 
         # BESIDE the handoff, not inside it, and emitted on EVERY turn including
         # the ones before a handoff exists.
