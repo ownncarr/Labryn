@@ -4418,6 +4418,7 @@ class AgentLoop:
                     self._invented_formula(result.steps, answer),
                     self._nothing_matched_a_rules_table(result.steps, answer),
                     self._answer_quotes_a_superseded_figure(result.steps, answer),
+                    self._mislabelled_option(answer),
                 ) if r]
                 allowed = not self._finish_bounced or (
                     bool(abstention) and not self._abstention_bounced)
@@ -6220,6 +6221,63 @@ class AgentLoop:
             "other. An answer that names neither is not grounded, it is picked.",
         ]
         return "\n".join(parts)
+
+    #: `A. NL`, `B) BE`, `C. ES` -- a label bound to a value, in the question or
+    #: in the answer. Bounded so it cannot swallow a sentence: a label, a dot or
+    #: bracket, and one short token.
+    _LABELLED_OPTION = re.compile(
+        r"(?<![A-Za-z0-9])([A-Z])[.)]\s*([A-Za-z0-9][\w/+-]{0,28})")
+
+    def _mislabelled_option(self, answer: str) -> str:
+        """An answer that cites a lettered option must cite the right letter.
+
+        MEASURED, DABstep 49. The question offered "A. NL, B. BE, C. ES, D. FR".
+        The run measured the fraud rate per country correctly -- BE 0.1085
+        against FR 0.0593, ES 0.0573, GR 0.0531 -- and answered "A. BE". Right
+        country, wrong letter. It finished in TWO steps on 21,550 tokens, the
+        cleanest run of the effort, and lost on a label its own question
+        contradicts.
+
+        This is the same shape as a confidence interval printed beside a p-value
+        that disagrees with it: two halves of one statement that cannot both be
+        true, where the harness holds everything needed to notice.
+
+        DELIBERATELY NARROW. It fires only when the answer BINDS a label to a
+        value and the question binds that same label to a different one. An
+        answer naming a bare value, or a bare letter, or listing several options
+        consistently -- "A. NL is lower; the answer is B. BE" -- says nothing
+        this can object to. The harness does not decide which option is right;
+        it only refuses a pairing the question itself rules out.
+        """
+        objective = str(self._objective or "")
+        answer = str(answer or "")
+        if not objective or not answer:
+            return ""
+        options = {lab: val for lab, val in self._LABELLED_OPTION.findall(objective)}
+        if len(options) < 2:
+            return ""
+        wrong = [
+            (lab, said, options[lab])
+            for lab, said in self._LABELLED_OPTION.findall(answer)
+            if lab in options and options[lab].lower() != said.lower()
+        ]
+        if not wrong:
+            return ""
+        lines = ["REFUSED. The answer pairs an option letter with a value the "
+                 "question gives a different letter.", ""]
+        for lab, said, should in wrong[:3]:
+            owner = next((k for k, v in options.items()
+                          if v.lower() == said.lower()), None)
+            lines.append(
+                f"  You wrote {lab}. {said} -- but the question says {lab} is "
+                f"{should}" + (f", and {said} is {owner}." if owner else "."))
+        lines += [
+            "",
+            "The measurement may well be right; this is about the label it was "
+            "filed under. Say the option letter that belongs to the value you "
+            "measured, or say the value without a letter.",
+        ]
+        return "\n".join(lines)
 
     def _unresolved_reading_choice(self, answer: str) -> list[dict[str, Any]]:
         """Contested filter readings this answer never acknowledges.
