@@ -6593,6 +6593,27 @@ class AgentLoop:
                 "answered and why."])
 
         if getattr(shot, "engaged", False):
+            # ONTO THE QUEUE, not just into this sentence.
+            #
+            # `carry_forward` is what makes this engine "part of the machine
+            # rather than a decoration on the end of it": a carried proposal is
+            # an untested hypothesis that gets planned, tested, adjudicated and
+            # gated like any other claim, and if it is nonsense the harness says
+            # so with a measurement. The orchestrator called it; this path never
+            # did, so every proposal the agent loop ever generated was shown to
+            # the model as prose and discarded.
+            #
+            # It also restores the SELF-REGULATION the module's docstring
+            # describes and this path did not have: `survey` counts every
+            # untested hypothesis as a road not taken, so carrying a proposal
+            # vetoes the engine from speaking again until that proposal has been
+            # walked to its end. Without the call, nothing stopped a run
+            # generating fresh moonshots at every deadlock.
+            try:
+                _moonshot.carry_forward(
+                    self.project_id, str(getattr(self, "run_id", "") or ""), shot)
+            except Exception:  # pragma: no cover - the store is not worth the run
+                logger.debug("could not carry moonshot proposals forward", exc_info=True)
             lines.append(
                 "Every conventional path here is closed, so this is the one moment a "
                 "reframe is worth more than another attempt at the same thing:")
