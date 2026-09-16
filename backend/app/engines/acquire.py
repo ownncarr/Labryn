@@ -1657,8 +1657,21 @@ def open_page(url: str, project_id: Optional[str] = None) -> dict[str, Any]:
     never as a page with no data on it.
 
     With `project_id`, a table that is only present as HTML on the page is
-    written out and verified, and comes back `verified: True` with nothing left
-    to fetch. Without one, nothing is written.
+    written out and verified, and comes back `verified: True` with `path` naming
+    the file it was written to. Without one, nothing is written and `path` is "".
+
+    `path` IS THE REPORT, not a convenience. A tool that writes a file and does
+    not say where has to be guessed at, and the only thing that can guess is a
+    filesystem diff — which sees the same new bytes whether the run INVENTED
+    that table or went and got it. `agent_loop._record_authorship` refuses a
+    model-authored file as evidence, so a table acquired here, inside a
+    `delegate` step, was scraped off a real page, verified through the real
+    profiler, given real provenance, and then refused. `fetch_source` reports
+    `path` and `read_document` reports `textPath`/`datasetPath` for exactly this
+    reason; this is the same report in the same shape.
+
+    Empty for a candidate that failed verification: `_discard` has already
+    deleted that file, and naming a path nothing is at is worse than naming none.
     """
     found, note = links_on_page(url, project_id)
     return {
@@ -1670,6 +1683,7 @@ def open_page(url: str, project_id: Optional[str] = None) -> dict[str, Any]:
                 "url": c.url,
                 "title": c.title,
                 "why": c.why,
+                "path": c._path if (c._path and not c.error) else "",
                 "reachable": not c.error,
                 "verified": c.verified,
                 "sizeBytes": c.provenance.sizeBytes if c.provenance else 0,

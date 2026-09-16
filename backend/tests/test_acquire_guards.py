@@ -351,6 +351,44 @@ def test_a_page_whose_data_is_its_table_is_a_source_not_a_failure(monkeypatch, t
     assert "table" in note
 
 
+def test_open_page_reports_the_path_of_the_table_it_materialised(monkeypatch, temp_workspace):
+    """A tool that writes a file and does not say where is guessed at.
+
+    `open_page` writes a verified table into the project and used to return no
+    path for it, so the only thing left that could attribute that file was the
+    mtime diff the agent loop runs around a step -- and a diff cannot tell a
+    table the run ACQUIRED from one it invented. Inside a `delegate` step that
+    made a real, profiled, provenance-carrying table model-authored, which is
+    refused as evidence. `fetch_source` returns `path` for the same reason.
+    """
+    page = _FakePage(
+        links=[_Link("https://stats.example.org/series", how="table", text="1 HTML table")],
+        tables=[{
+            "index": 0, "error": "", "rowCount": 3,
+            "columns": ["Year", "Value"],
+            "rows": [{"Year": "2020", "Value": "1.4"},
+                     {"Year": "2021", "Value": "1.9"},
+                     {"Year": "2022", "Value": "2.3"}],
+        }],
+    )
+    _wire_page(monkeypatch, page)
+    out = A.open_page("https://stats.example.org/series", "proj-open-path")
+
+    written = [c for c in out["candidates"] if c["verified"]]
+    assert len(written) == 1
+    path = written[0]["path"]
+    assert path, "open_page materialised a verified table and reported no path"
+    body = open(path, encoding="utf-8").read()
+    # THAT table, not merely some file: a path that names the wrong file is
+    # worse than no path, because provenance would then clear the wrong one.
+    assert "Year,Value" in body and "2021,1.9" in body
+
+    # No project to write into means nothing was written, and the report has to
+    # say so rather than name a file that is not there.
+    bare = A.open_page("https://stats.example.org/series")
+    assert [c["path"] for c in bare["candidates"]] == [""]
+
+
 def test_a_scraped_table_still_has_to_parse_into_rows(monkeypatch, temp_workspace):
     """Approval does not excuse verification, and neither does scraping it
     ourselves."""

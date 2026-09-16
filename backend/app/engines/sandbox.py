@@ -27,8 +27,13 @@ spawned, without `-S`/`-E`/`-I`/`-P` and without an environment that drops the
 guard from PYTHONPATH — so a child is always guarded in turn, while joblib and
 multiprocessing workers still work. `cmd /c type .env`, `os.system`, `os.exec*`,
 `os.spawn*` and `python -S -c ...` are refused, and every refusal is written to
-the child's stderr and lifted into `ExecutionResult.security_events`, so an
-attempt is on the run record even when the script swallows the exception.
+the child's stderr and lifted into `ExecutionResult.security_events`, which is
+where a caller has to read it from. Stderr alone is not enough: a script can
+catch the PermissionError and exit 0, and every observation builder that reads
+this result prints stderr only on a NON-ZERO exit -- so on the swallowed path
+this field is the only thing carrying the attempt to the run record, and a
+caller that ignores it discards the whole record of the attempt. `to_dict`
+ships it for exactly that reason.
 
 And the ceiling on the deny hook specifically, because an overclaimed boundary
 is worse than a named one: it is an in-process check, not an OS one. `ctypes`

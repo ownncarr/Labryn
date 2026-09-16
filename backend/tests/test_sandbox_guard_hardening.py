@@ -93,6 +93,37 @@ def test_a_swallowed_denial_still_reaches_the_run_record(sandbox, secret):
     assert any("denied-path" in e for e in res.security_events), res.security_events
 
 
+def test_the_payload_a_caller_receives_carries_a_swallowed_refusal(temp_workspace, secret):
+    """THE SHAPE A CONSUMER ACTUALLY SEES, on the exit-0 path.
+
+    The test above pins the `ExecutionResult`; nothing outside this module ever
+    holds one. `capabilities._execute_python` returns `result.to_dict()`, and
+    that dict is what every observation builder in the repo reads -- so a
+    `to_dict` that dropped the field would leave the assertion above green and
+    the attempt invisible anyway.
+
+    And on this path `security_events` is the ONLY carrier. The refusal is in
+    `stderr` too, but the agent loop, the orchestrator and the fragment runtime
+    all append stderr only when the exit code is non-zero: a script that trips a
+    guard, catches the PermissionError and exits 0 -- exactly this one -- has no
+    other way to reach the record.
+    """
+    from app.engines.capabilities import _execute_python
+
+    payload = _execute_python(
+        code=f"""
+try:
+    open({secret!r}).read()
+except PermissionError:
+    print('CAUGHT AND IGNORED')
+""",
+        max_time_sec=90,
+    )
+    assert payload["success"] is True
+    assert "CAUGHT AND IGNORED" in payload["stdout"]
+    assert any("denied-path" in e for e in payload["security_events"]), payload
+
+
 def test_monkeypatching_os_does_not_disarm_the_hook(sandbox, secret):
     """This was a LIVE bypass of the first version of the fix.
 

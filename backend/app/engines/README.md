@@ -474,7 +474,7 @@ Everything described above is built and running unless it appears here.
 
 | Module | Lines | Purpose |
 |---|---|---|
-| `acquire.py` | 1,613 | Guarded https fetch of an external dataset; nothing is attached until it parses into rows, with citation, sha256 and licence. |
+| `acquire.py` | 2,803 | Guarded https fetch of an external dataset; nothing is attached until it parses into rows, with citation, sha256 and licence. |
 | `extract.py` | 1,430 | PDF / image / DOCX / XLSX reading, text layer first, local OCR second, per-page method recorded, `unread` distinct from `blank`. |
 | `browser.py` | 1,265 | Renders a page and finds the dataset inside it, reusing acquire's URL checks by import. `ok=False` never returns an empty list. |
 | `sources.py` | 233 | `@name` references to files that actually exist; an unresolved mention is reported, never guessed. |
@@ -497,7 +497,7 @@ Everything described above is built and running unless it appears here.
 
 | Module | Lines | Purpose |
 |---|---|---|
-| `sandbox.py` | 491 | Monitored subprocess execution with measured ceilings, kill-tree, stripped environment, and `security_events` lifted from the guard. |
+| `sandbox.py` | 496 | Monitored subprocess execution with measured ceilings, kill-tree, stripped environment, and `security_events` lifted from the guard. |
 | `sandbox_guard/sitecustomize.py` | 285 | The audit hook loaded in every child: denies `.env` and `.labrynn/`, restricts process creation, caps sockets. All logic in a sealed closure. |
 | `capabilities.py` | 1,282 | The capability and tool registry: honest `requires`, `moat_summary()`, and `EnvironmentUnavailable` as a distinct type. |
 | `credentials.py` | 350 | Per-workspace secrets stored outside the workspace, never read back, never given to a model, dying with the workspace. |
