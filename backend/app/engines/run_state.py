@@ -177,6 +177,21 @@ class RunState:
     #: Refusals issued over an unresolved filter reading.
     reading_refusals: int = 0
 
+    #: Features whose inferential test ran with NO pre-registration covering
+    #: them, or with one recorded after the fact. Exploratory is a legitimate
+    #: mode and is never refused -- what may not happen is a run reporting one
+    #: as a confirmed prediction.
+    #:
+    #: RECORDED, NOT NARRATED, and the distinction is the whole point. The
+    #: observation already ends "Report it as exploratory, not as a confirmed
+    #: prediction", which is telling the model -- measured not to work six times
+    #: in this codebase. `fact_checker.check_hypothesis` has taken an
+    #: `is_exploratory` flag all along ("allowed to run, not certified") and
+    #: this loop has never once passed it: the only callers are the gRPC
+    #: service and a test. So the fact was computed, written into prose, and
+    #: handed to nobody who could act on it.
+    exploratory_tests: list[dict[str, Any]] = field(default_factory=list)
+
     #: Total-vs-rate clashes this run's aggregations turned up. A run may not
     #: finish having resolved one silently; see `_unresolved_rate_choice`.
     rate_clashes: list[dict[str, Any]] = field(default_factory=list)

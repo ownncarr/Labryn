@@ -4768,6 +4768,7 @@ class AgentLoop:
                     self._nothing_matched_a_rules_table(result.steps, answer),
                     self._answer_quotes_a_superseded_figure(result.steps, answer),
                     self._mislabelled_option(answer),
+                    self._reported_as_confirmed(answer),
                 ) if r]
                 allowed = not self._finish_bounced or (
                     bool(abstention) and not self._abstention_bounced)
@@ -7098,11 +7099,15 @@ class AgentLoop:
                 "a prediction. Report this as exploratory; the harness records it as such "
                 "regardless of how you narrate it."
             )
+            self._note_exploratory(
+                feature, f"registered at step {pre['registered_at_step']}, after "
+                         f"'{feature}' was first tested at step {first_test}")
         else:
             body.append(
                 "PRE-REGISTERED: NO. This test was not declared in advance, so it is "
                 "exploratory. Report it as exploratory, not as a confirmed prediction."
             )
+            self._note_exploratory(feature, "no hypothesis covering it was ever recorded")
         return "\n".join(body)[:MAX_OBSERVATION_CHARS], True, None
 
     def blocking_adjudications(self) -> list[Any]:
@@ -8689,6 +8694,77 @@ class AgentLoop:
                 "not a test statistic, so no p-value exists to correct"
             )
         return ("\n\nMULTIPLICITY: " + "; ".join(parts) + ".") if parts else ""
+
+    def _note_exploratory(self, feature: str, why: str) -> None:
+        """Record that an inferential test ran without a prediction behind it.
+
+        The observation already SAYS so. This is the same fact written where
+        something other than the model can read it -- `_reported_as_confirmed`
+        at the finish gate, and `LoopResult` for whoever reads the run.
+        """
+        if not feature:
+            return
+        if any(e.get("feature") == feature for e in self._exploratory_tests):
+            return
+        self._exploratory_tests.append({"feature": feature, "why": why})
+
+    #: Words that turn a measured association into a claim that it was
+    #: PREDICTED. An exploratory finding may be reported in full -- with its
+    #: effect, its interval and its p-value -- and none of these is needed to do
+    #: it. They are what distinguishes reporting a result from claiming the
+    #: result was foreseen.
+    _CONFIRMS = re.compile(
+        r"\b(confirm(?:s|ed|ing|ation)?|as (?:we |I )?(?:predicted|expected|hypothesi[sz]ed)"
+        r"|bears? out|validat(?:es|ed|ing)|verif(?:ies|ied)"
+        r"|(?:our|my|the) (?:hypothesis|prediction) (?:was|is) (?:supported|correct|borne out))\b",
+        re.I)
+
+    def _reported_as_confirmed(self, answer: str) -> str:
+        """An exploratory result presented as a prediction that came true.
+
+        NOT A REFUSAL OF EXPLORATORY WORK. Exploration is how most findings
+        start, the harness never blocks it, and this says nothing about an
+        answer that reports one plainly. What it objects to is the one sentence
+        the evidence cannot support: that the result was FORESEEN. The
+        difference is not rhetoric -- a confirmed prediction and a discovered
+        association carry different evidential weight, and only the harness
+        knows which this run earned.
+
+        Scoped to the sentence naming the feature, for the reason
+        `antihallucination._sentence_of` records: keying on the whole answer
+        lets one word anywhere convict every other sentence in it.
+        """
+        said = str(answer or "")
+        if not said or not self._exploratory_tests:
+            return ""
+        hits = []
+        for entry in self._exploratory_tests:
+            feature = str(entry.get("feature") or "")
+            if not feature:
+                continue
+            pattern = re.compile(r"[^.!?]*\b" + re.escape(feature) + r"\b[^.!?]*[.!?]", re.I)
+            for sentence in pattern.findall(said):
+                if self._CONFIRMS.search(sentence):
+                    hits.append((feature, str(entry.get("why") or ""), sentence.strip()))
+                    break
+        if not hits:
+            return ""
+        lines = [
+            "This answer reports an EXPLORATORY result as a confirmed prediction.",
+            "",
+        ]
+        for feature, why, sentence in hits[:3]:
+            lines += [
+                f"  {feature}: {why}.",
+                f"    you wrote: {sentence[:160]}",
+            ]
+        lines += [
+            "",
+            "The measurement stands and may be reported in full -- effect, interval "
+            "and p-value. What it does not support is that it was predicted. State "
+            "it as exploratory and the finish goes through.",
+        ]
+        return "\n".join(lines)
 
     def _lookup_registration(self, feature: str) -> Optional[dict[str, Any]]:
         """Find the registration covering `feature`, however it was keyed.
