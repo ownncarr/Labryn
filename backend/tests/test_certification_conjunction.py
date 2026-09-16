@@ -41,50 +41,81 @@ from test_rigor import make_finding, make_stdout, PROFILE  # noqa: E402
 from test_factchecker_wiring import run  # noqa: E402,F401  (a real file + its real r)
 
 
-def _certified_conjunction() -> set[str]:
-    """The operands of `certified = (... and ... and ...)`, as source text."""
+def _certification_checks() -> set[str]:
+    """The keys of the `checks` ledger `certified` is computed from.
+
+    The conjunction used to be `certified = a and b and c ...` and this helper
+    read its operands. It is now a `dict[str, Check]` collapsed with
+    `all(c.verdict() ...)`, so that a screen which THREW fails by construction
+    instead of by every reader of its result remembering to ask. Deleting an
+    entry from the dict is exactly as silent as deleting an operand was, which
+    is why this tripwire survives the change in the form it now has to take.
+    """
     tree = ast.parse(textwrap.dedent(inspect.getsource(FactCheckerEngine.check_finding)))
+    names: set[str] = set()
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Assign)
-                and getattr(node.targets[0], "id", "") == "certified"
-                and isinstance(node.value, ast.BoolOp)):
-            return {ast.unparse(v) for v in node.value.values}
-    raise AssertionError("the certification conjunction is gone entirely")
+        # checks: dict[str, Check] = { "...": Check(...), ... }
+        if (isinstance(node, ast.AnnAssign)
+                and getattr(node.target, "id", "") == "checks"
+                and isinstance(node.value, ast.Dict)):
+            names |= {k.value for k in node.value.keys if isinstance(k, ast.Constant)}
+        # checks["..."] = Check(...)
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Subscript):
+            sub = node.targets[0]
+            if (getattr(sub.value, "id", "") == "checks"
+                    and isinstance(sub.slice, ast.Constant)):
+                names.add(sub.slice.value)
+    if not names:
+        raise AssertionError("the certification checks ledger is gone entirely")
+    return names
 
 
-REQUIRED_CLAUSES = {
+REQUIRED_CHECKS = {
     # the test actually ran to a usable result
-    "executed_ok",
+    "sandbox_result_block",
     # the claim cites at least one measured figure — absence of a false claim
     # is not evidence of a true one
-    "bool(grounded_figures)",
+    "grounded_figures",
     # every figure it cites traces to the output
-    "not unmatched",
-    # the claim gate actually RAN; an absent check is not a passed check
-    "gate is not None",
-    # nothing else the claim asserts is unsupported
-    "not gate_blocking",
-    # ...and something was positively TRACED, not merely not-refuted
-    "gate.certifiable",
-    "not is_quarantined",
-    "not blocking",
+    "figure_provenance",
+    # the claim gate RAN, nothing else the claim asserts is unsupported, and
+    # something was positively TRACED rather than merely not-refuted
+    "antihallucination_gate",
+    # the leakage screen RAN and did not quarantine the column. `ran` is the
+    # half that was missing: a screen that threw left `leakage = None`, which
+    # reads identically to a screen that found nothing.
+    "leakage_screen",
+    "assumption_checks",
     # a second, independent derivation from the raw file agrees, and RAN
-    "not recompute_disagrees",
-    "bool(independent and independent.get('agrees') is True)",
+    "independent_recomputation",
+    # ...and, when one was requested, the multiplicity correction did not crash
+    "multiplicity_control",
 }
 
 
-@pytest.mark.parametrize("clause", sorted(REQUIRED_CLAUSES))
-def test_each_clause_of_the_certification_conjunction_is_still_there(clause):
-    """Structural. Deleting any one clause fails exactly one of these."""
-    assert clause in _certified_conjunction(), (
-        f"certification no longer consults {clause!r}. Every one of these was "
+@pytest.mark.parametrize("check", sorted(REQUIRED_CHECKS))
+def test_each_check_of_the_certification_ledger_is_still_there(check):
+    """Structural. Deleting any one check fails exactly one of these."""
+    assert check in _certification_checks(), (
+        f"certification no longer consults {check!r}. Every one of these was "
         "individually deletable with the whole suite green."
     )
 
 
-def test_the_conjunction_has_no_clauses_nobody_documented():
-    assert _certified_conjunction() == REQUIRED_CLAUSES
+def test_the_ledger_has_no_checks_nobody_documented():
+    assert _certification_checks() == REQUIRED_CHECKS
+
+
+def test_certification_is_the_conjunction_of_check_verdicts():
+    """`all(c.verdict() ...)`, not `all(c.passed ...)`.
+
+    Reading `passed` on its own is the entire defect this ledger replaced: it
+    is True for a screen that never ran. Behaviourally covered by
+    test_a_screen_that_threw_is_not_a_screen_that_passed.py; this is the
+    tripwire for the one-word edit that reintroduces it.
+    """
+    src = inspect.getsource(FactCheckerEngine.check_finding)
+    assert "all(c.verdict() for c in checks.values())" in src
 
 
 # ----------------------------------------------------------------------

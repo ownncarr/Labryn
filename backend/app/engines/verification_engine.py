@@ -692,6 +692,7 @@ def screen_leakage(
 
     # Functional dependence and duplicate rows need the actual rows.
     not_evaluated: list[str] = []
+    not_evaluated_reasons: list[str] = []
     if frame is not None and not frame.empty and target and target in frame.columns:
         for name in frame.columns:
             if str(name) == str(target):
@@ -700,7 +701,15 @@ def screen_leakage(
                 grouped = frame.groupby(name, dropna=True)[target]
                 sizes = grouped.size()
                 nuniq = grouped.nunique(dropna=True)
-            except Exception:
+            except Exception as e:
+                # A column whose check RAISED has not been checked. `continue`
+                # alone dropped it and left `checks_not_evaluated` empty, so the
+                # ONE field whose whole job is to report incompleteness reported
+                # functional_dependence as evaluated for a column it never
+                # evaluated — an unhashable or otherwise ungroupable column
+                # could hide a target proxy and the screen would say nothing.
+                not_evaluated.append(f"functional_dependence:{name}")
+                not_evaluated_reasons.append(f"'{name}': {type(e).__name__}: {e}")
                 continue
             # Only groups with 2+ rows carry information. A high-cardinality
             # column trivially "determines" the target when every group holds a
@@ -737,7 +746,10 @@ def screen_leakage(
             flags.append({"column": None, "check": "duplicate_rows",
                           "severity": "advisory", "detail": detail})
     else:
-        not_evaluated = ["functional_dependence", "duplicate_rows"]
+        not_evaluated += ["functional_dependence", "duplicate_rows"]
+        not_evaluated_reasons.append(
+            "Row-level checks need the source rows, which were not supplied to this screen."
+        )
 
     return {
         "basis": basis,
@@ -746,10 +758,7 @@ def screen_leakage(
                                        if f["severity"] == "quarantine" and f["column"]}),
         "advisories": [f for f in flags if f["severity"] == "advisory"],
         "checks_not_evaluated": not_evaluated,
-        "not_evaluated_reason": (
-            "Row-level checks need the source rows, which were not supplied to this screen."
-            if not_evaluated else None
-        ),
+        "not_evaluated_reason": " ".join(not_evaluated_reasons) or None,
     }
 
 

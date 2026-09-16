@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, NamedTuple, Optional
 
 from app.schemas.experiment import EvidenceTrace, FactCheckAudit, Finding
 
@@ -89,6 +89,50 @@ _LEAKAGE_ADVISORY_SCHEMA = {
     },
     "required": ["suspicions"],
 }
+
+
+class Check(NamedTuple):
+    """Did the screen run, and did it pass.
+
+    `ran=False` is NOT `passed=True`. The whole reason this type exists is that
+    the certification conjunction was a list of bare booleans, and a screen that
+    THREW produced exactly the boolean a screen that found nothing produces:
+    `leakage = None` -> `quarantined = set()` -> `is_quarantined = False` ->
+    `and not is_quarantined` satisfied. An ImportError in the rigor module
+    certified a finding built on a target proxy. An absent check is not a passed
+    check, and `verdict()` is the only correct way to collapse one to a boolean.
+
+    `app.engines.flow_inspector` carries an identical type for the same reason.
+    It is duplicated rather than imported ON PURPOSE: this module is the
+    safety-critical half and defers even its own sibling imports into function
+    bodies (see `check_finding`) so that a failure anywhere else cannot take the
+    gate offline. Importing six lines of NamedTuple from a diagnostic module
+    would reintroduce precisely the import-time coupling those deferrals exist
+    to avoid, and would point the dependency arrow from the gate at a module
+    that inspects it.
+    """
+
+    ran: bool
+    passed: bool
+    why: str = ""
+
+    def verdict(self) -> bool:
+        """True only if the check ran AND passed."""
+        return self.ran and self.passed
+
+
+def _attempt(name: str, fn: Any, *args: Any, **kwargs: Any) -> tuple[Any, Optional[str]]:
+    """Run a screen and return `(value, error)`; a raised exception is DATA.
+
+    `except: log; leave it None` is the bug this module keeps re-learning. The
+    error text comes back so the caller can put it in a `Check.why` and into the
+    audit, instead of it living only in a log line nobody reads.
+    """
+    try:
+        return fn(*args, **kwargs), None
+    except Exception as e:  # pragma: no cover - exercised by the mutation tests
+        logger.warning("%s failed: %s", name, e)
+        return None, f"{type(e).__name__}: {e}"
 
 
 def _numbers_in(text: str) -> list[float]:
@@ -542,11 +586,23 @@ class FactCheckerEngine:
         # how a degenerate self-correlation laundered four fabricated numbers
         # past a check written to stop that exact block.
         independent: Optional[dict[str, Any]] = None
-        if dataset_path and cross_check_measurement is not None:
-            try:
-                independent = cross_check_measurement(result, dataset_path, alpha=alpha)
-            except Exception as e:  # pragma: no cover - defensive
-                logger.warning("Independent re-derivation failed: %s", e)
+        independent_error: Optional[str] = None
+        # Said plainly wherever it appears, because the alternative is a
+        # certification that reads as if this channel had passed.
+        _NOT_VERIFICATION = (
+            " Matching the claim's figures against the stdout of the script that "
+            "produced them is provenance matching, not verification, so nothing "
+            "here is certified."
+        )
+        if not dataset_path:
+            independent_error = "no dataset path was supplied." + _NOT_VERIFICATION
+        elif cross_check_measurement is None:
+            independent_error = "the rigor module could not be imported." + _NOT_VERIFICATION
+        else:
+            independent, independent_error = _attempt(
+                "Independent re-derivation", cross_check_measurement,
+                result, dataset_path, alpha=alpha,
+            )
         recompute_disagrees = bool(independent and independent.get("agrees") is False)
 
         # ---- 2c. THE SEMANTIC GATE. Numbers are only one claim class. ----
@@ -557,28 +613,28 @@ class FactCheckerEngine:
         gate_blocking = list(gate.blocking) if gate is not None else []
 
         # ---- 3. Deterministic rigor: leakage, multiplicity, assumptions. ----
-        leakage = None
-        if screen_leakage is not None:
-            try:
-                leakage = screen_leakage(dataset_profile, result=result)
-            except Exception as e:  # pragma: no cover - defensive
-                logger.warning("Leakage screen failed: %s", e)
+        leakage: Optional[dict[str, Any]] = None
+        if screen_leakage is None:
+            leakage_error: Optional[str] = "the rigor module could not be imported"
+        else:
+            leakage, leakage_error = _attempt(
+                "Leakage screen", screen_leakage, dataset_profile, result=result)
 
-        adjusted = None
-        if budget is not None and p_value is not None:
-            try:
-                # `p_value_kind` travels WITH the p. A cointegrating
-                # regression's t has no t distribution, so its p is not uniform
-                # under the null and the budget must not pool it with the Wald
-                # p-values — doing so misreports that test and corrupts the
-                # correction for every other test in the run.
-                adjusted = budget.debit(
-                    p_value,
-                    label=finding.columnRef or finding.id,
-                    p_value_kind=(result or {}).get("p_value_kind"),
-                )
-            except Exception as e:  # pragma: no cover - defensive
-                logger.warning("Error budget debit failed: %s", e)
+        adjusted: Optional[dict[str, Any]] = None
+        multiplicity_error: Optional[str] = None
+        multiplicity_requested = budget is not None and p_value is not None
+        if multiplicity_requested:
+            # `p_value_kind` travels WITH the p. A cointegrating regression's t
+            # has no t distribution, so its p is not uniform under the null and
+            # the budget must not pool it with the Wald p-values — doing so
+            # misreports that test and corrupts the correction for every other
+            # test in the run.
+            adjusted, multiplicity_error = _attempt(
+                "Error budget debit", budget.debit,
+                p_value,
+                label=finding.columnRef or finding.id,
+                p_value_kind=(result or {}).get("p_value_kind"),
+            )
 
         diagnostics = cls._diagnostics_from_result(result)
 
@@ -598,18 +654,44 @@ class FactCheckerEngine:
         grounded_figures = cls.grounded_numbers(claim_text, sandbox_stdout or "")
         executed_ok = bool(result) and result.get("status") == "ok"
 
-        certified = (
-            executed_ok                 # the test actually ran to a usable result
-            and bool(grounded_figures)  # and the claim cites at least one measured figure
-            and not unmatched           # and every figure it cites traces to the output
-            and gate is not None        # and the claim gate actually RAN
-            and not gate_blocking       # and no other claim it makes is unsupported
-            # `not gate_blocking` is an ABSENCE. `certifiable` is the presence of
-            # a claim that reached recorded evidence — the property the gate
+        # Every screen is a `Check(ran, passed)` and the verdict is
+        # `all(c.verdict() for c in checks.values())`, so a screen that THREW
+        # fails certification BY CONSTRUCTION instead of by each reader of its
+        # result remembering to ask whether it ran. That was the whole defect
+        # class: `leakage = None` after an exception is byte-identical to a
+        # leakage screen that found nothing, and `not is_quarantined` was then
+        # satisfied by a screen that had crashed.
+        #
+        # A screen enters the conjunction IFF it was requested. `ran=False`
+        # therefore means "asked for and could not answer", never "not asked
+        # for" — which is why the multiplicity correction is added only when a
+        # budget and a p-value were both supplied.
+        checks: dict[str, Check] = {
+            "sandbox_result_block": Check(
+                True, executed_ok,
+                "no usable result block was produced, so the test did not complete"),
+            "grounded_figures": Check(
+                True, bool(grounded_figures),
+                "the claim states no measured figure to verify"),
+            "figure_provenance": Check(
+                True, not unmatched,
+                f"{len(unmatched)} figure(s) do not appear in the execution output"),
+            # `not gate_blocking` is an ABSENCE. `certifiable` is the presence
+            # of a claim that reached recorded evidence — the property the gate
             # computes for exactly this decision and that nothing consulted.
-            and gate.certifiable
-            and not is_quarantined
-            and not blocking
+            # The gate logs its own cause when it returns None (an ImportError
+            # in the gate module, or a raise inside it).
+            "antihallucination_gate": Check(
+                gate is not None,
+                gate is not None and not gate_blocking and bool(gate.certifiable),
+                "the claim gate did not run, so this finding's non-numeric claims "
+                "are UNCHECKED"),
+            "leakage_screen": Check(
+                leakage_error is None, not is_quarantined,
+                leakage_error or f"'{finding.columnRef}' is quarantined as a target proxy"),
+            "assumption_checks": Check(
+                True, not blocking,
+                f"{len(blocking)} blocking assumption violation(s)"),
             # A statistic that a second, independent derivation from the raw
             # file does not reproduce is not certifiable, however well its
             # figures match the stdout that asserted them — and an independent
@@ -617,23 +699,36 @@ class FactCheckerEngine:
             # claim's figures against the stdout of the script that produced
             # them is provenance matching; certification needs the channel that
             # never saw the claim.
-            and not recompute_disagrees
-            and bool(independent and independent.get("agrees") is True)
-        )
-        if gate is None:
-            # A gate that threw returned None, `gate_blocking` was [], and the
-            # conjunction above was satisfied — so an ImportError inside the
-            # gate module silently certified every causal claim it exists to
-            # stop. An absent check is not a passed check.
-            evidence_chain.append(EvidenceTrace(
-                source="antihallucination_gate",
-                fact_statement=(
-                    "The claim gate did not run for this finding, so its non-numeric "
-                    "claims are UNCHECKED. This is not a pass."
-                ),
-                raw_snippet="",
-                is_verified=False,
-            ))
+            "independent_recomputation": Check(
+                independent is not None,
+                not recompute_disagrees and bool(independent)
+                and independent.get("agrees") is True,
+                independent_error or "the independent re-derivation disagrees with the run"),
+        }
+        if multiplicity_requested:
+            # A correction the caller ASKED for and that crashed leaves a raw
+            # per-test p reported as if it were controlled. Not requesting one
+            # is a different thing and does not enter the conjunction; it is
+            # reported in the evidence chain below.
+            checks["multiplicity_control"] = Check(
+                multiplicity_error is None, True,
+                multiplicity_error or "")
+
+        certified = all(c.verdict() for c in checks.values())
+
+        # One place, not one per caller: every screen that could not run says so
+        # in the audit, names itself, and is recorded as NOT verified.
+        for name, check in checks.items():
+            if not check.ran:
+                evidence_chain.append(EvidenceTrace(
+                    source=name,
+                    fact_statement=(
+                        f"The {name.replace('_', ' ')} check did not run for this "
+                        "finding, so what it screens for is UNCHECKED. This is not a pass."
+                    ),
+                    raw_snippet=check.why[:400],
+                    is_verified=False,
+                ))
 
         if not executed_ok:
             evidence_chain.append(EvidenceTrace(
@@ -710,21 +805,9 @@ class FactCheckerEngine:
                 raw_snippet=str(independent.get("reason") or "")[:400],
                 is_verified=independent.get("agrees") is True,
             ))
-        else:
-            # Said plainly, because the alternative is a certification that
-            # reads as if this channel had passed.
-            evidence_chain.append(EvidenceTrace(
-                source="independent_recomputation",
-                fact_statement=(
-                    "No independent re-derivation ran for this finding"
-                    + ("" if dataset_path else " (no dataset path was supplied)")
-                    + ". Matching the claim's figures against the stdout of the script "
-                    "that produced them is provenance matching, not verification, so "
-                    "nothing here is certified."
-                ),
-                raw_snippet="",
-                is_verified=False,
-            ))
+        # The `independent is None` case is not handled here: the Check loop
+        # above already emitted the "did not run" trace with its reason. Two
+        # places emitting it is how one of them drifts.
 
         if finding.columnRef and finding.columnRef.lower() in raw_cols_lower:
             evidence_chain.append(EvidenceTrace(
@@ -768,10 +851,17 @@ class FactCheckerEngine:
                 is_verified=adjusted["adjusted_verdict"] == "significant_after_multiplicity_correction",
             ))
         elif p_value is not None:
+            # Which of the two it was MATTERS. Reporting "the caller supplied no
+            # budget" when a budget was supplied and its debit raised describes
+            # the wrong system: it reads as a caller's choice not to correct,
+            # when in fact a requested correction failed.
             evidence_chain.append(EvidenceTrace(
                 source="multiplicity_control",
                 fact_statement="No multiple-comparisons correction was applied to this finding.",
                 raw_snippet=(
+                    f"The run-level error budget was supplied but its debit failed "
+                    f"({multiplicity_error}), so this p-value is the raw per-test value."
+                    if multiplicity_error else
                     "The caller supplied no run-level error budget, so this p-value is the raw "
                     "per-test value. It is not a false-discovery-controlled result."
                 ),
@@ -790,6 +880,7 @@ class FactCheckerEngine:
             column=finding.columnRef,
             gate=gate,
             independent=independent,
+            checks=checks,
         )
 
         if not certified:
@@ -833,9 +924,19 @@ class FactCheckerEngine:
         column: str,
         gate: Optional[Any] = None,
         independent: Optional[dict[str, Any]] = None,
+        checks: Optional[dict[str, Check]] = None,
     ) -> tuple[str, str, str]:
         """Build (status, evidenceSummary, reconciliationNotes). Pure string work."""
         reasons: list[str] = []
+        # First, because "not certified and here is nothing" is what a refusal
+        # over a CRASHED screen used to read as: none of the reasons below fire
+        # when the screen that refused never produced a result to describe.
+        for name, check in (checks or {}).items():
+            if not check.ran:
+                reasons.append(
+                    f"The {name.replace('_', ' ')} check could not run "
+                    f"({check.why or 'no reason recorded'}), and an absent check is not a passed check."
+                )
         if independent is not None and independent.get("agrees") is False:
             reasons.append(str(independent.get("reason") or "Independent re-derivation disagrees."))
         if unmatched:
