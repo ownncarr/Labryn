@@ -70,6 +70,19 @@ MAX_TRANSIENT_ATTEMPTS = 3
 #: ever escalates the message; it never refuses.
 SIMILAR_FAILURES_BEFORE_ESCALATION = 2
 
+#: How many DISTINCT argument shapes of one tool may fail non-transiently before
+#: the tool itself is refused for the rest of the run.
+#:
+#: MEASURED by replaying the 65 recorded steps of the BLADE corpus: at 2 this
+#: refuses 13 doomed tool executions and destroys ZERO successes — no run in the
+#: corpus ever succeeded with a tool after two distinct shapes of it had failed.
+#: At 3 it refuses nothing, because `meaningful_args` collapses the corpus's
+#: argument variants to exactly two shapes per tool.
+#:
+#: It is deliberately the same number as the escalation above: the escalation
+#: was what stood here, it fired as prose, and `crofoot` ignored it 15 times.
+CIRCLING_SHAPES_BEFORE_REFUSAL = 2
+
 
 class Response(str, Enum):
     """What the loop should do with a call it is about to make."""
@@ -121,17 +134,48 @@ def classify(error_class: Optional[str]) -> Optional[ErrorClass]:
         return LEGACY_ERROR_CLASSES.get(str(error_class))
 
 
+def meaningful_args(action: Optional[dict]) -> dict[str, Any]:
+    """The arguments of a call that actually SAY something.
+
+    `{"path": "data/x.csv", "pattern": ""}` and `{"path": "data/x.csv"}` are the
+    same call. An empty string, an empty list and a null are how a model spells
+    "I am not using this argument" when a schema declares it, so treating them
+    as content makes two identical calls look different.
+
+    THE BUG THIS FIXES, MEASURED on the BLADE `reading` task. Five of a run's
+    six steps were `list_files` over the same workspace. The first three carried
+    a stray `{"value_key": ""}` and the attempt ledger correctly marked them
+    `x3`; the fourth carried `{"url": ""}` instead -- a different key, same
+    empty value, same call -- which started a NEW entry at `x1` and took the
+    repeat warning off the board exactly when it was needed. The run then spent
+    its last steps re-listing a directory it had already listed four times.
+
+    IT LIVES HERE, not in `agent_loop`, because `fingerprint` is its THIRD
+    caller and the most important one. The routing helpers and the attempt
+    ledger were given this predicate and the REFUSAL GUARD was not, so the one
+    thing that can actually stop an identical retry could be evaded by adding
+    `{"unused": null}` to it -- and `_nullable` deliberately teaches models to
+    spell "unused" as null, so varying WHICH key is nulled produced a fresh
+    fingerprint on every byte-identical call. `agent_loop` imports it BY
+    `agent_loop`, so a definition living there could never be reached from
+    here; `agent_loop` re-exports it instead and all three callers share one.
+    """
+    return {k: v for k, v in (action or {}).items()
+            if k not in ("tool", "thought") and v not in (None, "", [], {})}
+
+
 def fingerprint(tool: str, args: Any) -> str:
     """A stable identity for "this exact call".
 
-    Sorted keys so argument ORDER is not mistaken for a different call, and the
-    loop's own bookkeeping fields dropped so a re-send that differs only in the
-    model's commentary is correctly seen as identical — `thought` in particular
-    changes every turn and would otherwise make every repeat look novel.
+    Sorted keys so argument ORDER is not mistaken for a different call, and
+    everything that does not change WHAT WAS ASKED dropped, so a re-send that
+    differs only in the model's commentary is correctly seen as identical —
+    `thought` in particular changes every turn, and an argument spelled `null`
+    or `""` says nothing at all. See `meaningful_args`.
     """
     payload: Any = args
     if isinstance(args, dict):
-        payload = {k: v for k, v in args.items() if k not in ("thought", "tool")}
+        payload = meaningful_args(args)
     try:
         blob = json.dumps(payload, sort_keys=True, default=str)
     except Exception:  # pragma: no cover - default=str makes this near-impossible
@@ -228,6 +272,58 @@ def assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
     identical = [a for a in history if a.tool == tool and a.fingerprint == fp]
     same_tool = [a for a in history if a.tool == tool]
 
+    # CIRCLING, AND IT IS CHECKED FIRST FOR A REASON.
+    #
+    # The identical-call guard below returns UNCONDITIONALLY, so the circling
+    # check that used to sit after it could not fire for a model alternating two
+    # fingerprints -- every call matched `identical` and returned there. MEASURED
+    # over 62 runs: the string "CIRCLING" appears ONCE. A branch that cannot be
+    # reached is not a looser rule, it is no rule.
+    #
+    # AND IT REFUSES NOW. It emitted `ESCALATE` -- a note -- and the note was
+    # read and ignored: `crofoot` spent 15 of its 21 steps on `test_precedence`
+    # returning InvalidArguments and `caschools` 8 of 13 on `reproduce`, each
+    # attempt a different spelling of one mistake.
+    #
+    # DISTINCT SHAPES, NOT FAILURE COUNT. Two different argument shapes that
+    # both failed the same non-transient way is the evidence: `RETRYABLE_MODIFIED`
+    # says the arguments are correctable, and two corrections that failed
+    # identically are what rules the arguments out as the problem. Counting
+    # failures instead would refuse a tool that had failed twice on ONE shape,
+    # which the identical guard already handles better.
+    #
+    # THE THRESHOLD IS MEASURED, not chosen. Replayed over the 65 recorded steps
+    # of the BLADE corpus: 2 distinct shapes refuses 13 doomed tool executions
+    # and destroys ZERO successes -- no run anywhere in the corpus ever succeeded
+    # with a tool after two distinct shapes of it had failed. At 3 it refuses
+    # nothing at all, because `meaningful_args` collapses the corpus's variants
+    # to exactly two shapes per tool.
+    #
+    # TRANSIENT SHAPES ARE NOT COUNTED. `run_python` reports `ExecutionFailed`,
+    # which maps to RETRYABLE_TRANSIENT, so iterating on a script that raises is
+    # untouched by this -- it is the one place where trying another shape is the
+    # whole method.
+    shapes = {a.fingerprint for a in same_tool
+              if a.kind is not None and a.kind is not ErrorClass.RETRYABLE_TRANSIENT}
+    if len(shapes) >= CIRCLING_SHAPES_BEFORE_REFUSAL:
+        circling = [a for a in same_tool if a.fingerprint in shapes]
+        steps = tuple(sorted({a.step for a in circling}))
+        classes = sorted({a.kind.value for a in circling if a.kind})
+        return Recovery(
+            Response.REFUSE, identical=len(identical), similar=len(same_tool),
+            kind=circling[-1].kind, blocked_steps=steps,
+            note=(
+                f"NOT RUN. {tool} has failed {len(shapes)} DIFFERENT ways this run "
+                f"({', '.join(classes)}; steps {', '.join(str(s) for s in steps)}), each "
+                "time with different arguments. The arguments are not the problem — two "
+                "corrections that both failed is what rules them out — so a third shape "
+                f"will fail too and no step was spent on it.\nWhat failed last time: "
+                f"{circling[-1].detail.strip()}\n"
+                "Either another tool has to answer this question, or the question needs "
+                "restating. Say which."
+            ),
+        )
+
     if identical:
         steps = tuple(a.step for a in identical)
         # THE STRONGEST SIGNAL AMONG THEM, not the most recent one.
@@ -267,14 +363,46 @@ def assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
                 ),
             )
         if kind is None:
-            # An unrecognised class is not refused on a guess; it is named.
+            # AN UNRECOGNISED CLASS IS NOT AN UNLIMITED LICENCE TO REPEAT.
+            #
+            # "No opinion" was read as "proceed", forever. MEASURED:
+            # `InvalidArguments` is refused on the 1st identical retry, while
+            # `WorkspacePathError` — which the map does not know, and which ate
+            # 4 of 7 steps in one run — was waved through on the 1st and on the
+            # 5th alike. The guard was strictest about the failures it
+            # understood and absent for the ones it did not.
+            #
+            # DERIVED, NOT ENUMERATED. Adding names to `LEGACY_ERROR_CLASSES`
+            # fixes one string and leaves the hole open for the next, and
+            # `tests/test_recovery.py` already parses `agent_loop` for the
+            # strings `_execute` returns and fails on an unmapped one — so
+            # anything still arriving here is by definition a string nobody
+            # predicted. Unknown semantics get the MOST FORGIVING reading any
+            # known class gets, the transient allowance, and are refused past
+            # it. Fail open, but not forever.
+            if len(identical) < MAX_TRANSIENT_ATTEMPTS:
+                return Recovery(
+                    Response.ESCALATE, identical=len(identical), similar=len(same_tool),
+                    kind=None, blocked_steps=steps,
+                    note=(
+                        f"REPEAT {len(identical) + 1} of {MAX_TRANSIENT_ATTEMPTS}: this exact "
+                        f"{tool} call already failed at step {steps[-1]}, with an error whose "
+                        "retry semantics are not classified. Nothing about the call has "
+                        "changed, so expect the same result unless you change it."
+                    ),
+                )
             return Recovery(
-                Response.ESCALATE, identical=len(identical), similar=len(same_tool),
+                Response.REFUSE, identical=len(identical), similar=len(same_tool),
                 kind=None, blocked_steps=steps,
                 note=(
-                    f"REPEAT: this exact {tool} call already failed at step {steps[-1]}, with "
-                    "an error whose retry semantics are not classified. Nothing about the "
-                    "call has changed, so expect the same result unless you change it."
+                    f"NOT RUN. This exact {tool} call has now failed {len(identical)} times "
+                    f"(steps {', '.join(str(s) for s in steps)}) with an error whose retry "
+                    f"semantics are not classified — and {MAX_TRANSIENT_ATTEMPTS} identical "
+                    "attempts is the allowance even for a failure believed transient. "
+                    f"No step was spent on it.\nWhat failed last time: "
+                    f"{identical[-1].detail.strip()}\n"
+                    "Change the arguments, use a different tool, or state that this cannot "
+                    "be done."
                 ),
             )
         # RETRYABLE_MODIFIED, TERMINAL_PERMANENT, CAPABILITY_UNAVAILABLE: all

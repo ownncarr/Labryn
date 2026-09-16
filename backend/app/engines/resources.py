@@ -63,6 +63,19 @@ WRITE_RESULT_KEYS: tuple[str, ...] = ("outputPath",)
 #: `test_resources.py` fails if the two drift.
 DATA_SUFFIXES: tuple[str, ...] = (".csv", ".tsv", ".json", ".jsonl", ".parquet")
 
+#: Directories under a workspace holding LABRYNN'S OWN BOOKKEEPING rather than
+#: the user's data, skipped by the scan. `runs/` is `run_log`'s -- 163 `.json` /
+#: `.jsonl` files in this install, every one of which the suffix filter above
+#: would otherwise call a dataset -- and `models/` is `artifact_engine`'s. A
+#: short enumeration, because the alternative is a rule about file CONTENT that
+#: would eventually disagree with the modules that write these.
+SKIP_DIRS: frozenset[str] = frozenset({"runs", "models"})
+
+#: Files one workspace scan will look at. A ceiling, not a page: this is read by
+#: a home screen, and a workspace holding 3,000 files must not turn that into a
+#: walk of the whole tree.
+MAX_SCAN_FILES = 2_000
+
 
 @dataclass(frozen=True)
 class Resource:
@@ -142,8 +155,78 @@ _EXTRACTORS: dict[str, Any] = {
 WRITE_TOOLS: tuple[str, ...] = tuple(_EXTRACTORS)
 
 
+def _norm(project_id: str, raw: str) -> str:
+    """The workspace-relative, forward-slash spelling of a recorded path.
+
+    A step records its write two ways -- `write_file`'s `path` and a named
+    `output_path` are already workspace-relative, `data_transform`'s reported
+    `outputPath` is ABSOLUTE -- and both have to end up spelled the way the
+    directory scan spells what it finds, or comparing them means nothing.
+    """
+    text = str(raw or "").strip().replace("\\", "/")
+    if not text:
+        return ""
+    from pathlib import Path as _P
+
+    if _P(text).is_absolute():
+        text = wt.relative_in_project(project_id, text).replace("\\", "/")
+    return text.strip("/")
+
+
+def _scan(root) -> list[tuple[str, Any]]:
+    """Every data file in one workspace as (relative path, Path), newest first.
+
+    RECURSIVE, and that is the fix. It used to scan `<project>/data` only, one
+    level deep, and ref everything as `data/{name}` -- so once `output_root` made
+    a relative `output_path` resolve against the WORKSPACE ROOT, the commonest
+    call's output (and the no-`output_path` default) landed outside `data/` and
+    was invisible to the resource list. Measured: after four registry calls the
+    workspace held `out.csv` and `reading__transformed.csv` at its root and
+    `datasets()` saw neither.
+    """
+    out: list[tuple[str, Any]] = []
+    stack = [root]
+    while stack and len(out) < MAX_SCAN_FILES:
+        try:
+            entries = sorted(stack.pop().iterdir())
+        except OSError:
+            continue
+        for p in entries:
+            if p.name.startswith("."):
+                continue
+            if p.is_dir():
+                if p.name not in SKIP_DIRS:
+                    stack.append(p)
+                continue
+            if not p.name.lower().endswith(DATA_SUFFIXES):
+                continue
+            out.append((p.relative_to(root).as_posix(), p))
+            if len(out) >= MAX_SCAN_FILES:
+                break
+    out.sort(key=lambda pair: _mtime(pair[1]), reverse=True)
+    return out
+
+
+def _mtime(path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _written(project_ids: Optional[list[str]] = None) -> dict[tuple[str, str], str]:
-    """`(projectId, filename) -> runId`, for every file a run recorded writing.
+    """`(projectId, relative path) -> runId`, for every file a run recorded writing.
+
+    KEYED ON THE PATH, NOT THE BASENAME. The basename was the key until one
+    `transform_data` call was measured leaving TWO same-named files holding
+    DIFFERENT NUMBERS -- the run's answer at `<root>/rules__transformed.csv` and
+    `sensitivity`'s alternative-reading probe at
+    `<root>/data/rules__transformed.csv`. On a basename key the PROBE's byproduct
+    was the file stamped origin='written', producedByRunId=<run>, and the run's
+    real output was not listed at all: a figure attributed to a computation the
+    run did not choose. The probe no longer persists at all
+    (`data_engine.transform_dataset(persist=False)`); this key is why a future
+    one cannot inherit a run's name either.
 
     Dispatch is on the TOOL and on nothing else, which is load-bearing twice
     over. A stored step's `args` carries every property of the action schema
@@ -166,15 +249,13 @@ def _written(project_ids: Optional[list[str]] = None) -> dict[tuple[str, str], s
             continue
 
         for raw in extract(action.get("args") or {}, payload):
-            # Basename only: the map is keyed by the name the directory scan
-            # sees. No suffix filter — this is consulted as
-            # `written.get((pid, name))` for names that already passed the
-            # scan's own filter, and a second copy of that rule could not
+            # No suffix filter — this is consulted for names that already passed
+            # the scan's own filter, and a second copy of that rule could not
             # change an outcome. Mutation testing proved it by deleting it with
             # the suite still green.
-            name = raw.replace("\\", "/").rsplit("/", 1)[-1].strip()
-            if name:
-                out[(pid, name)] = run_id
+            rel = _norm(pid, raw)
+            if rel:
+                out[(pid, rel)] = run_id
     return out
 
 
@@ -233,23 +314,29 @@ def datasets(
     out: list[Resource] = []
     for pid in ids:
         try:
-            data_dir = wt.project_root(pid) / "data"
+            root = wt.project_root(pid, create=False)
         except wt.WorkspacePathError:
             continue
-        if not data_dir.is_dir():
+        if not root.is_dir():
             continue
 
-        fetched = _fetched(pid)
-        for path in sorted(
-            (p for p in data_dir.iterdir() if p.is_file()),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        ):
-            name = path.name
-            if name.startswith(".") or not name.lower().endswith(DATA_SUFFIXES):
-                continue
+        found = _scan(root)
+        # The basename stays usable as a FALLBACK key, for the records written
+        # before paths were the key -- but only where it is UNAMBIGUOUS in this
+        # workspace. Two files sharing one basename is exactly the situation that
+        # let a probe's byproduct be stamped as a run's output, so where it
+        # recurs the fallback declines to guess and the file reads as an upload.
+        by_base: dict[str, int] = {}
+        for rel, _p in found:
+            base = rel.rsplit("/", 1)[-1]
+            by_base[base] = by_base.get(base, 0) + 1
 
-            run_id = written.get((pid, name), "")
+        fetched = _fetched(pid)
+        for rel, path in found:
+            name = path.name
+            run_id = written.get((pid, rel), "")
+            if not run_id and by_base.get(name) == 1:
+                run_id = written.get((pid, name), "")
             prov = fetched.get(name) or {}
             if run_id:
                 origin = ORIGIN_WRITTEN
@@ -269,7 +356,7 @@ def datasets(
 
             out.append(Resource(
                 kind=KIND_DATASET,
-                ref=f"data/{name}",
+                ref=rel,
                 name=name,
                 projectId=pid,
                 projectName=names.get(pid, ""),

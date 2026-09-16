@@ -29,6 +29,7 @@ from app.engines import agent_loop
 from app.engines.context_engine import DEFAULT_WINDOW_TOKENS
 from app.engines.llm.budget import estimate_tokens
 from app.engines.llm.client import _prepare_schema
+from app.engines.llm.schema import validate
 from tests.conftest import code_text
 
 TOOL_ENUM = agent_loop.ACTION_SCHEMA["properties"]["tool"]["enum"]
@@ -364,9 +365,19 @@ def test_every_schema_property_survives_compression(alpha_reachable):
         assert set(agent_loop.ACTION_SCHEMA["required"]) <= set(branch["required"])
     for prop, spec in agent_loop.ACTION_SCHEMA["properties"].items():
         if "enum" in spec and prop != "tool":
-            assert props[prop]["enum"] == spec["enum"], (
+            admitted_values = props[prop]["enum"]
+            assert all(v in admitted_values for v in spec["enum"]), (
                 f"{prop}: an enum is a machine constraint, not prose — dropping one "
                 "changes what the model is allowed to emit"
+            )
+            # `None` rides in with the `null` TYPE arm below, and for the same
+            # reason: `enum` is checked independently of `type`, so offering
+            # null in one and not the other advertised a value and then refused
+            # it -- on `direction`, whose enum contains the STRING "null", so
+            # the spelling that only reads as unused passed and the real one
+            # did not. Widening is not removing, which is what this is about.
+            assert set(admitted_values) - set(spec["enum"]) <= {None}, (
+                f"{prop}: compression admitted a value the flat schema never declared"
             )
         # The declared type is still ADMITTED. An optional argument gains a
         # `null` arm -- the spelling a model uses for "I am not using this",
@@ -557,6 +568,12 @@ def test_the_union_describes_what_can_be_skipped(alpha_reachable):
         enum = ((branch["properties"].get("tool") or {}).get("enum") or [])
         if len(enum) != 1:
             continue
+        if enum[0] not in alpha_reachable:
+            # `_ALWAYS_PRECISE`: a branch WITHOUT the prompt specification.
+            # The rule above is about which of a described tool's arguments keep
+            # their prose; a tool whose specification is not in the prompt keeps
+            # none of it, by the rule the test above this one states.
+            continue
         required = set(agent_loop.REQUIRED_ARGS.get(enum[0], ()))
         for name, spec in branch["properties"].items():
             if name in ("tool", "thought"):
@@ -571,6 +588,38 @@ def test_the_union_describes_what_can_be_skipped(alpha_reachable):
             else:
                 assert spec.get("description"), (
                     f"{enum[0]}.{name} is optional and arrives with nothing to go on")
+
+
+def test_a_compressed_tool_can_still_be_pinned_by_the_schema(alpha_reachable):
+    """STRUCTURE WITHOUT PROSE, which is what `_ALWAYS_PRECISE` buys.
+
+    `search_files` is a one-line headline in the prompt and must stay one -- its
+    specification is what costs hundreds of tokens. What it shared before was
+    the catch-all branch, `required: ["thought", "tool"]` plus ~33
+    descriptionless keys, which states to a constrained decoder that NO argument
+    is required and offers a bag to guess from. Measured: 5 of 8 `search_files`
+    failures sent `query`, which `web_search` owns and the bag advertised.
+
+    So the branch is precise and the prose is absent, and both halves are
+    asserted here -- a branch that quietly acquired descriptions would be paying
+    for the specification twice.
+    """
+    assert "search_files" not in alpha_reachable, (
+        "search_files is specified in the prompt now; this test measures the "
+        "compressed case and would be vacuous")
+    compressed = agent_loop.compressed_action_schema(alpha_reachable)
+    branch = next(
+        b for b in compressed["anyOf"]
+        if ((b["properties"].get("tool") or {}).get("enum") or []) == ["search_files"]
+    )
+    assert "regex" in branch["required"], branch["required"]
+    assert not any(spec.get("description")
+                   for name, spec in branch["properties"].items()
+                   if name != "thought"), branch["properties"]
+    # And a bare call is now refused where the flat bag accepted it.
+    assert validate({"tool": "search_files", "thought": "x"}, compressed)
+    assert validate(
+        {"tool": "search_files", "thought": "x", "regex": "GlobalCard"}, compressed) == []
 
 
 def test_the_measurement_helper_is_the_one_the_loop_uses():

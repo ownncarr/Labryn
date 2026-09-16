@@ -1083,6 +1083,21 @@ def _data_transform(
             str(e), capability_id="data_transform",
             remediation="Fix the operation that failed and re-send the whole op list.",
         )
+    except ImportError as e:
+        # A `.parquet` output needs pyarrow, which this install does not have.
+        # Untyped, that reached the caller through `invoke`'s catch-all as
+        # "data_transform failed: ImportError: Unable to find a usable engine",
+        # classified TERMINAL_PERMANENT -- replan -- when the work is done and
+        # only the ENCODING is unavailable. It is exactly CAPABILITY_UNAVAILABLE,
+        # and the remediation is one the caller can act on in its next call.
+        raise EnvironmentUnavailable(
+            f"this installation cannot write that format: {e}",
+            capability_id="data_transform",
+            remediation=(
+                "Write the result as .csv instead (omit output_path to get the "
+                "default), or install the parquet engine (pyarrow) on the server."
+            ),
+        )
 
 
 # ======================================================================
@@ -2495,7 +2510,8 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         description=(
             "Runs join, pivot, resample, aggregate, dedupe, impute, encode, scale, "
             "outlier handling, filter, select, drop, rename, astype and sort over a data "
-            "file, in the order given, and writes the result beside the source. Returns a "
+            "file, in the order given, and writes the result where `output_path` says. "
+            "Returns a "
             "per-operation record of the row and column counts either side of it plus the "
             "constants it fitted (scale means/sds, encode mappings, outlier bounds), and — "
             "when the result is a handful of rows — the RESULT ROWS themselves, so an "
@@ -2541,9 +2557,13 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         output_type="TransformRecord",
         fn=_data_transform,
         requires=Requires(dataset=True),
-        # PERSISTS a dataset: it writes `<source>__transformed.csv` beside the
-        # source and reports it as `outputPath`, which `resources.py` indexes as
-        # kind='dataset', origin='written' and shows on the user's resource list.
+        # PERSISTS a dataset: it writes the result at `output_path` resolved
+        # against `output_root` -- the workspace root, from the agent loop -- or
+        # `<source>__transformed.csv` in that same root when no name was given.
+        # NOT "beside the source", which is what this comment used to say and
+        # which `resources.py` was the only place still looking. It reports the
+        # file as `outputPath`, which `resources.py` indexes as kind='dataset',
+        # origin='written' and shows on the user's resource list.
         persists=KIND_DATASET,
         read_only=False, destructive=False, idempotent=True, tier="L1",
     ))

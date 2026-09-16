@@ -23,7 +23,12 @@ from app import store
 from app.api import workflows
 from app.api.router import api_router
 from app.config import settings
-from app.engines.agent_loop import MAX_GATE_REFUSALS, AgentLoop, Step
+from app.engines.agent_loop import (
+    MAX_GATE_REFUSALS,
+    MAX_GROUND_REFUSALS,
+    AgentLoop,
+    Step,
+)
 from app.engines.planner import Plan, PlanStep
 
 
@@ -115,7 +120,12 @@ def test_agent_run_persists_steps_and_gates_its_answer(client, db, no_llm, monke
         # never ground it, so the gate must block and mark it.
         + [{"thought": "answer", "tool": "finish",
             "answer": "Support tickets cause churn, raising it by 91%."}]
-        * (MAX_GATE_REFUSALS + 1)
+        # + MAX_GROUND_REFUSALS: this run grounds nothing (`list_files` does
+        # not), so the grounding gate spends the first finishes refusing to let
+        # it quit empty-handed before the ANSWER gate — the subject of this test
+        # — ever sees one. Both gates refuse the same action for different
+        # reasons, and the script has to feed both.
+        * (MAX_GATE_REFUSALS + MAX_GROUND_REFUSALS + 1)
     )
     monkeypatch.setattr("app.engines.agent_loop.LabrynnLLM", scripted)
 
@@ -152,7 +162,12 @@ def test_agent_run_files_its_plan_before_executing_it(client, db, no_llm, monkey
     _csv(pid)
     monkeypatch.setattr(
         "app.engines.agent_loop.LabrynnLLM",
-        _ScriptedLLM([{"thought": "done", "tool": "finish", "answer": "I could not determine this."}]),
+        # Repeated for the grounding gate, which will not let a run that has
+        # observed nothing quit before `_GROUND_BY`. The plan divergence this
+        # test is about is read off the finish that eventually lands.
+        _ScriptedLLM([{"thought": "done", "tool": "finish",
+                       "answer": "I could not determine this."}]
+                     * (MAX_GROUND_REFUSALS + 2)),
     )
 
     client.post(f"/api/workflows/{pid}/agent", json={"maxSteps": 4, "plan": True})

@@ -136,6 +136,46 @@ def resolve_in_project(project_id: str, relative_path: str) -> Path:
     return resolved
 
 
+def contained_path(root: str | Path, name: str) -> Path:
+    """``root/name``, resolved, REQUIRED to land strictly inside ``root``.
+
+    THE CONTAINMENT CHECK FOR A CALLER WITH ITS OWN ROOT — `resolve_in_project`
+    is the same rule anchored to a project id; this one is for a root passed in
+    (`data_engine.transform_dataset`'s `output_root`).
+
+    POST-JOIN, because a blocklist of SPELLINGS cannot be complete, and on
+    Windows was not. Measured, all three reachable from the agent loop, which
+    forwards the model's `output_path` unvalidated, past a guard reading
+    ``is_absolute() or ".." in parts``:
+
+        "/etc/passwd"           WindowsPath.is_absolute() is FALSE (rooted, no
+                                drive) -> wrote C:\\etc\\passwd
+        "D:pwned.csv"           drive-relative to ANOTHER drive -> wrote D:\\pwned.csv
+        "file:///C:/pwned.csv"  resolved to C:pwned.csv -> wrote into the repo
+
+    Joining first and then asking where the result ACTUALLY is answers the only
+    question that matters, and answers it for the spellings nobody has thought
+    of yet.
+
+    Fails CLOSED. An OSError while resolving (an unreachable UNC share) is a
+    refusal, never a pass: containment is the one thing that must not fail open.
+    """
+    base = Path(root).resolve()
+    text = str(name or "").strip()
+    if not text:
+        raise WorkspacePathError("an output name is required")
+    try:
+        target = (base / text).resolve()
+    except OSError as e:
+        raise WorkspacePathError(f"path {name!r} is not usable: {e}") from e
+    # `target == base` is the empty / "." case: a directory is not a file.
+    if target == base or base not in target.parents:
+        raise WorkspacePathError(
+            f"path {name!r} would write to {target}, which is outside {base}"
+        )
+    return target
+
+
 def relative_in_project(project_id: str, path: str | Path) -> str:
     """The workspace-relative spelling of `path`. The counterpart of
     :func:`resolve_in_project`, which has existed alone since the beginning.

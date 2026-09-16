@@ -54,7 +54,11 @@ class ArtifactEngine:
         ]
 
         for i, step in enumerate(steps):
-            code = step.get("codeSnippet")
+            # A STEP THAT IS NOT AN OBJECT IS SKIPPED, NOT RAISED. Same round
+            # trip that turned an `ops` list into a string turns a step into
+            # one, and `'...'.get` raised AttributeError out of the function
+            # that writes a FINISHED run's script.
+            code = step.get("codeSnippet") if isinstance(step, dict) else None
             if code:
                 script_lines.append(f"# --- Step {i+1}: {step.get('title', 'Execution')} ---")
                 script_lines.append(code)
@@ -72,7 +76,16 @@ class ArtifactEngine:
         # rather than invents, so the script carries those notes verbatim.
         from app.engines import analysis_spec
 
-        spec = analysis_spec.from_steps(steps, dataset_path)
+        # FAILS OPEN, structurally. This runs after the research is finished:
+        # the one thing it must never do is lose the script it was called to
+        # write. Every known crash is fixed at its source in `analysis_spec`;
+        # this is the guarantee that the NEXT one costs a missing section
+        # rather than the run.
+        try:
+            spec = analysis_spec.from_steps(steps, dataset_path)
+        except Exception as exc:  # pragma: no cover - the guarantee, not a path
+            spec = None
+            script_lines += ["", f"# THE ANALYSIS COULD NOT BE READ BACK: {exc!r}"]
         if spec is not None:
             script_lines += [
                 "",

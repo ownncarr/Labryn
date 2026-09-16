@@ -119,8 +119,28 @@ def test_taint_propagates_through_a_harness_transform(loop):
     }, 2)
     assert ok, out
     assert tainted, "the invented source was not recognised"
-    assert loop._authored_by_the_model("data/invented__transformed.csv"), (
-        "one transform hop laundered the invented file")
+    # ASK ABOUT THE FILE THE TRANSFORM SAYS IT WROTE, not a path spelled here.
+    #
+    # This assertion named `data/invented__transformed.csv` and went stale the
+    # day `output_path` started resolving against the WORKSPACE ROOT instead of
+    # the source's directory -- the default output moved to
+    # `invented__transformed.csv` and the test read a file that no longer
+    # exists. `_authored_by_the_model` of a non-existent path is False, so a
+    # SECURITY test reported "one transform hop laundered the invented file"
+    # while the taint had in fact followed the file correctly.
+    #
+    # A security test that fails for the wrong reason is worse than one that
+    # passes: the next person reads a laundering hole into a path change. So
+    # the path comes from the RESULT, which is also the only path the run
+    # itself could use.
+    from app.engines import workspace_tools as wt
+
+    root = wt.project_root(loop.project_id)
+    landed = next((p.relative_to(root).as_posix()
+                   for p in root.rglob("invented__transformed*")), None)
+    assert landed, f"the transform wrote no output to check\n{out}"
+    assert loop._authored_by_the_model(landed), (
+        f"one transform hop laundered the invented file (checked {landed!r})")
 
 
 # ----------------------------------------------------------------------

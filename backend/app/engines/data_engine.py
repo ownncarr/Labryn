@@ -1493,12 +1493,79 @@ OP_NAMES = tuple(sorted(list(_OPS) + ["join"]))
 # silently vanishing from every script this produces.
 # ---------------------------------------------------------------------------
 
+def _emit_cols(requested) -> str:
+    """`_cols`'s resolution, as a source EXPRESSION.
+
+    `_cols` reads a BARE STRING as one column name and `"*"` as every column.
+    `list()` of a string is one entry per CHARACTER, so an emitter that took
+    that shortcut wrote `df[['r','e','g','i','o','n']]` for a `select` on
+    `region` that had just SUCCEEDED -- the op ran, the exported code raises
+    KeyError. Same shortcut, same bug, in select/drop/sort/dedupe.
+    """
+    if requested == "*":
+        return "list(df.columns)"
+    names = [requested] if isinstance(requested, str) else list(requested)
+    return repr(names)
+
+
+class _ColumnRef(ast.NodeTransformer):
+    """`amount` -> `_n['amount']`, so emitted arithmetic reads the COERCED frame."""
+
+    def visit_Name(self, node):  # noqa: N802 - ast's own spelling
+        return ast.copy_location(
+            ast.Subscript(value=ast.Name(id="_n", ctx=ast.Load()),
+                          slice=ast.Constant(node.id), ctx=ast.Load()),
+            node,
+        )
+
+
+#: Node types `_safe_arithmetic` admits, minus the operators -- those are
+#: `_ARITH_OPS`, shared so the two cannot disagree about what is arithmetic.
+_EMIT_NODES = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.UAdd, ast.USub,
+               ast.Constant, ast.Name, ast.Load)
+
+
+def _emit_expression(expression: str) -> tuple[str, list[str]]:
+    """`_safe_arithmetic` as source: the per-column coercion, then the arithmetic.
+
+    NOT `df.eval`, and the difference is not stylistic. `_safe_arithmetic`
+    reads every column through `pd.to_numeric(..., errors='coerce')`; `.eval`
+    coerces nothing. MEASURED on object columns holding digits --
+    a=['10','20','30'], pop=['2','5','0'], `a + pop` -- the op returns
+    [12, 25, 30] int64 and `.eval` returns ['102','205','300'] strings. It
+    runs, it looks right, and every number is wrong. Nullable Int64 diverges
+    the same way (op Float64, `.eval` object).
+
+    Refuses anything outside the op's own allow-list rather than unparsing it,
+    so an expression this cannot mirror exactly becomes a NAMED gap instead of
+    exported code that means something else.
+    """
+    tree = ast.parse(expression.strip(), mode="eval")
+    used: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            used.append(node.id)
+        elif isinstance(node, ast.BinOp):
+            if type(node.op) not in _ARITH_OPS:
+                raise TransformError(
+                    f"{type(node.op).__name__} is not one of + - * / ** %")
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise TransformError(f"{node.value!r} is not a number")
+        elif not isinstance(node, (*_EMIT_NODES, *_ARITH_OPS)):
+            raise TransformError(
+                f"{type(node).__name__} is not allowed in a derive expression")
+    if not used:
+        raise TransformError(f"{expression!r} names no column")
+    return ast.unparse(_ColumnRef().visit(tree)), list(dict.fromkeys(used))
+
+
 def _emit_select(op) -> str:
-    return f"df = df[{list(_need(op, 'columns', 'column names to keep'))!r}]"
+    return f"df = df[{_emit_cols(_need(op, 'columns', 'column names to keep'))}]"
 
 
 def _emit_drop(op) -> str:
-    return f"df = df.drop(columns={list(_need(op, 'columns', 'column names to drop'))!r})"
+    return f"df = df.drop(columns={_emit_cols(_need(op, 'columns', 'column names to drop'))})"
 
 
 def _emit_rename(op) -> str:
@@ -1512,25 +1579,37 @@ def _emit_filter(op) -> str:
 
 
 def _emit_dedupe(op) -> str:
-    subset = list(op.get("subset")) if op.get("subset") else None
-    return (f"df = df.drop_duplicates(subset={subset!r}, "
-            f"keep={str(op.get('keep', 'first'))!r})")
+    subset = _emit_cols(op["subset"]) if op.get("subset") else "None"
+    # `keep` is passed to pandas BY VALUE by the op, and `False` is one of the
+    # three values pandas accepts. `str()` of it is 'False', which is not.
+    return (f"df = df.drop_duplicates(subset={subset}, "
+            f"keep={op.get('keep', 'first')!r})")
 
 
 def _emit_sort(op) -> str:
-    return (f"df = df.sort_values(by={list(_need(op, 'by', 'column(s)'))!r}, "
+    return (f"df = df.sort_values(by={_emit_cols(_need(op, 'by', 'column(s)'))}, "
             f"ascending={op.get('ascending', True)!r}).reset_index(drop=True)")
 
 
 def _emit_derive(op) -> str:
     name = str(_need(op, "name", "the new column's name")).strip()
     expression = str(_need(op, "expression", "arithmetic over existing columns"))
-    # `.eval` is pandas' own reader for the same arithmetic `_safe_arithmetic`
-    # accepts, and `replace([inf, -inf], nan)` mirrors the op's own handling --
-    # without it a division by zero reaches a mean as inf and takes every
-    # downstream figure with it, silently.
-    return (f"df[{name!r}] = df.eval({expression!r})\n"
-            f"df[{name!r}] = df[{name!r}].replace([float('inf'), float('-inf')], None)")
+    # `replace([inf, -inf], nan)` mirrors the op's own handling -- without it a
+    # division by zero reaches a mean as inf and takes every downstream figure
+    # with it, silently.
+    #
+    # THE REPLACEMENT IS A FLOAT nan, NOT None. MEASURED: `None` makes pandas
+    # cast the whole column to OBJECT, and an object column of numbers is read
+    # by statsmodels as CATEGORICAL -- the same `smf.ols` on the op's frame and
+    # on this frame reported different intercepts (0.1 vs 1.0), and at 300 rows
+    # raised "endog has evaluated to an array with multiple columns". The two
+    # frames print identically and write identical CSVs. That is exactly the
+    # failure this emitter split exists to prevent: code that runs, looks
+    # right, and rebuilds a different frame.
+    arithmetic, used = _emit_expression(expression)
+    return (f"_n = df[{used!r}].apply(pd.to_numeric, errors='coerce')\n"
+            f"df[{name!r}] = ({arithmetic}).replace("
+            f"[float('inf'), float('-inf')], float('nan'))")
 
 
 #: op name -> a function returning the pandas that reproduces it.
@@ -1580,7 +1659,27 @@ def pandas_for(operations: Iterable[dict[str, Any]]) -> tuple[list[str], list[st
     lines: list[str] = []
     gaps: list[str] = []
     for step in operations or []:
-        name = str((step or {}).get("op") or "").strip()
+        # AN OP THAT IS NOT AN OBJECT IS REPORTED, NOT RAISED.
+        #
+        # MEASURED across a 62-run benchmark: an `ops` value that had been
+        # through a log arrived as the STRING "[{'op': 'filter', ...}]",
+        # `list()` of it gave one entry per CHARACTER, and `'['.get` raised
+        # AttributeError out of `analysis_spec.from_steps` -- which
+        # `artifact_engine` calls on EVERY finished run. It cost 4 of the 12
+        # BLADE datasets and 773,000 tokens, and it is a plain crash, not a
+        # model defect.
+        #
+        # This guard was added once and lost to a concurrent edit of this file.
+        # The contract is that every op lands in `lines` or `gaps`; raising
+        # satisfies neither, and a spec builder runs AFTER the work is done --
+        # it is the last thing in the system that should be able to fail a run.
+        if not isinstance(step, dict):
+            gaps.append(
+                f"an operation arrived as {type(step).__name__}, not an object, "
+                "so it is not in the code"
+            )
+            continue
+        name = str(step.get("op") or "").strip()
         # NOT named `emit`: that is the streaming vocabulary, and
         # `test_stream_contract` scans for calls of that name to keep every SSE
         # event name literal. A local here reads to that scan as a sixth
@@ -1926,7 +2025,12 @@ def sensitivity(dataset_path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
 
         if not touched:
             return out
-        alt = transform_dataset(dataset_path, alt_ops, output_path=None)
+        # persist=False: AN EXPERIMENT MUST LEAVE NOTHING BEHIND. Without it this
+        # wrote `<source dir>/<stem>__transformed.csv` -- the same basename as the
+        # run's own output, holding the OTHER reading's number -- and
+        # `resources._written` stamped the probe's file as the run's product.
+        alt = transform_dataset(dataset_path, alt_ops, output_path=None,
+                                persist=False)
         return {
             "ran": True,
             "columns": sorted(set(touched)),
@@ -1942,6 +2046,8 @@ def transform_dataset(
     ops: list[dict[str, Any]],
     output_path: Optional[str] = None,
     output_root: Optional[str] = None,
+    *,
+    persist: bool = True,
 ) -> dict[str, Any]:
     """Apply typed operations to a dataset and write the result.
 
@@ -1949,6 +2055,21 @@ def transform_dataset(
     column counts either side of it, plus the fitted constants where an op has
     them (scale, encode, outliers). That record is the difference between a
     transformation and a script: it can be shown, checked and replayed.
+
+    `persist=False` computes the record and WRITES NOTHING. It is for a
+    DIAGNOSTIC PROBE — `sensitivity` re-runs the caller's own op list under the
+    other defensible reading and wants only the number that reading gives.
+
+    MEASURED, and the reason the flag exists. One `transform_data` call left TWO
+    same-named files holding DIFFERENT NUMBERS: `<root>/rules__transformed.csv`
+    = "fee 10.0" (the run's answer, at the workspace root because the loop
+    passes `output_root`) and `<root>/data/rules__transformed.csv` = "fee 10.5"
+    (the probe's, beside the SOURCE because the probe passes no root).
+    `resources._written` keyed on the basename, so the PROBE's byproduct was the
+    file stamped origin='written', producedByRunId=<this run>, and the run's real
+    output was not listed at all. A figure read off the resource shelf could
+    therefore be attributed to a computation the run explicitly did not choose.
+    An experiment must leave behind nothing that can be mistaken for the answer.
     """
     source = Path(dataset_path)
     if not source.exists():
@@ -1991,9 +2112,25 @@ def transform_dataset(
                 "meaningful, so the transformation stops here rather than reporting success."
             )
 
+    if not persist:
+        # NOTHING IS WRITTEN. See `persist` in the docstring: a probe that leaves
+        # a same-named file holding a different number is how a figure comes to
+        # be attributed to a computation nobody chose.
+        return {
+            **_result_preview(df),
+            "sourcePath": str(source.resolve()),
+            "outputPath": "",
+            "persisted": False,
+            "rowsIn": start_rows,
+            "rowsOut": len(df),
+            "columnsIn": start_cols,
+            "columnsOut": len(df.columns),
+            "columns": [str(c) for c in df.columns],
+            "operations": log,
+            "outputSha256": "",
+        }
+
     out_name = str(output_path or f"{source.stem}__transformed.csv")
-    if Path(out_name).is_absolute() or ".." in Path(out_name).parts:
-        raise TransformError("output_path must be a simple relative file name")
     # ONE ROOT FOR BOTH PATHS OF THE SAME CALL.
     #
     # `dataset_path` arrives already resolved against the workspace root, and
@@ -2019,8 +2156,31 @@ def transform_dataset(
     # `output_root` is optional so the callers that hand this function a bare
     # filesystem path keep landing beside the source; the agent loop, which
     # knows the workspace root because it resolved `path` against it, passes it.
-    target = (Path(output_root) if output_root else base_dir) / out_name
-    target = target.resolve()
+    #
+    # CONTAINMENT IS POST-JOIN, NOT A SPELLING BLOCKLIST. The guard here was
+    # `is_absolute() or ".." in parts`, and on Windows three spellings the agent
+    # loop forwards verbatim walked through it and wrote OUTSIDE the workspace:
+    # "/etc/passwd" (rooted with no drive, so `is_absolute()` is FALSE) landed at
+    # C:\etc\passwd, "D:pwned.csv" (drive-relative to another drive) at
+    # D:\pwned.csv, and "file:///C:/pwned.csv" resolved to C:pwned.csv and landed
+    # in the repo. `wt.contained_path` joins first and then asks where the result
+    # actually is -- which is the question -- and it fails CLOSED.
+    #
+    # `is_absolute()` survives as its own refusal because `output_path` is
+    # documented as relative: an absolute path that happens to point INSIDE the
+    # root would otherwise start being accepted, a contract change nobody asked
+    # for.
+    from app.engines import workspace_tools as _wt
+
+    if Path(out_name).is_absolute():
+        raise TransformError("output_path must be a simple relative file name")
+    root = Path(output_root) if output_root else base_dir
+    try:
+        target = _wt.contained_path(root, out_name)
+    except _wt.WorkspacePathError as e:
+        raise TransformError(
+            f"output_path must stay inside the directory it is resolved against: {e}"
+        ) from e
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() == ".parquet":
         df.to_parquet(target, index=False)
@@ -2203,26 +2363,178 @@ def _future_year() -> int:
     return date.today().year + 1
 
 
-def _earned_clock(unit: str, vals: "pd.Series", monotone_frac: float) -> bool:
+def _century_only(year: str, text: str) -> bool:
+    """Did the source text give the year, in two digits, and nothing be missing but its century?
+
+    ``year`` is the parsed four-digit year, ``text`` the value it came from.
+    True only when the text carries THREE numeric fields (a day, a month and a
+    year -- so pandas supplied no part of the date itself) and the year's last
+    two digits are one of them.
+
+    '03/12/12' -> 2012  True   (a real MM/DD/YY date)
+    '99-01'    -> 1999  False  (two fields: pandas supplied the day)
+    '12:26'    -> today False  (two fields, and the year is not in them)
+    """
+    fields = re.findall(r"\d+", text)
+    return len(fields) >= 3 and year[-2:] in fields
+
+
+@lru_cache(maxsize=512)
+def _refused(message: str) -> None:
+    """One refusal, one line, for the life of the process.
+
+    `_earned_clock` sits BELOW every cache in this codebase. `dataset_nature`
+    memoises its verdict per sha256, but nothing else does: `order_kind` is
+    called per column by `DataEngine._infer_column_type`, again by
+    `verification_engine.screen_leakage` on the live frame, again by
+    `order_column`, and `order_key` is called per column by
+    `context_engine.order_columns` every time the chat prompt is rendered (up
+    to five times a turn, every turn) -- none of which route through that
+    cache. MEASURED, BLADE `reading`: the same `page_id` refusal printed dozens
+    of times in one run. The verdict is the information; the repeat count is
+    not, and a line repeated fifty times is read as fifty problems.
+
+    This is not the refusal being silenced: the sentence still names the column
+    and the disqualifying value, and it is still emitted at WARNING. It is
+    emitted once per distinct sentence.
+
+    ponytail: process-lifetime dedupe, bounded at 512 sentences. Two different
+    files whose columns produce a byte-identical sentence log once between
+    them -- the sentence names the column and the value, so that is the same
+    fact twice. Upgrade path: key it on the file's sha256 if a run ever needs
+    to see the same refusal twice.
+    """
+    logger.warning("%s", message)
+
+
+def _earned_clock(
+    unit: str,
+    vals: "pd.Series",
+    monotone_frac: float,
+    raw: "Optional[pd.Series]" = None,
+) -> bool:
     """Does an ambiguous integer column carry positive evidence of being a clock?
 
     ``vals`` is the present sort key. Values only -- the column name is never
     consulted here, so two columns holding the same bytes cannot disagree.
+
+    ``raw`` is the column as it arrived, ALIGNED TO ``vals`` (same length, same
+    order), used by the ``parsed`` branch to ask what was IN THE TEXT versus
+    what `pd.to_datetime` supplied from its own defaults. Optional, and every
+    check that needs it is skipped when it is absent or mis-aligned: a caller
+    with no source text gets the old, more permissive answer rather than a
+    refusal it cannot explain. Everything below indexes it BY POSITION -- a
+    frame may carry duplicate index labels and `.reindex` raises on those.
     """
     if unit not in _AMBIGUOUS_UNITS:
         return True
     if unit == "parsed":
-        # A GUESSED DATE MUST LAND IN A PLAUSIBLE CALENDAR. This is the same
-        # window the `year` branch below enforces, and the asymmetry is
-        # deliberate: that branch also demands monotonicity and repetition
-        # because a bare integer has NOTHING but its range to go on, where a
-        # parsed string at least had date-shaped text. So the range alone is
-        # asked of it -- and `_YEAR_HI` rather than `_future_year()`, because a
-        # real table may legitimately carry a future date (a contract end, a
-        # maturity, a scheduled delivery) and refusing those would cost a
-        # working temporal analysis to catch a case this window already catches.
-        years = pd.Series(vals).dt.year
-        return bool(years.between(_YEAR_LO, _YEAR_HI).all())
+        # A GUESSED DATE MUST LAND IN A PLAUSIBLE CALENDAR -- the same window
+        # the `year` branch below enforces.
+        #
+        # The window is applied ASYMMETRICALLY, and the asymmetry is measured,
+        # not stylistic. A parse BELOW `_YEAR_LO` can only be a mis-parse: no
+        # extract carries the year 1, it is what a bare label like '1-1' turns
+        # into, and one such value sorts its row centuries before the rest. A
+        # parse ABOVE `_YEAR_HI` is the opposite case -- '9999-12-31' is the
+        # standard ERP/SAP "no end date" sentinel, and refusing a genuine
+        # 199-of-200-row date column over one of them is a false negative that
+        # costs the whole analysis. So one early value is fatal and late ones
+        # are tolerated up to `1 - ORDER_COVERAGE`: the SAME 5% slack the
+        # coverage gate already grants to values that do not parse at all.
+        # No new threshold, and the two kinds of unparseable value are now
+        # forgiven alike instead of one being free and the other absolute.
+        name = getattr(vals, "name", None) or "column"
+        v = pd.Series(vals).reset_index(drop=True)
+        if raw is not None and len(raw) != len(v):  # pragma: no cover - caller bug
+            raw = None
+        text = None if raw is None else pd.Series(
+            np.asarray(raw, dtype=object)).astype(str)
+        years = v.dt.year
+        below = years < _YEAR_LO
+        above = years > _YEAR_HI
+        bad = None
+        if bool(below.any()):
+            bad = below
+        elif float(above.mean()) > 1.0 - ORDER_COVERAGE:
+            bad = above
+        if bad is not None:
+            at = int(np.argmax(bad.to_numpy()))
+            src = "" if text is None else f"{text.iloc[at]!r} -> "
+            _refused(
+                f"order: {name} refused as a time axis -- {src}{v.iloc[at]} is "
+                f"outside {_YEAR_LO}-{_YEAR_HI} "
+                f"({int(bad.sum())} of {len(v)} values)"
+            )
+            return False
+        if text is None:
+            return True
+
+        # WHOSE CENTURY IS IT? `pd.to_datetime(..., format="mixed")` fills in
+        # what the text omits, and then the filled-in part reads as evidence:
+        # '68-02' becomes 2068-02-01 and '1:30' becomes TODAY at 01:30. Both
+        # landed inside the window above, so the window alone cannot see them.
+        #
+        # Cheapest honest test: is the parsed year actually spelled out in the
+        # source text? Screened on the same sample as everything else here.
+        #
+        # THE CENTURY IS NOT THE YEAR. A two-digit year is a real, ordinary
+        # encoding -- '03/12/12' is the 12th of March 2012 -- and there pandas
+        # invented only the leading '20', not the date. MEASURED, BLADE
+        # `fertility`: `DateTesting`, `StartDateofLastPeriod` and
+        # `StartDateofPeriodBeforeLast` are genuine MM/DD/YY date columns, and
+        # the first cut of this gate refused all three (the survey arrives in
+        # neither date's order, so `monotone_frac` was ~0.58). They then typed
+        # as text, which is exactly the blindness `_infer_column_type`'s own
+        # comment says parsing the values exists to remove.
+        #
+        # So the two-digit case is separated from the shelf-bin case by what
+        # pandas had to SUPPLY, which is what this whole branch is about: a bin
+        # label '99-01' carries two numeric fields and pandas supplied the day;
+        # '03/12/12' carries three and pandas supplied only the century. Three
+        # fields plus the year's own last two digits among them is the test,
+        # and it relaxes exactly ONE of the three corroborations below -- the
+        # row order. The future-year check still applies, and it is the check
+        # the century guess actually needs: '68-02' -> 2068 fails it.
+        at = _screen_values(years).index
+        spelled = short = 0.0
+        if len(at):
+            spelled = float(np.mean([
+                str(years.iat[k]) in text.iat[k] for k in at
+            ]))
+            short = float(np.mean([
+                _century_only(str(years.iat[k]), text.iat[k]) for k in at
+            ]))
+        if spelled >= ORDER_COVERAGE:
+            # The text said which century. Trust it, future dates included --
+            # a contract end, a maturity and a scheduled delivery are ordinary
+            # data and refusing them would cost a working temporal analysis.
+            return True
+
+        # It did not. Now the column must earn it, exactly as the `year` branch
+        # makes a bare integer earn it.
+        reason = None
+        if int(v.dt.normalize().nunique()) == 1:
+            # Every row on ONE date with only the time varying, and no year in
+            # the text: the date is pandas' default, not data. Durations and
+            # clock-times ('1:30', '2:45') are the measured case, and one of
+            # them outranked the real date column beside it because a sorted
+            # duration is perfectly monotone.
+            reason = "every value lands on one date the text never gives"
+        elif short < ORDER_COVERAGE and monotone_frac < ORDER_COVERAGE:
+            # The rule the `year` branch already carries, for the same reason:
+            # a label whose century was invented is only credible if the rows
+            # actually arrive in that order.
+            reason = f"the rows do not arrive in that order ({monotone_frac})"
+        elif int(years.max()) > _future_year():
+            reason = f"it reaches the year {int(years.max())}"
+        if reason is None:
+            return True
+        _refused(
+            f"order: {name} refused as a time axis -- {text.iat[0]!r} parses to "
+            f"{v.iat[0]}, a year no value spells out in full, and {reason}"
+        )
+        return False
     v = np.sort(np.unique(vals.to_numpy(dtype="int64")))
     if v.size < 2:
         return False
@@ -2372,6 +2684,19 @@ def order_key(series: pd.Series):
         return None
     if float(parsed.notna().mean()) < ORDER_COVERAGE:
         return None
+    # The SAME evidence gate `order_kind` applies, because this branch is the
+    # same last-resort guess. `context_engine._order_coverage` asks THIS
+    # function whether a column orders time and prints the answer in the chat
+    # prompt; without the gate here, a shelf-bin or duration column would be
+    # named as the time axis in the prompt and refused by `dataset_nature` a
+    # moment later -- the exact disagreement `ORDER_MIN_DISTINCT` above was
+    # written to stop. The stricter branches (`_digit_key`, `_period_key`)
+    # already carry their own plausibility ranges and return above.
+    vals = parsed.dropna()
+    steps = vals.diff().dropna()
+    monotone = float((steps >= pd.Timedelta(0)).mean()) if len(steps) else 1.0
+    if not _earned_clock("parsed", vals, round(monotone, 6), raw=s[parsed.notna()]):
+        return None
     return parsed
 
 
@@ -2382,7 +2707,10 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
     "n_periods"}``. ``monotone_frac`` is a MEASUREMENT, not a gate: a caller
     that is going to sort the rows itself wants the column even when the file
     arrives shuffled, and a caller that is only warning about look-ahead
-    leakage wants to know that it arrived shuffled.
+    leakage wants to know that it arrived shuffled. The one exception is
+    `_earned_clock`, where a column whose century the TEXT never gave has to
+    corroborate the guess with the row order -- there it is a gate, for the
+    same reason it has always been one on a bare integer `year`.
     """
     s = pd.Series(series)
     if pd.api.types.is_datetime64_any_dtype(s):
@@ -2421,7 +2749,7 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
     steps = vals.diff().dropna()
     zero = pd.Timedelta(0) if pd.api.types.is_timedelta64_dtype(steps) else 0
     monotone_frac = round(float((steps >= zero).mean()), 6)
-    if not _earned_clock(unit, vals, monotone_frac):
+    if not _earned_clock(unit, vals, monotone_frac, raw=s[key.notna()]):
         return None
     return {
         "kind": kind,

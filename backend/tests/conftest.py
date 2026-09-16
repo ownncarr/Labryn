@@ -3,6 +3,7 @@
 Every test that touches the workspace gets an isolated temp root so runs never
 read or clobber real project data.
 """
+import ast
 import pytest
 
 from app.config import settings
@@ -201,8 +202,60 @@ def code_lines(src: str) -> list[str]:
 
 
 def code_text(src: str) -> str:
-    """`code_lines`, rejoined — for a plain substring check."""
-    return "\n".join(code_lines(src))
+    """`code_lines`, rejoined, WITH DOCSTRINGS REMOVED — for a substring check.
+
+    THE PROSE WAS SATISFYING THE GUARDS. `code_lines` strips `#` comments and
+    nothing else, so every lexical assertion in this suite could be made true by
+    a sentence the author wrote in the same breath as the change. That is not a
+    hypothetical: `test_web_knowledge` records it happening --
+
+        "The first version of this guard read `code_text(...)` and looked for
+         the substring `_check_url`; deleting the call from `_fetch_bytes` and
+         running it PASSED, because `_fetch_bytes`'s own docstring says the
+         words."
+
+    -- and hardened ONE test. A diagnostic sweep then found 68 `inspect.getsource`
+    sites across 39 files, 56 of them pure lexical predicates that never execute
+    the function they are about, and 48 not even routed through here.
+
+    MEASURED, the same day: 10 fixes shipped, 8 broke something, and ZERO of the
+    breakages were caught by 5,180 passing tests. The mechanism is that the
+    specification, the implementation and the test oracle were one artifact --
+    prose written by the fixer at fix time -- so no assertion could be false
+    while the author's model was wrong, which is exactly when a fix breaks
+    something.
+
+    Docstrings are removed by AST rather than by a line heuristic: a triple-quote
+    scanner cannot tell a docstring from a multi-line string that is real data,
+    and this codebase has both. A file that does not parse falls back to the
+    comment-only strip, because a guard that silently scans nothing is worse
+    than one that over-reports.
+    """
+    stripped = "\n".join(code_lines(src))
+    try:
+        tree = ast.parse(stripped)
+    except SyntaxError:
+        return stripped
+
+    spans: list[tuple[int, int]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef,
+                                 ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = getattr(node, "body", None) or []
+        if not body:
+            continue
+        first = body[0]
+        if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+                and first.lineno and first.end_lineno):
+            spans.append((first.lineno, first.end_lineno))
+
+    if not spans:
+        return stripped
+    drop = {n for start, end in spans for n in range(start, end + 1)}
+    return "\n".join(line for i, line in enumerate(stripped.splitlines(), 1)
+                     if i not in drop)
 
 
 def _key_pattern(key: str) -> str:
@@ -263,3 +316,18 @@ def observation_index(text: str, key: str) -> int:
 
     m = _re.search(_key_pattern(key), str(text or ""), _re.MULTILINE)
     return m.start() if m else -1
+
+
+@pytest.fixture(autouse=True)
+def _fresh_order_refusals():
+    """`data_engine._refused` logs each refusal sentence ONCE per process.
+
+    That dedupe is what stops a run printing the same `page_id` refusal fifty
+    times, and it would otherwise make every `caplog` assertion on a refusal
+    depend on test order: the second test to produce an identical sentence
+    would see an empty log and fail for a reason that is not a defect.
+    """
+    from app.engines.data_engine import _refused
+
+    _refused.cache_clear()
+    yield

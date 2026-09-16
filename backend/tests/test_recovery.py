@@ -120,16 +120,60 @@ def test_an_unclassified_error_is_never_refused_on_a_guess():
 # ----------------------------------------------------------------------
 # CIRCLING WITH DIFFERENT ARGUMENTS
 # ----------------------------------------------------------------------
-def test_repeated_failures_with_different_arguments_escalate_but_never_refuse():
-    """Different arguments are evidence of effort. The model is told it is
-    circling; it is not stopped, because the next shape might be the right
-    one."""
+def test_repeated_failures_with_different_arguments_are_refused_not_narrated():
+    """THIS TEST USED TO PIN THE OPPOSITE, and the reversal was measured.
+
+    The rule here was "different arguments are evidence of effort, so say it is
+    circling and let it through". Across 62 benchmark runs the word "CIRCLING"
+    appears ONCE — because the branch that emitted it sits after an `if
+    identical:` that returns unconditionally, so a model alternating two
+    fingerprints never reached it. Where it did reach the model it was ignored:
+    `crofoot` spent 15 of its 21 steps on `test_precedence` and `caschools` 8 of
+    13 on `reproduce`, each attempt a different spelling of one mistake.
+
+    "The next shape might be the right one" was the premise, and it was checked:
+    replayed over the BLADE corpus, no run anywhere ever succeeded with a tool
+    after two distinct shapes of it had failed non-transiently.
+    """
     hist = [_failed("transform_data", {**ARGS, "n": i}, "InvalidArguments", i)
             for i in range(3)]
     r = assess("transform_data", {**ARGS, "n": 99}, hist)
-    assert r.response is Response.ESCALATE
-    assert "CIRCLING" in r.note
+    assert r.response is Response.REFUSE
     assert "arguments are not the problem" in r.note
+    assert "DIFFERENT ways" in r.note
+
+
+def test_circling_is_reachable_for_a_model_alternating_two_shapes():
+    """THE BUG THE REORDER FIXES, and it is not reachable from the rule alone.
+
+    A,B,A,B: every call after the second matches `identical`, and the check that
+    notices a tool has failed two different ways used to live BELOW that block's
+    unconditional return. The verdict is the same either way here — both are
+    refusals — so this asserts the thing that actually differed: WHICH rule
+    answered, and therefore what the model was told.
+    """
+    hist = [_failed("reproduce", {"a": 1}, "InvalidArguments", 0),
+            _failed("reproduce", {"b": 2}, "InvalidArguments", 1)]
+    r = assess("reproduce", {"a": 1}, hist)
+    assert r.response is Response.REFUSE
+    assert "DIFFERENT ways" in r.note, (
+        "the identical-call guard answered first again; the circling check is "
+        "back below its unconditional return and is unreachable"
+    )
+    assert "byte-for-byte" not in r.note
+
+
+def test_a_transient_tool_may_still_try_another_shape():
+    """`run_python` reports ExecutionFailed, and iterating on a script that
+    raised is the whole method. Circling must not touch it."""
+    hist = [_failed("run_python", {"code": f"x{i}"}, "ExecutionFailed", i)
+            for i in range(4)]
+    r = assess("run_python", {"code": "x99"}, hist)
+    assert not r.refuses, "circling counted transient shapes and killed the sandbox"
+    # The old prose escalation survives, and this is where it belongs: a run
+    # iterating on a script IS worth a word, and it is the one place where the
+    # next shape really might be the right one.
+    assert r.response is Response.ESCALATE and "CIRCLING" in r.note
 
 
 def test_one_failure_with_different_arguments_does_not_escalate():

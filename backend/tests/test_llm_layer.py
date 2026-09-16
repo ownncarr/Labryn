@@ -28,6 +28,7 @@ from app.engines.llm import (
     to_wire_schema,
     validate,
 )
+from app.engines.llm import client as client_mod
 from app.engines.llm.schema import null_stripped
 
 # ---------------------------------------------------------------------------
@@ -703,3 +704,81 @@ def test_a_local_binding_error_never_demotes_the_model(fake, monkeypatch, tmp_pa
         "a LOCAL TypeError was written down as a capability demotion; the "
         f"provider was never called. Observed store: {written}"
     )
+
+
+# ---------------------------------------------------------------------------
+# A LOCAL BINDING FAILURE MUST STEP DOWN, not end the call.
+#
+# The comment above claimed it did. MEASURED, it did not: a local `TypeError`
+# returned `_CallError("transport", ...)` and the loop's transport branch
+# RETURNS unavailable at the first rung -- rungs that actually reached invoke:
+# []. So the OpenRouter incident above would still have killed every call; only
+# the durable poisoning had been fixed.
+# ---------------------------------------------------------------------------
+def test_a_binding_failure_on_one_rung_falls_through_to_the_next(fake, monkeypatch):
+    real_bind = client_mod._bind
+    bound_rungs = []
+
+    def explode_on_the_top_rung(llm, strategy, wire, provider, provider_extra):
+        bound_rungs.append(strategy)
+        if strategy == "native_schema":
+            raise TypeError(
+                "Completions.create() got an unexpected keyword argument 'provider'")
+        return real_bind(llm, strategy, wire, provider, provider_extra)
+
+    monkeypatch.setattr(client_mod, "_bind", explode_on_the_top_rung)
+    model = fake([{"content": '{"evidence":"abc","score":0.5}'}])
+    result = LabrynnLLM(scope="s", repair_attempts=0).complete("q", schema=SCHEMA)
+
+    assert result.ok is True, (
+        "a harness binding bug killed the whole call: "
+        f"{result.reason}; rungs bound: {bound_rungs}")
+    assert result.strategy != "native_schema"
+    assert len(model.calls) == 1, "the lower rung never reached the provider"
+    assert bound_rungs[0] == "native_schema" and len(bound_rungs) > 1
+
+
+def test_a_binding_failure_is_not_a_transport_failure(fake, monkeypatch):
+    """It must not feed the circuit breaker either: nothing left this process,
+    so three harness bugs would have opened the breaker on a provider that was
+    never asked anything."""
+    def explode(*a, **k):
+        raise TypeError("got an unexpected keyword argument 'provider'")
+
+    monkeypatch.setattr(client_mod, "_bind", explode)
+    fake([{"content": '{"evidence":"abc","score":0.5}'}])
+    for _ in range(3):
+        LabrynnLLM(scope="s", repair_attempts=0).complete("q", schema=SCHEMA)
+
+    assert client_mod.breaker_state("openai", "gpt-4o")["failures"] == 0
+    assert client_mod._breaker_is_open("openai", "gpt-4o") is False
+
+
+def test_a_binding_failure_costs_no_attempts(fake, monkeypatch):
+    """`attempts` is what the ledger reads. Nothing was called, so it is 0."""
+    def explode(*a, **k):
+        raise TypeError("got an unexpected keyword argument 'provider'")
+
+    monkeypatch.setattr(client_mod, "_bind", explode)
+    fake([{"content": "{}"}])
+    result = LabrynnLLM(scope="s", repair_attempts=0).complete("q", schema=SCHEMA)
+    assert result.ok is False
+    assert result.attempts == 0, (
+        f"billed {result.attempts} attempt(s) for calls that never happened")
+
+
+def test_attempts_counts_the_retry_inside_one_invoke(fake):
+    """It under-reported: `_invoke` retries a transport failure itself, so two
+    billed calls were reported as one."""
+    model = fake([
+        RuntimeError("Connection reset by peer"),
+        {"content": '{"evidence":"abc","score":0.5}'},
+    ])
+    result = LabrynnLLM(
+        scope="s", repair_attempts=0, max_transport_retries=1, sleep=lambda _s: None,
+    ).complete("q", schema=SCHEMA)
+
+    assert result.ok is True
+    assert len(model.calls) == 2
+    assert result.attempts == len(model.calls), (
+        f"reported {result.attempts} attempt(s) for {len(model.calls)} provider calls")

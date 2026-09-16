@@ -164,13 +164,87 @@ def test_the_description_is_the_runs_own_words():
     )
 
 
+#: The header `_finish_test` prints, which is where the FIELD lives.
+def _header(model="", test="multivariate"):
+    return (f"TEST: {test}  feature=x  target=y  n=120"
+            + (f"  model={model}" if model else "")
+            + "  measure=coefficient")
+
+
 def test_the_model_family_follows_the_test_that_ran():
     binary = [_step("test_hypothesis", {"feature": "x", "target": "y"},
-                    observation="binary target, fitted a logit")]
+                    observation=_header("logistic"))]
     assert "smf.logit" in spec.from_steps(binary, "d.csv").model_code
     other = [_step("test_hypothesis", {"feature": "x", "target": "y"},
-                   observation="fitted OLS, coefficient 0.4")]
+                   observation=_header("ols"))]
     assert "smf.ols" in spec.from_steps(other, "d.csv").model_code
+
+
+def test_prose_about_a_family_does_not_choose_the_family():
+    """THE FAMILY IS A FIELD. `multivariate` decides it and `_finish_test`
+    prints it as `model=`; a regex over the whole observation read an ASIDE as
+    the decision. Every sentence below is one a run writes about a fit it did
+    NOT perform, and each one used to flip the emitted model."""
+    for aside in (
+        "the target is continuous, so a logistic model would be wrong; fitted OLS",
+        "not a logit: y takes 40 distinct values",
+        "considered logistic regression and rejected it",
+    ):
+        steps = [_step("test_hypothesis", {"feature": "x", "target": "y"},
+                       observation=_header("ols") + "\n" + aside)]
+        code = spec.from_steps(steps, "d.csv").model_code
+        assert "smf.ols" in code and "smf.logit" not in code, aside
+
+    # and the reverse: prose calling it linear must not un-say the field.
+    steps = [_step("test_hypothesis", {"feature": "x", "target": "y"},
+                   observation=_header("logistic") + "\nthe linear fit agreed")]
+    assert "smf.logit" in spec.from_steps(steps, "d.csv").model_code
+
+
+def test_a_bivariate_test_prints_no_family_and_is_a_linear_fit():
+    """`pearson` has no `model=` in its header and cannot be a logit."""
+    steps = [_step("test_hypothesis", {"feature": "x", "target": "y"},
+                   observation=_header(test="pearson"))]
+    assert "smf.ols" in spec.from_steps(steps, "d.csv").model_code
+
+
+def test_a_categorical_feature_is_fitted_over_its_levels():
+    """An ANOVA compares LEVELS. `y ~ x` on a categorical x is a different
+    model from the one that ran; `C(x)` is the one that ran."""
+    steps = [_step("test_hypothesis", {"feature": "region", "target": "y"},
+                   observation="TEST: anova  feature=region  target=y  n=90")]
+    assert "C(region)" in spec.from_steps(steps, "d.csv").model_code
+
+
+def test_stratified_is_one_fit_per_level_not_an_interaction():
+    """A STRATIFIED ESTIMATE AND AN INTERACTION ARE NOT THE SAME MODEL.
+
+    `multivariate.stratified_association` groups on the column and fits one
+    adjusted model INSIDE each level. `y ~ x + g * x` is one pooled fit with a
+    different design matrix, different degrees of freedom and a different
+    estimand -- so the spec stated one analysis while the run performed
+    another, with nothing marking the difference.
+    """
+    steps = [_step("test_hypothesis",
+                   {"feature": "x", "target": "y", "stratify_by": "tier"},
+                   observation=_header("ols"))]
+    code = spec.from_steps(steps, "d.csv").model_code
+    assert "groupby" in code and "*" not in code, code
+    assert "'y ~ x'" in code, "the stratifier is not a term in the fit"
+
+    # and it runs, returning one fit per level that had enough rows
+    import pandas as pd
+    import numpy as np
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame({
+        "x": rng.normal(size=100),
+        "y": rng.normal(size=100),
+        "tier": ["a"] * 50 + ["b"] * 45 + ["c"] * 5,   # 'c' is under the floor
+    })
+    ns = {}
+    exec(compile(code, "<model>", "exec"), ns)
+    fits = ns["model"](frame)
+    assert sorted(fits) == ["a", "b"], "a level under 20 rows is skipped, as it was"
 
 
 def test_the_model_carries_every_column_the_test_used():
@@ -284,3 +358,170 @@ def test_a_snippet_shortened_in_storage_says_so():
     ]
     gaps = spec.from_steps(steps, "d.csv").gaps
     assert any("SHORTENED in storage" in g for g in gaps), gaps
+
+
+# --------------------------------------------------------------------------
+# FAILING OPEN. This module runs AFTER the research is finished: by the time it
+# is called the work is already done, so it is the last place in the system
+# that may fail a run. Every case below crashed it out of
+# `generate_reproducibility_script` -- losing the finished run's script, and in
+# a batch the task -- until `_args` existed.
+# --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("args", [
+    "{'feature': 'x', 'target': 'y'}",          # the log round trip, again
+    ["feature", "x"],
+    42,
+    None,
+])
+def test_a_non_dict_args_does_not_crash_the_spec(args):
+    steps = [
+        {"tool": "record_hypothesis", "args": args, "ok": True, "observation": ""},
+        {"tool": "run_python", "args": args, "ok": True, "observation": ""},
+        {"tool": "test_hypothesis", "args": args, "ok": True, "observation": ""},
+        {"tool": "test_hypothesis", "args": {"feature": "x", "target": "y"},
+         "ok": True, "observation": ""},
+    ]
+    got = spec.from_steps(steps, "d.csv")
+    assert got is not None and got.columns(IV) == ("x",)
+
+
+def test_no_steps_at_all_is_no_analysis_not_a_crash():
+    assert spec.from_steps(None, "d.csv") is None
+    assert spec.from_steps([], "d.csv") is None
+    assert spec.from_steps([None, "junk", 7], "d.csv") is None
+
+
+def test_the_script_is_written_even_when_a_step_is_not_an_object(tmp_path, monkeypatch):
+    """The whole point of failing open, end to end."""
+    from app.config import settings
+    from app.engines.artifact_engine import ArtifactEngine
+
+    monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
+    engine = ArtifactEngine("p1")
+    path = engine.generate_reproducibility_script(
+        ["not a step", {"codeSnippet": "x = 1", "title": "t"},
+         {"tool": "test_hypothesis", "args": {"feature": "a", "target": "b"}, "ok": True}],
+        "data/x.csv",
+    )
+    text = open(path, encoding="utf-8").read()
+    assert "x = 1" in text and "def model(df)" in text
+
+
+# --------------------------------------------------------------------------
+# Controls are COLUMN NAMES. A spec that lists a held-fixed column the run
+# never held fixed is an invented claim about the analysis, not a shorter one.
+# --------------------------------------------------------------------------
+
+def test_a_single_control_is_one_column_not_one_per_character():
+    """`controls: "age"` wrote `smf.ols('y ~ x + a + g + e')` -- a spec
+    ASSERTING three held-fixed columns that do not exist."""
+    steps = [_step("test_hypothesis",
+                   {"feature": "x", "target": "y", "controls": "age"})]
+    got = spec.from_steps(steps, "d.csv")
+    assert got.columns(CONTROL) == ("age",)
+    assert "+ a + g + e" not in got.model_code
+
+
+def test_a_control_that_is_not_a_column_name_is_named_not_stringified():
+    steps = [_step("test_hypothesis", {
+        "feature": "x", "target": "y",
+        "controls": [{"column": "age"}, 42, None, "sex"]})]
+    got = spec.from_steps(steps, "d.csv")
+    assert got.columns(CONTROL) == ("sex",)
+    assert "{'column'" not in got.model_code and "42" not in got.model_code
+    assert len([g for g in got.gaps if "not a column name" in g]) == 3, got.gaps
+
+
+def test_controls_that_are_not_a_list_at_all_are_named():
+    got = spec.from_steps(
+        [_step("test_hypothesis", {"feature": "x", "target": "y", "controls": 7})],
+        "d.csv")
+    assert got.columns(CONTROL) == ()
+    assert any("not a list" in g for g in got.gaps), got.gaps
+
+
+def test_a_hypothesis_about_a_driver_is_not_reused_for_a_control():
+    """MISATTRIBUTION. `record_hypothesis` states a claim about a column AS THE
+    DRIVER. The same column held FIXED in the final test is a different role,
+    and carrying the sentence over asserts something the run did not."""
+    claim = "Age drives reading speed."
+    steps = [
+        _step("record_hypothesis", {"feature": "age", "hypothesis": claim}),
+        _step("test_hypothesis",
+              {"feature": "reader_view", "target": "speed", "controls": ["age"]}),
+    ]
+    got = spec.from_steps(steps, "d.csv")
+    control = next(v for v in got.variables if v.role == CONTROL)
+    assert control.description == "age", "a control falls back to its NAME"
+
+
+# --------------------------------------------------------------------------
+# An INCOMPLETE transform must not return a frame.
+# --------------------------------------------------------------------------
+
+def test_a_transform_with_a_hole_refuses_rather_than_returning_a_frame():
+    """[filter, aggregate, sort] emitted filter and sort back to back. The
+    function ran, returned rows that were never rolled up, and the model beside
+    it produced a number -- with the missing step present only as a comment."""
+    import pandas as pd
+
+    steps = [
+        _step("transform_data", {"ops": [
+            {"op": "filter", "query": "a > 0"},
+            {"op": "aggregate", "by": ["g"], "agg": {"a": "sum"}},
+            {"op": "sort", "by": ["a"]},
+        ]}),
+        _step("test_hypothesis", {"feature": "a", "target": "b"}),
+    ]
+    got = spec.from_steps(steps, "d.csv")
+    assert any("'aggregate' step is not in the code" in g for g in got.gaps), got.gaps
+    ns = {}
+    exec(compile(got.transform_code, "<transform>", "exec"), ns)
+    with pytest.raises(NotImplementedError) as err:
+        ns["transform"](pd.DataFrame({"a": [1, 2], "b": [1, 2], "g": ["x", "y"]}))
+    assert "INCOMPLETE" in str(err.value)
+    assert "aggregate" in str(err.value), "it must say WHICH step is missing"
+    # and the recovered code is still there to read
+    assert "df.query" in got.transform_code
+
+
+def test_an_unparseable_snippet_also_makes_the_transform_refuse():
+    import pandas as pd
+
+    steps = [
+        _step("run_python", {"code": "df = pd.read_csv('data/x.csv'\n"}),
+        _step("run_python", {"code": (
+            "import pandas as pd\n"
+            "df = pd.read_csv('d.csv')\n"
+            "df['z'] = df['a'] * 2\n")}),
+        _step("test_hypothesis", {"feature": "a", "target": "b"}),
+    ]
+    got = spec.from_steps(steps, "d.csv")
+    ns = {}
+    exec(compile(got.transform_code, "<transform>", "exec"), ns)
+    with pytest.raises(NotImplementedError):
+        ns["transform"](pd.DataFrame({"a": [1]}))
+
+
+def test_a_complete_transform_does_not_touch_the_callers_frame():
+    """Calling it twice must be the same as calling it once."""
+    import pandas as pd
+
+    steps = [
+        _step("run_python", {"code": (
+            "import pandas as pd\n"
+            "df = pd.read_csv('d.csv')\n"
+            "df['z'] = df['a'] * 2\n"
+            "df.to_csv('out.csv', index=False)\n")}),
+        _step("test_hypothesis", {"feature": "a", "target": "z"}),
+    ]
+    got = spec.from_steps(steps, "d.csv")
+    assert not got.gaps, got.gaps
+    ns = {}
+    exec(compile(got.transform_code, "<transform>", "exec"), ns)
+    frame = pd.DataFrame({"a": [1, 2]})
+    first = ns["transform"](frame)
+    assert list(frame.columns) == ["a"], "the caller's frame was mutated"
+    second = ns["transform"](frame)
+    pd.testing.assert_frame_equal(first, second)

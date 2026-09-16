@@ -378,24 +378,50 @@ def _quotable(url: str) -> str:
         `reading`, where an agent passed a workspace path to `read_page` and
         was shown an address that does not exist.
 
-    So the address is rebuilt from PARSED PIECES on every path, and a schemeless
-    string is reparsed as `//rest` to make its host, path and query separate
-    before any of them is printed.
+    So the address is rebuilt from PARSED PIECES on every path, and a string
+    with no AUTHORITY is reparsed as `//rest` to make its host, path and query
+    separate before any of them is printed.
+
+    THE TEST IS `netloc`, NOT `scheme`, and that distinction was itself a leak.
+    `urlparse("KEY:pw@api.example/x")` returns scheme=`key` — a bare key is a
+    legal scheme token, `[A-Za-z][A-Za-z0-9+.-]*`, which is the shape of a real
+    one: lowercase hex, `sk-proj-…`, `SG.…`, `AIza…`. The old guard saw a
+    scheme, skipped the reparse, and PRINTED THE USERNAME AS THE SCHEME:
+
+        Refused 'abc123def456key://…@api.example/search'      <- MEASURED
+
+    So the reparse fires whenever there is no authority to read a host out of,
+    unless the string really does carry `scheme://`. That puts userinfo inside
+    `netloc`, where `hostname` drops it, which is why there is no longer a blind
+    `@` cut on the path: it mangled addresses that legitimately contain one
+    (`/@scope/pkg`, `/users/@me`, an S3 key) into addresses that do not exist.
+
+    `parsed.port` RAISES on a non-numeric or out-of-range port, and this runs
+    while an `AcquisitionError` message is being BUILT — so the ValueError
+    escaped every `except AcquisitionError` at all five call sites and turned a
+    clean refusal into a crash. The port is read defensively and, when it will
+    not parse, taken as text: it sits after the userinfo, so it is never
+    credential material, and dropping it would quote an address that is not the
+    one refused.
+
+    KNOWN CEILING: a secret in a PATH segment is kept, deliberately — the path
+    is what the operator needs to see, and %3F-encoded query separators are
+    therefore not collapsed either.
     """
     raw = str(url)
     parsed = urlparse(raw)
-    if not parsed.scheme and not parsed.netloc:
+    if not parsed.netloc and not raw[len(parsed.scheme):].startswith("://"):
         parsed = urlparse("//" + raw)
-    authority = parsed.hostname or ""
-    if parsed.port:
-        authority += f":{parsed.port}"
-    shown = f"{parsed.scheme}://{authority}" if parsed.scheme else authority
-    path = parsed.path or ""
-    # `user:pw@host/x` parses as SCHEME `user`, which leaves the credentials in
-    # `path` where `hostname` never sees them. Cut at the last `@`.
-    if "@" in path:
-        path = "…@" + path.rsplit("@", 1)[1]
-    shown += path
+    shown = f"{parsed.scheme}://" if parsed.scheme else ""
+    host = parsed.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"                 # an IPv6 literal keeps its brackets
+    try:
+        port = parsed.port
+    except ValueError:
+        port = parsed.netloc.rsplit("@", 1)[-1].rpartition(":")[2][:16] or None
+    shown += f"{host}:{port}" if port else host
+    shown += parsed.path or ""
     if parsed.query or parsed.fragment:
         shown += "?…"                      # said, so nobody reports the wrong address
     return shown or "(an address that did not parse)"

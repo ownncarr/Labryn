@@ -857,12 +857,28 @@ def test_a_script_only_run_is_actually_told_inside_a_real_loop(tmp_path, monkeyp
     # It grounded nothing — that is the premise, not the finding.
     assert budget.snapshot(loop).total == 0, "the premise failed: something was grounded"
     # And it was TOLD so, in the run, while it still had steps to act on it.
-    saw = [p for p in llm.prompts if "NOTHING TO SHOW YET" in p]
-    assert saw, "twenty steps of nothing and the model was never told"
-    assert loop._budget_notes, "the intervention left no record"
+    #
+    # WHICH INTERVENTION SAYS IT HAS CHANGED, and the change is the point. This
+    # used to assert on `reconsider`'s nudge, which needs `step_index >= 8`; the
+    # grounding gate in `_next_action` now reaches the same run at step 3 and
+    # does not ask — it takes `run_python` off the table and, two refusals
+    # later, ends a run that was never going to produce anything. The nudge RULE
+    # is unchanged and still pinned by the `reconsider` tests above; what no
+    # longer happens is a run surviving to step 8 with an empty ledger for the
+    # nudge to reach. Either notice satisfies what this test is actually for.
+    saw = [p for p in llm.prompts
+           if "NOTHING TO SHOW YET" in p or "has still observed nothing" in p]
+    assert saw, "twelve steps of nothing and the model was never told"
+    assert len(llm.prompts) < 12, (
+        "the run burned its whole ceiling on a shape that was diagnosable at "
+        f"step {al._GROUND_BY}; it spent {len(llm.prompts)} calls"
+    )
+    assert result.stopped_reason == "ungrounded", result.stopped_reason
     # NOT on the tool output. `step.observation` feeds the ledger, `on_step` and
     # `_partial_answer`, which quotes it to the user as something MEASURED.
-    assert not [s for s in result.steps if "NOTHING TO SHOW YET" in (s.observation or "")], (
+    assert not [s for s in result.steps
+                if "NOTHING TO SHOW YET" in (s.observation or "")
+                or "has still observed nothing" in (s.observation or "")], (
         "harness prose is back on the tool output")
 
 

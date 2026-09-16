@@ -58,10 +58,18 @@ def test_controls_says_what_it_does(branches):
     assert "HOLD FIXED" in branches["test_hypothesis"]["properties"]["controls"]["description"]
 
 
-def test_every_optional_argument_of_every_reachable_tool_is_described(branches):
-    """Derived over the registry, so a tool that gains an option is covered."""
+def test_every_optional_argument_of_every_reachable_tool_is_described(branches, reach):
+    """Derived over the registry, so a tool that gains an option is covered.
+
+    REACHABLE tools only, and the branch set is wider than that now:
+    `_ALWAYS_PRECISE` gives `search_files` a branch while its specification stays
+    a one-line headline, and an argument of a tool the prompt does not describe
+    is deliberately prose-free -- the rule this file's docstring states.
+    """
     naked = []
     for tool, branch in branches.items():
+        if tool not in reach:
+            continue
         required = set(REQUIRED_ARGS.get(tool, ()))
         for name, spec in branch["properties"].items():
             if name in ("tool", "thought") or name in required:

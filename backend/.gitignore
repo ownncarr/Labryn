@@ -34,3 +34,8 @@ _dab_run.py
 _dab_sweep.py
 _dab_ledger.py
 _dab_truth.py
+
+# Benchmark scratch: BLADE run workspaces and captured run JSON. Per-install
+# artifacts of a benchmark session, not source.
+_blade/
+scripts/blade/blade_*_run.json

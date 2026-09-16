@@ -402,7 +402,23 @@ _AUTH_ERRORS = (
     "invalid_api_key", "invalid api key", "api key not valid",
     "incorrect api key", "api_key_invalid", "no api key provided",
     "authentication_error", "authentication failed", "invalid x-api-key",
-    "unauthenticated", "unauthorized", "permission_denied",
+    "unauthenticated",
+)
+#: Auth markers that are ALSO how a provider phrases a refusal about a FEATURE.
+#: Measured shape: `403 - Unauthorized: model does not support tools` is a
+#: capability rejection; reading it as auth aborted the call at the first rung
+#: and told the operator to replace a key that works. Safe direction, wrong
+#: remediation, and no lower rung was ever tried.
+#:
+#: So a broad marker means auth only when nothing in the same message names a
+#: feature. `invalid_request_error` is deliberately NOT a feature phrase --
+#: OpenAI returns it for a bad key, which is the ordering bug `_AUTH_ERRORS`
+#: exists to fix.
+_AUTH_ERRORS_BROAD = ("unauthorized", "permission_denied", "permission denied")
+_FEATURE_PHRASES = (
+    "does not support", "not supported", "unsupported", "response_format",
+    "json_schema", "tool_choice", "tools are not", "was not in request.tools",
+    "tool call validation failed", "did not call a tool",
 )
 
 _REFUSAL_MARKERS = ("refusal", "i cannot", "i can't help")
@@ -621,15 +637,19 @@ class LabrynnLLM:
             repairs_left = self.repair_attempts if full_schema is not None else 0
             turn_messages = list(messages)
             while True:
-                attempts += 1
                 # `turn_extra` carries the ESCALATION. It is empty on a first
                 # attempt and only gains a field after a specific failure, so
                 # the default request is unchanged for every model that never
                 # fails this way.
-                message, error = self._invoke(
+                message, error, calls = self._invoke(
                     llm, turn_messages, strategy, wire, provider,
                     {**(provider_extra or {}), **turn_extra} or None, model
                 )
+                # COUNTED FROM WHAT WAS ACTUALLY CALLED. This was `+= 1` before
+                # the call, so a transport retry inside `_invoke` (two billed
+                # calls) and a local bind failure (none at all) both reported
+                # one -- and `attempts` is the number the ledger reads back.
+                attempts += calls
                 if error is not None:
                     total = total + error.usage
                     self.ledger.record(self.scope, error.usage)
@@ -653,11 +673,15 @@ class LabrynnLLM:
                             provider=provider, model=model, usage=total, attempts=attempts,
                             notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
                         )
-                    if error.kind == "capability":
-                        _demote(
-                            provider, model, strategy, error.detail,
-                            extra_keys=tuple(provider_extra or ()),
-                        )
+                    if error.kind in ("capability", "local"):
+                        # Both step down; only a PROVIDER rejection is written
+                        # down. A local bind failure is our bug, and the next
+                        # rung binds differently -- see `_invoke`.
+                        if error.kind == "capability":
+                            _demote(
+                                provider, model, strategy, error.detail,
+                                extra_keys=tuple(provider_extra or ()),
+                            )
                         last_reason = error.detail
                         break  # step down a tier
                     # transport
@@ -791,9 +815,10 @@ class LabrynnLLM:
                 # no tool support, no schema support, no instruction-following
                 # beyond not starting over.
                 if _hit_output_cap(message, text):
-                    joined, cont_usage, cont_notes = _continue_truncated(
+                    joined, cont_usage, cont_notes, cont_calls = _continue_truncated(
                         self.model_name, self.temperature, turn_messages, text,
                     )
+                    attempts += cont_calls          # billed, therefore counted
                     total = total + cont_usage
                     self.ledger.record(self.scope, cont_usage)
                     notes.extend(cont_notes)
@@ -875,7 +900,7 @@ class LabrynnLLM:
         provider: str,
         provider_extra: Optional[dict[str, Any]],
         model: Optional[str],
-    ) -> tuple[Optional[Any], Optional["_CallError"]]:
+    ) -> tuple[Optional[Any], Optional["_CallError"], int]:
         try:
             bound = _bind(llm, strategy, wire, provider, provider_extra)
         except TypeError as e:
@@ -900,34 +925,47 @@ class LabrynnLLM:
             # of failures attributed to a 21B model that had been making perfect
             # tool calls the whole time.
             #
-            # `transport` because that is what it is from the model's side:
-            # nothing left this process. The ladder still steps down, so a
-            # genuinely unsupported feature is still found -- it is just no
-            # longer WRITTEN DOWN on the strength of our own stack trace.
+            # `local`, NOT `transport`, and that distinction is the repair.
+            #
+            # This used to return `transport` under a comment claiming "the
+            # ladder still steps down, so a genuinely unsupported feature is
+            # still found". IT DID NOT. The loop's transport branch RETURNS
+            # unavailable at the first rung, so the incident above would still
+            # kill the call today -- measured, rungs that reached invoke: [].
+            # Only the durable poisoning had been fixed. It also fed the circuit
+            # breaker, so three harness bugs would open it against a provider
+            # that was never asked anything.
+            #
+            # Nothing was billed and nothing was contacted, so the honest
+            # handling is to try the NEXT rung -- which binds differently, and
+            # `prompt_extract` binds nothing at all -- while still writing down
+            # nothing about the model.
             detail = _describe(e)
             logger.warning(
                 "binding %s failed locally (%s); NOT recording a capability "
                 "demotion -- the provider was never called", strategy, detail)
-            return None, _CallError("transport", detail, TokenUsage())
+            return None, _CallError("local", detail, TokenUsage()), 0
         except Exception as e:  # a provider REJECTION is a capability signal
             detail = _describe(e)
             kind = "auth" if _is_auth_error(detail) else "capability"
-            return None, _CallError(kind, detail, TokenUsage())
+            return None, _CallError(kind, detail, TokenUsage()), 0
 
         attempt = 0
+        calls = 0            # BILLED calls, reported so `attempts` is not a guess
         while True:
             try:
-                return bound.invoke(messages), None
+                calls += 1
+                return bound.invoke(messages), None, calls
             except Exception as e:
                 detail = _describe(e)
                 if _is_auth_error(detail):
                     # Never retried: a rejected key is rejected identically the
                     # second and third time, and each attempt is billed.
-                    return None, _CallError("auth", detail, TokenUsage())
+                    return None, _CallError("auth", detail, TokenUsage()), calls
                 if _is_capability_error(detail):
-                    return None, _CallError("capability", detail, TokenUsage())
+                    return None, _CallError("capability", detail, TokenUsage()), calls
                 if attempt >= self.max_transport_retries:
-                    return None, _CallError("transport", detail, TokenUsage())
+                    return None, _CallError("transport", detail, TokenUsage()), calls
                 attempt += 1
                 # Jittered-enough backoff; the retry budget is max_transport_retries.
                 self._sleep(0.5 * attempt)
@@ -935,7 +973,9 @@ class LabrynnLLM:
 
 @dataclass
 class _CallError:
-    kind: str  # "auth" | "capability" | "transport"
+    kind: str  # "auth" | "capability" | "transport" | "local"
+    #: "local" never left this process: binding our own arguments failed. It is
+    #: not evidence about the model, not a transport failure, and not billed.
     detail: str
     usage: TokenUsage
 
@@ -1050,8 +1090,11 @@ _MAX_CONTINUATIONS = 2
 
 def _continue_truncated(
     model_name: Optional[str], temperature: float, messages: list[Any], partial: str,
-) -> tuple[str, TokenUsage, list[str]]:
-    """Ask for the rest of a cut-off reply. Returns (joined, usage, notes).
+) -> tuple[str, TokenUsage, list[str], int]:
+    """Ask for the rest of a cut-off reply. Returns (joined, usage, notes, calls).
+
+    `calls` is how many BILLED provider calls this made, because the caller
+    reports `attempts` and a continuation is a real call like any other.
 
     THE INSTRUCTION IS DELIBERATELY STUPID. "Continue from exactly where you
     stopped. Do not repeat anything." -- no schema talk, no role-play, no
@@ -1072,14 +1115,16 @@ def _continue_truncated(
     joined = partial
     usage = TokenUsage(measured=True)
     notes: list[str] = []
+    calls = 0
     try:
         # Its OWN client, unbound. The schema constraint must NOT be re-sent --
         # see the docstring -- and the bound object in the caller carries it.
         llm = get_llm(model_name, temperature=temperature)
     except Exception as e:
-        return joined, usage, [f"continuation unavailable: {type(e).__name__}"]
+        return joined, usage, [f"continuation unavailable: {type(e).__name__}"], calls
     for attempt in range(1, _MAX_CONTINUATIONS + 1):
         try:
+            calls += 1
             reply = llm.invoke([
                 *messages,
                 AIMessage(content=joined),
@@ -1108,9 +1153,9 @@ def _continue_truncated(
             else joined + tail
         if not _hit_output_cap(reply, tail):
             notes.append(f"completed after {attempt} continuation(s)")
-            return joined, usage, notes
+            return joined, usage, notes, calls
         notes.append(f"continuation {attempt} was itself truncated")
-    return joined, usage, notes
+    return joined, usage, notes, calls
 
 
 #: The channel envelope some open-weight models emit as plain text.
@@ -1370,9 +1415,22 @@ def _describe(e: Exception) -> str:
 
 
 def _is_auth_error(detail: str) -> bool:
-    """True if the provider rejected the credential rather than the request."""
+    """True if the provider rejected the CREDENTIAL rather than the request.
+
+    Two tiers, because the markers are not equally decisive: a 401 or an
+    `invalid_api_key` is about the key and nothing else, while `unauthorized`
+    and `permission_denied` are also how several providers say "not for this
+    model". A broad marker therefore only decides when the message names no
+    feature -- see `_AUTH_ERRORS_BROAD`.
+
+    This picks the REMEDIATION for one call. What gets remembered forever is
+    `_demote`'s decision, and that one still treats every marker as auth.
+    """
     lowered = detail.lower()
-    return any(marker in lowered for marker in _AUTH_ERRORS)
+    if any(marker in lowered for marker in _AUTH_ERRORS):
+        return True
+    return (any(marker in lowered for marker in _AUTH_ERRORS_BROAD)
+            and not any(phrase in lowered for phrase in _FEATURE_PHRASES))
 
 
 def _is_capability_error(detail: str) -> bool:
@@ -1417,6 +1475,23 @@ def _demote(
         logger.warning(
             "Not demoting %s: the provider rejected a tool NAME, which says nothing "
             "about tool support (%s)", feature, detail[:200]
+        )
+        return
+    # AND THE AUTH GUARD LIVES HERE, not only at the one call site that checks
+    # it. The whole defence against the documented poisoning -- a transient 401
+    # persisting `supports_tools: false` for the life of the workspace -- rested
+    # on a single `if` in `_complete`, so the next caller of `_demote`
+    # reintroduces the bug. This is the function that WRITES, so this is where
+    # the rule belongs.
+    #
+    # The BROAD markers count here even though `_is_auth_error` discounts them
+    # when a feature is named: classification chooses what to tell the operator
+    # about one call, this chooses what is believed about the model forever, and
+    # the two fail in opposite directions on purpose.
+    if any(marker in lowered for marker in _AUTH_ERRORS + _AUTH_ERRORS_BROAD):
+        logger.warning(
+            "Not demoting %s: the rejection reads as a credential problem, which says "
+            "nothing about what the model supports (%s)", feature, detail[:200]
         )
         return
     record_unsupported(provider, model, feature, detail)

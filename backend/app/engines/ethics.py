@@ -181,14 +181,17 @@ _VALUE_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def _is_time(samples: list[str]) -> bool:
-    """Do these values parse as points in time? One detector, shared."""
+def _is_time(samples: list[str], column: str = "") -> bool:
+    """Do these values parse as points in time? One detector, shared.
+
+    ``column`` is passed only so the shared detector's refusal can name it.
+    """
     if not samples:
         return False
     try:
         from app.engines.context_engine import time_coverage
 
-        return time_coverage(samples) >= 1.0
+        return time_coverage(samples, column) >= 1.0
     except Exception:  # pragma: no cover - defensive
         return False
 
@@ -334,7 +337,7 @@ def screen_columns(profile: Optional[dict[str, Any]]) -> Screening:
         samples = [str(v) for v in (col.get("sampleValues") or []) if v not in (None, "", "null")]
 
         shape_category = None
-        if not _is_time(samples):
+        if not _is_time(samples, name):
             for category, pattern in _VALUE_SHAPES:
                 if samples and all(pattern.match(s.strip()) for s in samples):
                     shape_category = category

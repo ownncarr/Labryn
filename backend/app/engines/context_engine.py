@@ -436,8 +436,15 @@ _DELEGATES = ("order_kind", "time_coverage", "parse_time_values")
 _DELEGATE_MIN_SAMPLES = 3
 
 
-def _delegated_coverage(samples: list[str]) -> Optional[float]:
+def _delegated_coverage(samples: list[str], column: str = "") -> Optional[float]:
     """`data_engine`'s own answer, if it publishes one AND can give one.
+
+    ``column`` is the name the samples came from, carried for one reason: the
+    delegate refuses an implausible parse by NAME (`data_engine._earned_clock`
+    reads `Series.name`), and a series built from a bare list has none -- so
+    every refusal on this path printed "order: column refused as a time axis",
+    attributable to nothing. `ethics.screen_columns` reaches here for every
+    column of every profile, so that was most of the noise.
 
     Not a rival detector: the delegate answers a column-level question and this
     module's `time_coverage` is the value-level primitive underneath it. On a
@@ -465,7 +472,7 @@ def _delegated_coverage(samples: list[str]) -> Optional[float]:
                 # raw strings meant `fy = ["2019","2020"]` never reached the
                 # year branch at all. So give it what a real frame would: the
                 # numeric dtype when every sample is numeric, text otherwise.
-                series = pd.Series(samples)
+                series = pd.Series(samples, name=column or None)
                 numeric = pd.to_numeric(series, errors="coerce")
                 out = fn(numeric if numeric.notna().all() else series)
             else:
@@ -485,7 +492,7 @@ def _delegated_coverage(samples: list[str]) -> Optional[float]:
     return None
 
 
-def time_coverage(values: Any) -> float:
+def time_coverage(values: Any, column: str = "") -> float:
     """Fraction of these values that parse as a point in time. 0.0 when none do.
 
     Structural, not lexical: it asks the parser, so `2024-03-15`, `2024Q1`,
@@ -495,7 +502,7 @@ def time_coverage(values: Any) -> float:
     samples = [str(v).strip() for v in (values or []) if str(v).strip() not in ("", "null", "None", "nan")]
     if not samples:
         return 0.0
-    delegated = _delegated_coverage(samples)
+    delegated = _delegated_coverage(samples, column)
     if delegated is not None:
         return delegated
     try:
@@ -576,7 +583,7 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
         samples = [str(v).strip() for v in (col.get("sampleValues") or []) if str(v).strip()]
         if not samples:
             continue
-        coverage = _order_coverage(samples)
+        coverage = _order_coverage(samples, name)
         if coverage < 1.0:
             # Every sampled value, or it is not an axis: one date in a column of
             # free text orders nothing, and a partial match is how a "possible"
@@ -590,7 +597,7 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
     return out
 
 
-def _order_coverage(samples: list[str]) -> float:
+def _order_coverage(samples: list[str], name: str = "") -> float:
     """How much of a sample the CANONICAL detector can order in time.
 
     Delegates to `data_engine.order_key`, which handles integer calendar codes
@@ -598,16 +605,25 @@ def _order_coverage(samples: list[str]) -> float:
     contract. Falls back to the local date sniff only when pandas or the data
     engine is unavailable, which is the only thing the local copy was ever
     needed for.
+
+    ``name`` is the COLUMN the samples came from, and it is passed for one
+    reason: `order_key` refuses implausible parses through `_earned_clock`,
+    which names the column in its refusal by reading `Series.name`. This
+    function used to build the series out of a bare list, so every refusal on
+    this path read "order: column refused as a time axis" -- `img_width`'s
+    sampled '1135' printed exactly that, once per prompt render, with nothing
+    to attribute it to. It is not the detector's job to guess the name; it is
+    the caller's to carry it.
     """
     try:
         import pandas as pd
 
         from app.engines.data_engine import order_key
 
-        key = order_key(pd.Series(samples))
+        key = order_key(pd.Series(samples, name=name or None))
         return 0.0 if key is None else float(pd.Series(key).notna().mean())
     except Exception:  # pragma: no cover - pandas absent or a pathological input
-        return time_coverage(samples)
+        return time_coverage(samples, name)
 
 
 def render_dataset(
