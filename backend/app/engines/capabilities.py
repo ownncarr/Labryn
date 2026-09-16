@@ -967,6 +967,18 @@ def _inspect_rows(
                     "detail": f"no column(s) {missing}; the file has "
                               f"{list(map(str, df.columns))}"}
         df = df[list(columns)]
+        # `columns` DESCRIBES THIS RESULT, not the file it came from.
+        #
+        # It was assigned before the selection above, so a call that asked for
+        # two columns returned rows carrying two and a `columns` key naming all
+        # of the file's — one key answering two different questions. A model
+        # reading it back would reference a column its own rows do not have and
+        # meet a KeyError a step later.
+        #
+        # The file's full list is not lost: it is inlined in the
+        # `column_missing` detail right above, which is the one place a caller
+        # needs it, and `profile_dataset` is the tool whose job that is.
+        out["columns"] = [str(c) for c in df.columns]
 
     if sort_by:
         if sort_by not in df.columns:
