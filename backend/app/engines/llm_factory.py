@@ -188,11 +188,59 @@ def _request_timeout_seconds() -> int:
 #: broken is perishable fact rather than logic.
 
 
+#: Upstream endpoints this PROCESS has watched reject a call for a reason that
+#: belongs to the endpoint rather than to the model. Added at runtime, unioned
+#: into `_routing()`'s `ignore`, and never persisted: it is a fact about who
+#: served a request today, not about a vendor's model.
+#:
+#: MEASURED, BLADE `reading` on gpt-oss-20b: Groq, reached through OpenRouter,
+#: validates tool calls strictly and failed the whole call --
+#: "attempted to call tool 'read_file' which was not in request.tools" -- where
+#: other endpoints for the SAME model return the response and `_unwrap_channel`
+#: reads the name out of the envelope. The ladder already steps down to a
+#: toolless strategy, and `_demote` already refuses to write anything about the
+#: model. What neither does is stop the NEXT call landing on the same endpoint,
+#: so every call re-paid the step-down and the run lost its best strategy
+#: repeatedly rather than once.
+_QUARANTINED: set[str] = set()
+
+#: Never let the funnel be emptied. `_routing`'s own history is the reason:
+#: `require_parameters` took 14 endpoints to 0 and "every run died with a 404
+#: before its first step". A quarantine is a preference between endpoints, and
+#: past a few entries it stops being that and becomes an outage.
+_MAX_QUARANTINED = 3
+
+
+def quarantine_endpoint(name: str) -> bool:
+    """Stop routing to `name` for the rest of this process. True if it took."""
+    cleaned = str(name or "").strip()
+    if not cleaned or cleaned.lower() in {"openrouter", "unknown"}:
+        return False
+    if cleaned in _QUARANTINED:
+        return False
+    if len(_QUARANTINED) >= _MAX_QUARANTINED:
+        return False
+    _QUARANTINED.add(cleaned)
+    logger.warning("quarantined upstream endpoint for this process: %s", cleaned)
+    return True
+
+
+def quarantined_endpoints() -> tuple[str, ...]:
+    return tuple(sorted(_QUARANTINED))
+
+
+def clear_quarantine() -> None:
+    """Forget every runtime quarantine. For a new run, and for tests."""
+    _QUARANTINED.clear()
+
+
 def _routing() -> dict:
     """The `provider` block sent with every OpenRouter call.
 
     Built per client rather than held as a constant so an operator changing
-    `OPENROUTER_IGNORE_PROVIDERS` does not need a code change to take effect.
+    `OPENROUTER_IGNORE_PROVIDERS` does not need a code change to take effect --
+    and so a runtime quarantine added mid-run reaches the NEXT call. `_resolve`
+    calls `get_llm` once per completion, so that is the granularity available.
     """
     # NO `require_parameters`. It was tried and it emptied the routing funnel:
     # 14 endpoints -> 13 (regional) -> 12 (ignored) -> 0 at "Filter by
@@ -208,6 +256,12 @@ def _routing() -> dict:
     ignored = [p.strip() for p in
                str(getattr(settings, "OPENROUTER_IGNORE_PROVIDERS", "") or "").split(",")
                if p.strip()]
+    # The operator's list and what this process measured, in that order. Both
+    # are "endpoints that do not work for us"; the difference is only that one
+    # was learned an hour ago and the other five minutes ago.
+    for name in sorted(_QUARANTINED):
+        if name not in ignored:
+            ignored.append(name)
     if ignored:
         block["ignore"] = ignored
     return block

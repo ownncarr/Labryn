@@ -4435,6 +4435,16 @@ class AgentLoop:
         # measured, which is still a real failure.
         result = LoopResult(stopped_reason="max_steps")
         history: list[str] = []
+        # RUN-LOCAL, so a long-lived process does not accumulate them. An
+        # endpoint quarantined for rejecting this harness an hour ago may be
+        # serving fine now, and carrying that judgement forward narrows the
+        # routing funnel of every later run for a reason none of them measured.
+        try:
+            from app.engines.llm_factory import clear_quarantine
+
+            clear_quarantine()
+        except Exception:  # pragma: no cover - routing is never worth a crash
+            logger.debug("could not clear the endpoint quarantine", exc_info=True)
         self.dataset_path = dataset_path or self.dataset_path
         # ON THE RECORD, not only in this frame. `_dispatch` never sees
         # the objective, and the flow inspector's reviewer cannot judge

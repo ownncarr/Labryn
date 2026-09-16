@@ -1603,6 +1603,34 @@ def _is_rate_limit_error(detail: str) -> bool:
     return any(marker in detail.lower() for marker in _RATE_LIMIT_ERRORS)
 
 
+#: How an aggregator names the endpoint that actually served a call. OpenRouter
+#: writes "Upstream error from Groq: ..."; the error is the only place the
+#: choice is visible, because the request never names one.
+_UPSTREAM_NAMED = re.compile(
+    r"upstream (?:error|failure) from ([A-Za-z0-9][A-Za-z0-9 ._-]{0,30}?)\s*[:,]", re.I)
+
+
+def _quarantine_from(detail: str) -> str:
+    """Take the endpoint named in `detail` out of the routing funnel.
+
+    Returns the name quarantined, or "" -- an unattributed failure quarantines
+    NOTHING. Guessing which endpoint served a call and removing it on that guess
+    would take working capacity out of the funnel to no purpose, and
+    `_routing`'s own history is what an empty funnel costs: 14 endpoints to 0,
+    "every run died with a 404 before its first step".
+    """
+    found = _UPSTREAM_NAMED.search(detail or "")
+    if not found:
+        return ""
+    name = found.group(1).strip()
+    try:
+        from app.engines.llm_factory import quarantine_endpoint
+
+        return name if quarantine_endpoint(name) else ""
+    except Exception:  # pragma: no cover - routing is never worth a crash
+        return ""
+
+
 def _is_capability_error(detail: str) -> bool:
     lowered = detail.lower()
     if _is_auth_error(lowered):
@@ -1653,6 +1681,17 @@ def _demote(
             "Not demoting %s: the provider rejected a tool NAME, which says nothing "
             "about tool support (%s)", feature, detail[:200]
         )
+        # IT SAYS NOTHING ABOUT THE MODEL AND EVERYTHING ABOUT THE ENDPOINT, and
+        # only half of that was being acted on. The ladder steps down for THIS
+        # call and nothing is written about the model -- both right -- but the
+        # next call was routed to the same endpoint, stepped down again, and the
+        # run kept losing its best strategy instead of losing it once. Measured
+        # on BLADE `reading`: the same Groq rejection at step 0 and step 1.
+        #
+        # The endpoint is named in the error ("Upstream error from Groq"), so
+        # the one that failed can be taken out of the funnel without touching
+        # any other. `quarantine_endpoint` refuses to empty it.
+        _quarantine_from(detail)
         return
     # AND THE SAME RULE FOR A TRANSIENT CONDITION, which is the one that wrote
     # PERMANENT damage. An oversized prompt and a 429 are facts about this
