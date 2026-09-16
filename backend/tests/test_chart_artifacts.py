@@ -18,9 +18,17 @@ import pytest
 from app.engines.artifacts import MAX_GROUPS, MAX_SERIES, from_steps
 
 
-def _step(*blocks: dict, tool: str = "run_python") -> dict:
+def _step(*blocks: dict, tool: str = "run_python",
+          grounding: str | None = "result_block") -> dict:
+    """One persisted step. `grounding` is the harness's PROVENANCE RULING.
+
+    Defaulted to a granted one because these tests are about the SHAPE a
+    measured run renders. The refusal case -- the same stdout with no ruling
+    -- is tested explicitly; see `test_a_refused_measurement_renders_nothing`.
+    """
     body = "\n".join("<<<LABRYNN_RESULT>>>" + json.dumps(b) for b in blocks)
-    return {"tool": tool, "type": "EXECUTION", "stdout": f"some log line\n{body}\n"}
+    return {"tool": tool, "type": "EXECUTION", "groundingKind": grounding,
+            "stdout": f"some log line\n{body}\n"}
 
 
 def _bar(group: str, series: str, value: float, **extra) -> dict:

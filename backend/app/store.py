@@ -17,7 +17,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 from app.config import settings
 from app.schemas import model as model_schema
@@ -913,6 +913,55 @@ def project_steps(project_id: str) -> list[dict[str, Any]]:
             "SELECT payload FROM steps WHERE project_id = ? ORDER BY seq", (project_id,)
         ).fetchall()
     return [_loads(r["payload"]) for r in rows if r["payload"]]
+
+
+def is_admissible_step(step: Any) -> bool:
+    """Whether ONE persisted step's output may be treated as MEASURED.
+
+    The rule itself, defined once; `admissible_steps` is this over a sequence.
+    See that function for why it lives here and what it is defending.
+    """
+    if not isinstance(step, dict):
+        return False
+    if step.get("groundingKind"):
+        return True
+    # LOGGED, NOT SILENT -- the cost `projects._ledger_from_steps` already
+    # priced and accepted. Steps persisted before this field existed carry no
+    # provenance and are therefore denied, which is the right default, but it
+    # means a project with older history quietly stops grounding answers it used
+    # to ground. Silent would make that unexplainable, so the two cases are told
+    # apart: a MISSING key is legacy history, a key present and empty is the
+    # guard doing its job on a refused measurement.
+    logger.debug(
+        "Step %s not admissible: %s.",
+        step.get("id"),
+        "no groundingKind field (persisted before provenance was recorded)"
+        if "groundingKind" not in step else
+        "provenance was refused or never granted",
+    )
+    return False
+
+
+def admissible_steps(steps: Optional[Iterable[Any]]) -> Iterator[dict[str, Any]]:
+    """The persisted steps whose output a reader may treat as MEASURED.
+
+    DENY BY DEFAULT. A step only counts if whoever ran it recorded what kind of
+    evidence its output is. This predicate lives HERE, next to the rows it
+    describes, because three separate readers need it and each one that grew its
+    own copy grew its own hole: `projects._ledger_from_steps` and
+    `projects._has_measured_evidence` checked `groundingKind`, and
+    `artifacts.from_steps` -- the reader whose output the user actually sees in
+    a chat reply, stamped `"measured": true` -- did not.
+
+    The hole is not theoretical. `agent_loop._ground_sandbox_result` returns no
+    kind when the harness cannot independently re-derive a script's figure, and
+    the `<<<LABRYNN_RESULT>>>` block STAYS in the step's stdout; `run_state`
+    records that the refusal "goes to `history` and deliberately never to
+    `step.observation`, so a later reader looking only at the step sees a
+    successful grounding-tool call". Any reader of a step row is that reader, so
+    there is one predicate and every reader routes through it.
+    """
+    return (s for s in (steps or []) if is_admissible_step(s))
 
 
 def steps_that_wrote_data(

@@ -1462,22 +1462,19 @@ def _project_ledger(project_id: str, profile: dict[str, Any]):
         ))
     # The raw file, for re-deriving a persisted block's statistics below.
     dataset_path = str((store.get_project(project_id) or {}).get("datasetPath") or "")
-    for step in store.project_steps(project_id):
-        if not isinstance(step, dict) or not step.get("stdout"):
+    # DENY BY DEFAULT, via `store.admissible_steps` — the ONE definition of that
+    # rule. Admitting every step with stdout re-opened the circularity this
+    # ledger exists to prevent: the agent can write_file("r = 0.94127") then
+    # read_file it, and the read observation — a figure the model invented —
+    # grounded the claim that cited it. This check used to be written out here,
+    # and again in `_has_measured_evidence`, and NOT AT ALL in
+    # `artifacts.from_steps`, which is the copy the user's chat reply reads.
+    # Legacy steps with no `groundingKind` field are still denied and still
+    # logged rather than dropped silently; that reasoning moved with the rule.
+    for step in store.admissible_steps(store.project_steps(project_id)):
+        if not step.get("stdout"):
             continue
-        # DENY BY DEFAULT. A step only grounds a claim if whoever ran it recorded
-        # what kind of evidence its output is. Admitting every step with stdout
-        # re-opened the circularity this ledger exists to prevent: the agent can
-        # write_file("r = 0.94127") then read_file it, and the read observation
-        # — a figure the model invented — grounded the claim that cited it.
         kind = step.get("groundingKind")
-        if not kind:
-            # Logged, not silent. Steps persisted before this field existed carry
-            # no provenance and are therefore denied — which is the right default,
-            # but it means a project with older history quietly stops grounding
-            # answers it used to ground. Silent would make that unexplainable.
-            logger.debug("Step %s carries no provenance; not cited.", step.get("id"))
-            continue
         try:
             evidence_kind = EvidenceKind(str(kind))
         except ValueError:
@@ -1527,8 +1524,8 @@ def _has_measured_evidence(project_id: str, profile: dict[str, Any]) -> bool:
     if profile:
         return True
     return any(
-        isinstance(s, dict) and s.get("stdout") and s.get("groundingKind")
-        for s in store.project_steps(project_id)
+        s.get("stdout")
+        for s in store.admissible_steps(store.project_steps(project_id))
     )
 
 

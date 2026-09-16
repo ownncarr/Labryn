@@ -26,18 +26,17 @@ class ArtifactEngine:
         for d in self.dirs.values():
             d.mkdir(parents=True, exist_ok=True)
 
-    def save_state_snapshot(self, state_dict: dict[str, Any]) -> str:
-        out_path = self.dirs["state"] / "latest_state.json"
-        with open(out_path, "w") as f:
-            json.dump(state_dict, f, indent=2, default=str)
-        return str(out_path)
-
     def generate_reproducibility_script(
         self,
         steps: list[dict[str, Any]],
         dataset_path: str,
     ) -> str:
-        """Assembles all validated execution snippets into a self-contained reproduction script."""
+        """Assembles the run's execution snippets into a self-contained reproduction script.
+
+        Each snippet is LABELLED with the provenance the harness recorded for
+        its step, read from the same predicate the evidence ledger and the
+        artefact tables use (`store.is_admissible_step`).
+        """
         script_lines = [
             "#!/usr/bin/env python3",
             "# =====================================================================",
@@ -53,16 +52,45 @@ class ArtifactEngine:
             "",
         ]
 
-        for i, step in enumerate(steps):
-            # A STEP THAT IS NOT AN OBJECT IS SKIPPED, NOT RAISED. Same round
-            # trip that turned an `ops` list into a string turns a step into
-            # one, and `'...'.get` raised AttributeError out of the function
-            # that writes a FINISHED run's script.
+        # "VALIDATED" IS A CLAIM, SO IT IS EITHER CHECKED OR NOT MADE. This
+        # said "all validated execution snippets" and concatenated every one:
+        # a `run_python` whose figure the harness REFUSED to re-derive keeps its
+        # snippet, and the script handed the reader that code under the same
+        # heading as a grounded one.
+        #
+        # LABELLED, NOT DROPPED -- and that asymmetry with `artifacts.from_steps`
+        # is deliberate. There, an ungrounded block becomes a NUMBER stamped
+        # `"measured": true` on the user's screen, so the only honest output is
+        # nothing. Here the artefact IS the code the run ran, and dropping it
+        # does not remove a false figure, it removes the reproduction: on the
+        # orchestrator path the only step carrying a `codeSnippet` is the
+        # code-GENERATION step (`orchestrator.py:448`), which is not an
+        # execution and never carries a provenance, and on the agent path
+        # `codeSnippet` comes from run_python/write_file, which earn one only
+        # when `cross_check_measurement` agrees. Gating here empties the file.
+        #
+        # So the same predicate decides, and what it decides is the HEADING.
+        #
+        # A STEP THAT IS NOT AN OBJECT IS SKIPPED, NOT RAISED. Same round trip
+        # that turned an `ops` list into a string turns a step into one, and
+        # `'...'.get` raised AttributeError out of the function that writes a
+        # FINISHED run's script.
+        from app import store
+
+        for i, step in enumerate(steps or []):
             code = step.get("codeSnippet") if isinstance(step, dict) else None
-            if code:
-                script_lines.append(f"# --- Step {i+1}: {step.get('title', 'Execution')} ---")
-                script_lines.append(code)
-                script_lines.append("")
+            if not code:
+                continue
+            provenance = (
+                step.get("groundingKind") if store.is_admissible_step(step)
+                else "NOT GROUNDED - the harness recorded no provenance for this step"
+            )
+            script_lines.append(
+                f"# --- Step {i+1}: {step.get('title', 'Execution')} "
+                f"[{provenance}] ---"
+            )
+            script_lines.append(code)
+            script_lines.append("")
 
         # AND THE ANALYSIS ITSELF, when the run performed one.
         #

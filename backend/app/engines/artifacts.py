@@ -311,10 +311,22 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     Returns [] when nothing was measured, and that is the common case. The
     caller must render nothing rather than an empty shape.
     """
+    # ONLY ADMISSIBLE STEPS. This used to read every step's stdout, and the
+    # docstring above — and the `artifacts` field's own docstring in
+    # `api/projects.py` — asserted an invariant the code did not enforce: when
+    # `_ground_sandbox_result` REFUSES a figure it returns no grounding kind and
+    # leaves the `<<<LABRYNN_RESULT>>>` block sitting in the step's stdout, so a
+    # refused measurement arrived in the user's chat reply as a table stamped
+    # `"measured": true`. The ledger and the evidence gate already denied that
+    # step; this reader is the one the user actually sees, and it did not.
+    #
+    # `store.admissible_steps` is the single predicate all three share. Imported
+    # inside the function to keep this module's import surface stdlib-only at
+    # module scope, which `test_the_model_is_never_the_source` reads.
+    from app import store
+
     blocks: list[dict[str, Any]] = []
-    for step in steps or []:
-        if not isinstance(step, dict):
-            continue
+    for step in store.admissible_steps(steps):
         blocks.extend(_blocks_in(step.get("stdout")))
     if not blocks:
         return []
