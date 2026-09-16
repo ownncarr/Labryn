@@ -1847,6 +1847,32 @@ def _closest_observation(
                key=lambda o: abs(o - value), default=None)
 
 
+#: Words that carry a NEGATIVE direction for a bare magnitude beside them.
+#: Deliberately small: each one has to be unambiguous about direction on its
+#: own, because a wrong entry lets a positive figure ground against a negative
+#: measurement.
+_DOWNWARD_RE = re.compile(
+    r"\b(lower|less|fewer|below|decreas(?:e|es|ed|ing)|reduc(?:e|es|ed|tion|ing)|"
+    r"declin(?:e|es|ed|ing)|drop(?:s|ped|ping)?|fell|falls?|falling|"
+    r"negative|worse|shorter|smaller|weaker)\b",
+    re.I,
+)
+
+
+def _sentence_of(claim: "Claim") -> str:
+    """The one sentence a claim sits in, out of the answer it came from.
+
+    `Claim.context` is the WHOLE answer, so any rule that reads direction from
+    it would let one "lower" anywhere license every figure in the text.
+    """
+    text = str(getattr(claim, "context", "") or "")
+    start = int((getattr(claim, "span", (0, 0)) or (0, 0))[0])
+    for m in _SENTENCE_RE.finditer(text):
+        if m.start() <= start < m.end():
+            return m.group()
+    return text
+
+
 def _is_grounded_number(token: str, pool: Iterable[float]) -> bool:
     """A figure is grounded if some observed number matches it at the precision
     the claim was written to. 0.296 matches a measured 0.2957; 0.3 does not
@@ -2594,6 +2620,34 @@ class AntiHallucinationEngine:
                     "states it to fewer digits",
                 )
             return ClaimVerdict(claim, Verdict.GROUNDED, "matches a recorded observation")
+        # THE SENTENCE MAY CARRY THE SIGN THAT THE FIGURE DOES NOT.
+        #
+        # "Adults show 0.180-point LOWER efficiency" is how a coefficient of
+        # -0.179586 is reported in English. The magnitude is written bare and the
+        # direction is a word, so the figure 0.180 does not match the measured
+        # -0.179586 and a correct sentence was UNGROUNDED. Measured on BLADE
+        # `panda_nuts`; forcing the model to write "-0.180 lower" instead would
+        # be doubly negative and worse English.
+        #
+        # KEYED ON THE CLAIM'S OWN SENTENCE, never the whole answer: an answer
+        # that says "lower" anywhere would otherwise let every positive figure in
+        # it ground against a negative measurement, which is a sign check that
+        # has stopped checking signs.
+        #
+        # DIRECTIONAL, so it cannot forgive a contradiction. Only the NEGATIVE of
+        # the claim is tried, and only when the sentence says the effect went
+        # down -- so "0.180 lower" grounds against -0.1796 and says nothing about
+        # +0.1796, which would be the sentence claiming the opposite of the
+        # measurement.
+        if _DOWNWARD_RE.search(_sentence_of(claim)):
+            negated = _normalize_number(claim.text)
+            if negated is not None and not negated.startswith("-"):
+                if _is_grounded_number("-" + negated, ledger.numbers()):
+                    return ClaimVerdict(
+                        claim, Verdict.GROUNDED,
+                        "matches a recorded observation of the opposite sign, and "
+                        "the sentence states the direction in words",
+                    )
         # MEASURED numbers only. Deriving from the whole grounding text let a
         # fabricated figure be assembled out of raw CSV cell values; see
         # `measured_numbers`.

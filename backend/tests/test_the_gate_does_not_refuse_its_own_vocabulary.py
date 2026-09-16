@@ -135,3 +135,88 @@ def test_a_superscript_p_value_grounds_against_its_own_evidence():
     assert numeric, gate.verdicts
     assert all(v.verdict is Verdict.GROUNDED for v in numeric), [
         (v.claim.text, str(v.verdict)) for v in numeric]
+
+
+# ---------------------------------------------------------------------------
+# The sentence may carry the sign that the bare figure does not
+# ---------------------------------------------------------------------------
+def _ledger(content):
+    from app.engines.antihallucination import Evidence, EvidenceKind, EvidenceLedger
+    led = EvidenceLedger()
+    led.add(Evidence(kind=EvidenceKind.STATISTICAL_TEST, content=content, ref_id="s1"))
+    return led
+
+
+def _grounded(ledger, text, token="0.180"):
+    from app.engines.antihallucination import AntiHallucinationEngine, Verdict
+    gate = AntiHallucinationEngine.check(text, ledger)
+    seen = [v for v in gate.verdicts
+            if v.claim.kind.value == "numeric" and v.claim.text == token]
+    return bool(seen) and all(v.verdict is Verdict.GROUNDED for v in seen)
+
+
+def test_a_magnitude_with_its_direction_in_words_grounds():
+    """"Adults show 0.180-point LOWER efficiency" reports a measured -0.179586.
+
+    The magnitude is written bare and the direction is a word, so the figure did
+    not match and a correct sentence was UNGROUNDED. Forcing "-0.180 lower"
+    instead would be doubly negative and worse English.
+    """
+    assert _grounded(_ledger("coefficient = -0.179586  p = 0.0031  n = 120"),
+                     "Adults show 0.180-point lower efficiency than juveniles.")
+
+
+def test_the_opposite_direction_gets_no_exemption():
+    """"higher" against a negative measurement is the sentence CONTRADICTING the
+    evidence, and must stay ungrounded. Only the negative of the claim is ever
+    tried, and only when the sentence says the effect went down."""
+    assert not _grounded(_ledger("coefficient = -0.179586  p = 0.0031  n = 120"),
+                         "Adults show 0.180-point higher efficiency than juveniles.")
+
+
+def test_a_direction_word_in_another_sentence_licenses_nothing():
+    """THE SCOPE CONTROL, and the reason this reads the claim's own sentence.
+
+    `Claim.context` is the WHOLE answer. Keying on it would let one "lower"
+    anywhere let every positive figure in the text ground against a negative
+    measurement -- a sign check that has stopped checking signs.
+    """
+    assert not _grounded(_ledger("coefficient = -0.179586  p = 0.0031  n = 120"),
+                         "Efficiency is lower overall. Separately, the count is 0.180.")
+
+
+def test_an_explicitly_signed_figure_is_unaffected():
+    assert _grounded(_ledger("coefficient = -0.179586  p = 0.0031  n = 120"),
+                     "The coefficient is -0.180.", token="-0.180")
+
+
+# ---------------------------------------------------------------------------
+# A placement token the harness never resolved
+# ---------------------------------------------------------------------------
+def test_a_figure_placement_token_is_taken_back_out():
+    """SYSTEM_RULES asked for `[[figure 1]]` "to put it there" and NO RESOLVER
+    EXISTED -- not in the engines, not in the API, and there is no frontend in
+    this repository. The literal token reached the user's answer as raw text.
+    Measured on BLADE `panda_nuts`, which shipped three of them.
+    """
+    from app.engines.agent_loop import _without_figure_placement as strip
+
+    assert strip("The rate rose.\n\n[[figure 1]]\n\nAdults differ.") == (
+        "The rate rose.\n\nAdults differ.")
+    assert strip("[[figure 1]]\n[[figure 2]]\n[[figure 3]]\nDone.") == "Done."
+
+
+def test_a_reference_inside_a_sentence_is_left_alone():
+    """Only a token ALONE on its line is removed, which is the form the rule
+    asked for. Inside a sentence it is prose the reader can see, and silently
+    deleting words from an answer is what this codebase decided never to do."""
+    from app.engines.agent_loop import _without_figure_placement as strip
+
+    assert strip("See [[figure 1]] for detail.") == "See [[figure 1]] for detail."
+
+
+def test_the_prompt_no_longer_promises_a_placement_it_cannot_make():
+    from app.engines.agent_loop import SYSTEM_RULES
+
+    assert "[[figure" not in " ".join(SYSTEM_RULES), (
+        "asking for placement again means building the resolver first")

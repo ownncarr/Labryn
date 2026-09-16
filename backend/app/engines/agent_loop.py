@@ -600,6 +600,46 @@ FINISH_CALLS = 2
 MEASURED_TOKENS_PER_STEP = 27_000
 
 
+#: `[[figure 1]]` on a line of its own -- the placement token SYSTEM_RULES used
+#: to ask for.
+_FIGURE_PLACEMENT_RE = re.compile(r"^[ 	]*\[\[\s*figure\s*\d+\s*\]\][ 	]*$",
+                                  re.I | re.M)
+
+
+def _without_figure_placement(answer: str) -> str:
+    """Take the placement tokens back out of an answer.
+
+    THE PROMPT ASKED FOR A SYNTAX NOTHING CONSUMED. SYSTEM_RULES said "Write
+    [[figure 1]] on its own line in your final answer to put it there", and no
+    resolver exists anywhere -- not in the engines, not in the API, and there is
+    no frontend in this repository at all. So the literal token reached the
+    user's answer as raw text, promising a placement that never happened.
+
+    MEASURED, BLADE `panda_nuts`: the final answer carried [[figure 1]],
+    [[figure 2]] and [[figure 3]].
+
+    STRIPPED, NOT REFUSED. Refusing an answer for obeying an instruction this
+    harness gave it would be perverse -- the model did exactly what it was told.
+    The instruction is corrected at its source and this cleans up after the one
+    already shipped, for any model still writing the token from habit.
+
+    The rest of that contract was real and is untouched: figures ARE returned
+    with the run whether or not they are mentioned, so nothing is hidden by not
+    naming it. Only the POSITIONING was unimplemented.
+
+    Only a token alone on its line is removed, which is the form the rule asked
+    for. `[[figure 1]]` inside a sentence is left alone: there it is prose the
+    reader can see, and silently deleting words from an answer is what this
+    codebase decided never to do.
+    """
+    without = _FIGURE_PLACEMENT_RE.sub("", str(answer or ""))
+    # The token took a line of its own and left its blank lines behind, so a
+    # paragraph break became four. Collapsed to one blank line — the break the
+    # writer intended — and never below that, which would run two paragraphs
+    # together.
+    return re.sub(r"\n{3,}", "\n\n", without).strip()
+
+
 def budget_for_steps(max_steps: int) -> int:
     """What a run of `max_steps` actually needs, derived rather than declared.
 
@@ -1904,12 +1944,20 @@ SYSTEM_RULES = [
     "single series. A caption names no column, cannot be re-derived, and draws "
     "nothing. Add \"projected\": true to a bucket still filling. Coefficient "
     "tables come from the per-feature blocks you already print.",
-    "- PLACING A FIGURE. Figures are numbered in the order you printed their "
-    "blocks. Write [[figure 1]] on its own line in your final answer to put it "
-    "there — before the paragraph that reads it, after the one that sets it up. "
-    "A number with no figure behind it draws nothing at all, and a figure you "
-    "do not place is shown after your answer rather than dropped, so you cannot "
-    "hide a measurement by not mentioning it.",
+    # PLACEMENT WAS NEVER IMPLEMENTED. This rule asked for `[[figure 1]]` on
+    # its own line "to put it there", and no resolver existed anywhere in the
+    # engines or the API — so the token reached the user's answer as raw text
+    # promising a position nothing ever applied. Measured on BLADE
+    # `panda_nuts`, which shipped [[figure 1]], [[figure 2]] and [[figure 3]].
+    #
+    # The half that WAS real is kept and is what the rule now says: every
+    # figure travels with the run whether or not the answer mentions it, so a
+    # measurement cannot be hidden by omission. Asking for placement again
+    # means building the resolver first.
+    "- YOUR FIGURES TRAVEL WITH THE ANSWER. Every figure whose blocks you "
+    "printed is shown with your result, in the order you printed them, whether "
+    "or not you mention it — so you cannot hide a measurement by not writing "
+    "about it, and you do not need to place them yourself.",
     "- Your tests are correlational. Never write that X 'causes', 'drives' or is "
     "'responsible for' Y. Write 'is associated with' and give the statistic. If you want "
     "a causal claim, say what experiment would earn it.",
@@ -4376,7 +4424,7 @@ class AgentLoop:
             self._ground_refusals = 0
 
             if tool == "finish":
-                answer = str(action.get("answer") or "").strip()
+                answer = _without_figure_placement(str(action.get("answer") or ""))
                 # A pre-registered hypothesis that was REFUTED, or answered by a
                 # test that cannot evaluate it, may not be reported as a result.
                 # Bounced ONCE — the model gets the verdict and a turn to revise;
