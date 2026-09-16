@@ -38,16 +38,19 @@ LOG = Path(__file__).resolve().parent / "qa_log.jsonl"
 def _health(answer: str, stopped: str) -> dict[str, Any]:
     """The run-health contract, from the product rather than a second copy.
 
-    `LoopResult.health` owns "did this run work" for the whole system. A private
-    reimplementation here would be the defect `grade.py`'s header describes --
-    a report that "manufactures the belief that the system works".
+    `app.run_health` owns "did this run work" for the whole system, and it is
+    its own module precisely so a reporting tool does not pay 2.8 seconds and
+    2,428 modules -- and start an orchestrator, emitting checkpoint warnings --
+    to classify a string. A private reimplementation here would be the defect
+    `grade.py`'s header describes: a report that "manufactures the belief that
+    the system works".
     """
     root = Path(__file__).resolve().parents[2]
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
-    from app.engines.agent_loop import LoopResult
+    from app.run_health import assess
 
-    return LoopResult(answer=answer, stopped_reason=stopped).health()
+    return assess(answer, stopped)
 
 
 def summarise(path: Path, task: Optional[str] = None) -> dict[str, Any]:

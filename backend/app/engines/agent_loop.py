@@ -4014,44 +4014,6 @@ def _hypothesis_from(data: dict[str, Any]) -> Any:
         return None
 
 
-#: `stopped_reason` values meaning the run reached an answer under its own
-#: power. Everything else -- budget_partial, max_steps_partial, ungrounded,
-#: uncertified, schema_failure, model_unavailable -- is a run that did not.
-_HEALTHY_STOPS = ("finished", "complete")
-
-#: Phrases the harness itself emits when it did NOT answer. A gold answer can
-#: be any of them (DABstep task 70's is "Not Applicable"), which is exactly why
-#: matching the text is never enough on its own.
-_HARNESS_NON_ANSWERS = (
-    "partial result", "i could not determine", "could not answer",
-    "no conclusion", "the run stopped",
-)
-
-#: What the user can DO about each door. A stop reason names what happened; on
-#: its own it leaves them to work out whether to raise a ceiling, fix a key, or
-#: read the answer anyway.
-_NEXT_ACTION = {
-    "budget_exhausted": "Raise the token ceiling or narrow the question; the "
-                        "measurements taken so far stand.",
-    "max_steps": "Raise max_steps; the work so far stands, the conclusion does not.",
-    "uncertified": "The answer asserts something the run did not measure. Read "
-                   "`gate.blocking` for which claim.",
-    "ungrounded": "Nothing was measured, so nothing could be asserted. Check the "
-                  "dataset is attached and readable.",
-    "schema_failure": "The model would not produce a valid action. Try a "
-                      "different model.",
-    "model_unavailable": "The provider stopped answering. Check /health for "
-                         "routing and credentials.",
-    "auth_failed": "The provider rejected the credential. Check the API key.",
-    "provider_unreachable": "The provider is rate-limiting or unreachable; wait "
-                            "and retry.",
-    "no_model": "No provider is configured; set one in backend/.env.",
-    "context_overflow": "The prompt outgrew the model's window; narrow the "
-                        "question or attach a smaller file.",
-    "model_refused": "The model declined to answer this objective.",
-}
-
-
 @dataclass
 class LoopResult:
     steps: list[Step] = field(default_factory=list)
@@ -4086,6 +4048,12 @@ class LoopResult:
     #: ledger dies with the loop, so without this a reader of the persisted run
     #: cannot tell one that grounded twenty things from one that grounded none.
     evidence_count: int = 0
+    #: `RunState.snapshot()` -- the run's own facts, JSON-safe. Everything a
+    #: gate decided lived only on the loop and died with it: which tests were
+    #: exploratory, which figures clashed, whether a finish was refused, which
+    #: endpoints the run routed around. `steps` records what the run DID;
+    #: this records what it CONCLUDED about itself along the way.
+    state: dict[str, Any] = field(default_factory=dict)
 
     def health(self) -> dict[str, Any]:
         """The five facts a consumer needs, computed in ONE place.
@@ -4106,28 +4074,10 @@ class LoopResult:
         partial result is exactly that, which is why they must not be collapsed
         into one "ok".
         """
-        reason = str(self.stopped_reason or "").strip().lower()
-        said = str(self.answer or "").strip()
-        healthy = bool(said) and any(
-            reason.startswith(h) or h in reason for h in _HEALTHY_STOPS)
-        if healthy:
-            for phrase in _HARNESS_NON_ANSWERS:
-                if phrase in said.lower():
-                    # The harness's OWN prose for "I could not conclude". Task
-                    # 70's gold answer is literally "Not Applicable", so a
-                    # reader matching text alone scores a dead run correct.
-                    healthy = False
-                    break
-        return {
-            "run_health": healthy,
-            "answer_certified": healthy and not (self.gate or {}).get("blocking"),
-            "evidence_count": int(self.evidence_count or 0),
-            "stopped_reason": str(self.stopped_reason or ""),
-            "next_action": _NEXT_ACTION.get(
-                reason.replace("_partial", ""),
-                "Read the answer; the run finished under its own power."
-                if healthy else "Read `stopped_detail` for what stopped it."),
-        }
+        from app.run_health import assess
+
+        return assess(self.answer, self.stopped_reason,
+                      gate=self.gate, evidence_count=self.evidence_count)
     #: Where the window went on the LAST call of this run, by category, plus
     #: the run's cumulative spend. Rebuilt every turn, so what a consumer reads
     #: is the shape of the prompt actually sent -- not a running average, which
@@ -4548,16 +4498,23 @@ class AgentLoop:
         # measured, which is still a real failure.
         result = LoopResult(stopped_reason="max_steps")
         history: list[str] = []
-        # RUN-LOCAL, so a long-lived process does not accumulate them. An
-        # endpoint quarantined for rejecting this harness an hour ago may be
-        # serving fine now, and carrying that judgement forward narrows the
-        # routing funnel of every later run for a reason none of them measured.
+        # THIS RUN'S OWN ROUTING QUARANTINE, not the process's.
+        #
+        # It used to CLEAR a process-wide set, which is wrong in both directions
+        # once a process serves more than one run at a time: a concurrent
+        # investigation's quarantine narrowed this run's funnel, and starting
+        # this one wiped that run's mid-flight. A ContextVar is per-task, which
+        # is the boundary a run actually has.
+        #
+        # Seeded from the process cache rather than empty -- an endpoint this
+        # process has already watched reject the harness is worth avoiding on
+        # the first call too, and re-learning it costs a step-down.
         try:
-            from app.engines.llm_factory import clear_quarantine
+            from app.engines.llm_factory import begin_run_quarantine
 
-            clear_quarantine()
+            begin_run_quarantine()
         except Exception:  # pragma: no cover - routing is never worth a crash
-            logger.debug("could not clear the endpoint quarantine", exc_info=True)
+            logger.debug("could not scope the endpoint quarantine", exc_info=True)
         self.dataset_path = dataset_path or self.dataset_path
         # ON THE RECORD, not only in this frame. `_dispatch` never sees
         # the objective, and the flow inspector's reviewer cannot judge
@@ -5612,6 +5569,23 @@ class AgentLoop:
             result.evidence_count = len(self.ledger.items())
         except Exception:  # pragma: no cover - a count is never worth the run
             result.evidence_count = 0
+        # AND WHAT THE GATES CONCLUDED, which lived only on the loop. Taken on
+        # the way out rather than periodically: nothing resumes a run mid-flight
+        # today, and a snapshot written every step would be a cost paid on every
+        # step for a reader that does not exist yet. The shape is what matters
+        # now -- `RunState.snapshot` derives its contents from the scope
+        # categories, so a field added later is carried without anyone
+        # remembering to add it here.
+        try:
+            from app.engines.llm_factory import quarantined_endpoints
+
+            self._quarantined_endpoints = list(quarantined_endpoints())
+        except Exception:  # pragma: no cover - routing is never worth the run
+            logger.debug("could not record the routing quarantine", exc_info=True)
+        try:
+            result.state = self.state.snapshot()
+        except Exception:  # pragma: no cover - a snapshot is never worth the run
+            logger.debug("could not snapshot the run state", exc_info=True)
         if result.answer is None and self._refused_finish is not None:
             # The run died before the model could revise a refused answer. Report
             # it FLAGGED — gate.safe False, blocking verdicts attached, confidence

@@ -1,6 +1,8 @@
 import json
 import logging
-from typing import Any, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Iterator, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -204,6 +206,19 @@ def _request_timeout_seconds() -> int:
 #: repeatedly rather than once.
 _QUARANTINED: set[str] = set()
 
+#: THE RUN'S OWN, when there is one. `_QUARANTINED` above is process-wide, and a
+#: process serves more than one run: two concurrent investigations shared its
+#: routing decisions in both directions -- A's quarantine narrowed B's funnel,
+#: and B starting up CLEARED A's mid-flight.
+#:
+#: A ContextVar is per-task, which is the same boundary a run has under the
+#: async server, so each run accumulates its own and neither can reach the
+#: other's. The process-wide set remains as a CACHE: an endpoint this process
+#: has already watched reject the harness is worth avoiding on the next run's
+#: first call too, before that run has learned anything itself.
+_RUN_QUARANTINE: "ContextVar[Optional[set[str]]]" = ContextVar(
+    "labrynn_run_quarantine", default=None)
+
 #: Never let the funnel be emptied. `_routing`'s own history is the reason:
 #: `require_parameters` took 14 endpoints to 0 and "every run died with a 404
 #: before its first step". A quarantine is a preference between endpoints, and
@@ -211,27 +226,71 @@ _QUARANTINED: set[str] = set()
 _MAX_QUARANTINED = 3
 
 
+def begin_run_quarantine() -> set[str]:
+    """Give the calling run its own quarantine set and return it.
+
+    Seeded from the process-wide cache rather than empty: what this process has
+    already watched an endpoint do is the best available guess for a run that
+    has not made a call yet, and re-learning it costs a step-down.
+
+    No reset. A ContextVar is per-task, so the next run in this task simply sets
+    its own and a run in another task never saw this one -- which is the whole
+    isolation being bought. `run_quarantine` is the scoped form for callers that
+    want the old value back.
+    """
+    own = set(_QUARANTINED)
+    _RUN_QUARANTINE.set(own)
+    return own
+
+
+@contextmanager
+def run_quarantine() -> "Iterator[set[str]]":
+    """`begin_run_quarantine`, restored on the way out. For tests and for a
+    caller that runs something inside its own scope and then carries on."""
+    token = _RUN_QUARANTINE.set(set(_QUARANTINED))
+    try:
+        yield _RUN_QUARANTINE.get()
+    finally:
+        _RUN_QUARANTINE.reset(token)
+
+
 def quarantine_endpoint(name: str) -> bool:
-    """Stop routing to `name` for the rest of this process. True if it took."""
+    """Stop routing to `name` for the rest of this run. True if it took."""
     cleaned = str(name or "").strip()
     if not cleaned or cleaned.lower() in {"openrouter", "unknown"}:
         return False
-    if cleaned in _QUARANTINED:
+    # The run's set when a run owns one, the process cache otherwise -- a call
+    # made outside any run (a health probe, a script) still learns something
+    # worth keeping, it just has nowhere run-scoped to put it.
+    target = _RUN_QUARANTINE.get()
+    if target is None:
+        target = _QUARANTINED
+    if cleaned in target or len(target) >= _MAX_QUARANTINED:
         return False
-    if len(_QUARANTINED) >= _MAX_QUARANTINED:
-        return False
-    _QUARANTINED.add(cleaned)
-    logger.warning("quarantined upstream endpoint for this process: %s", cleaned)
+    target.add(cleaned)
+    # AND THE CACHE, so the next run does not re-learn it by spending a
+    # step-down. The cap applies to each independently; the cache filling up
+    # must not stop a run recording what it just measured.
+    if len(_QUARANTINED) < _MAX_QUARANTINED:
+        _QUARANTINED.add(cleaned)
+    logger.warning("quarantined upstream endpoint: %s", cleaned)
     return True
 
 
 def quarantined_endpoints() -> tuple[str, ...]:
-    return tuple(sorted(_QUARANTINED))
+    """What is being routed around right now -- this run's, or the cache."""
+    own = _RUN_QUARANTINE.get()
+    return tuple(sorted(_QUARANTINED if own is None else own))
 
 
 def clear_quarantine() -> None:
-    """Forget every runtime quarantine. For a new run, and for tests."""
+    """Forget every runtime quarantine. For tests, and for an operator who has
+    fixed the endpoint. A RUN no longer needs this -- `run_quarantine` gives it
+    its own set, so starting one cannot wipe another's mid-flight."""
     _QUARANTINED.clear()
+    own = _RUN_QUARANTINE.get()
+    if own is not None:
+        own.clear()
 
 
 def _routing() -> dict:
@@ -259,7 +318,7 @@ def _routing() -> dict:
     # The operator's list and what this process measured, in that order. Both
     # are "endpoints that do not work for us"; the difference is only that one
     # was learned an hour ago and the other five minutes ago.
-    for name in sorted(_QUARANTINED):
+    for name in quarantined_endpoints():
         if name not in ignored:
             ignored.append(name)
     if ignored:

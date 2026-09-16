@@ -133,12 +133,14 @@ def test_a_real_model_limitation_is_still_recorded(monkeypatch):
     assert llm_factory.quarantined_endpoints() == ()
 
 
-def test_a_new_run_starts_with_an_empty_quarantine():
-    """RUN-LOCAL, not process-forever. An endpoint that rejected this harness an
-    hour ago may be serving fine now, and carrying the judgement forward narrows
-    the funnel of every later run for a reason none of them measured.
+def test_a_run_gets_its_own_quarantine_not_the_processs():
+    """RUN-SCOPED, and this used to CLEAR a process-wide set instead.
 
-    Structural, because the clear happens before any step a unit test can reach.
+    Clearing is wrong in both directions once a process serves more than one run
+    at a time: a concurrent investigation's quarantine narrowed this run's
+    funnel, and starting this one wiped that run's mid-flight.
+
+    Structural, because the scoping happens before any step a unit test reaches.
     """
     import inspect
 
@@ -146,6 +148,68 @@ def test_a_new_run_starts_with_an_empty_quarantine():
 
     src = inspect.getsource(AgentLoop.run)
     before_steps = src.split("self.dataset_path = dataset_path")[0]
-    assert "clear_quarantine" in before_steps, (
-        "the quarantine must be cleared at the top of a run; clearing it later "
-        "or not at all makes it a property of the process instead")
+    assert "begin_run_quarantine" in before_steps, (
+        "a run must take its own quarantine at the top; doing it later or not "
+        "at all makes routing a property of the process instead")
+    assert "clear_quarantine" not in before_steps, (
+        "clearing a shared set is what wiped a concurrent run's routing")
+
+
+def test_a_run_in_flight_is_not_narrowed_or_wiped_by_another():
+    """THE TWO HARMFUL DIRECTIONS, which are not "never inherits".
+
+    Inheriting at START is the cache doing its job: an endpoint this process has
+    already watched reject the harness is worth avoiding on a new run's first
+    call, and re-learning it costs a step-down. What must not happen is a run
+    already in flight having its funnel narrowed by a finding it never made, or
+    its own findings wiped by another run starting.
+
+    Threads, not nested scopes: each thread gets its own Context, which is the
+    isolation actually being claimed.
+    """
+    import threading
+
+    a_ready, b_done = threading.Event(), threading.Event()
+    seen: dict[str, tuple] = {}
+
+    def run_a():
+        llm_factory.begin_run_quarantine()
+        llm_factory.quarantine_endpoint("OnlyA")
+        a_ready.set()
+        b_done.wait(timeout=5)
+        seen["a_after"] = llm_factory.quarantined_endpoints()
+
+    def run_b():
+        a_ready.wait(timeout=5)
+        llm_factory.begin_run_quarantine()
+        llm_factory.clear_quarantine()          # what starting a run used to do
+        seen["b"] = llm_factory.quarantined_endpoints()
+        b_done.set()
+
+    ta, tb = threading.Thread(target=run_a), threading.Thread(target=run_b)
+    ta.start(); tb.start(); ta.join(5); tb.join(5)
+
+    assert "OnlyA" in seen["a_after"], (
+        "run B wiped run A's routing mid-flight, which is what clearing a "
+        "process-wide set did")
+    assert "OnlyA" not in seen["b"], "run B is still holding another run's set"
+
+
+def test_a_finding_reaches_the_cache_for_the_next_run():
+    """The other half, and why the cache is kept: a run that starts after one
+    that measured a bad endpoint should not have to measure it again."""
+    with llm_factory.run_quarantine():
+        llm_factory.quarantine_endpoint("Measured")
+    assert "Measured" in llm_factory.quarantined_endpoints(), (
+        "the finding died with the run, so the next one re-pays the step-down")
+    with llm_factory.run_quarantine():
+        assert "Measured" in llm_factory.quarantined_endpoints()
+
+
+def test_the_run_records_what_it_routed_around():
+    """A reader of a finished run otherwise cannot tell one that had its full
+    funnel from one that spent itself on three endpoints."""
+    from app.engines.run_state import RunState
+
+    assert "quarantined_endpoints" in RunState.field_names()
+    assert "quarantined_endpoints" in RunState().snapshot()

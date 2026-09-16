@@ -361,16 +361,23 @@ def db_path() -> Path:
     accidental class: no relative open, no `glob('*.db')`, no cwd walk from a
     sandboxed script lands on it any more.
     """
-    return settings.WORKSPACE_ROOT.parent / ".labrynn" / "labrynn.db"
+    from app.config import state_root
+
+    return state_root() / "labrynn.db"
 
 
-def _migrate_db_out_of_workspace(target: Path) -> None:
-    """Move a pre-existing labrynn.db out of the sandbox's reach, once.
+def migrate_out_of_workspace(legacy: Path, target: Path) -> None:
+    """Move a pre-existing SQLite database out of the sandbox's reach, once.
 
     Silent recreation would have looked like total data loss to anyone who had
     already used the product, so the old file is moved rather than abandoned.
+
+    THE SIDECARS ARE THE POINT, and they are why this is one function rather
+    than a `shutil.move` at each call site. A SQLite database in WAL mode is
+    THREE files: moving `x.db` and leaving `x.db-wal` behind loses every write
+    still in the log and can leave the pair inconsistent. The checkpointer grew
+    its own three-line version of this and had exactly that bug.
     """
-    legacy = settings.WORKSPACE_ROOT / "labrynn.db"
     if target.exists() or not legacy.exists():
         return
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -382,6 +389,11 @@ def _migrate_db_out_of_workspace(target: Path) -> None:
             except OSError as e:  # a locked file on Windows; the new DB still works
                 logger.warning("could not move %s: %s", src, e)
     logger.info("Migrated %s out of the sandbox workspace to %s", legacy, target)
+
+
+def _migrate_db_out_of_workspace(target: Path) -> None:
+    """The store's own database. Kept as the name the store's callers use."""
+    migrate_out_of_workspace(settings.WORKSPACE_ROOT / "labrynn.db", target)
 
 
 @contextmanager

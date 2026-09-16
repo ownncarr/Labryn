@@ -122,6 +122,12 @@ async def lifespan(app: FastAPI):
             logger.error("Failed to start internal gRPC server: %s", e)
     else:
         GRPC_STATE["status"] = "disabled"
+    # STARTUP HAS RUN, which is what makes "not started" mean something. Before
+    # this line it is the honest initial value and reporting it as a degradation
+    # would flag every request that raced the lifespan hook; after it, the
+    # status was set by one of the three branches above and "not started" can
+    # only mean the hook did not reach them.
+    GRPC_STATE["startupComplete"] = "yes"
 
     # The clock for standing pipelines. Due-ness lives in `signals.next_due_at`,
     # not in this task: uvicorn runs with --reload, so this coroutine dies on
@@ -208,6 +214,23 @@ async def health_check():
             "detail": "upstream endpoint(s) taken out of the funnel this run: "
                       + ", ".join(quarantined),
             "impact": "fewer endpoints are available to serve model calls",
+        })
+    # THE ENGINE BUS. `grpcStatus` was already published and nothing read it, so
+    # a bind failure -- the port held by another instance -- sat in the payload
+    # beside `"status": "healthy"`.
+    #
+    # `disabled` is NOT a degradation: it is an operator turning the feature
+    # off, and reporting a deliberate configuration as a fault is how a status
+    # panel teaches people to ignore it. `not started` counts only once startup
+    # has run; before that it is the honest initial value.
+    grpc = GRPC_STATE.get("status", "")
+    started = GRPC_STATE.get("startupComplete") == "yes"
+    if grpc.startswith("failed") or (started and grpc == "not started"):
+        degradations.append({
+            "area": "engineBus",
+            "detail": f"internal gRPC bus is {grpc!r}",
+            "impact": "engines reached over the internal bus are unavailable; "
+                      "the HTTP API still serves",
         })
 
     return {

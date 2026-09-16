@@ -119,3 +119,35 @@ else:
 
 # Ensure workspace directories exist
 settings.WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+
+# OPERATIONAL STATE, WHICH IS NOT THE USER'S DATA.
+#
+# `WORKSPACE_ROOT` is what the agent is given: projects it lists, reads, writes
+# and runs scripts inside. The SQLite store was moved out of it long ago and
+# `.gitignore` records why -- "to put it beyond a sandboxed script's relative
+# reach". Graph checkpoints were the one thing left behind, written to
+# `checkpoints.db` directly in the workspace, a sibling of every project
+# directory. Measured on this machine at the moment of the move: 476 MB of
+# resume state inside the tree the agent's tools operate on.
+#
+# DERIVED THE SAME WAY `store` ALREADY DERIVES IT, deliberately. `store._db_path`
+# reads `WORKSPACE_ROOT.parent / ".labrynn"`, and a second definition anchored
+# somewhere else would agree in the default layout and diverge the moment an
+# operator repointed the workspace -- the service would then keep its store in
+# one place and its checkpoints in another, with nothing saying so.
+# RESOLVED ON EVERY CALL, not frozen at import. `db_path()` derived this
+# expression inline and therefore FOLLOWED a `WORKSPACE_ROOT` reassignment --
+# which is how every test that points the workspace at a tmpdir gets its own
+# database. Binding it once at import silently broke that: the store went on
+# reading the real `.labrynn/labrynn.db`, and a cascade-delete test that
+# expected one plan found three hundred and twenty.
+def state_root() -> Path:
+    """Where operational state lives: the SQLite store, graph checkpoints.
+
+    Beside the workspace, never inside it -- `.gitignore` records the reason
+    the store moved out, "to put it beyond a sandboxed script's relative
+    reach". Checkpoints were the one thing left behind.
+    """
+    root = settings.WORKSPACE_ROOT.parent / ".labrynn"
+    root.mkdir(parents=True, exist_ok=True)
+    return root

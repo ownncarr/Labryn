@@ -128,7 +128,7 @@ def assess_health(stopped_reason: str, answer: str) -> tuple[bool, str]:
     and a text comparison would be measuring the harness's own failure prose.
 
     THE VERDICT COMES FROM THE PRODUCT, and this function is now only the
-    explanation of it. `LoopResult.health` owns "did this run work" for the
+    explanation of it. `app.run_health` owns "did this run work" for the
     whole system; a second definition here is the same defect as the number
     parser this file already gave up -- a grader's private copy, deciding
     whether the product looks right, free to drift from what the product
@@ -146,11 +146,11 @@ def assess_health(stopped_reason: str, answer: str) -> tuple[bool, str]:
     root = Path(__file__).resolve().parents[2]
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
-    from app.engines.agent_loop import LoopResult
+    from app.run_health import assess
 
     reason = str(stopped_reason or "").strip().lower()
     said = str(answer or "").strip()
-    healthy = LoopResult(answer=said, stopped_reason=reason).health()["run_health"]
+    healthy = assess(said, reason)["run_health"]
     if healthy:
         return True, "the run finished and produced an answer"
     # WHY, decided here because only a grader needs the sentence. The three
@@ -270,7 +270,7 @@ def demo() -> None:
     _root = _Path(__file__).resolve().parents[2]
     if str(_root) not in _sys.path:
         _sys.path.insert(0, str(_root))
-    from app.engines.agent_loop import LoopResult as _LR
+    from app.run_health import assess as _assess
 
     for answer, reason in (
         ("NL", "finished"),
@@ -280,7 +280,7 @@ def demo() -> None:
         ("Not Applicable - the data has no such column.", "finished"),
     ):
         mine, _why = assess_health(reason, answer)
-        theirs = _LR(answer=answer, stopped_reason=reason).health()["run_health"]
+        theirs = _assess(answer, reason)["run_health"]
         assert mine is theirs, (answer, reason, mine, theirs)
 
     print("grade: ok")

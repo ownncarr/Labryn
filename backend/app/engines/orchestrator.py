@@ -1,9 +1,12 @@
 import datetime
 import json
 import logging
+import shutil
 import sqlite3
+import sys
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Callable, Optional
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
@@ -106,6 +109,27 @@ def _record_checkpoint_state(durable: bool, kind: str, file: str, detail: str) -
     _CHECKPOINTS.update(durable=bool(durable), kind=kind, file=file, detail=detail)
 
 
+def _migrate_checkpoints(old: Path, new: Path) -> None:
+    """Carry an existing checkpoint database to its new home, once.
+
+    The point of the move is that operational state leaves the user's
+    workspace; the point of this is that the move does not COST anything -- a
+    service that relocated its state by silently starting a fresh database
+    would lose a long reproduction mid-flight to a refactor.
+
+    `store.migrate_out_of_workspace` DOES IT, and this wrapper exists only to
+    keep the failure non-fatal at startup. The three-line version written here
+    first moved `checkpoints.db` and left `checkpoints.db-wal` behind, which for
+    a WAL database loses every write still in the log.
+    """
+    try:
+        from app import store
+
+        store.migrate_out_of_workspace(old, new)
+    except Exception:  # pragma: no cover - startup is never worth a crash
+        logger.warning("could not move %s to %s; starting fresh", old, new, exc_info=True)
+
+
 def checkpoint_health() -> dict[str, Any]:
     """What a restart would cost right now.
 
@@ -145,8 +169,16 @@ class LabrynnOrchestrator:
 
             from app.config import settings
 
-            settings.WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-            db = settings.WORKSPACE_ROOT / "checkpoints.db"
+            # STATE_ROOT, NOT WORKSPACE_ROOT. The workspace is what the agent is
+            # given -- projects it lists, reads, writes and runs scripts inside
+            # -- and `checkpoints.db` sat directly in it, a sibling of every
+            # project directory. Nothing had gone wrong; the arrangement is what
+            # was wrong, because the harness's own resume state does not belong
+            # in the tree its tools operate on.
+            from app.config import state_root
+
+            db = state_root() / "checkpoints.db"
+            _migrate_checkpoints(settings.WORKSPACE_ROOT / "checkpoints.db", db)
             # check_same_thread=False: LangGraph invokes nodes from the
             # threadpool FastAPI runs sync work on.
             conn = sqlite3.connect(str(db), check_same_thread=False)
@@ -163,7 +195,15 @@ class LabrynnOrchestrator:
             # between a paper reproduction surviving a restart and being lost,
             # and the only place it was ever said was a warning nobody reads
             # mid-run. `/health` reported "healthy" throughout.
-            _record_checkpoint_state(False, "memory", "", f"{type(e).__name__}: {e}")
+            # AND WHICH INTERPRETER, because that is the usual answer and the
+            # message did not carry it. `langgraph-checkpoint-sqlite` is in
+            # `requirements.txt` and installs fine; a service reporting
+            # ModuleNotFoundError for it is almost always running under a python
+            # that is not `backend/.venv`, and "persistence is off" sends an
+            # operator looking for a bug instead of at their PATH.
+            _record_checkpoint_state(
+                False, "memory", "",
+                f"{type(e).__name__}: {e} (python: {sys.executable})")
             return MemorySaver()
 
     def _build_graph(self):

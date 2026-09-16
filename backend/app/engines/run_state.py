@@ -68,6 +68,8 @@ name somebody remembered to add to a list.
 """
 from __future__ import annotations
 
+import json
+
 from dataclasses import MISSING, dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -191,6 +193,14 @@ class RunState:
     #: service and a test. So the fact was computed, written into prose, and
     #: handed to nobody who could act on it.
     exploratory_tests: list[dict[str, Any]] = field(default_factory=list)
+
+    #: Upstream endpoints this RUN routed around, copied off the routing layer
+    #: when the run ends. The quarantine itself is a ContextVar in
+    #: `llm_factory` -- per-task, so two concurrent runs cannot narrow or wipe
+    #: each other's funnel -- and this is the copy that survives it, because a
+    #: reader of the finished run otherwise cannot tell a run that had its full
+    #: routing funnel from one that spent itself on three endpoints.
+    quarantined_endpoints: list[str] = field(default_factory=list)
 
     #: Total-vs-rate clashes this run's aggregations turned up. A run may not
     #: finish having resolved one silently; see `_unresolved_rate_choice`.
@@ -416,6 +426,39 @@ class RunState:
         a line next to the other one.
         """
         self._reset(self._PER_TURN)
+
+    def snapshot(self) -> dict[str, Any]:
+        """The run's own facts, in a form that survives the process.
+
+        DERIVED FROM THE SCOPE CATEGORIES, not from a hand-written list. This
+        class already answers "is this fact about the whole run" -- `_per_run`
+        is everything not per-turn, per-step or windowed -- so a second list
+        here would drift the moment a field was added, and the field most
+        likely to be forgotten is the one just added to fix something.
+
+        The windowed and per-turn fields are absent BY THAT DEFINITION, not by
+        oversight: `barren_steps` counts a streak that resets on progress and
+        `reachable_this_turn` describes one turn. Restoring either into a
+        resumed run would carry a number that was never about the run.
+
+        JSON-SAFE OR NAMED. A value that cannot be serialised -- the evidence
+        ledger, the step list, the adjudication objects -- is left out and
+        listed under `notCarried`, because a snapshot that silently dropped the
+        ledger would read as a run that measured nothing.
+        """
+        carried: dict[str, Any] = {}
+        dropped: list[str] = []
+        for name in self._per_run():
+            value = getattr(self, name, None)
+            try:
+                json.dumps(value)
+            except (TypeError, ValueError):
+                dropped.append(name)
+                continue
+            carried[name] = value
+        if dropped:
+            carried["notCarried"] = sorted(dropped)
+        return carried
 
     @classmethod
     def field_names(cls) -> tuple[str, ...]:

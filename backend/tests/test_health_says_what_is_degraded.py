@@ -141,7 +141,29 @@ def _module():
     return sys.modules["app.engines.orchestrator"]
 
 
-def test_a_real_fallback_records_why_it_fell_back(monkeypatch):
+@pytest.fixture
+def sqlite_saver_available(monkeypatch):
+    """A stand-in `langgraph.checkpoint.sqlite`, so these tests measure the
+    BUILDER rather than the environment.
+
+    Without it a machine lacking the optional package takes the `except` branch
+    on the import, and a test meant to verify what happens when the DATABASE
+    cannot be opened passes for the wrong reason -- or skips, which is worse: a
+    green suite that checked nothing.
+    """
+    import sys
+    import types
+
+    from langgraph.checkpoint.memory import MemorySaver
+
+    if "langgraph.checkpoint.sqlite" in sys.modules:
+        return
+    fake = types.ModuleType("langgraph.checkpoint.sqlite")
+    fake.SqliteSaver = lambda conn: MemorySaver()  # never reached in these tests
+    monkeypatch.setitem(sys.modules, "langgraph.checkpoint.sqlite", fake)
+
+
+def test_a_real_fallback_records_why_it_fell_back(monkeypatch, sqlite_saver_available):
     """THE ONE THING AN OPERATOR CAN ACT ON. "Persistence is off" sends them
     looking; "ModuleNotFoundError: langgraph.checkpoint.sqlite" is a pip
     install. Setting the state by hand in the tests above cannot catch a
@@ -195,3 +217,48 @@ def test_a_real_build_publishes_a_name_and_not_a_path():
     assert state["file"] and "/" not in state["file"] and "\\" not in state["file"], (
         f"the checkpoint location leaked into the payload: {state['file']!r}")
     assert ":" not in state["file"], "a windows drive letter is still a path"
+
+
+def test_the_fallback_reason_names_the_interpreter(monkeypatch, sqlite_saver_available):
+    """WHICH PYTHON, because that is usually the answer and the message did not
+    carry it.
+
+    `langgraph-checkpoint-sqlite` is in `requirements.txt` and installs fine; a
+    service reporting ModuleNotFoundError for it is almost always running under
+    an interpreter that is not `backend/.venv`. "Persistence is off" sends an
+    operator hunting for a bug instead of looking at their PATH.
+    """
+    import sys
+
+    from app.engines.orchestrator import LabrynnOrchestrator
+
+    monkeypatch.setattr(_module().sqlite3, "connect",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("nope")))
+    LabrynnOrchestrator._build_checkpointer()
+    assert sys.executable in checkpoint_health()["detail"]
+
+
+def test_checkpoints_are_written_outside_the_user_workspace():
+    """The agent lists, reads, writes and runs scripts inside the workspace.
+    `checkpoints.db` sat directly in it, a sibling of every project directory --
+    476 MB of the harness's own resume state inside the tree its tools operate
+    on. `.gitignore` already records why the SQLite store moved out: "to put it
+    beyond a sandboxed script's relative reach"."""
+    from app.config import settings, state_root
+
+    assert state_root() != settings.WORKSPACE_ROOT
+    assert settings.WORKSPACE_ROOT not in state_root().parents
+    assert state_root().name == ".labrynn"
+
+
+def test_the_state_root_follows_a_repointed_workspace(monkeypatch, tmp_path):
+    """IT WAS FROZEN AT IMPORT ONCE AND THAT BROKE THE SUITE SILENTLY. Every
+    test that points the workspace at a tmpdir relies on the store following it;
+    binding the path once meant the store kept reading the real database, and a
+    cascade-delete test expecting one plan found three hundred and twenty."""
+    from app.config import settings, state_root
+    from app import store
+
+    monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path / "workspace")
+    assert state_root() == tmp_path / ".labrynn"
+    assert store.db_path().parent == tmp_path / ".labrynn"
