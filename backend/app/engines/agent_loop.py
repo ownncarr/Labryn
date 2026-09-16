@@ -6920,6 +6920,45 @@ class AgentLoop:
         "supported", "refuted", "null_established", "supported_in_sample_only",
     )
 
+    @staticmethod
+    def _unread_output(steps: list["Step"]) -> list[tuple["Step", list[str]]]:
+        """Files this run WROTE and then never opened, newest last.
+
+        The signal behind `_abstained_on_a_measurement`'s second exit, and the
+        reason it is this rather than "the run called run_python": a script that
+        printed its answer into the observation has already told the model, and
+        bouncing that would refuse a run that did everything right. A script
+        whose answer went to DISK told the model only that a file exists.
+
+        MEASURED, DABstep 1464. The observation read "Wrote 416 ids to
+        fee_ids.txt" -- the count, not the ids. The model never saw the answer,
+        never read the file back, and filed "Not Applicable" over 416 correct
+        ids sitting on disk.
+
+        REPORTED, NOT GUESSED. `Step.produced` is populated from what each tool
+        says it wrote, so this does not re-derive authorship from the filesystem
+        -- and a file named in a later step's arguments counts as read, however
+        it was read, because `read_file`, `inspect_rows`, `profile_dataset` and
+        a second script all legitimately open one.
+        """
+        opened: set[str] = set()
+        for s_ in steps:
+            for value in _recovery.meaningful_args(getattr(s_, "args", None) or {}).values():
+                for leaf in (value if isinstance(value, (list, tuple)) else [value]):
+                    name = str(leaf).replace("\\", "/").rsplit("/", 1)[-1].strip()
+                    if name:
+                        opened.add(name)
+        out: list[tuple[Step, list[str]]] = []
+        for s_ in steps:
+            if not getattr(s_, "ok", False):
+                continue
+            wrote = [str(f) for f in (getattr(s_, "produced", None) or [])]
+            unread = [f for f in wrote
+                      if str(f).replace("\\", "/").rsplit("/", 1)[-1] not in opened]
+            if unread:
+                out.append((s_, unread))
+        return out
+
     def _abstained_on_a_measurement(self, steps: list[Step], answer: str) -> str:
         """Refuse ONCE: "I could not determine" from a run that determined it.
 
@@ -6966,10 +7005,46 @@ class AgentLoop:
             a for a in self.adjudications.values()
             if str(getattr(a, "standing_verdict", "")) in self._SETTLED_VERDICTS
         ]
-        if not measured and not settled:
+        # A COMPUTATION IS NOT ONLY A STATISTICAL TEST.
+        #
+        # The two lists above ask "did this run perform a hypothesis test?" The
+        # question this gate means to ask, and the one its own docstring states,
+        # is "did this run determine the thing it now says it could not
+        # determine?" Those are the same question for an analysis task and
+        # completely different ones for a lookup.
+        #
+        # MEASURED, DABstep 1464 ("which fee IDs apply to account_type = R and
+        # aci = B"). Step 2 ran a script that wrote 416 ids to `fee_ids.txt`.
+        # The expected answer is 416 ids. The sets match EXACTLY -- no misses,
+        # no extras. The run then answered "Not Applicable" and finished, and
+        # this gate never fired, because `run_python` is not in
+        # `_GROUNDING_TOOLS` at all. The whole DABstep family answers in a
+        # sandbox script, so the gate was structurally blind to every one.
+        #
+        # THE FILE IT NEVER READ BACK is the tightest available signal, and the
+        # harness already records it: `Step.produced` carries what each step
+        # wrote, REPORTED by the tool rather than guessed. A run holding output
+        # it produced and never opened, while saying it could not determine an
+        # answer, is holding its own answer.
+        produced_and_unread = self._unread_output(steps)
+        if not measured and not settled and not produced_and_unread:
             return ""
 
+        # SAY WHICH IT WAS. "measured" is the sentence this gate was written
+        # for and the one a completed statistical test earns; "computed" is
+        # the new case, a result the run wrote to a file and never opened. A
+        # refusal that describes the CLASS rather than the instance makes a
+        # model guess at what it did wrong -- and the old wording is what
+        # `test_an_abstention_is_a_claim_about_the_data` reads out of the
+        # prompt the model actually received, which is a fair thing to pin.
+        verb = "measured" if (measured or settled) else "computed"
         held: list[str] = []
+        for step, files in produced_and_unread[-3:]:
+            held.append(
+                f"  - step {step.index} ({step.tool}) wrote "
+                + ", ".join(files)
+                + " and nothing has read it back"
+            )
         for step in measured[-3:]:
             head = str(step.observation or "").strip().splitlines()
             held.append(f"  • {step.tool}: {head[0][:160] if head else '(no output)'}")
@@ -6977,8 +7052,8 @@ class AgentLoop:
             held.append(f"  • {a.headline()} — {str(a.reason)[:160]}")
 
         return (
-            "REFUSED. You measured something and then reported no answer.\n\n"
-            "This run is holding a completed measurement:\n"
+            f"REFUSED. You {verb} something and then reported no answer.\n\n"
+            "This run is holding its own result:\n"
             + "\n".join(held)
             + "\n\nAn abstention says THE DATA CANNOT ANSWER THE QUESTION. That is "
             "a claim about the data, and a test that ran and returned a verdict "
