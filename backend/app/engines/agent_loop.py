@@ -3836,6 +3836,10 @@ class AgentLoop:
         result = LoopResult(stopped_reason="max_steps")
         history: list[str] = []
         self.dataset_path = dataset_path or self.dataset_path
+        # ON THE RECORD, not only in this frame. `_dispatch` never sees
+        # the objective, and the flow inspector's reviewer cannot judge
+        # whether a reshape serves the question without knowing it.
+        self._objective = objective
         # Written BEFORE the loop: a workspace has an intent and a direction
         # from the moment it exists, not only if the run reaches the end.
         self._record_workspace_state(objective)
@@ -8823,6 +8827,52 @@ class AgentLoop:
                         "your next step why the change is the one you intended.",
                         False, "FlowInspection",
                     )
+
+                # A SECOND OPINION WHERE A PREDICATE CANNOT HAVE ONE.
+                #
+                # The harness dispatches this; it does not advise the model to.
+                # Four ways of TELLING a model to take a grounded route here
+                # were measured and all four were ignored, by models five times
+                # apart in size — the same finding as the sensitivity probe
+                # below, and the reason that probe runs rather than being
+                # suggested.
+                #
+                # THE GATE IS DELIBERATELY NARROW, because a subagent costs real
+                # tokens:
+                #   - a HALT already returned above, so the run is looping back
+                #     and does not need a second voice to say so;
+                #   - no escalations means the deterministic layer both LOOKED
+                #     and was satisfied, which is a stronger statement than a
+                #     model's impression.
+                # What is left is exactly the case this earns its cost on: the
+                # data was reshaped in a way the checks could not judge, or
+                # could not see at all, and blind-and-satisfied is the state
+                # every silent-failure in this codebase has come out of.
+                _escalate = _flow_report.get("escalations") or []
+                if _escalate:
+                    try:
+                        from app.engines import flow_inspector as _fi
+
+                        _review = _subagent.run(
+                            "flow",
+                            _fi.review_brief(_flow_report, self._objective),
+                            project_id=pid, execute=self._execute, llm=self.llm,
+                            budget=self.budget, registry=self.registry,
+                            step_index=step_index,
+                            context=f"The dataset is at {out.get('readBackAs') or path}.",
+                        )
+                    except Exception:  # pragma: no cover - never break a transform
+                        _review = None
+                    # `verdicts[0]` is "suspect", which is ALSO what an
+                    # unfinished or model-less run reports — so a review that
+                    # never happened is reported as unresolved, never as
+                    # approval. An inspector whose silence reads as a pass is
+                    # the `(leakage or {}).get(...)` failure with a budget.
+                    if _review is not None and getattr(_review, "verdict", None):
+                        out["flowReview"] = {
+                            "verdict": _review.verdict,
+                            "summary": _review.summary,
+                        }
 
                 # LABRYNN TESTS ITS OWN ANSWER, rather than advising the model to.
                 #

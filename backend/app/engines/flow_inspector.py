@@ -449,6 +449,64 @@ class FlowLedger:
 # Building a Shape from a real value
 # ---------------------------------------------------------------------------
 
+def review_brief(report: dict[str, Any], objective: str) -> str:
+    """The flow, written out for an inspector subagent to judge.
+
+    ONE RENDERING, here, rather than a format string at the call site. The
+    subagent's rules in `subagent.FLOW` promise it "one record per operation,
+    with the rows, the columns, the types and the numeric ranges on either side
+    of it" -- and a promise made in one file about text built in another is the
+    drift seam this codebase keeps meeting. Whatever this emits is what that
+    worker was told it would get.
+
+    Deliberately says what the deterministic layer ALREADY decided, so the
+    subagent does not spend its steps re-finding a retype the checks caught. Its
+    value is entirely in the questions no predicate can answer.
+    """
+    lines = [
+        f"OBJECTIVE: {objective}",
+        "",
+        "WHAT HAPPENED TO THE DATA, one line per operation:",
+    ]
+    for h in report.get("handoffs", ()):
+        lines.append(
+            f"  op {h['seq']} {h['operation']}: "
+            f"{h.get('rowsBefore')} -> {h.get('rowsAfter')} rows, "
+            f"{len(h.get('columnsBefore') or ())} -> "
+            f"{len(h.get('columnsAfter') or ())} columns"
+        )
+        gained = [c for c in (h.get("columnsAfter") or ())
+                  if c not in (h.get("columnsBefore") or ())]
+        lost = [c for c in (h.get("columnsBefore") or ())
+                if c not in (h.get("columnsAfter") or ())]
+        if gained:
+            lines.append(f"      added: {', '.join(gained)}")
+        if lost:
+            lines.append(f"      dropped: {', '.join(lost)}")
+
+    decided = report.get("violations") or []
+    if decided:
+        lines += ["", "ALREADY DECIDED by the deterministic checks -- do not "
+                      "spend a step re-finding these:"]
+        lines += [f"  - [{v['severity']}] {v['why']}" for v in decided]
+
+    escalated = report.get("escalations") or []
+    lines += [
+        "",
+        "WHAT IS LEFT FOR YOU. " + (
+            f"Operations {', '.join(str(s) for s in escalated)} reshaped the data "
+            "in ways the checks could not judge, or could not see at all."
+            if escalated else
+            "No operation was flagged; read the flow anyway and say whether "
+            "these steps answer the objective."
+        ),
+        "",
+        "The arithmetic ran. The question is whether the figures it produced "
+        "can mean what the objective needs them to mean.",
+    ]
+    return "\n".join(lines)
+
+
 def shape_of(value: Any, source: Optional[str] = None,
              authored_by_model: Optional[bool] = None) -> Shape:
     """Fingerprint a value without keeping it.

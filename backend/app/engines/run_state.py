@@ -180,6 +180,14 @@ class RunState:
     #: arithmetic on a number this run observed.
     last_prompt_tokens: int = 0
 
+    #: WHAT THIS RUN WAS ASKED. Held here because more than one consumer needs
+    #: it away from `run`'s own frame -- the flow inspector's reviewer cannot
+    #: judge whether a reshape serves the question without knowing the question,
+    #: and it is dispatched from `_dispatch`, which never saw it. Threading it
+    #: through every intervening signature would put the same string in six
+    #: parameter lists; a fact about the run belongs on the run.
+    objective: str = ""
+
     #: The LLM layer's last stop reason.
     last_reason: Optional[str] = None
 

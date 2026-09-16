@@ -312,7 +312,56 @@ SCREEN = SubagentSpec(
     verdicts=("clean", "leakage_found", "undetermined"),
 )
 
-SPECS: dict[str, SubagentSpec] = {s.name: s for s in (LITERATURE, ADVERSARY, SCREEN)}
+FLOW = SubagentSpec(
+    name="flow",
+    purpose=(
+        "Trace what actually happened to the data between one operation and the next, and "
+        "say whether the numbers that came out can mean what they are about to be used for. "
+        "The deterministic inspector already catches what a predicate can decide; this is "
+        "for the mistakes that are arithmetically valid and analytically wrong."
+    ),
+    rules=(
+        "You are given the FLOW: one record per operation, with the rows, the columns, the "
+        "types and the numeric ranges on either side of it. Read what changed, not what the "
+        "run said it did.",
+        "The deterministic checks have already run and are not your job. A retype, a row "
+        "collapse under an op that does not filter, a proportion leaving [0, 1], a "
+        "model-authored file becoming an input — those are decided. Yours are the ones no "
+        "predicate can decide.",
+        "Look for the arithmetic that is valid and the analysis that is not: a mean of means "
+        "where the groups are different sizes, a join that multiplied the rows and therefore "
+        "every total downstream, a grouping key that is not unique where the analysis needs "
+        "it to be, a filter that removed the very population the objective is about, a "
+        "denominator that changed between two figures being compared.",
+        "GO AND LOOK. You have the data. 'The join may have fanned out' is not a finding — "
+        "count the key's duplicates in the right-hand table and report the number. Be "
+        "specific or be quiet.",
+        "Say which FIGURE is affected and how, not merely which operation looks odd. An "
+        "operation nobody's answer depends on is not worth a step.",
+        "'The flow is sound' is a real answer and you should give it when the operations do "
+        "what the objective needs. A reviewer who always finds something is measuring its "
+        "own thoroughness, and the run then learns to ignore it.",
+    ),
+    max_steps=8,
+    # It has to MEASURE to be worth anything -- the whole point is that it goes
+    # and counts the duplicate keys rather than speculating about them -- so
+    # `measures_data` stays True and the grounding tools stay on.
+    #
+    # `delegate` is refused universally, so there is no recursion to withhold.
+    # Writing stays for the same reason the adversary keeps it: it already has
+    # `run_python`, which can write anything, so removing `write_file` would be
+    # theatre rather than a boundary.
+    withheld=(),
+    # SUSPECT FIRST: it is what an unfinished, malformed or model-less run
+    # reports. An inspector whose silence reads as approval is not an inspector
+    # -- it is the `(leakage or {}).get(...)` failure with a bigger budget, and
+    # this codebase has already certified a finding that way once.
+    verdicts=("suspect", "sound", "wrong"),
+)
+
+SPECS: dict[str, SubagentSpec] = {
+    s.name: s for s in (LITERATURE, ADVERSARY, SCREEN, FLOW)
+}
 
 
 def catalogue(short: bool = False) -> str:
