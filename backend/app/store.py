@@ -964,6 +964,59 @@ def admissible_steps(steps: Optional[Iterable[Any]]) -> Iterator[dict[str, Any]]
     return (s for s in (steps or []) if is_admissible_step(s))
 
 
+#: Where a persisted step records the files THE RUN AUTHORED ITSELF, as
+#: workspace-relative paths. It sits inside `agentAction` -- which is
+#: `Step.to_dict()`, a free dict -- rather than at the top of the record,
+#: because `projects.py` validates every step row against `InvestigationStep`
+#: and DROPS the ones that fail. A new top-level key would be a schema change
+#: with a silent discard as its failure mode.
+AUTHORED_KEY = "authored"
+
+
+def authored_by_earlier_runs(project_id: str) -> set[str]:
+    """Workspace-relative files THIS PROJECT's runs wrote for themselves.
+
+    WHY THIS EXISTS. `RunState.model_written` -- "every file this run authored"
+    -- is an in-memory set on a loop that `api/workflows.py` constructs ONE PER
+    RUN. The workspace is per PROJECT and outlives it. So run 2 in a project
+    started with an empty authorship record while run 1's invented CSV was still
+    sitting on disk: `_authored_by_the_model` returned False, `_provenance`
+    admitted, and a figure read off a file the model made up grounded the
+    answer. MEASURED, this repo, before the fix: run 1 `_authored_by_the_model
+    ('data/invented.csv')` True, run 2 on the same project False, file present.
+    Not a restart-only defect -- live on every multi-run project.
+
+    NOT A SECOND AUTHORSHIP RULE, which is the point. The rule stays where it
+    is (`agent_loop._record_authorship` for what a tool declares,
+    `_note_model_writes` for what the mtime diff catches); this reads back the
+    answer THOSE produced, stamped onto each step as the run went. A predicate
+    here that re-derived authorship from tool names would be a second opinion
+    that drifts -- and it would also be WRONG, because a subagent's writes reach
+    `model_written` and provably reach no step's `produced`
+    (`test_a_subagents_file_is_the_models_file.py` asserts `delegate_steps[0]
+    .produced == []`).
+
+    DENY NOTHING IT CANNOT NAME. A project with no steps, or with steps
+    persisted before authorship was recorded, returns an empty set -- every file
+    in it stays groundable. Over-denying would refuse honest work on every
+    project that has ever run twice, which is a real cost and not a safe
+    default; the guard against the other direction is that this is the only
+    source, so a file nobody stamped is reported as unknown by the caller rather
+    than as the user's.
+    """
+    out: set[str] = set()
+    for step in project_steps(project_id):
+        if not isinstance(step, dict):
+            continue
+        action = step.get("agentAction")
+        if not isinstance(action, dict):
+            continue
+        for path in action.get(AUTHORED_KEY) or ():
+            if isinstance(path, str) and path:
+                out.add(path)
+    return out
+
+
 def steps_that_wrote_data(
     project_ids: Optional[list[str]] = None,
     *,

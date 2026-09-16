@@ -890,7 +890,74 @@ def _grounding_kind_of(step: Any) -> str | None:
     return kind.value if kind else None
 
 
-def _loop_step_record(run_id: str, step: Any) -> dict[str, Any]:
+def _authored_since(project_id: str, agent: Any, already: set[str]) -> list[str]:
+    """Files THIS STEP added to the run's authorship record, workspace-relative.
+
+    THE DELTA, not the whole set: `model_written` only grows, so the union of
+    the deltas is the set, and stamping the full set on every step would copy a
+    run's whole file list into every row it writes.
+
+    Workspace-RELATIVE, because the absolute spelling is `WORKSPACE_ROOT` plus
+    the project id, and persisting that would tie a provenance record to a
+    directory layout that moves between a dev box, a container and a restore.
+    `_seed_prior_authorship` resolves it back the same way
+    `_authored_by_the_model` does.
+
+    Best effort, and deliberately so: a loop that cannot report (a test double,
+    a subclass built without `__init__`) costs the step its stamp, not the run.
+    """
+    try:
+        fresh = set(agent.state.model_written) - already
+    except Exception:  # pragma: no cover - a loop with no state to report
+        return []
+    if not fresh:
+        return []
+    already |= fresh
+    from app.engines import workspace_tools as wt
+
+    return sorted(wt.relative_in_project(project_id, p) for p in fresh)
+
+
+def _seed_prior_authorship(project_id: str, agent: Any) -> set[str]:
+    """Tell a NEW run what this project's EARLIER runs wrote for themselves.
+
+    PROVENANCE HAS TO SURVIVE THE PROCESS. `AgentLoop` is constructed once per
+    run and `model_written` is a set on it, so without this every file a
+    previous run's script invented comes back clean the moment a second run
+    starts: still on disk, nobody remembering who wrote it,
+    `_authored_by_the_model` False, and a figure read off it grounds an answer.
+
+    Resolved with the SAME expression `_authored_by_the_model` compares against
+    -- `resolve_in_project(...).resolve()` -- because a provenance check
+    defeated by spelling is not a provenance check.
+
+    A path that no longer resolves is skipped rather than added raw: it names no
+    file anything can read, so it can quarantine nothing, and a raw string in
+    that set would only ever be a near-miss against a real one.
+
+    Returns what it seeded, so the caller can tell `_authored_since` those are
+    already on the record. Without that, run N stamps runs 1..N-1's files onto
+    its own first step and the history grows quadratically in a project that is
+    re-run often -- for no new fact, since the union is the same either way.
+    """
+    from app.engines import workspace_tools as wt
+
+    seeded: set[str] = set()
+    for rel in store.authored_by_earlier_runs(project_id):
+        try:
+            seeded.add(str(wt.resolve_in_project(project_id, rel).resolve()))
+        except Exception:
+            continue
+    agent.state.model_written |= seeded
+    if seeded:
+        logger.info("project %s: %d file(s) an earlier run authored are still "
+                    "quarantined in this one", project_id, len(seeded))
+    return seeded
+
+
+def _loop_step_record(
+    run_id: str, step: Any, project_id: str, agent: Any, already: set[str]
+) -> dict[str, Any]:
     """Shape one agent step like an InvestigationStep so it survives the API.
 
     projects.py validates persisted steps against InvestigationStep and DROPS
@@ -912,8 +979,18 @@ def _loop_step_record(run_id: str, step: Any) -> dict[str, Any]:
         # model wrote into a file could ground itself.
         "groundingKind": _grounding_kind_of(step),
         "durationSec": step.duration_sec,
-        # The raw decision, for anything that wants the tool arguments back.
-        "agentAction": step.to_dict(),
+        # The raw decision, for anything that wants the tool arguments back —
+        # plus WHO WROTE WHAT, which is the same kind of carry as `groundingKind`
+        # above and exists for the same reason. The loop's authorship record is
+        # an in-memory set on an object built once per run, so a file run 1's
+        # script invented came back clean in run 2. Present even when empty:
+        # `is_admissible_step` already turns on the difference between a key
+        # that is missing (legacy history) and one that is present and says
+        # nothing, and this record needs that distinction for the same reason.
+        "agentAction": {
+            **step.to_dict(),
+            store.AUTHORED_KEY: _authored_since(project_id, agent, already),
+        },
     }
 
 
@@ -987,8 +1064,13 @@ async def run_agent_execution(
         plan_id = store.save_plan(project_id, the_plan.to_dict(), run_id=run_id)
         await emit(project_id, "plan_ready", {"plan": the_plan.to_dict(), "planId": plan_id})
 
+    # Absolute paths already stamped onto a step of THIS run, so each row
+    # carries only what it added. `_authored_since` owns it; it lives out here
+    # because it is the run's memory, not the step's.
+    authored_already: set[str] = set()
+
     def on_step(step) -> None:
-        record = _loop_step_record(run_id, step)
+        record = _loop_step_record(run_id, step, project_id, agent, authored_already)
         store.append_step(run_id, project_id, step.index, record)
         # Appended to the live state as well as streamed: `stream_workflow`
         # replays `state["steps"]` to a client that subscribes mid-run, and
@@ -1034,6 +1116,11 @@ async def run_agent_execution(
             run_id=run_id,
             dataset_path=dataset_path,
         )
+        # BEFORE step 1, not after. The authorship record is what decides
+        # whether a file may ground anything, and a run that learns it late has
+        # already admitted the reads it was meant to refuse. What it seeded is
+        # already persisted, so this run's steps only stamp what THIS run adds.
+        authored_already |= _seed_prior_authorship(project_id, agent)
         result = await asyncio.to_thread(agent.run, objective, dataset_path)
 
         if plan_id:
