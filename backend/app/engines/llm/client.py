@@ -234,10 +234,34 @@ class CompletionResult:
     There is deliberately no "mock" source that carries content: the mock model
     emits self-identifying placeholders, and passing those on as a completion is
     exactly the fabrication this product cannot ship.
+
+    `kind` is WHY, as a value rather than as a sentence. Nine distinct causes
+    used to return this same `ok=False, source="unavailable"` shape differing
+    only in PROSE, so the consumer -- `agent_loop.classify_stop` -- was a chain
+    of `if "budget refused" in text:`, and two of the nine ("model refused: ..."
+    and "provider call failed: ...") fell through together: a model ANSWERING NO
+    was reported identically to a dropped TCP connection. The taxonomy was
+    already being computed one layer down, in `_CallError.kind`; it was thrown
+    away at the boundary.
+
+    Empty on a successful result -- there is no cause to name. On a failure it
+    is one of:
+      "budget"      the ledger refused the call before anything was spent
+      "no_provider" nothing is configured
+      "auth"        the provider rejected the KEY
+      "capability"  the provider rejected the FEATURE (the ladder ran out)
+      "context"     the PROMPT was too long -- see `_CONTEXT_ERRORS`
+      "rate_limit"  a 429 -- a wait, not a fault
+      "transport"   a call failed at the wire
+      "unreachable" the circuit breaker is open
+      "refusal"     the model replied, and the reply was a refusal
+      "truncated"   cut at the output cap and the continuation did not finish it
+      "local"       binding our own arguments failed; never left this process
     """
 
     ok: bool
     source: str
+    kind: str = ""
     strategy: str = "none"
     text: Optional[str] = None
     data: Optional[Any] = None
@@ -258,6 +282,7 @@ class CompletionResult:
         return {
             "ok": self.ok,
             "source": self.source,
+            "kind": self.kind,
             "strategy": self.strategy,
             "text": self.text,
             "data": self.data,
@@ -386,6 +411,59 @@ _CAPABILITY_ERRORS = (
 _NOT_ABOUT_THE_MODEL = (
     "was not in request.tools", "tool call validation failed",
     "tool choice is required", "did not call a tool",
+)
+
+#: THE PROMPT WAS TOO LONG. A transient fact about ONE REQUEST, and the same
+#: model answers the same request with less text in it.
+#:
+#: This tuple exists because `invalid_request_error` is in `_CAPABILITY_ERRORS`
+#: (it has to be: it is also how a provider says "unsupported parameter") and
+#: OpenAI and OpenRouter return exactly that `type` for
+#: `context_length_exceeded`. So an oversized prompt read as "the provider
+#: refused this FEATURE": it demoted `supports_response_schema`, stepped down
+#: the ladder, overflowed again, demoted `supports_tools`, then
+#: `supports_json_mode`. `record_supported` refuses to ever re-promote what
+#: `record_unsupported` wrote, so ONE long prompt stripped three capabilities
+#: off a model for the life of the workspace, invisibly, and
+#: `ModelCapabilities.max_input_tokens` is documented informational so nothing
+#: pre-empts it.
+#:
+#: THE FAMILY, NOT ONE MEMBER OF IT -- see `_NOT_ABOUT_THE_MODEL` above for what
+#: listing only the wording that had been seen cost last time. The wordings,
+#: with where each was read:
+#:   openai / vLLM / azure  "This model's maximum context length is 8192 tokens.
+#:                          However, you requested 10000 tokens", code
+#:                          `context_length_exceeded`, type
+#:                          `invalid_request_error`
+#:   openrouter             "This endpoint's maximum context length is 200000
+#:                          tokens. However, you requested about 210000 tokens"
+#:   anthropic              "prompt is too long: 205331 tokens > 200000 maximum",
+#:                          type `invalid_request_error`
+#:   google                 "The input token count (1236488) exceeds the maximum
+#:                          number of tokens allowed (1048576)."
+#:   azure / gateways       "...exceeds the model's maximum context length.
+#:                          Please reduce the length of the messages or
+#:                          functions."
+#:   mistral                "Too many tokens in prompt"
+_CONTEXT_ERRORS = (
+    "context_length_exceeded", "context length exceeded",
+    "maximum context length", "maximum context size",
+    "prompt is too long", "input is too long", "too many tokens",
+    "exceeds the maximum number of tokens", "input token count",
+    "exceed context limit", "reduce the length of",
+    "string_above_max_length",
+)
+
+#: A 429. Also a wait rather than a fault, and also not evidence about the
+#: model. It used to classify as `transport`, which counts toward
+#: `_BREAKER_THRESHOLD` -- so three rate-limited calls took the provider out for
+#: `_BREAKER_COOLDOWN_SEC` on top of the wait the provider had already asked
+#: for, and the run was told the provider was unreachable.
+_RATE_LIMIT_ERRORS = (
+    "rate_limit_exceeded", "rate limit", "ratelimiterror", "too many requests",
+    "error code: 429", "status_code: 429", "status code: 429", "http 429",
+    "resource_exhausted", "resource has been exhausted",
+    "quota exceeded", "overloaded_error",
 )
 #: Substrings that mean "the provider rejected the KEY". Checked BEFORE
 #: _CAPABILITY_ERRORS, and that ordering is the fix: OpenAI returns
@@ -578,7 +656,8 @@ class LabrynnLLM:
         # 1. Budget refusal happens here, before anything is spent.
         refusal = self.ledger.refusal_reason(budget, self.scope, estimated_input)
         if refusal:
-            return unavailable(refusal, notes=notes, stripped_constraints=stripped)
+            return unavailable(
+                refusal, kind="budget", notes=notes, stripped_constraints=stripped)
 
         # 2. Resolve the provider.
         llm, active = self._resolve()
@@ -588,6 +667,7 @@ class LabrynnLLM:
             return unavailable(
                 "no LLM provider configured (" + str(active.get("reason") or "mock path") + "); "
                 "caller must use its deterministic path",
+                kind="no_provider",
                 provider=provider,
                 model=model,
                 notes=notes,
@@ -603,6 +683,7 @@ class LabrynnLLM:
             return unavailable(
                 "circuit breaker open for " + provider + "/" + str(model)
                 + " after repeated transport failures",
+                kind="unreachable",
                 provider=provider,
                 model=model,
                 notes=notes,
@@ -670,8 +751,45 @@ class LabrynnLLM:
                             "authentication failed: " + provider + " rejected the API key. "
                             "Set a valid key for this provider in backend/.env and restart. "
                             "(" + error.detail + ")",
+                            kind="auth",
                             provider=provider, model=model, usage=total, attempts=attempts,
                             notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
+                        )
+                    if error.kind == "context":
+                        # STOPS HERE, DEMOTES NOTHING, AND DOES NOT TOUCH THE
+                        # BREAKER. The prompt was too long: the provider, the
+                        # key and the model are all fine, and the remedy is
+                        # about the RUN's data. Stepping down the ladder would
+                        # bill the same overflow three more times and -- before
+                        # `_demote` learned this -- write three permanent
+                        # capability demotions no later run could undo.
+                        logger.warning(
+                            "Prompt exceeded the context window for %s/%s (%s tokens "
+                            "estimated): %s", provider, model, estimated_input,
+                            error.detail[:300],
+                        )
+                        return unavailable(
+                            "prompt too long for " + provider + "/" + str(model)
+                            + " (about " + str(estimated_input) + " input tokens estimated); "
+                            "reduce what is in context or use a model with a larger window. "
+                            "(" + error.detail + ")",
+                            kind="context",
+                            provider=provider, model=model, usage=total, attempts=attempts,
+                            strategy=strategy, notes=notes, capabilities=caps_dict,
+                            stripped_constraints=stripped,
+                        )
+                    if error.kind == "rate_limit":
+                        # Also stops here, and also leaves the breaker alone: a
+                        # 429 is the provider asking for a wait, and counting it
+                        # as a transport failure took the provider out for
+                        # `_BREAKER_COOLDOWN_SEC` on top of that wait.
+                        return unavailable(
+                            "provider rate limited this call (" + provider + "/" + str(model)
+                            + "); wait and retry. (" + error.detail + ")",
+                            kind="rate_limit",
+                            provider=provider, model=model, usage=total, attempts=attempts,
+                            strategy=strategy, notes=notes, capabilities=caps_dict,
+                            stripped_constraints=stripped,
                         )
                     if error.kind in ("capability", "local"):
                         # Both step down; only a PROVIDER rejection is written
@@ -690,11 +808,13 @@ class LabrynnLLM:
                     if _breaker_is_open(provider, model):
                         return unavailable(
                             "provider unreachable; circuit breaker opened: " + error.detail,
+                            kind="unreachable",
                             provider=provider, model=model, usage=total, attempts=attempts,
                             notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
                         )
                     return unavailable(
                         "provider call failed: " + error.detail,
+                        kind="transport",
                         provider=provider, model=model, usage=total, attempts=attempts,
                         notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
                     )
@@ -712,6 +832,7 @@ class LabrynnLLM:
                 if refusal_reason:
                     return unavailable(
                         "model refused: " + refusal_reason,
+                        kind="refusal",
                         provider=provider, model=model, usage=total, attempts=attempts,
                         strategy=strategy, notes=notes, capabilities=caps_dict,
                         stripped_constraints=stripped,
@@ -868,6 +989,7 @@ class LabrynnLLM:
                         return unavailable(
                             "response truncated at the output token limit and the "
                             "continuation did not complete it: " + last_reason,
+                            kind="truncated",
                             provider=provider, model=model, usage=total,
                             attempts=attempts, strategy=strategy, notes=notes,
                             capabilities=caps_dict, stripped_constraints=stripped,
@@ -886,6 +1008,7 @@ class LabrynnLLM:
         return unavailable(
             "structured output failed on every available strategy (" + ", ".join(strategies)
             + "): " + last_reason,
+            kind="capability",
             provider=provider, model=model, usage=total, attempts=attempts,
             notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
         )
@@ -962,10 +1085,22 @@ class LabrynnLLM:
                     # Never retried: a rejected key is rejected identically the
                     # second and third time, and each attempt is billed.
                     return None, _CallError("auth", detail, TokenUsage()), calls
+                if _is_context_error(detail):
+                    # Never retried and never stepped down: the retry sends the
+                    # same prompt, and the next rung sends a slightly different
+                    # one that is still too long. Three more billed 400s to
+                    # learn nothing -- and, before this branch existed, to write
+                    # three permanent capability demotions.
+                    return None, _CallError("context", detail, TokenUsage()), calls
                 if _is_capability_error(detail):
                     return None, _CallError("capability", detail, TokenUsage()), calls
                 if attempt >= self.max_transport_retries:
-                    return None, _CallError("transport", detail, TokenUsage()), calls
+                    # A 429 keeps the transport RETRIES (it does clear), but is
+                    # not reported as a transport failure: `_complete` counts
+                    # those toward the circuit breaker, so a rate limit took the
+                    # whole provider down for `_BREAKER_COOLDOWN_SEC`.
+                    kind = "rate_limit" if _is_rate_limit_error(detail) else "transport"
+                    return None, _CallError(kind, detail, TokenUsage()), calls
                 attempt += 1
                 # Jittered-enough backoff; the retry budget is max_transport_retries.
                 self._sleep(0.5 * attempt)
@@ -973,7 +1108,9 @@ class LabrynnLLM:
 
 @dataclass
 class _CallError:
-    kind: str  # "auth" | "capability" | "transport" | "local"
+    kind: str  # "auth"|"capability"|"context"|"rate_limit"|"transport"|"local"
+    #: "context" and "rate_limit" are transient conditions about THIS REQUEST.
+    #: Neither may demote a capability and neither may open the breaker.
     #: "local" never left this process: binding our own arguments failed. It is
     #: not evidence about the model, not a transport failure, and not billed.
     detail: str
@@ -1433,10 +1570,27 @@ def _is_auth_error(detail: str) -> bool:
             and not any(phrase in lowered for phrase in _FEATURE_PHRASES))
 
 
+def _is_context_error(detail: str) -> bool:
+    """True if the provider rejected the SIZE of this request. See `_CONTEXT_ERRORS`."""
+    return any(marker in detail.lower() for marker in _CONTEXT_ERRORS)
+
+
+def _is_rate_limit_error(detail: str) -> bool:
+    """True if the provider said 'wait'. See `_RATE_LIMIT_ERRORS`."""
+    return any(marker in detail.lower() for marker in _RATE_LIMIT_ERRORS)
+
+
 def _is_capability_error(detail: str) -> bool:
     lowered = detail.lower()
     if _is_auth_error(lowered):
         # An auth failure says nothing whatsoever about what the model supports.
+        return False
+    if _is_context_error(lowered) or _is_rate_limit_error(lowered):
+        # Neither does an oversized prompt or a 429, and both of them carry
+        # `invalid_request_error` / other markers that ARE in the list below.
+        # Ruled out HERE, in the shared predicate, rather than at the one call
+        # site in `_invoke` -- the ladder must not step down on either, and
+        # every caller of this function gets the rule for free.
         return False
     return any(marker in lowered for marker in _CAPABILITY_ERRORS)
 
@@ -1475,6 +1629,21 @@ def _demote(
         logger.warning(
             "Not demoting %s: the provider rejected a tool NAME, which says nothing "
             "about tool support (%s)", feature, detail[:200]
+        )
+        return
+    # AND THE SAME RULE FOR A TRANSIENT CONDITION, which is the one that wrote
+    # PERMANENT damage. An oversized prompt and a 429 are facts about this
+    # request; what is written here is believed forever, because
+    # `record_supported` refuses to re-promote anything `record_unsupported`
+    # wrote. Without this line one long prompt walked the whole ladder and
+    # stripped `supports_response_schema`, `supports_tools` and
+    # `supports_json_mode` off the model for the life of the workspace.
+    # See `_CONTEXT_ERRORS`.
+    if any(marker in lowered for marker in _CONTEXT_ERRORS + _RATE_LIMIT_ERRORS):
+        logger.warning(
+            "Not demoting %s: the rejection is about the SIZE of this request or a rate "
+            "limit, neither of which says anything about what the model supports (%s)",
+            feature, detail[:200]
         )
         return
     # AND THE AUTH GUARD LIVES HERE, not only at the one call site that checks
