@@ -236,22 +236,40 @@ def _unread(file_name: str, why: str) -> DatasetNature:
 
 
 def _ordering_verdict(df, columns: list[str]) -> tuple[Optional[dict[str, Any]], str]:
-    """Ask THE canonical detector, once, and say what it was asked."""
+    """Ask THE canonical detector, once, and say what it was asked.
+
+    `notes` carries `order_column`'s own account of the DECISION - which
+    candidates parsed as dates and were refused the axis, and why. A run that
+    went cross-sectional because a date column was an entity attribute reads
+    differently from one where no column parsed at all, and the reader should
+    not have to infer which from the test's name.
+    """
     from app.engines.data_engine import order_column
 
+    notes: list[str] = []
     try:
-        found = order_column(df)
+        found = order_column(df, notes=notes)
     except Exception:  # pragma: no cover - a pathological frame
         logger.warning("order detection failed", exc_info=True)
         found = None
+    detail = (" " + " ".join(f"NOTE: {n}." for n in notes)) if notes else ""
     if found:
         return found, (
             f"the rows are ordered by '{found['column']}', which parses as a "
             f"{found['kind']} ({found['unit']}) on {found['coverage']:.0%} of its values "
             f"over {found['n_periods']} distinct time points and arrives "
             f"{found['monotone_frac']:.0%} non-decreasing (data_engine.order_column)"
+            + detail
         )
     shown = ", ".join(columns[:12]) + (" ..." if len(columns) > 12 else "")
+    if notes:
+        return None, (
+            f"these rows are CROSS-SECTIONAL: all {len(columns)} column(s) were put "
+            f"through data_engine.order_column and {len(notes)} parsed as a date but "
+            f"none EARNED the time axis (checked: {shown})." + detail
+            + " That is what was checked - it is not a claim about anything else in "
+            "these rows."
+        )
     return None, (
         f"no column orders these rows in time: all {len(columns)} column(s) were put "
         f"through data_engine.order_column and none produced a time key "

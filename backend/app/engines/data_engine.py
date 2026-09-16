@@ -2784,6 +2784,19 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
     steps = vals.diff().dropna()
     zero = pd.Timedelta(0) if pd.api.types.is_timedelta64_dtype(steps) else 0
     monotone_frac = round(float((steps >= zero).mean()), 6)
+    # TIES ARE NOT EVIDENCE OF ORDER, and `monotone_frac` counts them as if they
+    # were: it asks `step >= 0`, so a column with one value per 20 rows scores
+    # 0.95 for standing still. MEASURED on a 300-player x 20-referee dyad table
+    # whose birthdays are in no order at all: `monotone_frac` 0.9758, because 19
+    # of every 20 steps are a tie and only the 1-in-20 entity boundary carries a
+    # direction. `ordered_frac` asks the question the ties cannot answer -- of
+    # the steps that MOVE, how many move forward -- and scores the same column
+    # 0.50. Both are reported: a panel legitimately has ties, so a caller
+    # measuring "is this file sorted" wants `monotone_frac`, and a caller asking
+    # "did anything here actually arrive in order" wants this one. 1.0 when
+    # nothing moves, which is the vacuous case, not an ordered one.
+    moved = steps[steps != zero]
+    ordered_frac = round(float((moved > zero).mean()), 6) if len(moved) else 1.0
     if not _earned_clock(unit, vals, monotone_frac, raw=s[key.notna()]):
         return None
     return {
@@ -2791,8 +2804,129 @@ def order_kind(series: pd.Series) -> Optional[dict[str, Any]]:
         "unit": unit,
         "coverage": round(coverage, 6),
         "monotone_frac": monotone_frac,
+        "ordered_frac": ordered_frac,
         "n_periods": int(vals.nunique()),
     }
+
+
+# ---------------------------------------------------------------------------
+# PARSING IS NOT EARNING. `order_kind` above answers "do these values spell a
+# date"; it is also what types a column as `datetime` for both leakage screens,
+# so it must keep saying yes to a birthday -- a birthday IS a date. What it
+# cannot answer is the SECOND question `order_column` is actually asked: is
+# this column the clock THIS analysis runs on.
+#
+# MEASURED, BLADE `soccer` (the Silberzahn many-analysts file, the real
+# 28 MB copy): 146,028 player-referee dyads, 27 columns, ONE order candidate --
+# `birthday`, coverage 1.00, 1,726 distinct values, `monotone_frac` 0.4966. The
+# question was "are dark-skinned players more likely to be shown a red card",
+# which has no time dimension at all, and the run emitted
+# `TEST: timeseries feature=avgSkin target=redCards n=124621 ordered by
+# birthday`. Newey-West errors on an axis of players' dates of birth.
+#
+# A birthday is an ATTRIBUTE OF AN ENTITY, not a clock. Neither signal below is
+# safe alone, so the axis is refused only when BOTH say nothing corroborates it:
+#
+#   THE ROWS DO NOT ARRIVE IN ITS ORDER. A file built around a time axis is
+#   exported in it. Alone this is fatal: `test_the_three_ordered_modules_detect_
+#   their_own_axis` deliberately SHUFFLES a monthly frame and requires all three
+#   ordered modules to find `month` and sort it, so `monotone_frac` must stay a
+#   measurement in `order_kind`, never a gate.
+#
+#   IT IS AN ATTRIBUTE OF A FINER COLUMN. Another column that REPEATS (so it is
+#   a grouping, not a row id) holds exactly one value of this date per level,
+#   and has strictly MORE levels than the date has distinct values -- so the
+#   date is a property of that column's entities. MEASURED on the same file:
+#   `playerShort` (2,053 levels) determines `birthday` (1,726), and `player`
+#   (2,034, full names that collide) does not, so the test is not trivially
+#   true. Alone this is fatal too: an invoice-line table where `invoice_no`
+#   (5,000) determines `invoice_date` (400) has the identical shape and
+#   `invoice_date` IS the clock -- which is exactly the case the row order
+#   corroborates, so the conjunction keeps it.
+#
+# ponytail: the two ceilings, stated. (1) ONE ROW PER ENTITY -- a 2,053-row
+# player table has no repeating determinant for `birthday` (the player key is a
+# row id), so only the name hint below catches it. (2) A genuinely SHUFFLED
+# invoice ledger is refused: it is an entity attribute and the rows are not in
+# its order, so nothing in the values says it is a clock. Upgrade path for
+# both: the caller states the axis, which `timeseries.analyse(order_by=...)`
+# and `walkforward(order_col=...)` already accept and pass through as-given.
+
+#: Name fragments that WEAKLY suggest a date describes an entity rather than
+#: timing a process. DEMOTE-ONLY, and only alongside the row-order evidence
+#: above -- a hand-written name list is the drift class this codebase keeps
+#: meeting, so nothing may be admitted BY a name and nothing is refused by one
+#: alone. Deliberately short and deliberately about dates that are near-always
+#: an entity's own: `release_date` is NOT here, because in a table of releases
+#: it is the clock.
+_ATTRIBUTE_NAME_HINTS = ("birth", "dob", "founded", "inception")
+
+
+def _attribute_of(
+    df: "pd.DataFrame", column: str, n_periods: int
+) -> Optional[tuple[str, int]]:
+    """The column whose entities this date is an ATTRIBUTE of, plus its levels.
+
+    ``(other, levels)`` when ``other`` repeats, has strictly more levels than
+    the date has distinct values, and holds exactly one value of the date per
+    level -- a functional dependency from the finer column to the coarser date.
+    None when no column in the frame claims it.
+
+    `levels >= rows` is what keeps a row id out: an id determines EVERY column
+    trivially and would demote every date in every table that carries one.
+    """
+    rows = len(df)
+    for other in df.columns:
+        if str(other) == str(column):
+            continue
+        try:
+            levels = int(df[other].nunique(dropna=True))
+        except (TypeError, ValueError):  # pragma: no cover - unhashable column
+            continue
+        if levels < 2 or levels >= rows or levels <= n_periods:
+            continue
+        try:
+            pair = pd.DataFrame({"k": df[other], "v": df[column]}).dropna()
+            if len(pair.drop_duplicates()) == int(pair["k"].nunique()):
+                return str(other), levels
+        except (TypeError, ValueError):  # pragma: no cover - unhashable column
+            continue
+    return None
+
+
+def _earned_axis(df: "pd.DataFrame", info: dict[str, Any]) -> Optional[str]:
+    """Why this parsed date column is NOT this frame's time axis, or None.
+
+    Returns the sentence a reader needs to see the decision. None means the
+    column earned the role and the frame is temporal.
+    """
+    column = info["column"]
+    # `ordered_frac`, not `monotone_frac`: see `order_kind`. Ties would hand a
+    # dyad table 0.98 for standing still, and this is the one place the number
+    # is a GATE rather than a report.
+    arrives = float(info.get("ordered_frac", info["monotone_frac"]))
+    shuffled = f"{arrives:.0%} of its moves go forward"
+    if arrives >= ORDER_COVERAGE:
+        # The file arrives in this order. That IS the corroboration: whatever
+        # the column is named, the rows were built along it.
+        return None
+    owner = _attribute_of(df, column, int(info["n_periods"]))
+    if owner is not None:
+        return (
+            f"'{column}' parses as a date but is an ATTRIBUTE of '{owner[0]}': it holds "
+            f"one value for each of that column's {owner[1]} entities ({info['n_periods']} "
+            f"distinct dates over {len(df)} rows) and the rows do not arrive in its order "
+            f"({shuffled}), so it describes the rows rather than timing them"
+        )
+    hit = next((h for h in _ATTRIBUTE_NAME_HINTS if h in str(column).lower()), None)
+    if hit is not None:
+        return (
+            f"'{column}' parses as a date but is named for an entity's own date "
+            f"('{hit}') and the rows do not arrive in its order ({shuffled}), so nothing "
+            "here says it is the clock this process runs on (name heuristic, weak: it "
+            "can only refuse an axis, never supply one)"
+        )
+    return None
 
 
 #: Name fragments used ONLY to break a tie between two equally good columns.
@@ -2807,6 +2941,7 @@ def order_column(
     df: "pd.DataFrame",
     *,
     exclude: Sequence[str] = (),
+    notes: "Optional[list[str]]" = None,
 ) -> Optional[dict[str, Any]]:
     """The column that orders these rows in time, or None. THE canonical detector.
 
@@ -2815,10 +2950,21 @@ def order_column(
     already sorted by is the axis the file was built on), then by how many
     distinct periods it carries, then by a name hint, then by column position --
     so the answer does not depend on which of two identical columns comes first.
+
+    Then the top-ranked candidate has to EARN the role (`_earned_axis`): parsing
+    as a date proves a column IS a date, not that it is the clock of this
+    analysis. A refused candidate does not veto the frame -- the next candidate
+    is asked, so a file carrying both `birthday` and `match_date` still finds
+    its axis.
+
+    ``notes`` is an optional list the decision is written into: one sentence per
+    refused candidate, plus the runners-up when more than one column parsed, so
+    a consumer can SAY which way it went instead of leaving a reader to infer it
+    from the absence of a time axis. `dataset_nature._ordering_verdict` passes
+    one; every other caller may ignore it.
     """
     skip = {str(c) for c in exclude}
-    best: Optional[dict[str, Any]] = None
-    best_rank = None
+    ranked: list[tuple[tuple, dict[str, Any]]] = []
     for position, col in enumerate(df.columns):
         if str(col) in skip:
             continue
@@ -2834,6 +2980,22 @@ def order_column(
             1.0 if any(h in str(col).lower() for h in _ORDER_NAME_HINTS) else 0.0,
             -position,
         )
-        if best_rank is None or rank > best_rank:
-            best, best_rank = {"column": str(col), **info}, rank
-    return best
+        ranked.append((rank, {"column": str(col), **info}))
+
+    ranked.sort(key=lambda r: r[0], reverse=True)
+    for _, info in ranked:
+        why = _earned_axis(df, info)
+        if why is None:
+            if notes is not None and len(ranked) > 1:
+                others = [i["column"] for _, i in ranked if i["column"] != info["column"]]
+                notes.append(
+                    f"'{info['column']}' was chosen as the axis; "
+                    f"{len(others)} other column(s) also parse as dates and were "
+                    f"outranked ({', '.join(others)}) -- the choice between them is a "
+                    "ranking, not a measurement"
+                )
+            return info
+        _refused(f"order: {why}")
+        if notes is not None:
+            notes.append(why)
+    return None
