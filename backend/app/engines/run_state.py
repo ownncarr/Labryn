@@ -94,6 +94,24 @@ class RunState:
     #: self-reported list would miss.
     model_written: set[str] = field(default_factory=set)
 
+    #: CONSECUTIVE steps that returned NOTHING -- no content, not even an
+    #: error. See `_WINDOWED`: any step that produces something sets this back
+    #: to 0, so it counts a run of barren steps rather than a total.
+    #:
+    #: MEASURED, DABstep 1753: steps 9 to 19 were ELEVEN consecutive `read_file`
+    #: calls, every one ok=True, every one returning an empty string. The run
+    #: died at 674,443 of 702,000 tokens with no answer. Three guards existed
+    #: and none could see it, because each watches the wrong thing: the circling
+    #: guard keys on `fingerprint(tool, args)`, so eleven different paths are
+    #: eleven different calls; the grounding gate asks whether the run EVER
+    #: grounded, and it had, at step 0; and step success asks whether the tool
+    #: threw, which an empty read does not.
+    #:
+    #: Nothing watched whether a step PRODUCED anything. This is that fact,
+    #: recorded while the run is alive rather than computed at its death by
+    #: `_empty_handed`, which writes the same observation into the epitaph.
+    barren_steps: int = 0
+
     #: CONSECUTIVE turns the grounding gate has refused a tool -- see
     #: `_WINDOWED`. The gate sets this back to 0 on any turn that passes, so it
     #: is a run of refusals, not a total. Bounded by MAX_GROUND_REFUSALS.
@@ -252,7 +270,7 @@ class RunState:
     #: exit stops existing -- silently, with every test still green. It is
     #: listed here so that move has to be an argument with this comment rather
     #: than a reasonable-looking one-line edit.
-    _WINDOWED = ("ground_refusals",)
+    _WINDOWED = ("ground_refusals", "barren_steps")
 
     #: Everything else: written as the run goes, read until the run ends.
     #: DERIVED by subtraction, never typed out -- a fourth hand-written list

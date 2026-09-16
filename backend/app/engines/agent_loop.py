@@ -542,6 +542,13 @@ DEFAULT_MAX_TOKENS = 200_000
 #: is what makes `max_steps` mean what its name says.
 MEASURED_CALLS_PER_STEP = 3.2
 
+#: Consecutive steps that may return NOTHING before the harness stops the
+#: pattern. Three, not one: an empty file is a real fact a run may legitimately
+#: meet, and killing a step over the first one would refuse honest work. Three
+#: in a row is no longer a fact about the data, it is a loop. DABstep 1753 ran
+#: ELEVEN and spent 674,443 tokens reaching no answer.
+_MAX_BARREN_STEPS = 3
+
 #: Calls the finish turn needs on top of the steps: the finish action itself,
 #: and one revision after a gate refusal. Not a safety margin — a margin is a
 #: guess, and a guess is what `+4` was.
@@ -5981,6 +5988,43 @@ class AgentLoop:
         return "\n".join(lines)
 
     @staticmethod
+    def _p_belongs_to(focal: dict[str, Any]) -> str:
+        """Say so when the headline p is NOT the interval's p.
+
+        A one-hot feature becomes several terms, and `_pick_focal` reports ONE
+        term's estimate and confidence interval beside the JOINT test over the
+        whole block. Both choices are right on their own -- reporting the
+        largest term's own p instead would be multiple-comparison shopping --
+        but printed side by side with nothing between them they read as one
+        result, and they are answers to two different questions.
+
+        MEASURED, BLADE `amtl`. `genus` has four levels, so three terms. The
+        line printed "coefficient = 0.0377 [-0.00039, 0.0758]  p = 0.0308" and
+        the run concluded "statistically significant at the 0.05 level". The
+        interval covers zero; the p implied by that interval is 0.0524. The
+        reversal detector had ALREADY said so in the same observation -- "every
+        conditioned estimate covers the null" -- and the verdict overrode it.
+
+        `p_value_kind` and `term_p_value` exist for exactly this and are carried
+        all the way here. `fact_checker_engine`, `timeseries` and
+        `verification_engine` all read them; the one place that shows the
+        numbers to the model did not.
+        """
+        kind = str(focal.get("p_value_kind") or "wald")
+        if kind == "wald":
+            return ""
+        own = focal.get("term_p_value")
+        # The kind string usually already carries the word "test", so do not
+        # add a second one -- "a joint F-test test" reads like a typo and a
+        # reader who notices it trusts the rest of the line less.
+        noun = kind if "test" in kind.lower() else f"{kind} test"
+        said = (f"  [the p is a {noun} over ALL terms of this feature, not of "
+                f"the interval beside it")
+        if isinstance(own, (int, float)):
+            said += f"; this term's own p is {own:.4g}"
+        return said + "]"
+
+    @staticmethod
     def _multivariate_detail(mv: dict[str, Any]) -> str:
         """The crude/adjusted/stratified picture, reversal verdict FIRST.
 
@@ -6006,6 +6050,7 @@ class AgentLoop:
                 f"  {label:9s} {focal.get('effect_measure')} = {focal.get('estimate')} "
                 f"[{focal.get('ci_low')}, {focal.get('ci_high')}]  p = {focal.get('p_value')}  "
                 f"n = {focal.get('n')}  direction = {focal.get('direction')}"
+                + AgentLoop._p_belongs_to(focal)
             )
         strat = mv.get("stratified") or {}
         for level in (strat.get("strata") or []):
@@ -6016,6 +6061,7 @@ class AgentLoop:
                     f"{focal.get('effect_measure')} = {focal.get('estimate')} "
                     f"[{focal.get('ci_low')}, {focal.get('ci_high')}] p = {focal.get('p_value')} "
                     f"n = {focal.get('n')}"
+                    + AgentLoop._p_belongs_to(focal)
                     if focal else str(level.get("reason") or "no estimate")
                 )
             )
@@ -8477,7 +8523,8 @@ class AgentLoop:
         admit, verdict = self._provenance(action)
         if not admit:
             with self._detached_evidence() as refused:
-                observation, ok, error_class = self._dispatch(tool, action, step_index)
+                observation, ok, error_class = self._produced_something(
+                    tool, action, step_index)
             self.ledger.learn_columns(refused["ledger"].known_columns_original())
             self._declare_spent_tests(
                 f"refused:{tool}", step_index, refused,
@@ -8525,10 +8572,66 @@ class AgentLoop:
         # the replay that licensed them. `verdict` is None for an ordinary file
         # the model never touched, and there is nothing to disclose about that.
         mark = len(self.ledger.items) if verdict is not None else None
-        observation, ok, error_class = self._dispatch(tool, action, step_index)
+        observation, ok, error_class = self._produced_something(
+            tool, action, step_index)
         if mark is not None:
             self.ledger.disclose_provenance(mark, verdict.as_meta())
         return observation, ok, error_class
+
+    def _produced_something(
+        self, tool: str, action: dict[str, Any], step_index: int = 0
+    ) -> tuple[str, bool, Optional[str]]:
+        """Run one tool, and refuse to call an empty result a success.
+
+        A STEP THAT RETURNS NOTHING IS NOT A STEP THAT WORKED. `read_file`
+        returned `("", True, None)` when a read landed past the end of a file,
+        and that blank was reported to the model as a successful observation.
+
+        MEASURED, DABstep 1753: eleven consecutive such reads, steps 9 to 19,
+        every one ok=True and empty. The run died at 674,443 of 702,000 tokens
+        having answered nothing. Three guards were in place and none could fire:
+        the circling guard keys on `fingerprint(tool, args)`, so eleven
+        different paths are eleven different calls; the grounding gate asks
+        whether the run ever grounded, and it had, at step 0; and step success
+        asks whether the tool threw. Nothing asked whether the step produced
+        anything.
+
+        HERE, NOT IN THIRTY BRANCHES. `_dispatch` has one return per tool and a
+        guard in each is thirty chances to forget one. `_execute` is the single
+        funnel every tool passes through -- subagents included, since they are
+        handed this method -- so the rule lives where all of them route.
+
+        THE FIRST BLANK IS NOT A FAILURE. An empty file is a real fact and a run
+        may legitimately meet one; what it may not do is meet eleven in silence.
+        So every blank is replaced by a sentence saying what came back, and only
+        a RUN of them fails -- the model gets told what happened before it gets
+        stopped. More steps do not hurt this product; confidently spending a
+        budget on nothing does.
+        """
+        observation, ok, error_class = self._dispatch(tool, action, step_index)
+        if not ok or str(observation or "").strip():
+            # Anything with content in it -- an error included -- is progress:
+            # the model learned something it did not know.
+            self._barren_steps = 0
+            return observation, ok, error_class
+
+        self._barren_steps += 1
+        asked = ", ".join(f"{k}={v!r}"[:60] for k, v in
+                          _recovery.meaningful_args(action).items()) or "no arguments"
+        said = (f"{tool} returned nothing at all -- no content, no error. "
+                f"It was called with {asked}. An empty result usually means the "
+                "thing asked for is not there: a byte offset past the end of the "
+                "file, a path that exists but holds nothing, or a filter that "
+                "matched no rows.")
+        if self._barren_steps < _MAX_BARREN_STEPS:
+            return said, True, None
+        return (
+            f"{said}\n\nThat is {self._barren_steps} steps in a row that produced "
+            "nothing. Repeating this shape of call is spending the run's budget "
+            "without learning anything, so it is refused here. Change what you "
+            "are asking for, not just where you are asking it.",
+            False, "ProducedNothing",
+        )
 
     def _dispatch(
         self, tool: str, action: dict[str, Any], step_index: int = 0

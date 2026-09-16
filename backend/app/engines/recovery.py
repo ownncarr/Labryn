@@ -128,6 +128,11 @@ LEGACY_ERROR_CLASSES = {
     # time, is never counted as circling, and can spend the whole step budget
     # rewriting ops that each fail for the same reason.
     "FlowInspection": ErrorClass.RETRYABLE_MODIFIED,
+    # A run of steps that returned nothing at all. RETRYABLE_MODIFIED is
+    # exactly the shape: asking somewhere else is not a correction, asking
+    # for something else is. See `AgentLoop._produced_something` for the
+    # measured run that spent 674,443 tokens on eleven of these.
+    "ProducedNothing": ErrorClass.RETRYABLE_MODIFIED,
 }
 
 
