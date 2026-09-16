@@ -597,6 +597,67 @@ def validate(data: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
     return errors
 
 
+#: Required properties that may be filled with `""` AFTER EVERY REPAIR TURN HAS
+#: BEEN SPENT, rather than failing the whole call.
+#:
+#: One member, and the test for membership is strict: the field must carry no
+#: execution meaning, so filling it invents nothing the model could have been
+#: asked for. `thought` is commentary -- every consumer in the loop already
+#: reads it as `action.get("thought") or ""` -- and the harness cannot act on it
+#: either way. `answer` is NOT here and must not be: an empty answer is a finish
+#: that finished nothing. Neither is any tool argument; `path` filled with `""`
+#: is the fabrication this module's header forbids.
+LAST_RESORT_FILLABLE = frozenset({"thought"})
+
+_MISSING_REQUIRED = re.compile(r"missing required property '([^']+)'\s*$")
+
+
+def last_resort_fill(
+    data: Any, errors: list[str], schema: dict[str, Any]
+) -> tuple[Any, list[str]]:
+    """Take the action anyway when the only thing still missing is commentary.
+
+    WHY THIS IS NOT THE DEFAULT-FILLING THIS MODULE FORBIDS. The header rule --
+    "filling a missing required field from a schema default manufactures a value
+    the model never produced" -- is about ARGUMENTS, and it holds: a `path` the
+    model did not choose sends the harness to a file nobody asked for. `thought`
+    is the one required property that decides nothing. `""` is not a value
+    invented on the model's behalf, it is the true record that none was given.
+
+    WHY IT RUNS LAST AND NOT FIRST. `agent_loop._forbid_empty_strings` requires
+    a non-empty `thought` because of a measured failure -- BLADE `reading` on
+    gpt-oss-20b, twenty-five steps every one carrying `thought: ""`, 337,035
+    tokens to profile one file. Accepting an absent thought on sight would hand
+    that state back for free. So the repair turn still fires, the model is still
+    told what it violated, and only a model that STILL will not write one gets
+    its action taken. The alternative it replaces is worse in both directions:
+    the run ended at `schema_failure`, and the degenerate-action guards never
+    got to see the behaviour they exist to judge.
+
+    Returns `(data, errors)` unchanged unless every outstanding violation is a
+    missing member of `LAST_RESORT_FILLABLE`.
+    """
+    if not errors or not isinstance(data, dict):
+        return data, errors
+    names = []
+    for error in errors:
+        found = _MISSING_REQUIRED.search(error)
+        if not found or found.group(1) not in LAST_RESORT_FILLABLE:
+            return data, errors
+        names.append(found.group(1))
+    # NO RE-VALIDATION, and mutation testing is why. One was written here to
+    # catch a fill that introduced a SECOND violation -- but every such
+    # violation is already in `errors`, where the loop above short-circuits on
+    # it, so the only thing a re-check could ever report is the `minLength` this
+    # function exists to override. It rejected nothing and both mutants of it
+    # survived. A guard that cannot fire is not insurance, it is a claim that
+    # something is being checked.
+    filled = dict(data)
+    for name in names:
+        filled[name] = ""
+    return filled, []
+
+
 def null_stripped(data: Any) -> Any:
     """Drop keys whose value is null.
 

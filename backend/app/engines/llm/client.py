@@ -53,6 +53,7 @@ from app.engines.llm.capabilities import (
 )
 from app.engines.llm.schema import (
     extract_json,
+    last_resort_fill,
     null_stripped,
     to_wire_schema,
     unwrap_single_key,
@@ -998,6 +999,28 @@ class LabrynnLLM:
                         "reply looked truncated and the continuation did not "
                         "complete it; falling back to a repair turn")
                 if repairs_left <= 0:
+                    # LAST RESORT, AND ONLY AFTER THE RE-ASK. A response whose
+                    # every remaining violation is a missing `thought` names a
+                    # tool the harness can run, and killing the run over the
+                    # commentary field spends every step already taken to report
+                    # that the model would not narrate one. MEASURED, DABstep
+                    # 70: `schema_failure_partial` with four steps of real work
+                    # behind it. `schema.last_resort_fill` states which fields
+                    # qualify and why no argument ever will.
+                    filled, gaps = last_resort_fill(data, errors, full_schema)
+                    if not gaps:
+                        notes.append(
+                            "accepted after the repair turn with "
+                            + ", ".join(sorted(set(filled) - set(data or {})))
+                            + " empty; the model named a tool but would not "
+                            "narrate it. Capability NOT promoted.")
+                        return CompletionResult(
+                            ok=True, source="model", strategy=strategy, text=text,
+                            data=null_stripped(filled), provider=provider,
+                            model=model, usage=total, attempts=attempts,
+                            notes=notes, stripped_constraints=stripped,
+                            capabilities=caps_dict,
+                        )
                     break
                 repairs_left -= 1
                 # Error-feedback re-ask: the retry is told exactly which
