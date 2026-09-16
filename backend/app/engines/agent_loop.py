@@ -8781,6 +8781,49 @@ class AgentLoop:
                 out = dict(out)
                 out["readBackAs"] = _relative_to_workspace(pid, out.get("outputPath"))
 
+                # THE INSPECTOR'S VERDICT ON THE SEAMS BETWEEN THE OPS.
+                #
+                # `operations` already reports rows either side of every op, so
+                # a row collapse has always been visible. It records neither the
+                # column set nor the dtypes, so an op that retypes a column
+                # leaves every number in that log identical -- and the changed
+                # number surfaces later as a moved coefficient nobody can
+                # attribute. See `app/engines/flow_inspector.py`.
+                #
+                # A HALTING VIOLATION FAILS THE STEP, and that is deliberate
+                # even though the file was written: `transform_data` grounds
+                # evidence (see `_GROUNDING_TOOLS`), and a reshape whose effect
+                # on the data the harness cannot explain must not be the thing
+                # an answer stands on. The message says the output exists and
+                # where it is, because reporting failure while a file sits on
+                # disk unmentioned is how a run comes to re-derive it twice.
+                #
+                # Only HALTING violations stop the step. A "note" -- including
+                # "this check could not run" -- is carried in the result for a
+                # reader to see and costs the run nothing. A checker that
+                # interrupts on every surprise is one somebody switches off.
+                _flow_report = out.get("flow") or {}
+                _halting = [v for v in _flow_report.get("violations", [])
+                            if v.get("severity") == "halt"]
+                if _halting:
+                    _where = out.get("readBackAs") or out.get("outputPath") or "the output"
+                    return (
+                        "The transformation ran and its output is at "
+                        f"{_where}, but the harness could not explain what "
+                        "happened to the data at "
+                        f"{len(_halting)} of its {len(_flow_report.get('handoffs', []))} "
+                        "step(s):\n"
+                        + "\n".join(f"  - op {v['seq']} ({v['where']}): {v['why']}"
+                                    for v in _halting)
+                        + "\n\nThis is not an argument error — the ops were valid "
+                        "and they ran. It is that the data changed in a way the "
+                        "operation does not account for, so a figure read off "
+                        "this result would be reporting the change rather than "
+                        "the finding. Either correct the operation, or state in "
+                        "your next step why the change is the one you intended.",
+                        False, "FlowInspection",
+                    )
+
                 # LABRYNN TESTS ITS OWN ANSWER, rather than advising the model to.
                 #
                 # The run made a modelling choice -- a filter tested a column

@@ -11,6 +11,7 @@ import numpy as np
 
 import logging
 
+from app.engines import flow_inspector as _flow
 from app.engines.llm.schema import pairs_to_mapping
 from app.schemas.dataset import ColumnDataType, ColumnProfile, DatasetProfile
 
@@ -2084,16 +2085,34 @@ def transform_dataset(
     #: Names an earlier op's output ALSO answers to. See `_agg_aliases`.
     aliases: dict[str, str] = {}
 
+    # WATCHING THE SEAM BETWEEN OPS. The `log` below already records rows either
+    # side of each op, which is why a row collapse has always been visible. It
+    # records neither the COLUMN SET nor the DTYPES, which is why a retype has
+    # never been: an op that turns float64 into object leaves every number in
+    # `log` identical and moves a regression coefficient downstream. The
+    # inspector fingerprints both sides and asks whether the change is one this
+    # op could legitimately have made.
+    flow = _flow.FlowLedger()
+
     for i, raw in enumerate(ops):
         if not isinstance(raw, dict):
             raise TransformError(f"op {i} is not an object")
         name = str(raw.get("op") or "").strip()
+        before_op = _flow.shape_of(df)
         if name == "join":
             df, detail = DataTransformer.join(df, raw, base_dir)
         elif name in _OPS:
             df, detail = _OPS[name](df, raw)
         else:
             raise TransformError(f"unknown op {name!r}; available: {list(OP_NAMES)}")
+        # NOT a refusal here. This function's job is to apply the ops it was
+        # given and report faithfully what happened; deciding that a suspicious
+        # transformation should cost the run a step is the loop's call, made
+        # with the objective in hand. Refusing at this depth would also make the
+        # sensitivity probe -- which re-runs the same ops under the other
+        # defensible reading -- unable to run the very comparison it exists for.
+        flow.record("data_engine", "data_engine", name,
+                    before=before_op, after=_flow.shape_of(df), args=raw)
         # Carried on the frame itself, and re-set every iteration: `attrs`
         # propagation through pandas is not guaranteed, and the op that needs
         # the alias is usually the one straight after the aggregate.
@@ -2127,6 +2146,11 @@ def transform_dataset(
             "columnsOut": len(df.columns),
             "columns": [str(c) for c in df.columns],
             "operations": log,
+            # WHAT THE INSPECTOR SAW AT EACH SEAM. Carried on the PROBE branch
+            # too: a check that only watches the persisted path is blind on
+            # exactly the branch that produced the two-files-one-basename
+            # defect described above.
+            "flow": flow.report(),
             "outputSha256": "",
         }
 
@@ -2201,6 +2225,10 @@ def transform_dataset(
         "columnsOut": len(df.columns),
         "columns": [str(c) for c in df.columns],
         "operations": log,
+        # WHAT THE INSPECTOR SAW AT EACH SEAM. Data, not a refusal: the
+        # caller decides what a halting violation is worth. See
+        # `app/engines/flow_inspector.py`.
+        "flow": flow.report(),
         "outputSha256": sha256_file(target),
     }
 
