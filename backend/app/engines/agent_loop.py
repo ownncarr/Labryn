@@ -6147,6 +6147,26 @@ class AgentLoop:
         return said + "]"
 
     @staticmethod
+    def _why_not_ordered(order_why: str) -> str:
+        """The sentence saying why this test is cross-sectional, if there is one.
+
+        `order_for` RETURNS this and it was assigned and never read -- the
+        computed-then-discarded shape, on the one decision a reader of the
+        result most needs explained. The dataset's own prompt block carries the
+        verdict, but the OBSERVATION did not, so a run that chose a
+        cross-sectional route showed the model a test name and no account of why
+        that name and not `timeseries`.
+
+        MEASURED, BLADE `soccer`: birthdays parse as dates, so before the axis
+        had to be earned the run routed 124,621 cross-sectional dyads through a
+        time-series analysis "ordered by birthday". Now that the axis is refused
+        the run takes the right route -- and without this, it would take it in
+        silence, which is the same decision made invisibly.
+        """
+        said = str(order_why or "").strip()
+        return f"  ordering={said}" if said else ""
+
+    @staticmethod
     def _multivariate_detail(mv: dict[str, Any]) -> str:
         """The crude/adjusted/stratified picture, reversal verdict FIRST.
 
@@ -9883,6 +9903,11 @@ class AgentLoop:
                             f"measure={mv.get('effect_measure')}"
                             + (f"  controls={controls}" if controls else "")
                             + (f"  stratify_by={stratify_by}" if stratify_by else "")
+                            # WHY THIS ROUTE AND NOT `timeseries`. See
+                            # `_why_not_ordered`: the reason was computed and
+                            # dropped, so the model saw a test name with no
+                            # account of the choice behind it.
+                            + self._why_not_ordered(order_why)
                         ),
                         detail=self._multivariate_detail(mv),
                     )
