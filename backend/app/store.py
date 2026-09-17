@@ -1148,6 +1148,49 @@ def _chunked(ids: list[str]):
         yield ids[i:i + _IN_CHUNK]
 
 
+def latest_socratic_many(
+    project_ids: list[str], kind: str
+) -> dict[str, dict[str, Any]]:
+    """`latest_socratic` for many projects, batched — same row, one query.
+
+    THE SECOND HALF OF THE SAME DEFECT `steps_for_projects` fixed. That one
+    batched the steps and findings; the retraction filter underneath
+    `findings_for_projects` then went right on calling `memory.load` — and so
+    `latest_socratic` — once per project. MEASURED on this install: 196 calls,
+    4.1 s, to filter 199 findings, on the endpoint the UI opens with.
+
+    ORDERED ASCENDING AND THE LAST ROW WINS, which is the same row
+    `latest_socratic` returns with `ORDER BY created_at DESC, rowid DESC
+    LIMIT 1`. The rowid tiebreak is carried deliberately: two rows written in
+    the same second are ordered by insertion, and dropping that is how "the
+    latest" and "the sequence" come to disagree.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    if not project_ids:
+        return out
+    # The JSONL reader derives "the latest" from the journal, and a second
+    # implementation here would be the drift this codebase keeps paying for.
+    # One call each is slower and correct; the batch below is the SQLite path.
+    if read_jsonl():
+        for pid in project_ids:
+            payload = latest_socratic(pid, kind)
+            if payload:
+                out[pid] = payload
+        return out
+    with connect() as conn:
+        for chunk in _chunked(list(project_ids)):
+            marks = ",".join("?" * len(chunk))
+            rows = conn.execute(
+                f"SELECT project_id, payload FROM socratic WHERE kind = ? "
+                f"AND project_id IN ({marks}) ORDER BY created_at ASC, rowid ASC",
+                (kind, *chunk),
+            ).fetchall()
+            for r in rows:
+                if r["payload"]:
+                    out[r["project_id"]] = _loads(r["payload"])
+    return out
+
+
 def steps_for_projects(project_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
     """Steps for many projects in ONE query each chunk, keyed by project.
 
@@ -1197,10 +1240,29 @@ def findings_for_projects(
                     out.setdefault(r["project_id"], []).append(_loads(r["payload"]))
     if include_retracted:
         return out
-    for pid, findings in out.items():
-        gone = retracted_finding_ids(pid)
+    # A PROJECT WITH NO FINDINGS HAS NOTHING TO FILTER, and the ledger read is
+    # the expensive half — so the set is narrowed BEFORE anything is loaded.
+    # `out` is seeded with EVERY id, so this used to run one ledger read per
+    # workspace. MEASURED on this install: 560 reads, of which 364 were for
+    # projects that had no finding for a retraction to hide.
+    with_findings = [pid for pid, findings in out.items() if findings]
+    if not with_findings:
+        return out
+    # AND THE REST IN ONE QUERY. Narrowing alone still left 196 reads at 4.1 s,
+    # which is the same N+1 `steps_for_projects` was written to kill, one layer
+    # down. Lazily imported: `engines.memory` imports this module at its top.
+    try:
+        from app.engines import memory
+
+        ledgers = memory.load_many(with_findings)
+    except Exception:  # pragma: no cover - a broken ledger must not hide findings
+        logger.warning("could not batch-read retractions", exc_info=True)
+        ledgers = {}
+    for pid in with_findings:
+        ledger = ledgers.get(pid)
+        gone = ledger.retracted() if ledger is not None else retracted_finding_ids(pid)
         if gone:
-            out[pid] = [f for f in findings
+            out[pid] = [f for f in out[pid]
                         if not isinstance(f, dict) or f.get("id") not in gone]
     return out
 

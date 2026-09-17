@@ -1818,7 +1818,19 @@ export async function fetchWorkspaceFileAPI(
     `${BACKEND}/api/workspace/${projectId}/file?path=${encodeURIComponent(path)}`,
   );
   if (res.status === 415) throw new Error('This file is not previewable as text.');
-  if (!res.ok) throw new Error(`That file could not be read (HTTP ${res.status}).`);
+  if (!res.ok) {
+    // THE SERVER'S OWN SENTENCE, WHEN IT WROTE ONE. A 403 here is a DECISION —
+    // "that folder holds Labrynn's pipeline internals and is not exportable.
+    // Your data, results, figures and reports are." — and this threw away the
+    // sentence and reported the number instead, so a deliberate boundary read
+    // on screen as "That file could not be read (HTTP 403)": a product that
+    // looks broken rather than one that is holding a line.
+    const said = await res
+      .json()
+      .then((b) => (b && typeof b.detail === 'string' ? b.detail : null))
+      .catch(() => null);
+    throw new Error(said ?? `That file could not be read (HTTP ${res.status}).`);
+  }
   return cleanDeep(await res.json());
 }
 
@@ -1879,3 +1891,238 @@ export async function fetchUsageAPI(): Promise<UsageReport> {
   if (!res.ok) throw new Error(`Usage could not be read (HTTP ${res.status}).`);
   return cleanDeep(await res.json());
 }
+
+// ---------------------------------------------------------------------------
+// Reproducing a paper.
+// ---------------------------------------------------------------------------
+
+/**
+ * One figure a paper states, and the procedure the paper says produced it.
+ *
+ * `method` empty is not missing data — it is the finding that the paper does
+ * not state its procedure implementably, and it is what earns the
+ * `underspecified` verdict. Rendering it as a blank row would turn a result
+ * about the paper into a gap in our own table.
+ */
+export interface ReproClaim {
+  id: string;
+  quantity: string;
+  claimed: number;
+  method: string[];
+  tolerance: number;
+  unit: string;
+  /** "Table 1", "p. 6, Results" — so a reader can check we read it correctly,
+   *  which is a separate question from whether it reproduced. */
+  source: string;
+  /** Another claim's id, when this figure is claimed to beat it. */
+  beats: string;
+  /** Claim ids whose claimed values must sum to this one. */
+  parts: string[];
+  registeredAtStep: number | null;
+}
+
+/** The harness's verdict. Nothing a model writes reaches here. */
+export interface ReproAttempt {
+  claimId: string;
+  verdict:
+    | 'reproduced'
+    | 'not_reproduced'
+    | 'underspecified'
+    | 'not_attempted'
+    | 'infeasible'
+    | 'artifact_confirmed';
+  computed: number | null;
+  detail: string;
+}
+
+/** A machine-checkable test derived from the claims themselves.
+ *  `holds` is THREE-valued: null means it could not be checked, which is not
+ *  a pass. */
+export interface ReproCheck {
+  id: string;
+  question: string;
+  holds: boolean | null;
+  detail: string;
+}
+
+export interface ReproductionProtocol {
+  claims: ReproClaim[];
+  attempts: Record<string, ReproAttempt>;
+  /** Documents in the workspace this reproduction could be reading. */
+  documents: string[];
+  consistency: ReproCheck[];
+  /** claim id -> what became of its "beats" comparison. */
+  improvements: Record<string, string>;
+  error: string | null;
+}
+
+const NO_PROTOCOL = {
+  claims: [],
+  attempts: {},
+  documents: [],
+  consistency: [],
+  improvements: {},
+};
+
+/**
+ * The reproduction protocol for one workspace.
+ *
+ * A 404 is a real answer and not an error: it means this workspace does not
+ * exist. An empty protocol on a workspace that DOES exist means no claim has
+ * been registered yet, which the panel says in words rather than by drawing
+ * an empty table.
+ */
+export async function fetchReproductionAPI(
+  projectId: string,
+): Promise<ReproductionProtocol> {
+  const url = `${BACKEND}/api/projects/${encodeURIComponent(projectId)}/reproduction`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (res.status === 404) {
+      return { ...NO_PROTOCOL, error: 'That workspace is not in the harness any more.' };
+    }
+    if (!res.ok) {
+      return {
+        ...NO_PROTOCOL,
+        error: `The reproduction protocol could not be loaded (HTTP ${res.status}).`,
+      };
+    }
+    // The claims carry text lifted out of somebody else's PDF, which is the
+    // one thing on this client nobody here wrote. Same boundary as every
+    // other read.
+    return { ...cleanDeep(await res.json()), error: null };
+  } catch (e) {
+    return {
+      ...NO_PROTOCOL,
+      error:
+        e instanceof Error && e.name === 'TimeoutError'
+          ? 'The reproduction protocol did not answer in time.'
+          : `The reproduction protocol could not be reached — is the backend running on ${BACKEND}?`,
+    };
+  }
+}
+
+/**
+ * ONE workspace, in full — steps, findings and the dataset profile.
+ *
+ * `GET /api/projects` deliberately does not carry these any more: with 560
+ * workspaces it shipped 17.7 MB and took 7.3 s, and the client then ran its
+ * step redactor over 11 MB of it before the first paint. The list sends counts;
+ * the workspace you actually opened is read here.
+ */
+export async function fetchProjectAPI(projectId: string): Promise<any | null> {
+  try {
+    const res = await fetch(`${BACKEND}/api/projects/${encodeURIComponent(projectId)}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    // A 404 is a real answer — the workspace was deleted under us — and the
+    // caller keeps what it has rather than blanking a screen over it.
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Standing signals.
+// ---------------------------------------------------------------------------
+
+/** One signal this signal depends on. `exists: false` means the upstream is
+ *  GONE — its workspace was deleted — which is a different fact from retracted
+ *  and used to differ only in the English of `staleReason`. */
+export interface SignalInput {
+  slug: string;
+  version: number | null;
+  state: string;
+  exists: boolean;
+  note: string | null;
+}
+
+/** A withdrawal that stays on the record after a later version publishes.
+ *  Without it a republished signal reads exactly like one never withdrawn. */
+export interface SignalRetraction {
+  version: number | null;
+  retractedAt: string | null;
+  reason: string | null;
+  computedAt: string | null;
+  producedByRun: string | null;
+}
+
+/**
+ * The REFRESH, which is not the value.
+ *
+ * `lastAttemptAt` is when we last tried; `computedAt` on the envelope is when
+ * a value last actually landed. Keeping them apart is why a signal that has
+ * not computed in three days has no code path that could report "updated 4
+ * minutes ago" — and the UI must not put them back together.
+ */
+export interface SignalRefresh {
+  lastAttemptAt: string | null;
+  lastOutcome: string | null;
+  consecutiveFailures: number;
+  failingSince: string | null;
+  lastError: string | null;
+  nextDueAt: string | null;
+  enabled: boolean;
+  intervalSec: number | null;
+}
+
+export interface SignalEnvelope {
+  slug: string;
+  name: string;
+  unit: string;
+  value: number | string | null;
+  version: number | null;
+  /** never_computed | not_a_number | retracted | input_lost | input_retracted
+   *  | input_stale | failing | stale | current */
+  state: string;
+  /** Whether the value is fit to act on. NOT the same question as `state`:
+   *  `state` is the specific reason, `usable` is the decision. */
+  usable: boolean;
+  staleReason: string | null;
+  /** ALWAYS the value being served — never the last attempt. */
+  computedAt: string | null;
+  ageSec: number | null;
+  staleAfterSec: number;
+  confidence: number | null;
+  /** agreement | interval | not_computed. `null` confidence is a first-class
+   *  answer and this says why there isn't one. */
+  confidenceBasis: string;
+  confidenceMeaning: string;
+  evidenceCount: number;
+  producedByRun: string | null;
+  retraction: SignalRetraction | null;
+  refresh: SignalRefresh;
+  inputs: SignalInput[];
+}
+
+/**
+ * Every standing signal, across every workspace.
+ *
+ * READ FROM `/v1` DELIBERATELY, which is the external surface. It is the only
+ * route that answers "all of them", and all-of-them is the question: staleness
+ * propagates ACROSS workspaces, so `business-analysis` is unusable because a
+ * DIFFERENT workspace was deleted. A per-project view would hide the one
+ * relationship this feature exists to make visible.
+ */
+export async function fetchSignalsAPI(): Promise<SignalEnvelope[]> {
+  const res = await fetch(`${BACKEND}/v1/signals`, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`Signals could not be read (HTTP ${res.status}).`);
+  return cleanDeep(await res.json());
+}
+
+/** Force a refresh now. 409 is a real answer and not a fault: one refresh runs
+ *  at a time process-wide, refused rather than queued, because 45 concurrent
+ *  refreshes once took `/health` from 15 ms to 19 s. */
+export async function refreshSignalAPI(slug: string): Promise<SignalEnvelope> {
+  const res = await fetch(`${BACKEND}/api/signals/${encodeURIComponent(slug)}/refresh`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw await failure(res, 'That signal could not be refreshed');
+  return cleanDeep(await res.json());
+}
+
+/** Re-exported so components can type an open tab without importing the store.
+ *  The shape is declared in `lib/store.tsx`, which owns the tab state. */
+export type { OpenFile } from '@/lib/store';

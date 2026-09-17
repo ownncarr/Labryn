@@ -2,15 +2,15 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Compass, FileCode2, Loader2, Plus } from 'lucide-react';
+import { AlertTriangle, Compass, FileText, Loader2, MessageSquare, Plus, X } from 'lucide-react';
 
 import { useLabryn } from '@/lib/store';
 import { ChatPanel } from '@/components/workspace/ChatPanel';
+import { FileViewer } from '@/components/workspace/FileViewer';
 import { AgentActivity } from '@/components/workspace/AgentActivity';
 import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
 import { KnowledgePanel } from '@/components/workspace/KnowledgePanel';
-import { ContextPanel } from '@/components/workspace/ContextPanel';
 import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
 
 /**
@@ -47,10 +47,24 @@ import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
  * `activeCanvasTab` has existed in the store since the beginning and no
  * component read it — including the `setActiveCanvasTab('brief')` the store
  * fires when a run completes, which pointed at a tab that did not exist. */
+/* A FIFTH TAB WAS TRIED HERE AND TAKEN BACK OUT. The reproduction protocol
+ * went in as `Paper` and the strip overflowed its 25rem rail: `Knowledge`
+ * disappeared entirely, `Code` was clipped mid-word, and the claim column was
+ * crushed until "Adelie sample size" rendered as "A". A reproduction is a
+ * document-scale artifact — nine claims, each with the paper's own method — and
+ * it lives at `/reproduction` where it has the width to be read. */
+/* THE CODE TAB IS GONE. It could never show anything: generated analysis code
+ * is pipeline internals, redacted server-side, and `InvestigationStep.codeSnippet`
+ * is typed `never` for exactly that reason — so the tab existed to render a
+ * permanent empty state explaining its own emptiness. Three tabs that all have
+ * something to show beat four where one is an apology.
+ *
+ * The boundary it described has not moved: scripts run inside Labrynn and are
+ * not sent to this client. That is stated where it belongs — in the product's
+ * own account of itself — rather than occupying a tab. */
 const RIGHT_TABS = [
   { id: 'activity' as const, label: 'Activity' },
   { id: 'brief' as const, label: 'Brief' },
-  { id: 'code' as const, label: 'Code' },
   { id: 'knowledge' as const, label: 'Knowledge' },
 ] as const;
 
@@ -66,7 +80,13 @@ export default function WorkspacePage() {
     projectsLoading,
     activeCanvasTab,
     setActiveCanvasTab,
+    openFiles,
+    activeFile,
+    openFile,
+    closeFile,
+    showTranscript,
   } = useLabryn();
+  const current = openFiles.find((f) => f.path === activeFile) ?? null;
   const running = activeProject?.status === 'analyzing';
   // The store still writes 'data' on a workspace switch and 'brief' when a run
   // completes, and both are legitimate senders. Anything that is not brief or
@@ -146,15 +166,17 @@ export default function WorkspacePage() {
         )}
       </div>
 
-      {/* WHERE THE WINDOW WENT, under the files it was spent reading.
-          Renders nothing until the first model call, because absent and zero
-          are different facts. The backend has emitted this on every step since
-          the panel was written; until now the client dropped every frame. */}
-      {activeProject?.contextUsage && (
-        <div className="shrink-0 border-t border-[var(--line-faint)] px-3 py-2">
-          <ContextPanel usage={activeProject.contextUsage} />
-        </div>
-      )}
+      {/* THE CONTEXT BREAKDOWN USED TO LIVE HERE AND NO LONGER DOES.
+          It rendered under the file list the moment a run made its first model
+          call — twelve labelled rows of token accounting — and on a rail this
+          narrow it pushed the files out of view. So opening a workspace showed
+          you its files, and asking a question replaced them with a budget
+          report you had not asked for.
+
+          The rail answers one question: what is in this workspace. Where the
+          window went is a real question and a different one, and it belongs
+          somewhere it is not competing with the files for the same column.
+          `ContextPanel` is unchanged and still exported for that. */}
 
       {/* Pinned: the one action this rail exists to offer. A question is what
           creates an investigation, so it goes where questions are asked rather
@@ -235,18 +257,78 @@ export default function WorkspacePage() {
     <div className="app-ground flex h-full w-full flex-col gap-2 overflow-hidden p-3 lg:flex-row">
       {rail}
 
-      <div className="pane min-h-0 flex-1">
-        <ChatPanel />
+      {/* THE EDITOR AREA, in the VS Code sense: the transcript is the first tab
+          and files opened from the rail join it. The transcript cannot be
+          closed, so it is a mode rather than a member of the list — the work
+          always has somewhere to be. */}
+      <div className="pane flex min-h-0 flex-1 flex-col">
+        {openFiles.length > 0 && (
+          <div className="file-tabs">
+            <button
+              type="button"
+              onClick={showTranscript}
+              data-active={activeFile === null}
+              className="file-tab"
+              title="The conversation"
+            >
+              <MessageSquare className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+              <span className="truncate">Chat</span>
+            </button>
+            {openFiles.map((f) => (
+              <span
+                key={f.path}
+                data-active={activeFile === f.path}
+                className="file-tab"
+              >
+                <button
+                  type="button"
+                  onClick={() => openFile(f)}
+                  className="flex min-w-0 items-center gap-1.5"
+                  title={f.path}
+                >
+                  <FileText className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                  <span className="truncate">{f.name}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => closeFile(f.path)}
+                  className="file-tab-close"
+                  aria-label={`Close ${f.name}`}
+                >
+                  <X className="h-3 w-3" strokeWidth={2} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* THE TRANSCRIPT IS NEVER UNMOUNTED, only hidden. It holds the
+            composer's draft, the scroll position and a live SSE subscription;
+            swapping it out to show a file would throw all three away and put
+            the user back at the bottom of an empty box when they closed the
+            tab. */}
+        <div className={`min-h-0 flex-1 ${activeFile ? 'hidden' : 'flex flex-col'}`}>
+          <ChatPanel />
+        </div>
+        {activeFile && current && (
+          // KEYED BY PATH. Switching tabs then gives a fresh viewer rather
+          // than one component re-reading into state the last file left
+          // behind — which is how a reader briefly sees the previous file's
+          // text under the new file's name.
+          <FileViewer key={current.path} projectId={activeProject.id} file={current} />
+        )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-[25rem] lg:flex-none">
+      {/* 25rem -> 21rem. The transcript is the work and the rails are context,
+          so the width goes to the middle: this is ~64px each of extra measure
+          for both the question and the answer, which is what stopped them
+          wrapping early. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-[21rem] lg:flex-none">
         <div
           className={`pane min-h-0 flex-[3] ${running ? 'pane-active pane-rail' : ''}`}
         >
           {tab === 'brief' ? (
             <Brief tabs={rightTabs} />
-          ) : tab === 'code' ? (
-            <CodePane tabs={rightTabs} />
           ) : tab === 'knowledge' ? (
             <KnowledgePanel tabs={rightTabs} />
           ) : (
@@ -261,32 +343,3 @@ export default function WorkspacePage() {
   );
 }
 
-/**
- * The Code tab.
- *
- * The reference shows one, and the harness has no code to put in it: the
- * generated analysis script is pipeline internals and is redacted server-side,
- * so it is on no response this client can read (`InvestigationStep.codeSnippet`
- * is typed `never` for exactly that reason). A tab that renders an empty frame
- * would read as "nothing ran"; this one says which of the two it is.
- */
-const CodePane: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => (
-  <div className="flex h-full min-h-0 flex-col">
-    <div className="pane-header flex shrink-0 items-center gap-2">
-      <span className="t-sm font-medium text-[var(--text-secondary)]">Code</span>
-      {tabs}
-    </div>
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="empty-state">
-        <span className="empty-state-glyph">
-          <FileCode2 className="h-5 w-5" strokeWidth={1.5} />
-        </span>
-        <span className="empty-state-title">The code is not sent to the browser</span>
-        <p className="empty-state-body">
-          Analysis scripts run inside the sandbox and are redacted server-side, so this
-          client never receives one. What each script produced is under Activity, verbatim.
-        </p>
-      </div>
-    </div>
-  </div>
-);

@@ -21,14 +21,10 @@
  *   decided, what was found. Sorting here would tell the story backwards.
  */
 import React from 'react';
-import { FileText, Database, Lock, Loader2, ChevronRight } from 'lucide-react';
+import { FileText, Database, Lock, Loader2 } from 'lucide-react';
 
-import {
-  fetchWorkspaceFilesAPI,
-  fetchWorkspaceFileAPI,
-  type WorkspaceFolder,
-} from '@/lib/api';
-import { GraphPreview } from './GraphPreview';
+import { fetchWorkspaceFilesAPI, type WorkspaceFolder } from '@/lib/api';
+import { useLabryn } from '@/lib/store';
 
 const LABRYNN = '.labrynn';
 
@@ -44,46 +40,30 @@ export const WorkspaceFiles: React.FC<{
   /** Bumped by the caller when a run advances, so the tree refetches. */
   revision?: number;
 }> = ({ projectId, revision = 0 }) => {
+  // OPENING A FILE IS THE EDITOR'S JOB NOW. This used to fetch and expand the
+  // contents inline: a 17rem rail showing a fragment of a 53KB ledger, with the
+  // file list pushed out of view. The rail says what the workspace HOLDS; the
+  // reading happens in a tab.
+  const { openFiles, activeFile, openFile } = useLabryn();
   const [tree, setTree] = React.useState<WorkspaceFolder[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [open, setOpen] = React.useState<string | null>(null);
-  const [preview, setPreview] = React.useState<{
-    path: string;
-    content: string;
-    truncated: boolean;
-  } | null>(null);
-  const [previewError, setPreviewError] = React.useState<string | null>(null);
-
   React.useEffect(() => {
     let cancelled = false;
-    setError(null);
+    // The clear moved OUT of the effect body and onto the response. Clearing
+    // synchronously here is a second render before the fetch has said anything,
+    // and it also blanked a real error for the length of every refetch — so a
+    // tree that kept failing flickered its own explanation away each time.
     fetchWorkspaceFilesAPI(projectId)
-      .then((t) => !cancelled && setTree(t))
+      .then((t) => {
+        if (cancelled) return;
+        setError(null);
+        setTree(t);
+      })
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       cancelled = true;
     };
   }, [projectId, revision]);
-
-  const show = React.useCallback(
-    async (path: string) => {
-      if (open === path) {
-        setOpen(null);
-        setPreview(null);
-        return;
-      }
-      setOpen(path);
-      setPreview(null);
-      setPreviewError(null);
-      try {
-        const f = await fetchWorkspaceFileAPI(projectId, path);
-        setPreview({ path, content: f.content, truncated: f.truncated });
-      } catch (e) {
-        setPreviewError(e instanceof Error ? e.message : String(e));
-      }
-    },
-    [projectId, open],
-  );
 
   if (error) {
     // An unread tree and an empty one are different facts, and a workspace
@@ -127,20 +107,15 @@ export const WorkspaceFiles: React.FC<{
           <ul className="space-y-px">
             {folder.files.map((file) => {
               const isState = file.name.endsWith(LABRYNN);
-              const isOpen = open === file.path;
+              const isOpen = activeFile === file.path || openFiles.some((f) => f.path === file.path);
               return (
                 <li key={file.path}>
                   <button
                     type="button"
-                    onClick={() => show(file.path)}
-                    aria-expanded={isOpen}
-                    className="t-sm flex w-full items-center gap-1.5 rounded-[var(--radius)] px-1.5 py-1 text-left hover:bg-[var(--surface-hover)]"
+                    onClick={() => openFile({ path: file.path, name: file.name })}
+                    data-open={isOpen}
+                    className="file-row t-sm flex w-full items-center gap-1.5 rounded-[var(--radius)] px-1.5 py-1 text-left"
                   >
-                    <ChevronRight
-                      className={`h-3 w-3 shrink-0 text-[var(--text-faint)] transition-transform ${
-                        isOpen ? 'rotate-90' : ''
-                      }`}
-                    />
                     {isState ? (
                       <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
                     ) : (
@@ -152,43 +127,6 @@ export const WorkspaceFiles: React.FC<{
                     </span>
                   </button>
 
-                  {isOpen && (
-                    <div className="mt-1 mb-2 ml-4 rounded-[var(--radius)] border border-[var(--line-faint)] p-2">
-                      {previewError ? (
-                        <p className="t-sm" style={{ color: 'var(--caution)' }}>
-                          {previewError}
-                        </p>
-                      ) : preview?.path !== file.path ? (
-                        <p className="t-sm flex items-center gap-2 text-[var(--text-muted)]">
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          Reading…
-                        </p>
-                      ) : (
-                        <>
-                          {file.kind === 'dependency_graph' ||
-                          file.kind === 'knowledge_graph' ? (
-                            // A graph shown as JSON is a graph nobody reads.
-                            // `GraphPreview` renders what the ENGINE decided —
-                            // it re-derives nothing, because the tiering is a
-                            // judgement and a second copy of it here would be
-                            // the one that drifts.
-                            <div className="max-h-72 overflow-auto">
-                              <GraphPreview kind={file.kind} content={preview.content} />
-                            </div>
-                          ) : (
-                            <pre className="t-mono max-h-72 overflow-auto whitespace-pre-wrap break-words text-[var(--text-secondary)]">
-                              {preview.content}
-                            </pre>
-                          )}
-                          {preview.truncated && (
-                            <p className="t-sm mt-1 text-[var(--text-faint)]">
-                              Shown to the preview limit — this file continues.
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
                 </li>
               );
             })}

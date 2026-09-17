@@ -91,5 +91,18 @@ class ProjectSchema(BaseModel):
     status: Literal["idle", "profiling", "analyzing", "ready"] = "idle"
     steps: list[InvestigationStep] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
+    #: HOW MANY, for the list endpoint, which does not send the bodies.
+    #:
+    #: `GET /api/projects` embedded every workspace's full steps and findings:
+    #: measured at 560 workspaces it returned 17.7 MB in 7.3 s, of which 11.1 MB
+    #: was `steps` and 3.6 MB was `findings` — and then the client ran its
+    #: redactor over all of it before the first screen could paint. Nothing on a
+    #: list screen reads a step body; one row shows a COUNT.
+    #:
+    #: `None` is not zero. On the detail route the bodies are present and these
+    #: are absent, so a reader that sees `None` knows to count `steps` itself
+    #: rather than reporting a workspace with fifty steps as having none.
+    stepCount: int | None = None
+    findingCount: int | None = None
     nextActionOptions: list[DynamicActionOption] = Field(default_factory=list)
     models: list[ModelExperiment] = Field(default_factory=list)

@@ -861,6 +861,7 @@ def _to_schema(
     *,
     steps: Optional[list[dict[str, Any]]] = None,
     findings: Optional[list[dict[str, Any]]] = None,
+    summary: bool = False,
 ) -> ProjectSchema:
     """One project as the API shape.
 
@@ -868,6 +869,15 @@ def _to_schema(
     bulk. Omitted, this reads them itself — which is right for the single-project
     routes and was catastrophic for the list one: two queries per project, 1,698
     of them on a 738-project install, 66,944 ms on the UI's FIRST call.
+
+    `summary=True` sends the COUNTS and drops the bodies. That fix removed the
+    queries; this one removes the payload they returned. MEASURED on this
+    install, 560 workspaces: 17.7 MB in 7.3 s, `steps` 11.1 MB and `findings`
+    3.6 MB of it — and the browser then ran its step redactor over all 11 MB
+    before the first screen could paint, which is why the switcher still read
+    "Select workspace" fourteen seconds in. No list screen renders a step body;
+    one row renders a count. The bodies stay on `GET /api/projects/{id}`, which
+    is where a workspace you have actually opened gets them from.
     """
     constraints = row.get("constraints") or {
         "maxRamMb": settings.DEFAULT_MAX_RAM_MB,
@@ -885,19 +895,29 @@ def _to_schema(
         # the safe resolution is the one that keeps working.
         mode=modes.normalise(row.get("mode")),
         constraints=constraints,
-        dataset=row.get("datasetProfile"),
+        # THE PROFILE IS NOT LIST DATA EITHER. It carries `previewRows` — actual
+        # rows of the user's file — and `columns`, and at 560 workspaces that is
+        # 2.8 MB of the 3.06 MB left after the steps and findings came out. No
+        # list screen reads it: the only consumer is `activeProject?.dataset` on
+        # the home screen, and the open workspace fetches itself in full.
+        dataset=None if summary else row.get("datasetProfile"),
         objective=row.get("objective") or "",
         # The store's default ('draft') is not part of the API status enum.
         status=row["status"] if row.get("status") in ("idle", "profiling", "analyzing", "ready") else "idle",
-        steps=_valid(
+        steps=[] if summary else _valid(
             [redact_step(x) for x in
              (store.project_steps(row["id"]) if steps is None else steps)],
             InvestigationStep, "step",
         ),
-        findings=_valid(
+        findings=[] if summary else _valid(
             store.project_findings(row["id"]) if findings is None else findings,
             Finding, "finding",
         ),
+        # Counted off the rows the caller already fetched, so this costs no
+        # extra query. Absent on the detail route, where the bodies are there
+        # to be counted and a second number could disagree with them.
+        stepCount=len(steps or []) if summary else None,
+        findingCount=len(findings or []) if summary else None,
     )
 
 
@@ -909,7 +929,8 @@ async def list_projects():
     steps = store.steps_for_projects(ids)
     findings = store.findings_for_projects(ids)
     return [
-        _to_schema(r, steps=steps.get(r["id"], []), findings=findings.get(r["id"], []))
+        _to_schema(r, steps=steps.get(r["id"], []), findings=findings.get(r["id"], []),
+                   summary=True)
         for r in rows
     ]
 
@@ -1310,6 +1331,58 @@ async def get_task_ledger(project_id: str, runId: str | None = None):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/{project_id}/reproduction")
+async def get_reproduction(project_id: str):
+    """The reproduction protocol: every claim registered, and what became of it.
+
+    `reproduce.py` is 1,070 lines of adjudication reachable only by talking to
+    the agent, and its output reached the user as PROSE IN A TRANSCRIPT — the
+    one shape a reproduction must not have, because prose is what the model
+    writes about itself and the whole protocol exists to take that judgement
+    away from it. The protocol file has been sitting in the workspace holding
+    every claim, method, tolerance and verdict, structured, with no reader.
+
+    Everything here is READ. Nothing recomputes, nothing adjudicates: the
+    verdicts were decided by the harness during the run and this hands them
+    over unchanged. A route that re-derived a verdict would be a second place
+    verdicts come from, which is the defect this module is organised against.
+
+    `consistency` and `improvements` are derived on read rather than stored,
+    for the reason `signals` derives staleness on read: they are functions of
+    the claims, and a stored copy is a copy that can disagree with them.
+    """
+    _require_project(project_id)
+    from app.engines import reproduce as rp
+    from app.engines import workspace_tools as wt
+    from app.engines.extract import SUPPORTED_SUFFIXES
+
+    protocol = rp.load(project_id)
+    out: dict[str, Any] = protocol.to_dict()
+
+    # The paper itself, so the panel can name what was reproduced. Read from
+    # the workspace rather than from the protocol: the protocol records claims,
+    # not provenance of the document, and inventing a filename for it here
+    # would be exactly the kind of plausible detail this product refuses.
+    try:
+        root = wt.project_root(project_id)
+        out["documents"] = sorted(
+            q.name for q in root.iterdir()
+            if q.is_file() and q.suffix.lower() in SUPPORTED_SUFFIXES
+        )
+    except Exception:  # pragma: no cover - unreadable workspace
+        out["documents"] = []
+
+    out["consistency"] = [c.to_dict() for c in rp.consistency_checks(protocol)]
+    # Only claims that assert an improvement have one. A dict rather than a
+    # field on the claim, because `improvement` is a statement about a PAIR.
+    out["improvements"] = {
+        c.id: verdict
+        for c in protocol.claims
+        if c.beats and (verdict := protocol.improvement(c)) is not None
+    }
+    return out
+
+
 @router.get("/{project_id}/gate-results")
 async def list_gate_results(project_id: str):
     """Anti-hallucination verdicts recorded for this workspace.
@@ -1642,6 +1715,53 @@ def _pipeline_pointer(project_id: str) -> str:
     )
 
 
+#: Where a fetch error stops being a reason and starts being a stack trace.
+#:
+#: Playwright appends its own transcript to every navigation failure — a "Call
+#: log:" block, the url again, `waiting until "domcontentloaded"` — and the
+#: whole thing was pasted into the user's chat, closing bracket and all.
+#: Measured on a real turn: 312 characters of browser internals under a
+#: one-line question about semiconductor news.
+_FAILURE_NOISE = re.compile(
+    r"(?is)\s*(call log:.*|browser also failed:.*|page\.goto:.*)$"
+)
+
+#: Protocol-level errors nobody can act on, in the words a person would use.
+#: The code is kept where it is a real distinction and dropped where it is not:
+#: "the site refused the connection" is actionable, `net::ERR_HTTP2_PROTOCOL_ERROR`
+#: is the same fact spelled for a browser engineer.
+_FAILURE_PLAIN = (
+    ("err_http2_protocol_error", "the site broke the connection"),
+    ("err_connection_refused", "the site refused the connection"),
+    ("err_name_not_resolved", "that address does not resolve"),
+    ("err_cert", "the site's certificate was rejected"),
+    ("timed out", "it timed out"),
+    ("404", "the page is not there (404)"),
+    ("403", "the site refused us (403)"),
+)
+
+
+def _why_it_failed(error: str) -> str:
+    """One short reason a person can act on, never the browser's transcript.
+
+    The raw string is still on the record — `SourceCandidate.error` is
+    unchanged and the sources panel holds it — so nothing is lost. What changes
+    is that the CHAT gets the reason and not the stack, because a reader
+    deciding whether to paste a different link does not need the navigation log
+    to make that decision.
+    """
+    text = _FAILURE_NOISE.sub("", str(error or "")).strip()
+    # Collapse the whitespace the log left behind, then keep it to a sentence.
+    text = re.sub(r"\s+", " ", text).strip(" ;.,()")
+    lowered = text.lower()
+    for needle, plain in _FAILURE_PLAIN:
+        if needle in lowered:
+            return plain
+    if not text:
+        return "no reason given"
+    return text if len(text) <= 120 else text[:117].rstrip() + "…"
+
+
 def _render_candidates(candidates: list[Any]) -> str:
     """The probed shortlist, as data.
 
@@ -1656,7 +1776,7 @@ def _render_candidates(candidates: list[Any]) -> str:
         pr = c.provenance
         size = f", ~{pr.sizeBytes / 1024:.0f} KB" if pr and pr.sizeBytes else ""
         if c.error:
-            lines.append(f"- {c.url} — did not respond ({c.error})")
+            lines.append(f"- {c.url} — did not respond ({_why_it_failed(c.error)})")
         else:
             lines.append(
                 f"- **{c.title}**{size} — {c.why or 'no description given'}  "
@@ -1899,10 +2019,33 @@ async def chat(project_id: str, req: ChatDto):
         from app.engines.graph_recorder import GraphRecorder
 
         _graphs = GraphRecorder(project_id)
-        if _graphs.observe_intent(u, basis=f"message:{user_message_id}"):
-            _graphs.persist()
+        _basis = f"message:{user_message_id}"
+        _intent = _graphs.observe_intent(u, basis=_basis)
+        # AND THE QUESTIONS IT ASKED. `intent` and `goal` are produced for every
+        # turn including a greeting, so a graph built out of them alone holds
+        # nothing but the fact that somebody spoke — which is why it is not
+        # worth a file (`graph_recorder._worth_writing`). A question is the
+        # first thing a conversation contributes that the investigation is
+        # actually made of, and it is what makes the graph accumulate from
+        # talking rather than only from running.
+        #
+        # `inspect` and `analyse` ONLY. Those are the kinds that ask something
+        # OF THIS DATA. `converse` is small talk, `advise` is a methodology
+        # question about the world rather than about this workspace, and
+        # `clarify` is the harness saying it could not read the turn — none of
+        # the three is a question the investigation has to answer.
+        for _ask in u.intents:
+            if getattr(_ask, "kind", "") in ("inspect", "analyse"):
+                _graphs.observe_question(
+                    getattr(_ask, "ask", ""), basis=_basis, raised_by=_intent or "",
+                )
+        _graphs.persist()
     except Exception:
-        logger.debug("knowledge graph not updated for this turn", exc_info=True)
+        # WARNING, NOT DEBUG. A record of the turn must never fail the turn —
+        # that trade stands — but at `debug` this swallowed its own reason on a
+        # service that logs at INFO, so "the graph stopped updating" was a
+        # silent failure with the traceback already computed and thrown away.
+        logger.warning("knowledge graph not updated for this turn", exc_info=True)
 
     # --- boundaries, decided before anything is planned or fetched -------
     boundary = check_export_request(

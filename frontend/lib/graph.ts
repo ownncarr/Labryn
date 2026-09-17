@@ -4,12 +4,17 @@
  *
  * Two things here are deliberate and neither is obvious.
  *
- * **The server stores no coordinates.** `pipeline_graph.Node` has `id`, `kind`,
- * `title`, `capability`, `needs`, `credentials`, `ownInput`, `note` — and no
- * `x`/`y`. That is right: position is a view concern, and a stored position is
- * a fact that drifts from the graph the moment an edge changes. So the layout
- * is DERIVED from `needs` on every render, which means a node can never sit in
- * a place its dependencies contradict.
+ * **Layout is derived until somebody moves a node.** `needs` gives every node
+ * a rank, and rank gives it a place — so a graph nobody has arranged draws
+ * itself, and a node can never sit somewhere its dependencies contradict.
+ *
+ * The server DOES store coordinates now (`pipeline_graph.Node.x/y`, both or
+ * neither), and they win where they exist. The earlier note here said storing
+ * them would be a fact that drifts from the graph; the resolution is that a
+ * position drifting is the whole point of a canvas — the user put it there —
+ * and nothing in `validate()` or `problems` may read one, so a moved box can
+ * never change whether the pipeline runs. Clearing both puts a node back under
+ * automatic layout.
  *
  * **`needs` and `relationships` are not the same edge and must never be drawn
  * the same way.** `needs` is dataflow: this node consumes that node's output,
@@ -46,6 +51,11 @@ export interface GraphNode {
   /** True when this node names its input file by hand, which the run refuses. */
   pinnedInput: boolean;
   ownInputEffective: boolean;
+  /** Where the designer dragged it, or absent for automatic layout. Absent and
+   *  0 are different: 0 is the top-left corner, absent is "nobody has moved
+   *  this". The server omits the pair entirely rather than sending nulls. */
+  x?: number | null;
+  y?: number | null;
 }
 
 /** A CLAIM about influence, with the harness's verdict on it kept separate
@@ -160,11 +170,15 @@ export function layout(nodes: GraphNode[]): Placed[] {
   const out: Placed[] = [];
   for (const [r, col] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
     col.forEach((n, i) => {
+      // A PLACED NODE KEEPS ITS PLACE. Both coordinates or neither — the
+      // server enforces that pairing, and honouring half of one here would
+      // draw a dragged node at y=0 on a canvas somebody arranged by hand.
+      const placed = typeof n.x === 'number' && typeof n.y === 'number';
       out.push({
         ...n,
         rank: r,
-        x: r * (NODE_W + COL_GAP),
-        y: i * (NODE_H + ROW_GAP),
+        x: placed ? (n.x as number) : r * (NODE_W + COL_GAP),
+        y: placed ? (n.y as number) : i * (NODE_H + ROW_GAP),
       });
     });
   }
@@ -240,6 +254,28 @@ const write = (projectId: string, path: string, method: string, revision: string
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+/** What an instruction to one node answered with: the graph, plus what the
+ *  model said and which fields it actually moved. */
+export interface InstructResult extends GraphEnvelope {
+  reply: string;
+  changed: string[];
+}
+
+/**
+ * Say what one node should DO, in words.
+ *
+ * NO `ifRevision`. Every other write here sends one because two clients could
+ * be editing the same draft — but this call READS the draft server-side, edits
+ * the node it was pointed at, and writes in the same request, so there is no
+ * window between the read and the write for a revision to guard. Sending one
+ * would be asking the client to hold a lock it never takes.
+ */
+export const instructNode = (p: string, nodeId: string, message: string) =>
+  call(`${base(p)}/nodes/${encodeURIComponent(nodeId)}/instruct`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  }) as Promise<InstructResult>;
+
 export const setMeta = (p: string, rev: string, body: { name?: string; objective?: string }) =>
   write(p, '', 'PATCH', rev, body);
 
@@ -274,6 +310,10 @@ export interface NodeEdit {
   credentials?: string[];
   ownInput?: boolean;
   args?: Record<string, unknown>;
+  /** Where the designer dropped it. Sent as a PAIR — the server refuses half a
+   *  position — and `null, null` returns the node to automatic layout. */
+  x?: number | null;
+  y?: number | null;
 }
 
 export const patchNode = (p: string, rev: string, nodeId: string, body: NodeEdit) =>

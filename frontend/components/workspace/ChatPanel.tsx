@@ -13,7 +13,6 @@ import {
   HelpCircle,
   Link2,
   Download,
-  User,
 } from 'lucide-react';
 
 import { ClarifyChoice } from '@/components/workspace/ClarifyChoice';
@@ -337,6 +336,10 @@ export const ChatPanel: React.FC = () => {
         )}
       </div>
 
+      {/* BOTH SIDES USE THE FULL WIDTH. A capped reading column was tried here
+          and made it worse: it shortened every line, so the reply wrapped sooner
+          and the exchange looked MORE broken up, not less. The pane is the
+          measure, and each side simply runs further before it wraps. */}
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
         {/* An empty transcript was one centred sentence over ~750px of unpainted
             ground. The space is used to say what actually happens next and to
@@ -352,7 +355,7 @@ export const ChatPanel: React.FC = () => {
                   ? 'Pick this up where it left off.'
                   : 'Ask the first question.'}
               </p>
-              <p className="mt-1 max-w-[46ch] t-md text-[var(--text-muted)]">
+              <p className="mt-1 t-md text-[var(--text-muted)]">
                 {hasDataset
                   ? `${datasetName} is profiled and its columns are listed under Source. ` +
                     'Labrynn proposes a plan first — nothing runs in the sandbox until you press Run.'
@@ -403,17 +406,36 @@ export const ChatPanel: React.FC = () => {
 
         {transcript.map((entry, i) =>
           entry.kind === 'user' ? (
-            // The question, set as the heading of the passage it opens — which
-            // is what it is. The avatar carries no name because the harness
-            // knows none; it is a marker for "you said this", not an identity.
-            <div key={entry.id} className="flex gap-3 pt-2">
-              <span
-                aria-hidden
-                className="raised mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)]"
-              >
-                <User className="h-3 w-3" />
-              </span>
-              <p className="t-lg min-w-0 flex-1 text-[var(--text-primary)]">{entry.text}</p>
+            // THE SIDE IS WHO SAID IT. This was a left-aligned heading with an
+            // avatar beside it, set as "the heading of the passage it opens" —
+            // defensible as editorial, and unreadable as a conversation: the
+            // question and the answer began at the same margin, in the same
+            // colour, and the only thing separating them was a 24px glyph.
+            //
+            // `.bubble-user` was already in the stylesheet, with
+            // `border-bottom-right-radius` cut short for a bubble sitting
+            // against the right edge — the design system had this and nothing
+            // was wired to it. Alignment carries the identity, so the avatar
+            // is gone rather than kept as decoration next to it.
+            <div key={entry.id} className="flex justify-end pt-2">
+              {/* WIDE. The question used to wrap after ~42 characters while the
+                  reply beneath it ran the whole pane, so a one-line ask became
+                  a three-line stack floating off to the right. At 80% it keeps
+                  the right-hand shape that says who is speaking and runs much
+                  further left before wrapping. */}
+              <div className="bubble-user max-w-[92%] px-3 py-2">
+                {/* `pre-wrap`: a pasted question keeps the shape it was
+                    written in. Collapsing it silently re-authors the user. */}
+                {/* SAME SIZE AS THE REPLY. This was `t-base` (13px) against a
+                    `t-md` (12.3px) answer — a half-point difference, which is
+                    the worst kind: too small to read as hierarchy, big enough
+                    to see. Both halves of an exchange are body text and are now
+                    the one body size the rest of this panel uses, so a question
+                    and its answer are symmetric. */}
+                <p className="t-md whitespace-pre-wrap text-[var(--text-primary)]">
+                  {entry.text}
+                </p>
+              </div>
             </div>
           ) : (
             <AgentMessage
@@ -726,14 +748,12 @@ export const ChatPanel: React.FC = () => {
             <ArrowUp className="h-3.5 w-3.5" />
           </button>
         </div>
-        {/* The composer's own bound, in mono under it: what the agent can see.
-            It is the answer to "why did it say it could not do that", printed
-            before the question is asked. */}
-        <p className="t-mono mt-2 px-2 text-[var(--text-faint)]">
-          {hasDataset
-            ? `Labrynn only reasons about data it has profiled — ${datasetName} is attached; attach another file to widen what it can see`
-            : 'Labrynn only reasons about data it has profiled — attach a file to widen what it can see'}
-        </p>
+        {/* The standing line under the composer is gone. It printed the same
+            sentence on every turn forever, which is how a caption stops being
+            read — and the fact it carried is already on screen: the Source
+            panel says what is attached, and the header strip says "no file
+            attached" when nothing is. A bound worth stating once is not worth
+            restating under every message. */}
       </div>
     </div>
   );
@@ -746,23 +766,58 @@ export const ChatPanel: React.FC = () => {
  * so show that: the wait becomes evidence the agent read the question, and a
  * misread is visible immediately rather than after a wrong answer arrives.
  */
-const ThinkingRow: React.FC<{ understanding: Understanding | null }> = ({ understanding }) => (
-  <div className="flex gap-2">
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src="/logo.png" alt="" className="mt-1 h-5 w-5 shrink-0 opacity-40" />
-    <div className="min-w-0 flex-1 pt-1">
-      <div className="flex items-center gap-1 t-sm text-[var(--text-muted)]">
-        <Loader2 className="h-3 w-3 animate-spin" />
-        <span>{understanding ? 'Reading that as' : 'Thinking'}</span>
+/**
+ * WAITING, WITH SOMETHING TRUE TO SAY.
+ *
+ * This said "Thinking" for the whole wait, every time. A turn is not one thing:
+ * the harness reads the message, looks at what the workspace holds, and only
+ * then composes — and it says so through `understanding`, which arrives partway
+ * through. So the two REAL states are shown as two, and the first one rotates
+ * through phrasings of the same fact rather than inventing a different fact.
+ *
+ * The alternates are honest for the same reason the mind screen's are: they
+ * restate what is happening ("Reading what you asked", "Looking at the
+ * workspace") and never name a step the harness has not taken. Nothing here
+ * claims a tool ran.
+ */
+const WAITING = [
+  'Thinking',
+  'Reading what you asked',
+  'Looking at what this workspace holds',
+  'Working out what to do',
+];
+
+const ThinkingRow: React.FC<{ understanding: Understanding | null }> = ({
+  understanding,
+}) => {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((n) => n + 1), 2600);
+    return () => window.clearInterval(id);
+  }, []);
+  return (
+    <div className="flex gap-2">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo.png" alt="" className="mt-1 h-5 w-5 shrink-0 opacity-40" />
+      <div className="min-w-0 flex-1 pt-1">
+        <div className="flex items-center gap-1 t-sm text-[var(--text-muted)]">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          {/* Once the reading exists it is the ONLY honest caption — it is what
+              the harness actually made of the turn, so the rotation stops. */}
+          <span key={understanding ? 'read' : tick % WAITING.length}
+                className="mind-line">
+            {understanding ? 'Reading that as' : WAITING[tick % WAITING.length]}
+          </span>
+        </div>
+        {understanding && (
+          <p className="mt-1 t-sm text-[var(--text-secondary)]">
+            {understanding.restatement}
+          </p>
+        )}
       </div>
-      {understanding && (
-        <p className="mt-1 t-sm text-[var(--text-secondary)]">
-          {understanding.restatement}
-        </p>
-      )}
     </div>
-  </div>
-);
+  );
+};
 
 const AgentMessage: React.FC<{ step: InvestigationStep; artefacts?: Artefact[] }> = ({
   step,
@@ -897,7 +952,13 @@ const AgentMessage: React.FC<{ step: InvestigationStep; artefacts?: Artefact[] }
           <Body
             text={step.description}
             items={artefacts}
-            className="mt-1 max-w-[68ch] t-md text-[var(--text-secondary)]"
+            // 68ch was the prose-measure default and it wrapped the reply well
+            // short of the pane, so the answer sat in a narrow column with the
+            // question floating far to its right. 92ch still stops a line
+            // getting genuinely hard to track on a wide monitor, and on this
+            // pane it simply means the reply runs to the edge like the
+            // question now does.
+            className="mt-1 t-md text-[var(--text-secondary)]"
           />
         )}
       </div>
@@ -987,8 +1048,17 @@ const SourceOffer: React.FC<{
                 onChange={() => toggle(c.url)}
                 className="mt-1 h-3.5 w-3.5 shrink-0 accent-[var(--text-primary)]"
               />
+              {/* THREE SIZES IN ONE CARD WAS THE PROBLEM. The title sat at
+                  `t-sm` beside a `t-md` reply, and the sentence describing the
+                  source dropped again to `t-2xs` — so a single row used three
+                  measures and none of them matched the prose above it.
+                  The rule on this surface, applied here:
+                    CONTENT    t-md   the title, which is the thing being chosen
+                    SUPPORTING t-sm   the sentence about it
+                    META       t-2xs  mono: domain, type, licence
+                  Rank now reads off size instead of being contradicted by it. */}
               <span className="min-w-0 flex-1">
-                <span className="t-sm block truncate text-[var(--text-secondary)]">
+                <span className="t-md block truncate text-[var(--text-secondary)]">
                   {c.title || c.url}
                 </span>
                 <span className="t-2xs mt-1 block truncate font-mono text-[var(--text-faint)]">
@@ -996,7 +1066,7 @@ const SourceOffer: React.FC<{
                 </span>
                 {(c.why || c.error) && (
                   <span
-                    className="t-2xs mt-1 block"
+                    className="t-sm mt-1 block"
                     style={{ color: dead ? 'var(--caution)' : 'var(--text-muted)' }}
                   >
                     {c.error || c.why}

@@ -350,11 +350,21 @@ def test_a_retracted_finding_is_gone_from_the_blob_too(client):
     state = client.get(f"/api/projects/{PID}/research-state").json()
     synthesis = client.get(f"/api/projects/{PID}/synthesis").json()
     listed = client.get("/api/projects").json()
-    detail = [p for p in listed if p["id"] == PID][0]
+    row = [p for p in listed if p["id"] == PID][0]
+    # THE LIST NO LONGER CARRIES FINDING BODIES — it sends a count, because
+    # shipping every workspace's findings made this endpoint 17.7 MB. So the
+    # guard moves to the route that does serve them, which is where a retracted
+    # finding could actually be read, and the list is checked on the number it
+    # does send. Both still have to agree with the blob.
+    detail = client.get(f"/api/projects/{PID}").json()
 
     assert state["findings_count"] == 1, "the count came from the run-state blob"
     assert [f["id"] for f in state["findings"]] == ["find-1"]
     assert [f["id"] for f in synthesis["what_i_found"]] == ["find-1"]
     assert [f["id"] for f in detail["findings"]] == ["find-1"], (
-        "the list and the count must not disagree"
+        "the detail route serves finding bodies and must not serve a retracted one"
+    )
+    assert row["findingCount"] == 1, (
+        "the list's count is derived from the same retraction-filtered read; "
+        "counting the retracted one would make the list and the detail disagree"
     )

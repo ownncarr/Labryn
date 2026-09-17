@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Artefact, ClarifyQuestion, ResourceRef } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
@@ -33,9 +33,23 @@ import {
  *  This union is the reason `/analysis` could not compile against the new
  *  layout: a tab the type does not admit is a tab the page cannot switch to,
  *  and the error surfaced two files away from the cause. */
+/** One file open in the editor area. `name` is carried rather than derived
+ *  from the path, because the server already sends it and splitting a path on
+ *  a separator is a second rule about what a path looks like. */
+export interface OpenFile {
+  path: string;
+  name: string;
+  /** False when the harness refuses to serve this file's contents. Carried so
+   *  a tab can say WHY rather than opening onto an error. */
+  readable?: boolean;
+}
+
 export type CanvasTab =
   | 'activity'
   | 'brief'
+  /** The reproduction protocol: every figure a paper claimed, and the
+   *  harness's verdict on each. */
+  | 'paper'
   | 'code'
   | 'knowledge'
   | 'data'
@@ -125,6 +139,15 @@ interface LabrynnContextType {
   projectsLoading: boolean;
   /** Sources Labrynn found and probed, waiting on the user's approval. The
    *  backend has downloaded NOTHING at this point. */
+  /** Files the user has opened, as editor tabs. The transcript is not one of
+   *  these — it is always present and cannot be closed, so it is a mode rather
+   *  than a member of this list. */
+  openFiles: OpenFile[];
+  /** Which file tab is showing, or null for the transcript. */
+  activeFile: string | null;
+  openFile: (file: OpenFile) => void;
+  closeFile: (path: string) => void;
+  showTranscript: () => void;
   offeredSources: SourceCandidate[] | null;
   /** Fetch exactly these links — the ones ticked, or one pasted by hand. */
   approveSources: (urls: string[]) => Promise<void>;
@@ -225,6 +248,37 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [hypothesisChallenge, setHypothesisChallenge] = useState<HypothesisChallenge | null>(null);
   const [isSocraticModalOpen, setIsSocraticModalOpen] = useState(false);
   const [streamStatus, setStreamStatus] = useState<StreamStatus>({ state: 'idle' });
+  const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
+  const [activeFile, setActiveFile] = useState<string | null>(null);
+
+  /** Open a file, or focus it if it is already open. Editors do not open the
+   *  same file twice, and a second tab for one path would be two views that
+   *  can disagree about what it says. */
+  const openFile = useCallback((file: OpenFile) => {
+    setOpenFiles((prior) =>
+      prior.some((f) => f.path === file.path) ? prior : [...prior, file],
+    );
+    setActiveFile(file.path);
+  }, []);
+
+  /** Close one tab. Focus falls to the NEIGHBOUR rather than to the
+   *  transcript — closing the third of four tabs and landing back in the chat
+   *  is the behaviour every editor decided against. */
+  const closeFile = useCallback((path: string) => {
+    setOpenFiles((prior) => {
+      const at = prior.findIndex((f) => f.path === path);
+      const next = prior.filter((f) => f.path !== path);
+      setActiveFile((cur) => {
+        if (cur !== path) return cur;
+        if (!next.length) return null;
+        return next[Math.min(at, next.length - 1)].path;
+      });
+      return next;
+    });
+  }, []);
+
+  const showTranscript = useCallback(() => setActiveFile(null), []);
+
   const [offeredSources, setOfferedSources] = useState<SourceCandidate[] | null>(null);
   const [fetchingSources, setFetchingSources] = useState(false);
   const [projectsError, setProjectsError] = useState<string | null>(null);
@@ -254,6 +308,52 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     activeIdRef.current = activeProjectId;
     if (activeProjectId) LS.write(ACTIVE_KEY, activeProjectId);
+  }, [activeProjectId]);
+
+  /**
+   * THE OPEN WORKSPACE, IN FULL.
+   *
+   * `GET /api/projects` used to embed every workspace's steps, findings and
+   * dataset profile — 17.7 MB and 7.3 s on this install, then a redactor pass
+   * over 11 MB of step bodies before anything could paint. It sends counts now,
+   * so exactly one workspace still needs the bodies: the one on screen.
+   *
+   * MERGED, NEVER REPLACED. The row already in state may be mid-run, carrying
+   * steps that arrived over SSE a moment ago and are newer than anything a
+   * fetch can return. So this fills in what the list no longer carries and
+   * leaves live state alone: if the stream has already delivered more steps
+   * than the response holds, the response's are dropped rather than rewinding
+   * the screen.
+   */
+  useEffect(() => {
+    if (!activeProjectId) return;
+    let cancelled = false;
+    (async () => {
+      const [{ fetchProjectAPI }, { cleanStep }] = await Promise.all([
+        import('@/lib/api'),
+        import('@/lib/redact'),
+      ]);
+      const full = await fetchProjectAPI(activeProjectId);
+      // A switch that happened while this was in flight wins. Without the
+      // guard, opening B during A's fetch writes A's steps onto the screen.
+      if (cancelled || !full || activeIdRef.current !== activeProjectId) return;
+      const steps = (full.steps ?? []).map(cleanStep);
+      setProjects((prior) =>
+        prior.map((p) =>
+          p.id !== activeProjectId
+            ? p
+            : {
+                ...p,
+                dataset: full.dataset ?? p.dataset,
+                findings: (full.findings ?? []).length ? full.findings : p.findings,
+                steps: steps.length > p.steps.length ? steps : p.steps,
+              },
+        ),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [activeProjectId]);
 
   /** The project whose live stream we currently hold open. */
@@ -295,6 +395,13 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   // not land after it and wipe the turn — the welcome screen creates a
   // workspace and sends immediately, so the two always race.
   const transcriptSeq = useRef(0);
+  /** How many messages the transcript holds. The stamp an offer carries, so a
+   *  restored offer can be compared against how far the conversation has run
+   *  since it was made. */
+  const transcriptLength = useRef(0);
+  /** The offer restored from cache, with its stamp, until the transcript lands
+   *  and can say whether it is still the live question. */
+  const pendingOffer = useRef<{ at: number; list: SourceCandidate[] } | null>(null);
   // Closes the live SSE stream. Discarding it leaked one open connection
   // per run, on both sides.
   const sseDisposer = useRef<(() => void) | null>(null);
@@ -320,9 +427,25 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         if (rows.length === 0) return;
         setProjects((local) => {
           const byId = new Map<string, Project>();
+          // THE LIST NO LONGER CARRIES DETAIL, SO IT MUST NOT ERASE IT.
+          //
+          // `GET /api/projects` sends counts and no bodies — no `steps`, no
+          // `findings`, no `dataset`. This loop rebuilt every project from the
+          // row, so each refresh (and there is one on every window focus) wrote
+          // `dataset: null` over the profile the detail fetch had just put
+          // there. Visible as: the Source panel saying "Nothing profiled yet"
+          // about a file the harness had profiled into 1,599 rows.
+          //
+          // So a field the list omits is KEPT from what is already in memory.
+          // The list is authoritative about what it sends and silent about the
+          // rest, and silence is not an instruction to forget.
+          const held = new Map(local.map((p) => [p.id, p]));
           for (const r of rows) {
+            const prior = held.get(r.id);
+            const rowSteps = (r.steps ?? []).map(cleanStep);
             byId.set(r.id, {
               ...initialDefaultProject,
+              ...prior,
               ...r,
               // A row still saying `analyzing` for a run the harness has already
               // told us is gone would re-lock the workspace on every refresh.
@@ -330,7 +453,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
               // Persisted steps are the OTHER door into this component tree, and
               // rows written before the server redactor still carry code. One
               // allow-list, every ingestion point.
-              steps: (r.steps ?? []).map(cleanStep),
+              steps: rowSteps.length ? rowSteps : (prior?.steps ?? []),
+              findings: (r.findings ?? []).length ? r.findings : (prior?.findings ?? []),
+              dataset: r.dataset ?? prior?.dataset ?? null,
               nextActionOptions: [],
               models: [],
             } as Project);
@@ -417,10 +542,14 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     // that may never answer. Candidates are persisted nowhere server-side, so
     // hanging their recovery off a successful message load meant a backend blip
     // took the whole ask-before-downloading flow with it.
+    // RESTORED ONLY IF THE CONVERSATION HAS NOT MOVED PAST IT. The stamp is the
+    // transcript length when the offer was made; the check happens once the
+    // messages land, below, because until then there is nothing to compare to.
     const cachedOffer = activeProjectId
-      ? LS.read<SourceCandidate[]>(OFFERED_KEY(activeProjectId))
+      ? LS.read<{ at: number; list: SourceCandidate[] }>(OFFERED_KEY(activeProjectId))
       : null;
-    setOfferedSources(cachedOffer?.length ? cachedOffer : null);
+    pendingOffer.current = cachedOffer?.list?.length ? cachedOffer : null;
+    setOfferedSources(cachedOffer?.list?.length ? cachedOffer.list : null);
     setActivePlan(null);
     activePlanId.current = null;
     // Drop what belongs to the workspace we just left, KEEP what belongs to this
@@ -455,12 +584,35 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
               (m) => m.role === 'system' && m.id.startsWith('local-') && m.projectId === forProject
             ),
           ]);
-        // If the backend ever starts persisting `offered` with the message, its
-        // copy is the truth and wins over the cache restored above.
-        const fromMessage = [...rows]
-          .reverse()
-          .find((m) => m.offered && m.offered.length)?.offered;
-        if (fromMessage) setOfferedSources(fromMessage);
+        transcriptLength.current = rows.length;
+        // NOW THE STALENESS CHECK CAN BE MADE. An offer made when the
+        // transcript was 7 messages long, restored against a transcript of 13,
+        // is a question the user answered by asking something else. Dropping it
+        // here rather than hiding it also clears the cache, so it does not
+        // return on the next reload either.
+        const held = pendingOffer.current;
+        if (held && rows.length > held.at) {
+          pendingOffer.current = null;
+          setOfferedSources(null);
+          LS.write(OFFERED_KEY(forProject), null);
+        }
+        // THE LAST TURN'S OFFER, OR NONE. The server persists `offered` on the
+        // message that made it, and this used to scan the WHOLE transcript for
+        // the most recent message carrying one — which finds an offer from four
+        // turns ago just as happily as one from the last turn, and then
+        // reinstated it over the staleness check above. That is why the sources
+        // card kept coming back after a reload: two restore paths, and the
+        // second one did not care when the question had been asked.
+        //
+        // An offer is live only if it belongs to the newest agent message. Once
+        // the user has said something else, they answered it by moving on.
+        const lastAgent = [...rows].reverse().find((m) => m.role !== 'user');
+        const fromMessage = lastAgent?.offered?.length ? lastAgent.offered : null;
+        if (fromMessage) {
+          setOfferedSources(fromMessage);
+        } else if (held && rows.length > held.at) {
+          // Already cleared above; nothing to restore and nothing to re-add.
+        }
       } catch {
         if (!cancelled && transcriptSeq.current === seq) setMessages([]);
       } finally {
@@ -1201,6 +1353,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       setActivePlan(result.plan);
       activePlanId.current = result.planId ?? null;
       setThinking(result.understanding ?? null);
+      // The transcript grew by this turn and its reply. The stamp has to move
+      // with it or the offer made BELOW would be born stale and dropped by the
+      // check on the next reload.
+      transcriptLength.current += 2;
       // The backend already probed these and downloaded none of them. Until
       // this line the field was returned and dropped, so the whole
       // ask-before-downloading flow existed only as prose in the reply.
@@ -1256,7 +1412,18 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
    *  they cannot disagree about what is on screen. */
   const rememberOffered = (pid: string, list: SourceCandidate[] | null) => {
     setOfferedSources(list);
-    if (pid) LS.write(OFFERED_KEY(pid), list);
+    // STAMPED WITH THE TURN IT BELONGS TO. An offer is a QUESTION the agent
+    // asked at a particular moment — "nothing has been read from them yet, pick
+    // the ones you want" — and the answer to it stops being wanted the moment
+    // the user asks something else instead. Without the stamp the cache had no
+    // way to know that, so a reload re-presented a question from four turns ago
+    // as though it were the live one.
+    if (pid) {
+      LS.write(
+        OFFERED_KEY(pid),
+        list ? { at: transcriptLength.current, list } : null,
+      );
+    }
   };
 
   const approveSources = async (urls: string[]): Promise<void> => {
@@ -1601,6 +1768,11 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         streamStatus,
         projectsError,
         projectsLoading: !projectsSettled,
+        openFiles,
+        activeFile,
+        openFile,
+        closeFile,
+        showTranscript,
         offeredSources,
         approveSources,
         dismissOffered,

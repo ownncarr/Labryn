@@ -146,6 +146,12 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({
   text,
   className = '',
 }) => (
+  // THE CALLER DECLARES THE SIZE, HERE, ONCE. Every block below inherits it —
+  // paragraphs and list items set no size of their own — and the only
+  // deliberate departures are a heading (one step up) and inline code (0.92em,
+  // which is optical: a mono face at the same px reads larger than the text
+  // around it). Anything that adds a fourth measure to this component is the
+  // thing that made a reply look assembled from three different documents.
   <div className={`space-y-2 ${className}`}>
     {/* Every prose surface in the product goes through here, so this is the
         cheapest place to guarantee no host filesystem path is ever printed. */}
@@ -159,7 +165,11 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({
         // enforces; a guard that lives on one side only is one deploy from
         // failing.
         return (
-          <p key={i} className="t-sm italic text-[var(--text-faint)]">
+          // INHERITS THE BODY SIZE. It was `t-sm`, a step DOWN, so a quoted
+          // line was smaller than the paragraph above it for no reason the
+          // reader could infer. Italic and the faint ink already say it is a
+          // quote; size is not needed and was only adding a third measure.
+          <p key={i} className="italic text-[var(--text-faint)]">
             A code block was left out — Labrynn keeps the analysis code inside the harness.
             {b.unclosed
               ? ' Its fence was never closed, so the rest of this message was inside it.'
@@ -171,7 +181,12 @@ export const Markdown: React.FC<{ text: string; className?: string }> = ({
         return (
           <p
             key={i}
-            className="pt-1 t-md font-semibold text-[var(--text-primary)]"
+            // ONE STEP UP FROM BODY, not the same size. This was `t-md` — the
+            // caller's body size — so a heading differed from a paragraph by
+            // weight alone and the reply read as one flat block. `t-lg` over a
+            // `t-md` body is 14.6/12.3, inside the 1.125-1.2 ratio this product
+            // uses between steps.
+            className="pt-1 t-lg font-semibold text-[var(--text-primary)]"
           >
             {inline(b.text, `h${i}`)}
           </p>

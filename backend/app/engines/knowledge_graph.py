@@ -114,6 +114,24 @@ class KnowledgeGraph:
         goal = str(get("user_goal", "") or "").strip()
         if not restatement and not goal:
             return None
+        # A GREETING IS NOT AN INVESTIGATION. `converse` is the kind
+        # `understanding` gives "greeting, discussion, opinion, thinking aloud",
+        # and a turn made only of those contributes nothing this graph is for —
+        # it is meant to hold what the investigation is made of. Saying "Yo" to
+        # an empty workspace wrote `knowledge_graph.labrynn` AND
+        # `dependency_graph.labrynn` into it, so a user who had started nothing
+        # was looking at two research artifacts with their hello inside.
+        #
+        # THE GUARD IS HERE, not at the call site: every caller of `add_intent`
+        # wants this rule, and the one in `projects.chat` runs on every turn.
+        #
+        # An EMPTY intent list is left alone deliberately. That is what a failed
+        # or degraded reading produces, and "we could not read the turn" is not
+        # evidence that the turn was small talk.
+        kinds = [str(_getter(i)("kind", "") or "").strip()
+                 for i in (get("intents", None) or [])]
+        if kinds and all(k == "converse" for k in kinds):
+            return None
         node = None
         if restatement:
             node = self.graph.add_node(Node(

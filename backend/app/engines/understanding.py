@@ -472,8 +472,17 @@ class Understanding:
         ethics gate, the forecast gate, the conversation scope and the fact
         ledger at once. A gate that protects something must not read "I could
         not tell" as "nothing to protect".
+
+        `small_talk` counts, and the reason is specific rather than a
+        convenience: on a whole-string greeting every one of those permissive
+        defaults is the TRUE value, not an unread one. "hi" does not ask to
+        export a pipeline, does not name a protected attribute, needs no time
+        dimension and asserts no durable fact — so the gates are reading facts
+        here, not guesses. That is exactly why the fast path is allowed to
+        match whole greetings and nothing else: the moment a turn carries any
+        content, this claim stops being true and `_is_small_talk` refuses it.
         """
-        return self.method == "model"
+        return self.method in ("model", "small_talk")
 
     @property
     def kinds(self) -> list[str]:
@@ -699,6 +708,68 @@ def _settle_asks_to_create(d: dict, text: str) -> str:
     return ""
 
 
+#: Greetings and pleasantries, whole. MEASURED: classifying "hi" cost a
+#: 4,338-token prompt against a 17-field schema and 7.5 of the turn's 9.7
+#: seconds — to establish that the user had said hi.
+#:
+#: WHOLE-STRING MATCHES ONLY, and that is what makes this safe. It is not a
+#: keyword search: "hi" takes the fast path and "hi, does churn track tickets"
+#: does not, because the latter is not in this set. Every rejection falls
+#: through to the full reading, so the worst case of a miss is the behaviour
+#: that exists today.
+_SMALL_TALK = frozenset({
+    "hi", "hii", "hiii", "hey", "heya", "hello", "helo", "yo", "yoo",
+    "sup", "hiya", "howdy", "hola", "gm", "good morning", "good afternoon",
+    "good evening", "morning", "evening",
+    "thanks", "thank you", "thanks!", "ty", "cheers", "nice", "cool", "ok",
+    "okay", "k", "got it", "great", "perfect", "awesome", "lovely",
+    "bye", "goodbye", "see ya", "cya", "later", "good night", "gn",
+    "how are you", "how are you?", "hows it going", "how's it going",
+    "how's it going?", "you there", "you there?", "test", "testing",
+})
+
+#: The longest a greeting can be. A cap on top of the set, so a pasted
+#: paragraph that happens to begin with a listed word can never match.
+_SMALL_TALK_MAX_CHARS = 24
+
+
+def _is_small_talk(text: str) -> bool:
+    """Is this unmistakably a greeting, and nothing else?
+
+    CONSERVATIVE BY CONSTRUCTION. Punctuation and case come off, and the
+    REMAINDER must be a whole member of `_SMALL_TALK`. Anything carrying a
+    question mark about the work, a column name, a file, or a second clause
+    fails the test and is read properly.
+
+    Being wrong in the permissive direction is the only failure that costs
+    anything, so the rule is deliberately narrow: a missed greeting is one
+    ordinary turn at the ordinary price.
+    """
+    cleaned = re.sub(r"[!.,\s]+$", "", (text or "").strip().lower())
+    if not cleaned or len(cleaned) > _SMALL_TALK_MAX_CHARS:
+        return False
+    return cleaned in _SMALL_TALK
+
+
+def _small_talk_reading(text: str) -> Understanding:
+    """The reading a greeting would have got, without paying for it.
+
+    `method="small_talk"` so a reader can tell this from a model reading — the
+    same reason `_unavailable` sets `method="unavailable"`. `readable=True` is
+    correct and load-bearing: the turn WAS understood, by a rule rather than by
+    a model, and every downstream gate that fails closed on an unread turn must
+    not fire here.
+    """
+    return Understanding(
+        restatement=text[:120],
+        user_goal="Exchange a greeting.",
+        reasoning="Matched a whole-string greeting; no model call was needed.",
+        intents=[Intent(kind="converse", ask=text[:120])],
+        is_small_talk=True,
+        method="small_talk",
+    )
+
+
 def understand(
     message: str,
     *,
@@ -710,6 +781,12 @@ def understand(
     text = (message or "").strip()
     if not text:
         return _unavailable(text, "empty message")
+
+    # THE CHEAP DOOR, taken before any prompt is built. See `_is_small_talk`:
+    # it matches whole greetings and nothing else, so everything with actual
+    # content falls through to the reading below exactly as before.
+    if _is_small_talk(text):
+        return _small_talk_reading(text)
 
     try:
         from app.engines.llm import Budget, LabrynnLLM, PromptPlan, turn_scope

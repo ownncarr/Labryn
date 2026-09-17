@@ -358,6 +358,23 @@ class Relationship:
         }
 
 
+def _coord(value: Any) -> Optional[float]:
+    """A canvas coordinate, or None. Never raises on a bad one.
+
+    Position is presentation: a stored graph with a corrupt `x` must still
+    open, laid out by rank, rather than refusing to load the pipeline over a
+    number that decides nothing. Infinities and NaN are dropped for the same
+    reason -- they serialise into JSON that no client can draw.
+    """
+    if value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if -1e6 < out < 1e6 else None
+
+
 @dataclass
 class Node:
     """One node. Names a capability and the nodes it consumes."""
@@ -379,6 +396,20 @@ class Node:
     #: on this month's run.
     own_input: bool = False
     note: str = ""
+    #: WHERE THE DESIGNER PUT IT, in canvas units. `None` means "nobody has
+    #: moved this node", and the client lays it out by rank — which is the right
+    #: default and stays the default for every node an agent adds.
+    #:
+    #: BOTH OR NEITHER, enforced in `validate`: half a position is not a
+    #: position, and a node with an x and no y would be drawn at y=0 on a
+    #: canvas the user arranged by hand.
+    #:
+    #: Deliberately NOT part of validation of the pipeline itself. Position is
+    #: presentation: a graph is runnable or not for reasons that have nothing to
+    #: do with where its boxes sit, and nothing in `validate()` or `problems`
+    #: may ever read these.
+    x: Optional[float] = None
+    y: Optional[float] = None
 
     def validate(self) -> None:
         if not _SAFE_ID.match(self.id or ""):
@@ -405,6 +436,14 @@ class Node:
             )
         if self.id in self.needs:
             raise GraphError(f"node {self.id} cannot consume its own output")
+        # BOTH OR NEITHER. Half a position is not a position: a node with an x
+        # and no y is drawn at the top of a canvas the user arranged by hand,
+        # which looks like the node moved on its own.
+        if (self.x is None) != (self.y is None):
+            raise GraphError(
+                f"node {self.id} has half a position. A node is either placed by "
+                "the designer (both x and y) or laid out automatically (neither)."
+            )
         for name in self.credentials:
             if not _SAFE_ID.match(name or ""):
                 raise GraphError(
@@ -419,6 +458,10 @@ class Node:
             "needs": list(self.needs), "credentials": list(self.credentials),
             "ownInput": self.own_input,
             "note": self.note,
+            # Absent when nobody has moved the node, rather than 0 -- the client
+            # falls back to rank layout on absence, and a literal 0 would pin
+            # every un-dragged node to the top-left corner.
+            **({"x": self.x, "y": self.y} if self.x is not None and self.y is not None else {}),
         }
 
     @classmethod
@@ -433,6 +476,8 @@ class Node:
             credentials=[str(c) for c in (raw.get("credentials") or [])],
             own_input=bool(raw.get("ownInput")),
             note=str(raw.get("note") or ""),
+            x=_coord(raw.get("x")),
+            y=_coord(raw.get("y")),
         )
 
 

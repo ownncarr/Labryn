@@ -28,7 +28,7 @@
  *   is not something this editor quietly exports either.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Loader2, Minus, Plus, RefreshCw } from 'lucide-react';
 
 import GraphCanvas from '@/components/workspace/GraphCanvas';
@@ -39,6 +39,7 @@ import {
   addEdge,
   addNode,
   deleteNode,
+  instructNode,
   patchNode,
   readGraph,
   setMeta,
@@ -91,13 +92,40 @@ export default function DesignPage() {
    * roll back locally — but the graph is re-read anyway on a 409, because a
    * revision conflict means somebody else's version is the real one.
    */
+  /**
+   * THE NEWEST REVISION, not the one this render closed over.
+   *
+   * `mutate` read `data.revision` out of its closure, so two writes issued
+   * before a re-render both sent the SAME revision and the second was refused
+   * with "this draft has changed since you read it". Dragging made that
+   * ordinary rather than rare: a drag is a write, and two drags in quick
+   * succession are two writes inside one render.
+   *
+   * A ref is the right shape because the revision is not view state — nothing
+   * renders it, every write needs the latest, and a value that must not be a
+   * render behind is exactly what a ref is for.
+   */
+  const revisionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (data?.revision) revisionRef.current = data.revision;
+  }, [data?.revision]);
+
   const mutate = useCallback(
-    async (fn: (rev: string) => Promise<GraphEnvelope>) => {
-      if (!data) return;
-      setBusy(true);
+    async (fn: (rev: string) => Promise<GraphEnvelope>, opts?: { quiet?: boolean }) => {
+      const rev = revisionRef.current;
+      if (!rev) return;
+      // QUIET WRITES DO NOT RAISE THE BUSY FLAG. A position is not a structural
+      // edit: flipping `busy` on every drop disabled the inspector and dimmed
+      // the canvas for the length of a round trip, which is what made dragging
+      // feel like it was fighting back.
+      if (!opts?.quiet) setBusy(true);
       setRefusal(null);
       try {
-        setData(await fn(data.revision));
+        const next = await fn(rev);
+        // Written BEFORE the state update so a write issued from the same tick
+        // already sees it.
+        revisionRef.current = next.revision;
+        setData(next);
       } catch (e) {
         if (e instanceof GraphRefused) {
           setRefusal(e.message);
@@ -106,10 +134,10 @@ export default function DesignPage() {
           setError(e instanceof Error ? e.message : 'The write did not go through.');
         }
       } finally {
-        setBusy(false);
+        if (!opts?.quiet) setBusy(false);
       }
     },
-    [data, load],
+    [load],
   );
 
   const onSelect = (nodeId: string | null) => {
@@ -235,6 +263,21 @@ export default function DesignPage() {
               onSelect={onSelect}
               connectingFrom={connectingFrom}
               zoom={zoom}
+              // ONE WRITE PER DROP, not per frame. The canvas moves the node
+              // locally during the gesture and calls this once on release, so a
+              // drag costs a single PATCH and a single revision bump.
+              onMove={(nodeId, x, y) =>
+                void mutate(
+                  (rev) => patchNode(projectId, rev, nodeId, { x, y }),
+                  { quiet: true },
+                )
+              }
+              // Dragged port to node. The SAME write the inspector's Connect
+              // button makes — one way for an edge to come into being, two
+              // gestures that reach it.
+              onLink={(source, target) =>
+                void mutate((rev) => addEdge(projectId, rev, { source, target }))
+              }
             />
           ) : null}
         </div>
@@ -253,6 +296,15 @@ export default function DesignPage() {
               onSave={(edit: NodeEdit) =>
                 void mutate((rev) => patchNode(projectId, rev, node.id, edit))
               }
+              // The node's own conversation. It writes through the server's own
+              // graph helpers, so what comes back is the same readback every
+              // other write on this screen returns.
+              onInstruct={async (message) => {
+                const out = await instructNode(projectId, node.id, message);
+                revisionRef.current = out.revision;
+                setData(out);
+                return { reply: out.reply, changed: out.changed };
+              }}
               onDelete={() => {
                 setSelected(null);
                 void mutate((rev) => deleteNode(projectId, rev, node.id));

@@ -142,6 +142,10 @@ _ADD_NODE_FIELDS = frozenset({
 #: instruction, the intent and the model a node should use get written.
 _PATCH_NODE_FIELDS = frozenset({
     "args", "ownInput", "title", "capability", "credentials", "note",
+    # Where the designer dragged it. Presentation only -- nothing in
+    # `validate()` or `problems` reads a coordinate, so moving a box can never
+    # change whether the pipeline runs.
+    "x", "y",
 })
 _EDGE_FIELDS = frozenset({"source", "target"})
 _GRAPH_FIELDS = frozenset({"name", "objective"})
@@ -737,6 +741,15 @@ async def patch_node(
         node.credentials = _name_list(body, "credentials", limit=_MAX_CREDENTIALS)
     if "note" in body:
         node.note = _text(body, "note", limit=2000)
+    # POSITION MOVES AS A PAIR, which is what `Node.validate` enforces. Sending
+    # `x` without `y` is refused there rather than half-applied here, and
+    # sending both as null puts the node back under automatic layout — which is
+    # the only way a designer can undo a drag.
+    if "x" in body or "y" in body:
+        from app.engines.pipeline_graph import _coord
+
+        node.x = _coord(body.get("x"))
+        node.y = _coord(body.get("y"))
     # Nothing restores the node on the refusal path and nothing needs to: the
     # graph was loaded for this request and is only ever written on the line
     # below, so a refused edit is discarded with the request.

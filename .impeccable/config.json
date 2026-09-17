@@ -1,0 +1,20 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "var(--spring)",
+        "createdAt": "2026-09-17T07:31:33.451Z",
+        "reason": "Claude measured the curve: linear() stops rise monotonically 0.000 -> 1.000 with NO overshoot, i.e. a pure ease-out. The rule matched the token NAME 'spring', not its shape. Pre-existing token in a committed design system."
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "var(--spring-gentle)",
+        "createdAt": "2026-09-17T07:31:33.631Z",
+        "reason": "Claude measured the curve: peaks at 1.006, a 0.6% settle over one frame, not bounce or elastic. Pre-existing token in a committed design system."
+      }
+    ]
+  }
+}

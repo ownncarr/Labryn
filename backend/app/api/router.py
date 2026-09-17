@@ -4,7 +4,7 @@
 45 operations were served with no redaction of any kind — including
 `GET /api/models`, which returned a field named `code`, and
 `GET /api/projects/{id}/pipelines`, a URL under `/api/projects/` that is defined
-on the pipelines router. Thirteen routers now, thirteen chances to forget.
+on the pipelines router. Fourteen routers now, fourteen chances to forget.
 
 So it is applied HERE, to the whole tree, after everything is included: a new
 route on any of these routers — or a seventh router — is covered because it is
@@ -22,6 +22,7 @@ from app.api.signals import router as signals_router
 from app.api.resources import router as resources_router
 from app.api.credentials import router as credentials_router
 from app.api.graph import router as graph_router
+from app.api.graph_instruct import router as graph_instruct_router
 from app.api.knowledge import router as knowledge_router
 from app.api.labels import router as labels_router
 from app.api.usage import router as usage_router
@@ -64,6 +65,12 @@ api_router.include_router(credentials_router)
 # complete engines reachable ONLY by talking to the agent, which is why no
 # visual editor could exist: there was nothing for one to read or write.
 api_router.include_router(graph_router)
+
+# Saying what a node should DO, in words, about the node in front of you. The
+# design conversation existed and was reachable only as chat about the pipeline
+# as a whole; this points it at one node. It mutates through `graph.py`'s own
+# helpers, so there is no second way for a node to change.
+api_router.include_router(graph_instruct_router)
 
 # What Labrynn has read from the world. `knowledge.py` was a finished engine
 # reachable only through the `knowledge_context` capability, so the claims, the

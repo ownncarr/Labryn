@@ -39,6 +39,9 @@ interface Props {
   onDelete: () => void;
   onConnect: () => void;
   connecting: boolean;
+  /** Say what this node should do, in words. Resolves with the model's reply
+   *  and which fields it actually moved. */
+  onInstruct: (message: string) => Promise<{ reply: string; changed: string[] }>;
 }
 
 /** Problems that name THIS node. `validate()` writes `node 'spot' (…)` and
@@ -57,7 +60,27 @@ export const NodeInspector: React.FC<Props> = ({
   onDelete,
   onConnect,
   connecting,
+  onInstruct,
 }) => {
+  const [ask, setAsk] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [said, setSaid] = useState<{ reply: string; changed: string[] } | null>(null);
+
+  const send = async () => {
+    const message = ask.trim();
+    if (!message) return;
+    setAsking(true);
+    try {
+      const out = await onInstruct(message);
+      setSaid(out);
+      // Cleared only on success: a failed send leaves the words in the box so
+      // the user can retry without retyping them.
+      setAsk('');
+    } finally {
+      setAsking(false);
+    }
+  };
+
   const [title, setTitle] = useState(node.title);
   const [capability, setCapability] = useState(node.capability);
   const [note, setNote] = useState(node.note);
@@ -72,6 +95,14 @@ export const NodeInspector: React.FC<Props> = ({
     setNote(node.note);
     setOwnInput(node.ownInput);
   }, [node.id, node.title, node.capability, node.note, node.ownInput]);
+
+  // A DIFFERENT NODE IS A DIFFERENT CONVERSATION. Without this, selecting the
+  // next node kept the last one's reply under the box, describing a change
+  // made somewhere else.
+  useEffect(() => {
+    setSaid(null);
+    setAsk('');
+  }, [node.id]);
 
   const palette = data.kinds[node.kind] ?? [];
   const chosen = palette.find((p) => p.capability === capability);
@@ -231,6 +262,55 @@ export const NodeInspector: React.FC<Props> = ({
               {connecting ? 'pick the source node…' : 'connect an input'}
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* TELL IT WHAT THIS NODE IS FOR.
+          The panel above requires you to already know which capability you
+          want and what it is called. This is the same edit in your own words —
+          and it is the same write: the model proposes fields, the server
+          applies them through `node.validate()` exactly as the panel does, so
+          nothing can be set here that could not be set above. */}
+      <div className="shrink-0 border-t border-[var(--line-faint)] p-2">
+        {said && (
+          <div className="mb-2">
+            <p className="t-xs text-[var(--text-secondary)]">{said.reply}</p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {said.changed.length ? (
+                // WHAT MOVED, named. A panel that silently redraws makes the
+                // reader diff it by eye against their memory of it.
+                said.changed.map((f) => (
+                  <span key={f} className="tag tag-measured font-mono">
+                    {f}
+                  </span>
+                ))
+              ) : (
+                <span className="tag">nothing changed</span>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="inset-well flex items-center gap-1">
+          <input
+            value={ask}
+            onChange={(e) => setAsk(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && ask.trim() && !asking) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            placeholder="Tell Labrynn what this node should do…"
+            disabled={busy || asking}
+            className="t-sm min-w-0 flex-1 bg-transparent px-2 py-1.5 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-faint)]"
+          />
+          <button
+            onClick={() => void send()}
+            disabled={!ask.trim() || busy || asking}
+            className="chip-quiet t-2xs mr-1 shrink-0"
+          >
+            {asking ? '…' : 'Send'}
+          </button>
         </div>
       </div>
 

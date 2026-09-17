@@ -157,7 +157,13 @@ export default function ProjectsPage() {
                       </div>
                       <div className="t-xs truncate text-[var(--text-muted)]">
                         {p.objective || 'No objective yet'}
-                        {p.steps?.length ? ` · ${p.steps.length} steps` : ''}
+                        {/* The list sends a COUNT and no bodies; the open
+                            workspace has bodies and no count. Reading only one
+                            of them reports an active investigation as having
+                            no steps. */}
+                        {(p.stepCount ?? p.steps?.length)
+                          ? ` · ${p.stepCount ?? p.steps.length} steps`
+                          : ''}
                       </div>
                     </div>
                     {/* A right-aligned column of dates is the straight edge the

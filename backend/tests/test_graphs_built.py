@@ -279,7 +279,28 @@ def test_both_graphs_are_workspace_files_and_accumulate(monkeypatch):
 
     names = sorted(p.name for p in (root / pid).glob("*.labrynn"))
     assert "dependency_graph.labrynn" in names
-    assert "knowledge_graph.labrynn" in names
+    # AND THE KNOWLEDGE GRAPH IS NOT THERE YET, deliberately. These two tool
+    # observations fill the DEPENDENCY graph (3 nodes, 3 edges) and leave the
+    # knowledge graph completely empty — this assertion used to read
+    # `"knowledge_graph.labrynn" in names` and passed only because `persist`
+    # wrote both files unconditionally, so what it actually pinned was the
+    # existence of a file whose contents were `"nodes": []`.
+    #
+    # That is the same defect a user hit from the other end: saying "Yo" to a
+    # fresh workspace produced two research artifacts with nothing in them.
+    # A graph earns its file by having something in it.
+    assert "knowledge_graph.labrynn" not in names, (
+        "the knowledge graph is empty in this scenario and an empty graph is "
+        "not an artifact"
+    )
+
+    # It appears as soon as it HAS something — checked here so the rule above
+    # cannot quietly become "the knowledge graph is never written".
+    first.observe_hypothesis("churn rises with tickets", step=4)
+    first.persist()
+    assert "knowledge_graph.labrynn" in sorted(
+        p.name for p in (root / pid).glob("*.labrynn")
+    ), "a graph with a hypothesis in it is an artifact and must be written"
 
     # A SECOND run reloads and adds to it rather than starting empty.
     second = GraphRecorder(pid, run_id="run-2")

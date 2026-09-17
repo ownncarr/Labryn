@@ -16,19 +16,21 @@ import {
 
 import type { Listing, ProjectSource } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
+import type { WorkspaceFolder } from '@/lib/api';
 import { useLabryn } from '@/lib/store';
 
 type Tab = 'source' | 'upload' | 'download';
 
-interface WorkspaceFile {
-  name: string;
-  path: string;
-  size: number;
-}
-interface FolderNode {
-  folder: string;
-  files: WorkspaceFile[];
-}
+/* THE SHAPES ARE `lib/api.ts`'s, NOT A SECOND COPY.
+   A local `WorkspaceFile` declared here carried three fields — name, path,
+   size — while the server sends seven, and the one it dropped was `exportable`.
+   So this panel could not see the fact that decides whether a file may leave,
+   and fell back to guessing from the filename: research state got a download
+   link pointing at a route that answers 403.
+
+   That is the drift this codebase keeps paying for, in its smallest form. The
+   envelope is declared once, where it is fetched. */
+type FolderNode = WorkspaceFolder;
 
 const API = BACKEND;
 
@@ -170,6 +172,17 @@ export const SourcesPanel: React.FC = () => {
    *  that has nothing to scroll to — a scroll gesture that moves a sentence a
    *  few pixels and springs back. The scroll is right for a source LIST and
    *  wrong for "no source attached", so it is switched rather than removed. */
+  /** The tree with everything that cannot leave taken out, and how many that
+   *  was. `exportable === false` is the SERVER's statement; `isRunnable` is the
+   *  older filename check kept for payloads written before the field existed. */
+  const downloadable = tree.map((folder) => ({
+    ...folder,
+    files: folder.files.filter((f) => f.exportable !== false && !isRunnable(f.name)),
+  }));
+  const withheld =
+    tree.reduce((n, f) => n + f.files.length, 0) -
+    downloadable.reduce((n, f) => n + f.files.length, 0);
+
   const showingNotice =
     tab === 'source' && ((!!listing?.error && !dataset) || (!dataset && sources.length === 0));
 
@@ -222,8 +235,13 @@ export const SourcesPanel: React.FC = () => {
           `.empty-state`'s `min-height: 100%`, so it takes its natural height
           and there is nothing to scroll — the bar disappears because the
           overflow is gone, not because scrolling was switched off. */}
+      {/* AND `overflow-x-hidden`, so one long value can never make the whole
+          card scroll sideways. Vertical scrolling is the panel working as
+          intended; horizontal scrolling inside a rail is always a layout that
+          gave up. Anything genuinely too wide truncates at the element that
+          owns it, which is where the full value can still be offered on hover. */}
       <div
-        className={`min-h-0 flex-1 overflow-y-auto p-1 ${
+        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-1 ${
           showingNotice ? 'flex items-center justify-center' : ''
         }`}
       >
@@ -278,11 +296,27 @@ export const SourcesPanel: React.FC = () => {
                           <span className="t-mono min-w-0 flex-1 truncate text-[var(--text-faint)]">
                             {formatBytes(src.sizeBytes)}
                           </span>
-                          {src.attached && (
-                            <span className="t-2xs shrink-0 text-[var(--text-muted)]">
+                          {/* ATTACHED AND PROFILED ARE DIFFERENT FACTS, and
+                              this badge said "profiled" for the first of them —
+                              so the panel showed `winequality-red.csv · profiled`
+                              directly above "Nothing profiled yet", which is a
+                              self-contradiction on one screen.
+
+                              `attached` is `f.name == attached_name` in
+                              `sources.py`: this is the file the project names as
+                              its dataset. Being read into columns is a separate
+                              event, and the row already carries the only honest
+                              evidence of it — `columnCount`, which that module
+                              says is "only known for the profiled file". */}
+                          {src.columnCount ? (
+                            <span className="t-2xs shrink-0 text-[var(--measured)]">
                               profiled
                             </span>
-                          )}
+                          ) : src.attached ? (
+                            <span className="t-2xs shrink-0 text-[var(--text-muted)]">
+                              attached
+                            </span>
+                          ) : null}
                         </div>
                         {/* Origin, when there is one. A figure with no citable
                             source is not usable in a paper, and an uploaded file
@@ -323,8 +357,19 @@ export const SourcesPanel: React.FC = () => {
                         : ''}
                     </div>
                   </div>
+                  {/* `shrink-0` ON AN UNBOUNDED STRING PUSHED THE CARD WIDE.
+                      A target candidate is a COLUMN NAME, and a column name can
+                      be anything the file's header row happens to contain — on
+                      a semicolon-delimited CSV read as one column it is the
+                      whole header, hundreds of characters. Refusing to shrink
+                      made the panel scroll sideways instead of the name
+                      truncating. It may shrink now, and it truncates, and the
+                      full value is on `title` for anyone who needs it. */}
                   {dataset.targetCandidate && (
-                    <span className="t-mono shrink-0 rounded-[var(--radius-sm)] bg-[var(--surface-3)] px-1 py-1 text-[var(--text-secondary)]">
+                    <span
+                      title={dataset.targetCandidate}
+                      className="t-mono min-w-0 max-w-[14ch] truncate rounded-[var(--radius-sm)] bg-[var(--surface-3)] px-1 py-1 text-[var(--text-secondary)]"
+                    >
                       target: {dataset.targetCandidate}
                     </span>
                   )}
@@ -475,7 +520,10 @@ export const SourcesPanel: React.FC = () => {
                   {treeError} Nothing here is missing — this list was never read.
                 </p>
               </div>
-            ) : tree.every((f) => f.files.length === 0) ? (
+            ) : downloadable.every((f) => f.files.length === 0) ? (
+              // EMPTY MEANS NOTHING DOWNLOADABLE, not nothing at all. A
+              // workspace holding only research state has files and none that
+              // may leave, and the notice above still says how many.
               <div className="empty-state">
                 <span className="empty-state-glyph">
                   <Inbox className="h-4.5 w-4.5" strokeWidth={1.5} />
@@ -488,24 +536,51 @@ export const SourcesPanel: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {tree.some((folder) => folder.files.some((f) => isRunnable(f.name))) && (
+                {/* DOWNLOAD LISTS WHAT CAN BE DOWNLOADED.
+                    Non-exportable files were shown here as locked rows reading
+                    "stays in the harness" — a whole section of a tab called
+                    Download devoted to files that cannot be. The boundary is
+                    worth stating once, and it is stated in the note below when
+                    something has actually been withheld; a list of padlocks is
+                    not a statement, it is a tab arguing with its own name.
+                    They remain visible in the workspace rail, which is where
+                    what the workspace HOLDS belongs. */}
+                {withheld > 0 && (
                   <p className="t-2xs text-[var(--text-faint)]">
-                    Scripts are listed but not downloadable: the pipeline does not leave Labrynn
-                    — it is saved here and re-run here. Your data, results, figures and reports
-                    download normally.
+                    {withheld} file{withheld === 1 ? '' : 's'} not shown: Labrynn&rsquo;s own
+                    record of the work, and the pipeline, stay in the harness. Your data,
+                    results, figures and reports download normally.
                   </p>
                 )}
-                {tree
+                {downloadable
                   .filter((folder) => folder.files.length > 0)
                   .map((folder) => (
                     <div key={folder.folder}>
                       <div className="t-eyebrow mb-1">{folder.folder}</div>
                       <div className="space-y-1">
+                        {/* THE SERVER SAYS WHICH FILES MAY LEAVE, and this read
+                            its own guess instead. `isRunnable` is a filename
+                            suffix check, so research state (`*.labrynn`) failed
+                            it and was rendered as an ordinary download link —
+                            pointing at a route that answers 403, because those
+                            files are the harness's record and are deliberately
+                            not exportable.
+
+                            `exportable` exists for exactly this and the list
+                            already sends it: "Stated explicitly rather than
+                            inferred by the client from the suffix: the reason
+                            these cannot be downloaded is a product decision,
+                            and the UI has to be able to SAY it rather than
+                            present a button that 403s."
+
+                            `!== false` rather than a bare falsy test: a payload
+                            written before the field existed omits it, and an
+                            absent flag must not silently lock every file. */}
                         {folder.files.map((f) =>
-                          isRunnable(f.name) ? (
+                          f.exportable === false || isRunnable(f.name) ? (
                             <div
                               key={f.path}
-                              title="The pipeline stays in the harness"
+                              title="Labrynn's own record of the work. Your data, results and reports download normally."
                               className="flex items-center gap-2 px-2 py-2 opacity-55"
                             >
                               <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--text-faint)]" />

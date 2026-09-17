@@ -180,11 +180,27 @@ class Memory:
         }
 
 
-def load(project_id: str) -> Memory:
-    payload = store.latest_socratic(project_id, STORE_KIND) or {}
+def _from_payload(project_id: str, payload: Any) -> Memory:
+    """One Memory out of one stored payload. The single construction, so the
+    batched reader below cannot drift from the single-project one."""
     rows = payload.get("facts") if isinstance(payload, dict) else None
     facts = [Fact.from_dict(r) for r in (rows or []) if isinstance(r, dict)]
     return Memory(project_id=project_id, facts=facts)
+
+
+def load(project_id: str) -> Memory:
+    return _from_payload(project_id, store.latest_socratic(project_id, STORE_KIND) or {})
+
+
+def load_many(project_ids: list[str]) -> dict[str, Memory]:
+    """`load` for many projects in one query.
+
+    Exists because the retraction filter in `store.findings_for_projects` ran
+    `load` once per workspace on the UI's first call: 196 reads, 4.1 s, to
+    filter 199 findings.
+    """
+    payloads = store.latest_socratic_many(list(project_ids), STORE_KIND)
+    return {pid: _from_payload(pid, payloads.get(pid) or {}) for pid in project_ids}
 
 
 def record(

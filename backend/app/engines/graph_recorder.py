@@ -50,6 +50,48 @@ logger = logging.getLogger(__name__)
 #: tools and the graph in one place.
 LEARNS_FROM = ("map_relationships", "screen_leakage", "profile_dataset")
 
+#: Node kinds that are only a record of SOMEBODY HAVING SPOKEN.
+#:
+#: `intent` is `understanding.restatement` and `goal` is `understanding.
+#: user_goal` — both produced for every turn, including "Yo". Everything else
+#: in the graph (a question, a hypothesis, a test, a finding, a dataset, a
+#: claim) requires the investigation to have actually got somewhere.
+_UTTERANCE_ONLY = frozenset({"intent", "goal"})
+
+
+def _worth_writing(body: Mapping[str, Any]) -> bool:
+    """Has this graph got anything in it worth a file in the user's workspace?
+
+    THE RULE IS STRUCTURAL, BECAUSE THE CLASSIFIER IS NOT RELIABLE HERE. The
+    first attempt gated on `understanding.intents` being all `converse`, which
+    is the kind the reader gives a greeting — and it works when the reading is
+    right. Measured on the live model: "hello there" read as `converse` and was
+    correctly skipped, and "Yo" did not, twice, because a two-character message
+    is exactly where a structured read is least certain. This codebase has
+    already written that lesson down once: fix the harness, do not depend on
+    the model choosing correctly.
+
+    So the question asked here is not "what kind of turn was that" but "is
+    there anything in this graph yet", which nothing has to classify. A graph
+    holding only what someone SAID is not an investigation; one holding a
+    question, a hypothesis, a test, a finding or a dataset is. Files then
+    appear as the conversation earns them, which is the behaviour wanted.
+    """
+    nodes = body.get("nodes") or []
+    if body.get("edges"):
+        # An edge means two things were related to each other, which no single
+        # utterance produces on its own -- except `intent --pursues--> goal`,
+        # which is one turn's restatement pointing at its own goal.
+        substantive = [
+            e for e in body["edges"]
+            if str((e or {}).get("kind") or "") != "pursues"
+        ]
+        if substantive:
+            return True
+    return any(
+        str((n or {}).get("kind") or "") not in _UTTERANCE_ONLY for n in nodes
+    )
+
 
 class GraphRecorder:
     """Both graphs for one project, loaded once and written as they grow."""
@@ -113,6 +155,33 @@ class GraphRecorder:
             node = self.knowledge.add_intent(understanding, basis=basis)
         except Exception:  # pragma: no cover
             logger.warning("graph recorder: intent not recorded", exc_info=True)
+            return None
+        self._dirty = self._dirty or node is not None
+        return node.id if node else None
+
+    def observe_question(
+        self, text: str, *, basis: str, raised_by: str = ""
+    ) -> Optional[str]:
+        """A question the turn actually asked of the data.
+
+        `add_question` has been on `KnowledgeGraph` since it was written and no
+        recorder method exposed it, so the only thing a CONVERSATION could put
+        in the graph was `intent` and `goal` — which every turn produces,
+        including "Yo". That is why a graph built from talking alone held
+        nothing but utterances and was not worth a file.
+
+        A question is the first thing in a conversation that IS the
+        investigation: `unanswered()` reports the ones no finding ever
+        connected to, which the module calls the single most useful thing this
+        graph surfaces.
+        """
+        text = str(text or "").strip()
+        if not text:
+            return None
+        try:
+            node = self.knowledge.add_question(text, basis=basis, raised_by=raised_by)
+        except Exception:  # pragma: no cover - a record must not fail the turn
+            logger.warning("graph recorder: question not recorded", exc_info=True)
             return None
         self._dirty = self._dirty or node is not None
         return node.id if node else None
@@ -191,10 +260,24 @@ class GraphRecorder:
         """Write both graphs, if either changed."""
         if not (self._dirty or force):
             return
-        wf.write_quietly(self.project_id, "knowledge_graph",
-                         self.knowledge.to_dict(), run_id=self.run_id)
-        wf.write_quietly(self.project_id, "dependency_graph",
-                         self.dependency.to_dict(), run_id=self.run_id)
+        # AN EMPTY GRAPH IS NOT A GRAPH, and writing one puts a research
+        # artifact in a workspace where no research has happened. Saying "Yo"
+        # to a fresh workspace produced `dependency_graph.labrynn` with
+        # `"nodes": []` and `"edges": []` in it — a file whose entire content
+        # was the note explaining what it would contain if it had any.
+        #
+        # The two are written SEPARATELY because they fill up separately: the
+        # knowledge graph gains a node from the conversation, while the
+        # dependency graph gains one only when a run observes a real
+        # dependency. Gating them together would mean one turn's intent
+        # dragging an empty companion file along with it, which is the
+        # behaviour this is removing.
+        for name, graph in (("knowledge_graph", self.knowledge),
+                            ("dependency_graph", self.dependency)):
+            body = graph.to_dict()
+            if not _worth_writing(body):
+                continue
+            wf.write_quietly(self.project_id, name, body, run_id=self.run_id)
         self._dirty = False
 
 

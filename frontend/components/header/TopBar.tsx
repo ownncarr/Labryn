@@ -469,6 +469,29 @@ export const TopBar: React.FC = () => {
               >
                 Design
               </Link>
+              {/* The reproduction ledger. Beside Bench and Design because it is
+                  the same kind of thing — a workspace-scoped surface — and in
+                  BOTH modes, because it only reads: every verdict on it was
+                  decided during the run and nothing there can issue one. */}
+              <Link
+                href="/reproduction"
+                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
+                title="What became of every figure the paper claimed"
+              >
+                Paper
+              </Link>
+              {/* Signals are NOT workspace-scoped — staleness crosses
+                  workspaces — so this sits beside the others but leads to a
+                  global directory. It is here rather than only on the home
+                  screen because "is what I am about to act on still good?" is
+                  asked mid-work, not on the way in. */}
+              <Link
+                href="/signals"
+                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
+                title="Figures Labrynn keeps current, and which need attention"
+              >
+                Signals
+              </Link>
               {/* A failed switch is stated. Silently reverting the box would
                   leave the user believing the agent is off. */}
               {modeError && (

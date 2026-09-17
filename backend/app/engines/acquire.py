@@ -1132,16 +1132,107 @@ DISCOVERY_SYSTEM = [
 ]
 
 
-def propose_candidates(query: str) -> list[Candidate]:
-    """Ask the model for candidate dataset URLs. Returns [] with no provider."""
+#: The same job for a DOCUMENT rather than a dataset.
+#:
+#: WHY THIS EXISTS. `DISCOVERY_SYSTEM` opens "You are finding a real, public,
+#: directly-downloadable dataset" and requires "an actual data FILE — a CSV,
+#: TSV, JSON, JSONL or Parquet". Asked to find a research paper, the model did
+#: exactly as instructed and returned CSVs, one of them justified as a file
+#: that "can be reshaped as a 1-D signal for CNN classification". The model was
+#: not wrong; the harness asked it the wrong question, and no amount of care in
+#: the answer could have recovered from that.
+#:
+#: The fetch side has been able to take a paper since `DOCUMENT_SUFFIXES` was
+#: added — "here is a link to a paper, reproduce it" is a first-class path, with
+#: `read_document` and `reproduce` behind it. Discovery was the only half still
+#: assuming everything the world publishes is a table.
+DISCOVERY_DOCUMENT_SYSTEM = [
+    "You are finding a real, public research DOCUMENT for a researcher — a "
+    "paper, a preprint, a standard, a regulator's published report.",
+    "",
+    "Propose only links you are confident resolve to the DOCUMENT ITSELF, as a "
+    "PDF served over https. arXiv (https://arxiv.org/pdf/XXXX.XXXXX), PubMed "
+    "Central, PLOS, DOAJ, government and regulator publication pages, and "
+    "institutional repositories serve such links.",
+    "",
+    "A DOI or a landing page is not the document. If you can only name the "
+    "landing page, put it in `pages` — Labrynn opens pages in a real browser "
+    "and reads the links off them, so the abstract page is a good answer and an "
+    "invented PDF path is not.",
+    "",
+    "Do NOT propose a dataset in place of a paper. If what you can recall is "
+    "data rather than the document they asked for, return fewer candidates, or "
+    "none. A short list of real papers beats a long list of CSVs that are not "
+    "what was asked for — offering the wrong kind of thing costs the reader more "
+    "than offering nothing, because they have to work out that it is wrong.",
+    "Prefer the version of record, or the publisher's own copy, over a mirror.",
+]
+
+#: Words that mean the user is after something to READ, not rows to compute on.
+#:
+#: Deterministic, and the harness decides rather than the model — the same
+#: reasoning as the small-talk door in `understanding`. Being wrong here is
+#: CHEAP in a way that matters: either way the user is shown a shortlist and
+#: nothing is downloaded until they approve, so a miss costs one glance. The
+#: default stays `dataset`, because that is what most asks are.
+#: NOUNS ONLY, and unambiguous ones. Two words were dropped after they were
+#: measured against real asks:
+#:
+#:   "study"     — "study the relationship" is a request to ANALYSE, and it was
+#:                 being read as a literature search.
+#:   "standard"  — "standard deviation" is the commonest phrase in this product's
+#:                 vocabulary, and `\bstandard\b` matches inside it.
+#:
+#: Both are verbs or modifiers as often as they are nouns. Every word left here
+#: names a document and nothing else.
+_DOCUMENT_WORDS = (
+    "paper", "papers", "preprint", "preprints", "arxiv", "doi", "journal",
+    "publication", "publications", "article", "articles", "literature",
+    "citation", "bibliography", "thesis", "dissertation",
+    "whitepaper", "white paper", "rfc",
+)
+
+
+#: One alternation, compiled at import. See `wants_document` for why this
+#: is not built inline.
+_DOCUMENT_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(w) for w in _DOCUMENT_WORDS) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def wants_document(query: str) -> bool:
+    """Is this asking for something to read rather than a table?
+
+    Word-boundary matched, so "studying churn" does not become a literature
+    search on the strength of the word "study".
+
+    THE PATTERN IS BUILT ONCE, ABOVE, and this body holds no regex literal.
+    The first version built one per call with an inline f-string, and an
+    editing tool replaced its word-boundary escape with a literal control
+    byte — which greps render invisibly, so the file read correctly and
+    matched nothing. A compiled constant cannot be corrupted that quietly.
+    """
+    return _DOCUMENT_RE.search(query or "") is not None
+
+
+def propose_candidates(query: str, *, kind: str = "dataset") -> list[Candidate]:
+    """Ask the model for candidate URLs. Returns [] with no provider.
+
+    `kind` chooses which question is asked: `dataset` wants a data file,
+    `document` wants the paper itself. It is a parameter rather than a sentence
+    appended to one prompt because the two briefs CONTRADICT each other — one
+    requires a CSV and the other refuses one.
+    """
     try:
         from app.engines.llm import Budget, LabrynnLLM, PromptPlan, turn_scope
     except Exception:  # pragma: no cover
         return []
 
+    system = DISCOVERY_DOCUMENT_SYSTEM if kind == "document" else DISCOVERY_SYSTEM
     with turn_scope("acquire") as scope:
         res = LabrynnLLM(scope=scope, temperature=0.2).complete(
-            PromptPlan(stable=DISCOVERY_SYSTEM, volatile=[f"THEY WANT: {query}"]),
+            PromptPlan(stable=system, volatile=[f"THEY WANT: {query}"]),
             schema=CANDIDATE_SCHEMA,
             budget=Budget(max_total_tokens=8_000, max_calls=2, scope=scope),
         )
@@ -1157,7 +1248,7 @@ def propose_candidates(query: str) -> list[Candidate]:
     return out
 
 
-def propose_pages(query: str) -> list[Candidate]:
+def propose_pages(query: str, *, kind: str = "dataset") -> list[Candidate]:
     """Pages the model thinks are worth OPENING, as opposed to files to fetch.
 
     Kept separate because they are handled differently: a file is probed, a page
@@ -1170,9 +1261,10 @@ def propose_pages(query: str) -> list[Candidate]:
     except Exception:  # pragma: no cover
         return []
 
+    system = DISCOVERY_DOCUMENT_SYSTEM if kind == "document" else DISCOVERY_SYSTEM
     with turn_scope("acquire_pages") as scope:
         res = LabrynnLLM(scope=scope, temperature=0.2).complete(
-            PromptPlan(stable=DISCOVERY_SYSTEM, volatile=[f"THEY WANT: {query}"]),
+            PromptPlan(stable=system, volatile=[f"THEY WANT: {query}"]),
             schema=CANDIDATE_SCHEMA,
             budget=Budget(max_total_tokens=8_000, max_calls=2, scope=scope),
         )
@@ -1428,8 +1520,13 @@ def probe(url: str) -> Candidate:
     return cand
 
 
-def discover(query: str) -> list[Candidate]:
-    """Find candidate datasets. Probes links, OPENS pages. Downloads nothing.
+def discover(query: str, *, kind: str = "") -> list[Candidate]:
+    """Find candidates. Probes links, OPENS pages. Downloads nothing.
+
+    `kind` is `dataset` or `document`; empty asks `wants_document` to read it
+    off the query, which is what every existing caller gets. Asking for a paper
+    used to return CSVs, because the only brief this module had was a dataset
+    brief — see `DISCOVERY_DOCUMENT_SYSTEM`.
 
     Two routes, because they fail differently. Recalling a publisher's exact file
     path is the thing a model is worst at — it produces confident 404s, which is
@@ -1442,6 +1539,7 @@ def discover(query: str) -> list[Candidate]:
     """
     import time
 
+    kind = kind or ("document" if wants_document(query) else "dataset")
     out: list[Candidate] = []
     deadline = time.monotonic() + TOTAL_BUDGET_SEC
     seen: set[str] = set()
@@ -1453,7 +1551,7 @@ def discover(query: str) -> list[Candidate]:
             out.append(c)
 
     # 1. Direct file URLs the model is confident about.
-    for cand in propose_candidates(query):
+    for cand in propose_candidates(query, kind=kind):
         if time.monotonic() > deadline:
             cand.error = "Skipped: the search ran out of time."
             add(cand)
@@ -1478,7 +1576,7 @@ def discover(query: str) -> list[Candidate]:
     #    usable is already on the list — opening four portals to pad a shortlist
     #    that already works is spending the user's time for nothing.
     if not any(not c.error for c in out):
-        for page in propose_pages(query):
+        for page in propose_pages(query, kind=kind):
             if time.monotonic() > deadline:
                 break
             found, note = links_on_page(page.url)

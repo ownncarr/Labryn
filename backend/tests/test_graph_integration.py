@@ -145,7 +145,20 @@ def test_the_files_are_written_as_the_run_goes(loop):
     loop.graphs.persist(force=True)
     names = sorted(p.name for p in (settings.WORKSPACE_ROOT / loop.project_id).glob("*.labrynn"))
     assert "dependency_graph.labrynn" in names
-    assert "knowledge_graph.labrynn" in names
+    # The point of this test is that the file lands DURING the run rather than
+    # at the end, and the dependency graph above is what carries it. The
+    # knowledge graph has nothing in it after one profile step, and `force`
+    # means "write even though nothing changed", not "write an empty graph" —
+    # so it is legitimately absent here.
+    assert "knowledge_graph.labrynn" not in names
+
+    # And it lands mid-run too, the moment it has content — same guarantee,
+    # checked on the graph that was empty a line ago.
+    loop.graphs.observe_hypothesis("tickets predict churn", step=2)
+    loop.graphs.persist()
+    assert "knowledge_graph.labrynn" in sorted(
+        p.name for p in (settings.WORKSPACE_ROOT / loop.project_id).glob("*.labrynn")
+    )
 
 
 def test_both_graphs_reach_the_prompt(loop):

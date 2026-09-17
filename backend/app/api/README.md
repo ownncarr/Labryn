@@ -1,7 +1,7 @@
 # `app/api` — the HTTP surface
 
-Thirteen routers under `/api`, one under `/v1`, and two routes hanging off the app
-itself. 71 operations on `/api`, 4 on `/v1`, plus `/health` and `/`.
+Fourteen routers under `/api`, one under `/v1`, and two routes hanging off the app
+itself. 74 operations on `/api`, 4 on `/v1`, plus `/health` and `/`.
 
 These four numbers are PINNED by
 `tests/test_api_surface_counts.py`, which reads them off the live app. They

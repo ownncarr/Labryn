@@ -359,6 +359,12 @@ export interface Project {
   status: 'idle' | 'profiling' | 'analyzing' | 'ready';
   steps: InvestigationStep[];
   findings: Finding[];
+  /** HOW MANY, on rows that came from the workspace LIST — which no longer
+   *  carries the bodies (17.7 MB and 7.3 s before it stopped). Absent on the
+   *  open workspace, where `steps` is populated and is the thing to count.
+   *  So: `stepCount ?? steps.length`, never one or the other alone. */
+  stepCount?: number | null;
+  findingCount?: number | null;
   nextActionOptions: DynamicActionOption[];
   models: ModelExperiment[];
   /** `build` (talk to the agent) or `execute` (run and schedule what it made,

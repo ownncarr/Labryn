@@ -672,12 +672,10 @@ summary {
 /* --------------------------------------------------------------------------
    Chat bubbles
    -------------------------------------------------------------------------- */
-.bubble-user {
-  background: var(--surface-3);
-  border: 1px solid var(--line-faint);
-  border-radius: var(--radius-lg);
-  border-bottom-right-radius: var(--radius-sm);
-}
+/* Defined once. This rule was here AND at the surfaces section below, where
+   the later, richer one silently won — so editing this one changed nothing,
+   which is the most expensive kind of dead code. The surviving definition is
+   the L5→L4 gradient one under "Chat bubbles, the real definition". */
 
 /* --------------------------------------------------------------------------
    Code / output blocks
@@ -1472,6 +1470,102 @@ input,
   text-decoration-color: var(--line);
 }
 
+/* One claim in a reproduction: what the paper said, what we got, the verdict.
+
+   A GRID AND NOT A FLEX ROW, because the middle column is the comparison and
+   it has to line up down the list — a claimed figure that sits in a different
+   horizontal position on every row cannot be scanned against the one below it,
+   which is the only reading this table exists to support. `auto` on the two
+   right columns lets the widest verdict chip set the gutter once for all rows.
+
+   It collapses to two rows under `--w-compact` rather than shrinking: the
+   numbers are the content, and squeezing a mono comparison until it wraps
+   mid-figure is worse than giving it its own line. */
+/* FIXED CH WIDTHS ON THE NUMERIC COLUMNS, and this is the whole reason the
+   comparison is readable. Every row is its OWN grid container — a `<button>`
+   inside its own `<li>` — so `auto` columns size to each row's own content and
+   nothing lines up with the row above it. `ch` on a tabular mono face is a
+   predictable box, so the same track values in every row put every figure at
+   the same x. The header below uses this identical class, which is what makes
+   the labels sit over the columns they name.
+
+   9ch holds `-0.0490` and `88.64%`; 7ch holds a signed delta. Past that a
+   figure right-aligns into its neighbour's gutter rather than truncating,
+   because a clipped number is a wrong number. */
+/* THE CLAIM COLUMN IS CAPPED, not `1fr`. On a 1512px screen `1fr` pushed the
+   comparison 1,200px away from the name it belongs to, so reading one row meant
+   crossing the whole window and reading the column meant losing your place.
+   46ch holds the longest claim this has met ("Adelie sex classification
+   accuracy") with room to spare; past the last track the row simply ends and
+   the remaining width is margin, which is what a data table is supposed to do
+   on a wide monitor. */
+.repro-row {
+  display: grid;
+  grid-template-columns: minmax(0, 46ch) 9ch 9ch 7ch auto;
+  align-items: center;
+  gap: var(--space-3);
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--dur-fast) var(--spring),
+    color var(--dur-fast) var(--spring);
+}
+.repro-row:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+/* The app's own focus ring, not the browser's — the same decision the text
+   controls above make, for the same reason. */
+.repro-row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-strong), 0 0 0 3px rgba(255, 255, 255, 0.055);
+}
+/* The header is not interactive and must not light up under the pointer. */
+.repro-row--head:hover {
+  background: transparent;
+}
+@media (max-width: 52rem) {
+  /* The comparison drops to its own line under the name rather than shrinking.
+     The numbers ARE the content here; squeezing a mono figure until it wraps
+     mid-value is worse than giving it a second row.
+
+     FOUR TRACKS, and the three figures take one each so they stay ADJACENT.
+     A two-track version put `330` hard left and `324` hard right with the row's
+     whole width between them, which reads as two unrelated numbers rather than
+     as a comparison — the one thing this row exists to show. The trailing `1fr`
+     absorbs the slack instead. */
+  .repro-row {
+    grid-template-columns: auto auto 1fr auto;
+    gap: var(--space-1) var(--space-3);
+  }
+  .repro-row > :nth-child(1) {
+    grid-row: 1;
+    grid-column: 1 / 4;
+  }
+  .repro-row > :nth-child(5) {
+    grid-row: 1;
+    grid-column: 4;
+    justify-self: end;
+  }
+  .repro-row > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1;
+    justify-self: start;
+  }
+  .repro-row > :nth-child(3) {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: start;
+  }
+  .repro-row > :nth-child(4) {
+    grid-row: 2;
+    grid-column: 3;
+    justify-self: start;
+  }
+  /* Nothing to label once the columns are gone. */
+  .repro-row--head {
+    display: none;
+  }
+}
+
 /* A lit dot for a live state. Sized to sit on a mono baseline. */
 .state-dot {
   display: inline-block;
@@ -1622,4 +1716,369 @@ input,
   left: 50%;
   width: 1px;
   background: rgba(255, 255, 255, 0.22);
+}
+
+/* --------------------------------------------------------------------------
+   THE MIND SCREEN
+
+   A lit panel that shows the phase a run is in. It is a SCREEN, so it is built
+   like one: a recessed well, a faint scanline wash, and a bloom that takes the
+   colour of whatever phase is live. The glow is the one place in this product
+   that spends chroma on decoration, and it earns it by being the only thing on
+   the surface that says "working" without words.
+
+   Every animation here is bound to a phase the harness reported. There is no
+   idle shimmer: at rest the screen breathes once every four seconds and does
+   nothing else, because a panel that looks busy while the harness is idle is a
+   picture of work that never happened.
+   -------------------------------------------------------------------------- */
+.mind-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 80% at 50% 0%,
+      color-mix(in oklab, var(--mind-accent) 9%, transparent) 0%, transparent 60%),
+    linear-gradient(180deg, var(--bg-sunken) 0%, #0a0a0b 100%);
+  box-shadow:
+    inset 0 1px 0 var(--edge),
+    inset 0 0 24px -8px color-mix(in oklab, var(--mind-accent) 40%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+
+/* The scanlines. 3px pitch, barely there — at higher contrast it stops reading
+   as a screen and starts reading as a texture someone applied. */
+.mind-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.022) 0px,
+    rgba(255, 255, 255, 0.022) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.mind-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mind-caption {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.mind-caption > span:last-child {
+  min-width: 0;
+}
+
+/* A cell lights as the sweep reaches it, then falls back. The delay ramp on
+   each cell is what makes the edge travel; there is no second timeline. */
+@keyframes mind-cell {
+  0%, 70%, 100% { opacity: 0.16; }
+  12% { opacity: 0.95; }
+  30% { opacity: 0.4; }
+}
+.mind-cell {
+  animation: mind-cell 2.1s var(--ease) infinite;
+}
+
+/* A mote drifting, for the clouds either side of a proposed claim. */
+@keyframes mind-mote {
+  0%, 100% { opacity: 0.28; transform: translateY(0); }
+  50% { opacity: 0.85; transform: translateY(-3px); }
+}
+.mind-mote {
+  animation: mind-mote 2.8s var(--ease) infinite;
+}
+
+/* The dashed claim, drawing itself and waiting. Untested, so it never settles
+   into a solid line. */
+@keyframes mind-claim {
+  0% { stroke-dashoffset: 90; opacity: 0.25; }
+  55% { stroke-dashoffset: 0; opacity: 0.9; }
+  100% { stroke-dashoffset: 0; opacity: 0.35; }
+}
+.mind-claim {
+  animation: mind-claim 2.6s var(--ease) infinite;
+}
+
+/* A stage lighting as the pulse passes it. */
+@keyframes mind-stage {
+  0%, 100% { opacity: 0.22; }
+  20% { opacity: 1; }
+}
+.mind-stage {
+  animation: mind-stage 1.6s var(--ease) infinite;
+}
+
+/* The pulse itself, travelling the width of the path. */
+@keyframes mind-pulse {
+  0% { transform: translateX(0); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateX(192px); opacity: 0; }
+}
+.mind-pulse {
+  animation: mind-pulse 1.6s linear infinite;
+}
+
+/* The sandbox boundary, turning slowly. Containment, not decoration. */
+@keyframes mind-ring {
+  to { stroke-dashoffset: -64; }
+}
+.mind-ring {
+  animation: mind-ring 3s linear infinite;
+}
+
+/* A conclusion arriving: the line draws once and stays. */
+@keyframes mind-settle {
+  0% { opacity: 0.2; }
+  60% { opacity: 1; }
+  100% { opacity: 0.7; }
+}
+.mind-settle {
+  animation: mind-settle 2.2s var(--ease) infinite;
+}
+
+/* At rest. One slow breath, four seconds apart. */
+@keyframes mind-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.35; }
+  50% { transform: scale(1.12); opacity: 0.6; }
+}
+.mind-breathe {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: mind-breathe 4s var(--ease) infinite;
+}
+
+/* REDUCED MOTION. The screen keeps its state and stops moving: every phase
+   still reads, because the colour, the caption and the lit geometry carry it.
+   A crossfade would be motion by another name on a surface whose whole job is
+   to move. */
+@media (prefers-reduced-motion: reduce) {
+  .mind-cell,
+  .mind-mote,
+  .mind-claim,
+  .mind-stage,
+  .mind-pulse,
+  .mind-ring,
+  .mind-settle,
+  .mind-breathe {
+    animation: none;
+  }
+  .mind-cell { opacity: 0.55 !important; }
+  .mind-mote { opacity: 0.7 !important; }
+  .mind-claim { opacity: 0.8; stroke-dashoffset: 0; }
+  .mind-stage { opacity: 0.7 !important; }
+  .mind-pulse { opacity: 0.9; }
+}
+
+/* THE AGENT — the Labrynn mark, with the run moving through it.
+
+   The seeker rides `offset-path` along the SAME path string the component
+   draws, so it can never travel a route the picture does not show. Parked at
+   the mouth when nothing is running: one element, both states, no second pose.
+
+   `offset-path` needs the same coordinate space as the drawn path, which is why
+   the group is translated and scaled rather than the path being re-authored per
+   position. */
+.mind-seeker {
+  offset-path: path('M 6 30 L 6 10 Q 6 6 10 6 L 44 6 Q 48 6 48 10 L 48 44 Q 48 48 44 48 L 16 48 Q 12 48 12 44 L 12 20 Q 12 16 16 16 L 38 16 Q 42 16 42 20 L 42 38 Q 42 42 38 42 L 26 42 Q 22 42 22 38 L 22 30');
+  offset-distance: 0%;
+  offset-rotate: 0deg;
+}
+
+@keyframes mind-thread {
+  0% { offset-distance: 0%; opacity: 0.55; }
+  8% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { offset-distance: 100%; opacity: 0.55; }
+}
+.mind-mark--run .mind-seeker {
+  animation: mind-thread 5.4s var(--ease) infinite;
+}
+
+/* At rest the point sits at the mouth and breathes. The maze itself dims, so
+   "nothing is running" is legible from the mark alone. */
+@keyframes mind-wait {
+  0%, 100% { opacity: 0.3; r: 2.2px; }
+  50% { opacity: 0.6; r: 2.9px; }
+}
+.mind-mark--rest .mind-seeker {
+  animation: mind-wait 4s var(--ease) infinite;
+}
+.mind-mark--rest {
+  opacity: 0.55;
+}
+
+/* The core, once the run reached it. */
+@keyframes mind-core {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+.mind-core {
+  animation: mind-core 2.2s var(--ease) infinite;
+}
+
+/* The caption swapping. A crossfade, not a slide: the line changes every few
+   seconds and anything with travel in it becomes the loudest thing on screen. */
+@keyframes mind-line {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.mind-line {
+  animation: mind-line 420ms var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mind-mark--run .mind-seeker,
+  .mind-mark--rest .mind-seeker,
+  .mind-core,
+  .mind-line {
+    animation: none;
+  }
+  /* Still readable without motion: a run parks its seeker part-way along the
+     path it is threading, at rest it sits at the mouth on a dimmed maze, and
+     FINDING keeps its lit core. The state is in the geometry, not the movement. */
+  .mind-mark--run .mind-seeker { offset-distance: 45%; }
+}
+
+/* THE SCREEN AS THE WHOLE PANEL. With no steps yet there is nothing else for
+   the space to go to, so the shell grows and the scene centres in it. */
+.mind-shell--fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  justify-content: center;
+}
+.mind-shell--fill .mind-svg {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+/* THE OUTPUT PORT on a graph node. Sits on the right edge, because this canvas
+   lays rank out left to right and dragging downstream is dragging rightward.
+
+   Small at rest and larger under the pointer: a target you have to aim at is
+   the commonest reason a connection gesture feels fiddly, so the hit area is
+   deliberately bigger than the dot that shows it. */
+.graph-port {
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-base);
+  cursor: crosshair;
+  opacity: 0.75;
+  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+/* The hit area, invisible and twice the size. */
+.graph-port::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+.graph-port:hover {
+  transform: scale(1.35);
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   EDITOR TABS
+
+   The VS Code arrangement: the transcript is the first tab and files opened
+   from the rail join it. The active tab is lifted to the pane's own surface and
+   marked with a top rule, because a tab strip where the active one differs only
+   in text colour makes the reader hunt for where they are.
+   -------------------------------------------------------------------------- */
+.file-tabs {
+  display: flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  gap: 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-sunken);
+  /* The strip scrolls rather than wrapping: a second row of tabs moves the
+     content down every time one is opened. */
+  scrollbar-width: none;
+}
+.file-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.file-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 18ch;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: var(--text-sm);
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.file-tab:hover {
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.022);
+}
+.file-tab[data-active='true'] {
+  color: var(--text-primary);
+  background: var(--surface-1);
+  border-top-color: var(--accent);
+}
+
+/* The close control only takes ink on the tab you are pointing at — a row of
+   crosses reads as a row of things to get rid of. */
+.file-tab-close {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+  padding: 1px;
+  color: transparent;
+  transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.file-tab:hover .file-tab-close,
+.file-tab[data-active='true'] .file-tab-close {
+  color: var(--text-faint);
+}
+.file-tab-close:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* A file row in the workspace rail. `data-open` marks the ones that have a tab
+   open, so the rail and the tab strip agree about what is being read. */
+.file-row {
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.file-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+.file-row[data-open='true'] {
+  background: rgba(255, 255, 255, 0.05);
 }
