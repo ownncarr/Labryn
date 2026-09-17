@@ -4830,6 +4830,7 @@ class AgentLoop:
                     self._unadjudicated_reproduction(answer),
                     self._invented_formula(result.steps, answer),
                     self._nothing_matched_a_rules_table(result.steps, answer),
+                    self._selected_from_a_rules_table(result.steps, answer),
                     self._answer_quotes_a_superseded_figure(result.steps, answer),
                     self._mislabelled_option(answer),
                     self._reported_as_confirmed(answer),
@@ -7966,30 +7967,9 @@ class AgentLoop:
         if not flat or not any(n in flat for n in self._NEGATIVE_ANSWERS):
             return ""
 
-        from app.engines.data_engine import is_rules_table
-
-        touched = [
-            str(s.args.get("path") or "") for s in steps
-            if s.ok and s.args.get("path")
-        ]
-        for path in dict.fromkeys(reversed(touched)):
-            try:
-                import pandas as pd
-
-                resolved = wt.resolve_in_project(self.project_id, path)
-                if resolved.suffix.lower() not in (".json", ".csv", ".jsonl"):
-                    continue
-                frame = (pd.read_json(resolved) if resolved.suffix.lower() == ".json"
-                         else pd.read_csv(resolved))
-            except Exception:
-                continue
-            if frame.empty:
-                continue
-            open_cols = is_rules_table(frame)
-            if not open_cols:
-                continue
+        for path, open_cols, rows in self._rules_tables_touched(steps):
             listed = ", ".join(
-                f"{c} ({n} of {len(frame)} rows)"
+                f"{c} ({n} of {rows} rows)"
                 for c, n in sorted(open_cols.items(), key=lambda x: -x[1])[:4]
             )
             return (
@@ -8005,6 +7985,89 @@ class AgentLoop:
                 "transform_data with op 'match_rules' and `selectors` does "
                 "exactly this. If the answer really is none, say so and finish "
                 "again — you will not be stopped twice."
+            )
+        return ""
+
+    def _rules_tables_touched(
+        self, steps: list[Step]
+    ) -> list[tuple[str, dict[str, int], int]]:
+        """(path, unset columns, row count) for every rules-shaped file this run read."""
+        import pandas as pd
+
+        from app.engines.data_engine import is_rules_table
+
+        found: list[tuple[str, dict[str, int], int]] = []
+        touched = [str(s.args.get("path") or "") for s in steps
+                   if s.ok and s.args.get("path")]
+        for path in dict.fromkeys(reversed(touched)):
+            try:
+                resolved = wt.resolve_in_project(self.project_id, path)
+                if resolved.suffix.lower() not in (".json", ".csv", ".jsonl"):
+                    continue
+                frame = (pd.read_json(resolved) if resolved.suffix.lower() == ".json"
+                         else pd.read_csv(resolved))
+            except Exception:
+                continue
+            if frame.empty:
+                continue
+            open_cols = is_rules_table(frame)
+            if open_cols:
+                found.append((path, open_cols, len(frame)))
+        return found
+
+    #: Two or more comma-separated bare identifiers: the shape of "these rows
+    #: apply". A single value is a lookup, not a selection.
+    #: `(?!\d)` not `(?![\w.])` -- the latter reads the full stop ending
+    #: "the IDs are 3, 12." as a continuation and matches nothing. The leading
+    #: lookbehind is what keeps a decimal out ("1.5, 2.5" starts at no digit
+    #: that is preceded by a dot).
+    _A_SELECTION = re.compile(r"(?<![\w.])\d+(?:\s*,\s*\d+){1,}(?!\d)")
+
+    def _selected_from_a_rules_table(self, steps: list[Step], answer: str) -> str:
+        """Refuse ONCE: a selection out of a rules table, matched strictly.
+
+        `_nothing_matched_a_rules_table` is the same defect with a NEGATIVE
+        conclusion, and its docstring says the guard belongs on the conclusion
+        rather than the operation. It recognised only one conclusion shape.
+
+        MEASURED, DABstep 1480. "Which fee IDs apply to account_type = H and
+        aci = D?" The run loaded fees.json in `run_python`, required both
+        columns to name the value, and answered eight ids. The gold is
+        twenty-eight. Its eight are exactly the strict-match set -- verified by
+        recomputing both readings -- and every id it dropped belongs to a rule
+        that leaves one of those columns UNSET, which means it applies to every
+        value including this one.
+
+        `sensitivity` cannot reach this: it re-runs an OP LIST under the other
+        reading, and a run that filters inside a script has no ops to re-run.
+        Nothing recorded a clash, so the finish gate had nothing to act on.
+
+        Silent when the run used `match_rules` -- that op already reads an
+        unset cell as unscoped, so the choice was made deliberately.
+        """
+        if not str(answer or "").strip() or not self._A_SELECTION.search(answer):
+            return ""
+        if any(s.tool == "transform_data" and "match_rules" in json.dumps(s.args or {})
+               for s in steps):
+            return ""
+        for path, open_cols, rows in self._rules_tables_touched(steps):
+            listed = ", ".join(
+                f"{c} ({n} of {rows} unset)"
+                for c, n in sorted(open_cols.items(), key=lambda x: -x[1])[:4]
+            )
+            return (
+                "REFUSED. You are listing the rows that apply, and you selected "
+                f"them from a RULES TABLE without match_rules.\n\n"
+                f"    {path} — columns left UNSET: {listed}\n\n"
+                "An empty cell there is not a value that fails your test. It "
+                "means the rule is NOT SCOPED by that column, so it applies to "
+                "every value of it including yours. Matching only rows that "
+                "name your value drops every unscoped rule, and those belong in "
+                "the answer.\n\n"
+                "Re-select with transform_data op 'match_rules' and `selectors`, "
+                "which reads an empty cell as a match. If the strict reading is "
+                "the one you mean, say so and finish again — you will not be "
+                "stopped twice."
             )
         return ""
 
