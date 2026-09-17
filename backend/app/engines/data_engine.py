@@ -854,6 +854,45 @@ _WHOLE_FRAME_KEY = "__labrynn_all_rows"
 _WHOLE_FRAME_LABEL = "all rows"
 
 
+def _second_file(op_name: str, name: str, base_dir: Path) -> Path:
+    """A second file named by the model, resolved the way it actually writes paths.
+
+    MEASURED, DABstep 2768. The op asked for a path "relative to the dataset"
+    and the model sent `data/fees.json` -- which is what every OTHER tool takes,
+    because `read_file`, `profile_dataset` and `inspect_rows` are all
+    project-relative. The dataset was `data/payments.csv`, so the dataset's
+    directory is already `data/` and the lookup became `data/data/fees.json`.
+    Three calls failed on it; the recovery engine then read three failures with
+    different arguments as "the arguments are not the problem" and stopped the
+    run from trying again.
+
+    So both spellings are accepted, dataset-relative first. Containment is
+    unchanged: the resolved path must sit inside the project, and `..` or an
+    absolute path is refused before anything is read.
+    """
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        raise TransformError(
+            f"{op_name} {name!r} must be a relative path inside the project")
+    tried = [(base_dir / name).resolve()]
+    # The project root is one level up when the dataset sits in a subdirectory,
+    # which is the layout every workspace uses.
+    root = base_dir.parent
+    if root != base_dir:
+        tried.append((root / name).resolve())
+    for candidate in tried:
+        try:
+            candidate.relative_to(root.resolve())
+        except ValueError:
+            continue
+        if candidate.exists():
+            return candidate
+    raise TransformError(
+        f"{op_name} {name!r} does not exist. Tried "
+        + " and ".join(str(t.relative_to(root.resolve())) for t in tried
+                       if str(t).startswith(str(root.resolve())))
+        + f", relative to {base_dir.name}/ and to the project root.")
+
+
 class DataTransformer:
     """Applies one typed operation to a frame. One method per verb."""
 
@@ -1008,16 +1047,8 @@ class DataTransformer:
         specific and both matching is an ambiguity in the rules table, and
         picking one would invent an answer the data does not contain.
         """
-        rules_name = str(_need(op, "right", "path to the rules file, relative to the dataset"))
-        if Path(rules_name).is_absolute() or ".." in Path(rules_name).parts:
-            raise TransformError(f"apply_rules right {rules_name!r} must be relative to the dataset's directory")
-        rules_path = (base_dir / rules_name).resolve()
-        try:
-            rules_path.relative_to(base_dir.resolve())
-        except ValueError:
-            raise TransformError(f"apply_rules right {rules_name!r} escapes the dataset's directory")
-        if not rules_path.exists():
-            raise TransformError(f"apply_rules right {rules_name!r} does not exist")
+        rules_name = str(_need(op, "right", "path to the rules file"))
+        rules_path = _second_file("apply_rules right", rules_name, base_dir)
         rules = _read_any(rules_path)
         if rules.empty:
             raise TransformError(f"apply_rules: {rules_name} holds no rules")
@@ -1361,16 +1392,8 @@ class DataTransformer:
 
     @staticmethod
     def join(df, op, base_dir: Path):
-        right_name = str(_need(op, "right", "path to the right-hand file, relative to the dataset"))
-        if Path(right_name).is_absolute() or ".." in Path(right_name).parts:
-            raise TransformError(f"join right {right_name!r} must be relative to the dataset's directory")
-        right_path = (base_dir / right_name).resolve()
-        try:
-            right_path.relative_to(base_dir.resolve())
-        except ValueError:
-            raise TransformError(f"join right {right_name!r} escapes the dataset's directory")
-        if not right_path.exists():
-            raise TransformError(f"join right {right_name!r} does not exist")
+        right_name = str(_need(op, "right", "path to the right-hand file"))
+        right_path = _second_file("join right", right_name, base_dir)
         right = _read_any(right_path)
         on = _cols(df, _need(op, "on", "join key column(s)"))
         _cols(right, on)

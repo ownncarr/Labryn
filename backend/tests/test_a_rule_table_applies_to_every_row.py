@@ -181,3 +181,67 @@ def test_an_absolute_rules_path_is_refused(tmp_path):
         transform_dataset(str(tmp_path / "data.csv"), [{
             "op": "apply_rules", "right": str(tmp_path / "rules.json"),
             "on": MATCH_ON, "rule_id": "code"}], output_path="o.csv")
+
+
+# ---------------------------------------------------------------------------
+# The path the model actually writes
+# ---------------------------------------------------------------------------
+def _project(tmp_path):
+    """A workspace laid out the way every run's is: data/ under the project."""
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "rules.json").write_text(json.dumps(RATES), encoding="utf-8")
+    ORDERS.to_csv(data / "orders.csv", index=False)
+    return data / "orders.csv"
+
+
+@pytest.mark.parametrize("spelling", ["data/rules.json", "rules.json"])
+def test_the_rules_file_resolves_however_the_model_spells_it(tmp_path, spelling):
+    """MEASURED, DABstep 2768: the model sent `data/fees.json` -- project-relative,
+    which is what `read_file`, `profile_dataset` and `inspect_rows` all take.
+    The op resolved against the DATASET's directory, already `data/`, so it
+    looked for `data/data/fees.json` and failed three times. `recovery` then read
+    three different-argument failures as "the arguments are not the problem" and
+    stopped the retry.
+    """
+    out = transform_dataset(str(_project(tmp_path)), [{
+        "op": "apply_rules", "right": spelling,
+        "on": MATCH_ON, "rule_id": "code"}], output_path="out.csv")
+    assert out["operations"][0]["detail"].startswith("5 of 5")
+
+
+def test_join_resolves_the_same_way(tmp_path):
+    """`join` carried the identical trap and now shares the resolver."""
+    src = _project(tmp_path)
+    pd.DataFrame({"region": ["EU", "US", "AP"], "vat": [20, 0, 10]}).to_csv(
+        src.parent / "vat.csv", index=False)
+    transform_dataset(str(src), [{
+        "op": "join", "right": "data/vat.csv", "on": ["region"]}],
+        output_path="j.csv")
+    assert "vat" in pd.read_csv(src.parent / "j.csv").columns
+
+
+def test_a_missing_file_says_where_it_looked(tmp_path):
+    with pytest.raises(TransformError, match="Tried"):
+        transform_dataset(str(_project(tmp_path)), [{
+            "op": "apply_rules", "right": "nope.json",
+            "on": MATCH_ON, "rule_id": "code"}], output_path="o.csv")
+
+
+@pytest.mark.parametrize("shape", ["dotdot", "absolute"])
+def test_a_readable_file_outside_the_project_is_still_refused(tmp_path, shape):
+    """THE FILE HAS TO EXIST, or the test passes for the wrong reason.
+
+    Written first as `"../escape.json"` against nothing, matching
+    `relative|does not exist` -- so deleting the containment guard entirely
+    still passed, because the path was missing either way. Mutation testing
+    found it. A real file is placed where the escape would land.
+    """
+    src = _project(tmp_path)
+    outside = tmp_path.parent / "escape.json"
+    outside.write_text(json.dumps(RATES), encoding="utf-8")
+    name = f"../../{outside.name}" if shape == "dotdot" else str(outside)
+    with pytest.raises(TransformError, match="relative|does not exist"):
+        transform_dataset(str(src), [{
+            "op": "apply_rules", "right": name,
+            "on": MATCH_ON, "rule_id": "code"}], output_path="o.csv")
