@@ -88,6 +88,13 @@ def _new_ledger() -> Any:
     return EvidenceLedger()
 
 
+def _new_flow() -> Any:
+    """A fresh flow ledger. Lazy for the same reason `_new_ledger` is."""
+    from .flow_inspector import FlowLedger
+
+    return FlowLedger()
+
+
 @dataclass(slots=True)
 class RunState:
     """Everything a gate or a measure is allowed to know about this run.
@@ -298,6 +305,25 @@ class RunState:
     #: Whether the token ceiling was derived from the step count rather than
     #: given. A derived ceiling may be raised; a given one may not.
     tokens_were_derived: bool = False
+
+    #: Every handoff this RUN made, across every step -- `flow_inspector`'s
+    #: docstring has promised "every handoff this run made" since it shipped,
+    #: while the only instances were built inside `transform_dataset` and
+    #: `run_tournament` and died when those returned. The engines still build a
+    #: per-call ledger for the per-call checks and the per-step observation;
+    #: they now mirror into this one, which they reach through
+    #: `flow_inspector.run_ledger()`.
+    #:
+    #: HERE rather than a module global BECAUSE OF THIS RECORD'S ISOLATION. A
+    #: subagent's reshape may not appear in the parent's flow for the same
+    #: reason its evidence may not appear in the parent's ledger -- and
+    #: `_detached_evidence` already installs a whole fresh record, so being a
+    #: field is the entire fix.
+    #:
+    #: UNBOUNDED, deliberately: a `Shape` keeps names and counts, never a
+    #: payload, and a run's steps are already capped. Cap it when a measurement
+    #: says a run's flow record costs something, not before.
+    flow: Any = field(default_factory=_new_flow)
 
     # ------------------------------------------------------------------
     # WAS `AgentLoop._DETACHABLE`. Seven loose attributes that a delegation
@@ -514,6 +540,10 @@ def demo() -> None:
     assert b.rate_clashes == [], "a gate input leaked between records"
     assert "invented" not in (b.ledger.known_columns_original() or []), \
         "the ledger leaked between records"
+    # The loop above cannot see this one: a FlowLedger is not a list, dict, set
+    # or mapping, so a shared default would sail through it.
+    a.flow.record("data_engine", "data_engine", "filter")
+    assert b.flow.handoffs == (), "the flow ledger leaked between records"
 
     # ground_refusals is WINDOWED, not per-turn. If this ever passes because
     # someone filed it per-turn, the ungrounded exit is dead.

@@ -2030,8 +2030,13 @@ def sensitivity(dataset_path: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         # wrote `<source dir>/<stem>__transformed.csv` -- the same basename as the
         # run's own output, holding the OTHER reading's number -- and
         # `resources._written` stamped the probe's file as the run's product.
-        alt = transform_dataset(dataset_path, alt_ops, output_path=None,
-                                persist=False)
+        # AND NOTHING IN THE RUN'S FLOW RECORD EITHER, for the same reason. The
+        # probe re-runs the caller's own ops under the other reading; its
+        # handoffs beside the run's would be a second account of one step, by a
+        # reading the run did not choose.
+        with _flow.run_scope(None):
+            alt = transform_dataset(dataset_path, alt_ops, output_path=None,
+                                    persist=False)
         return {
             "ran": True,
             "columns": sorted(set(touched)),
@@ -2092,7 +2097,12 @@ def transform_dataset(
     # `log` identical and moves a regression coefficient downstream. The
     # inspector fingerprints both sides and asks whether the change is one this
     # op could legitimately have made.
-    flow = _flow.FlowLedger()
+    #
+    # MIRRORED INTO THE RUN'S LEDGER. This one is per-call and stays per-call --
+    # `flow.report()` below is one step's observation and other code reads it --
+    # but the run's record of what happened to its data must not end when this
+    # function returns. See `flow_inspector.run_ledger`.
+    flow = _flow.FlowLedger(mirror=_flow.run_ledger())
     after_op: Any = None
 
     for i, raw in enumerate(ops):

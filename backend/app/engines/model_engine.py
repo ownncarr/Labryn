@@ -1335,7 +1335,10 @@ class ModelEngine:
         # exists only inside the call that produced it. The facts go in; the
         # judgement stays in `flow_inspector`, which is the only place that can
         # be pointed at a handoff and asked whether it is legal.
-        flow = _flow.FlowLedger()
+        # MIRRORED, because this ledger was otherwise DROPPED ENTIRELY: nothing
+        # here returns `flow.report()`, so the split and the score seams were
+        # inspected and then forgotten. See `flow_inspector.run_ledger`.
+        flow = _flow.FlowLedger(mirror=_flow.run_ledger())
         order_detail = split.get("order") or {}
         order_values = (order_key(df[order_detail["column"]])
                         if order_detail.get("column") in df.columns else None)

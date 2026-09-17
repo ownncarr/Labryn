@@ -52,8 +52,10 @@ front of facts that are simply true or false.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, fields
-from typing import Any, Callable, NamedTuple, Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field, fields, replace
+from typing import Any, Callable, Iterator, NamedTuple, Optional, Sequence
 
 #: Below this many rows, proportional checks are noise rather than signal: a
 #: 2-row table losing 1 row is a 50% collapse and means nothing.
@@ -769,9 +771,13 @@ class FlowLedger:
     different rules for "did this run ground anything" for exactly that reason.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, mirror: Optional["FlowLedger"] = None) -> None:
         self._handoffs: list[Handoff] = []
         self._violations: list[Violation] = []
+        #: Every handoff recorded here is recorded there too. A per-call ledger
+        #: mirrors into the RUN's, so step 5 can see what step 2 did without
+        #: either ledger renumbering the other's `seq`.
+        self._mirror = mirror
 
     def record(self, from_engine: str, to_engine: str, operation: str,
                before: Optional[Shape] = None, after: Optional[Shape] = None,
@@ -786,7 +792,24 @@ class FlowLedger:
         self._handoffs.append(h)
         found = inspect_handoff(h)
         self._violations.extend(found)
+        if self._mirror is not None:
+            self._mirror._adopt(h, found)
         return found
+
+    def _adopt(self, h: Handoff, found: Sequence[Violation]) -> None:
+        """Take a handoff another ledger recorded, with its verdicts.
+
+        NOT re-inspected. The checks are pure functions of the handoff, so a
+        second call returns the same answers for a second pass over every fold
+        index -- and `_train_and_test_do_not_share_rows` is set work over those.
+        Only `seq` is this ledger's own: it numbers the RUN's handoffs, which is
+        what lets the per-call ledger keep its own numbering.
+        """
+        mine = replace(h, seq=len(self._handoffs))
+        self._handoffs.append(mine)
+        self._violations.extend(replace(v, handoff=mine) for v in found)
+        if self._mirror is not None:
+            self._mirror._adopt(mine, found)
 
     @property
     def handoffs(self) -> tuple[Handoff, ...]:
@@ -863,6 +886,47 @@ class FlowLedger:
             "halting": len(self.halting()),
             "escalations": [h.seq for h in self.escalations()],
         }
+
+
+# ---------------------------------------------------------------------------
+# REACHING THE RUN'S LEDGER FROM INSIDE A TOOL CALL
+# ---------------------------------------------------------------------------
+# `transform_dataset` and `run_tournament` are plain functions dispatched
+# through `capabilities.REGISTRY`, whose `input_schema` is DERIVED from each
+# handler's signature -- so a `run_flow` parameter would be published to the
+# model as a tool argument and type-checked at the boundary. The ledger travels
+# out of band instead.
+#
+# THIS IS TRANSPORT, NOT OWNERSHIP. The ledger itself lives on `RunState.flow`,
+# which is where the isolation already is: `AgentLoop.state` is thread-overlaid,
+# so `_detached_evidence` installs a fresh record and a subagent's handoffs land
+# in ITS ledger. This var is pointed at whichever record is current, and a
+# thread nobody scoped reads None and mirrors nowhere.
+
+_RUN_FLOW: "ContextVar[Optional[FlowLedger]]" = ContextVar(
+    "labrynn_run_flow", default=None)
+
+
+def run_ledger() -> Optional[FlowLedger]:
+    """This run's ledger, or None outside a run."""
+    return _RUN_FLOW.get()
+
+
+@contextmanager
+def run_scope(ledger: Optional[FlowLedger]) -> "Iterator[Optional[FlowLedger]]":
+    """Point `run_ledger()` at `ledger` for the duration, then put it back.
+
+    BOUNDED, AND THAT IS THE WHOLE POINT. A set-and-never-reset form is read by
+    whatever runs on the thread next -- measured: a `transform_dataset` after
+    `AgentLoop.run` returned appended to the finished run's record, and every
+    non-loop caller on that thread would have done the same. `None` is a real
+    argument: it is how a diagnostic probe records nowhere.
+    """
+    token = _RUN_FLOW.set(ledger)
+    try:
+        yield ledger
+    finally:
+        _RUN_FLOW.reset(token)
 
 
 # ---------------------------------------------------------------------------
@@ -1157,6 +1221,40 @@ def demo() -> None:
     assert len(rep["violations"]) == len(led.violations), "the report drops violations"
     assert len(led.escalations()) < len(led.handoffs), \
         "escalating every handoff is the same as escalating none"
+
+    # 11. THE RUN ACCUMULATES WHAT EACH CALL DID, and a scope stops at its edge.
+    run = FlowLedger()
+    assert run_ledger() is None, "a ledger exists before anything scoped one"
+    with run_scope(run):
+        for op in ("filter", "dedupe"):
+            FlowLedger(mirror=run_ledger()).record("data_engine", "data_engine",
+                                                   op, before=before, after=before)
+        assert [h.operation for h in run.handoffs] == ["filter", "dedupe"], \
+            "two calls in one run did not land in one ledger"
+        assert [h.seq for h in run.handoffs] == [0, 1], "the run renumbers its own"
+
+        inner = FlowLedger()
+        with run_scope(inner):
+            call = FlowLedger(mirror=run_ledger())
+            found = call.record("data_engine", "data_engine", "filter",
+                                before=before, after=after)
+            assert found, "the per-call check stopped firing under a scope"
+            assert [h.seq for h in call.handoffs] == [0], "the call renumbers per call"
+        assert len(inner.handoffs) == 1, "the scoped ledger kept its own handoff"
+        assert len(inner.violations) == len(found), "verdicts did not travel with it"
+        assert inner.violations[0].handoff.seq == 0, "the mirror re-sequenced wrongly"
+        assert len(run.handoffs) == 2, \
+            "a scoped ledger's handoffs reached the ledger outside it"
+        assert run_ledger() is run, "the outer scope did not resume"
+
+        # NOWHERE is a real destination: a diagnostic probe records into no run.
+        with run_scope(None):
+            FlowLedger(mirror=run_ledger()).record("data_engine", "data_engine",
+                                                   "filter", before=before,
+                                                   after=before)
+        assert len(run.handoffs) == 2, "an unscoped probe reached the run"
+    assert run_ledger() is None, "the scope outlived the run"
+
     print(f"flow_inspector: ok ({len(led.handoffs)} handoffs, "
           f"{len(led.violations)} violations, {len(led.halting())} halting)")
 

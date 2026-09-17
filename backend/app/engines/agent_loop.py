@@ -70,6 +70,7 @@ from app.engines.antihallucination import (
 # `ran=False is not passed=True`, already typed once. A second three-field
 # named tuple meaning the same thing is the drift this codebase keeps paying for.
 from app.engines.flow_inspector import Check as _Check
+from app.engines import flow_inspector as _fi
 from app.engines.capabilities import (
     CapabilityError,
     CapabilityRegistry,
@@ -4563,6 +4564,12 @@ class AgentLoop:
         # hard limit and broken by the current one. `self.max_steps` stays the
         # ceiling every existing reader reports; it is now allowed to move.
         self._budget_notes = []
+        # THIS RUN'S FLOW RECORD, and a RESET for the same reason `budget_notes`
+        # is one: a second `run` on one loop must not inherit the first's
+        # account of what happened to its data. It is POINTED AT per tool call,
+        # in `_execute`, not here -- a scope opened here would still be open
+        # after this run returned.
+        self._flow = _fi.FlowLedger()
         # THE USER'S OWN FILES, recorded before the run can add to them. A
         # replay seeds from exactly these, so "what did the data say" and "what
         # did this run make up" stay separable for the rest of the run.
@@ -9465,7 +9472,14 @@ class AgentLoop:
         previous = getattr(self._tls, "state", None)
         self._tls.state = detached
         try:
-            yield detached
+            # The flow record detaches WITH the state, and has to be said out
+            # loud because the engines do not read it off `self.state` -- they
+            # reach it through a ContextVar, which a `with` block is what resets.
+            # Without this a subagent's `transform_data` mirrors its reshape into
+            # the parent's flow: the same collapse as the reviewer's
+            # `profile_dataset` landing in the parent's evidence ledger.
+            with _fi.run_scope(detached.flow):
+                yield detached
         finally:
             self._tls.state = previous
 
@@ -9933,7 +9947,21 @@ class AgentLoop:
             self._barren_steps = 0
             return misfire, False, "WrongArgument"
 
-        observation, ok, error_class = self._dispatch(tool, action, step_index)
+        # THE RUN'S FLOW LEDGER IS LIVE ONLY WHILE A TOOL IS.
+        #
+        # `transform_data` and `train_model` reach it through a ContextVar
+        # (`flow_inspector.run_ledger`), and a var set once and never put back
+        # is read by whatever runs on that thread NEXT: measured, a plain
+        # `transform_dataset` after `run` returned appended to the finished
+        # run's record, and a second loop that had not started would have
+        # written into the first one's.
+        #
+        # HERE because this is the single funnel every tool passes through,
+        # subagents included -- and because `self.state` is already THIS
+        # THREAD's, a detached subagent's handoffs land in the detached ledger
+        # without this site having to know a detachment happened.
+        with _fi.run_scope(self.state.flow):
+            observation, ok, error_class = self._dispatch(tool, action, step_index)
         if not ok:
             # A failure is content, and `recovery` already owns repetition of
             # failures. Counting it here would refuse a step that engine is
