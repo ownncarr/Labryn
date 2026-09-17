@@ -11,9 +11,9 @@ this file covers what each route is for and what it fetches.
 
 ## `layout.tsx` — the shell
 
-The root layout. Loads Geist and Geist Mono via `next/font`, applies
-`globals.css`, mounts `<Providers>` (the single store), renders `<TopBar />`
-above a scrolling `{children}` region.
+The root layout. Applies `globals.css`, mounts `<Providers>` (the single store),
+renders `<TopBar />` above a scrolling `{children}` region. Fonts are local
+system stacks in `globals.css` so production builds do not need network access.
 
 `viewport` sets `themeColor: "#0c0c0d"` and `colorScheme: "dark"`, which tints
 the browser's own chrome and makes native widgets — scrollbars, form controls —

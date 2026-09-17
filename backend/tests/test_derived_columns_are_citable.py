@@ -51,6 +51,25 @@ def test_a_derived_column_enters_the_entity_universe(loop):
     assert "cases_per_100k" in loop.ledger.known_columns()
 
 
+def test_an_omitted_output_path_stays_beside_the_input_file(loop):
+    """The loop must not move default transform output out of `data/`.
+
+    `data_engine` defaults beside the source file. The agent loop overrode that
+    by always passing the workspace root as `output_root`, so a default write
+    landed at `s__transformed.csv` while later tools naturally looked under
+    `data/`.
+    """
+    msg, ok, _err = loop._execute("transform_data", {
+        "tool": "transform_data",
+        "path": "data/s.csv",
+        "ops": [{"op": "derive", "name": "cases_per_100k",
+                 "expression": "cases_reported / population * 100000"}],
+    }, 3)
+
+    assert ok, msg
+    assert "readBackAs: data/s__transformed.csv" in msg
+
+
 def test_the_original_columns_survive_the_transform(loop):
     """The derived file's column list must ADD to the universe, not replace it:
     a later sentence still names the source columns."""

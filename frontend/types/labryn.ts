@@ -62,7 +62,7 @@ export interface DatasetProfile {
   rowCount: number;
   columnCount: number;
   columns: ColumnProfile[];
-  previewRows: Record<string, any>[];
+  previewRows: Record<string, unknown>[];
   targetCandidate?: string;
   filePath?: string;
   lineage?: DatasetLineageReport;
@@ -339,7 +339,7 @@ export interface ResearchProgramState {
   unresolved_questions_count: number;
   models_count: number;
   artifacts_count: number;
-  hypotheses: Record<string, any>[];
+  hypotheses: Record<string, unknown>[];
   findings: Finding[];
   rejected_explanations: RejectedExplanation[];
   unresolved_questions: UnresolvedQuestion[];

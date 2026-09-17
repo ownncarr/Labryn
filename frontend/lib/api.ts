@@ -10,6 +10,7 @@ import type {
   GateResult,
   ModelExperiment,
   OperationalConstraints,
+  Project,
   ResearchProgramState,
   ContextUsage,
   ResearchSynthesis,
@@ -94,7 +95,7 @@ export interface SynthesizeDatasetResult {
 export async function synthesizeDatasetAPI(
   objective: string,
   projectId?: string,
-  requirements?: any
+  requirements?: unknown
 ): Promise<SynthesizeDatasetResult> {
   const res = await fetch(`${BACKEND}/api/datasets/synthesize`, {
     method: 'POST',
@@ -491,7 +492,10 @@ export async function fetchProjectPlansAPI(projectId: string): Promise<PlanRow[]
 /**
  * Dispatches a user-selected data-driven next action into the backend research harness.
  */
-export async function dispatchWorkflowAction(projectId: string, actionId: string): Promise<any> {
+export async function dispatchWorkflowAction(
+  projectId: string,
+  actionId: string
+): Promise<Record<string, unknown>> {
   const res = await fetch(`${BACKEND}/api/workflows/${projectId}/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -731,7 +735,7 @@ export interface ChatMessage {
   offered?: SourceCandidate[] | null;
 }
 
-export async function listProjectsAPI(): Promise<any[]> {
+export async function listProjectsAPI(): Promise<Project[]> {
   // 15s, not 4s. While a run holds the single uvicorn worker this endpoint has
   // been measured at 6-19s, and a timeout here is indistinguishable on screen
   // from "you have no workspaces" — the exact confusion this codebase keeps
@@ -772,7 +776,7 @@ export async function appendMessageAPI(
 }
 
 /** Creates a workspace server-side so it is persisted and deletable. */
-export async function createProjectAPI(name: string, objective = ''): Promise<any> {
+export async function createProjectAPI(name: string, objective = ''): Promise<Project> {
   const res = await fetch(`${BACKEND}/api/projects`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2010,7 +2014,7 @@ export async function fetchReproductionAPI(
  * step redactor over 11 MB of it before the first paint. The list sends counts;
  * the workspace you actually opened is read here.
  */
-export async function fetchProjectAPI(projectId: string): Promise<any | null> {
+export async function fetchProjectAPI(projectId: string): Promise<Project | null> {
   try {
     const res = await fetch(`${BACKEND}/api/projects/${encodeURIComponent(projectId)}`, {
       signal: AbortSignal.timeout(15000),
