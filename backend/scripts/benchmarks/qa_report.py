@@ -35,7 +35,8 @@ from typing import Any, Optional
 LOG = Path(__file__).resolve().parent / "qa_log.jsonl"
 
 
-def _health(answer: str, stopped: str) -> dict[str, Any]:
+def _health(answer: str, stopped: str, gate: Optional[dict[str, Any]] = None,
+            evidence_count: int = 0) -> dict[str, Any]:
     """The run-health contract, from the product rather than a second copy.
 
     `app.run_health` owns "did this run work" for the whole system, and it is
@@ -50,7 +51,16 @@ def _health(answer: str, stopped: str) -> dict[str, Any]:
         sys.path.insert(0, str(root))
     from app.run_health import assess
 
-    return assess(answer, stopped)
+    # THE GATE AND THE EVIDENCE COUNT ARE THREADED THROUGH, not defaulted away.
+    # `assess` now reads `gate["certifiable"]`, and its own docstring states the
+    # consequence: "NO GATE MEANS NOT CERTIFIED, never certified by default...
+    # the fix for them is to carry the gate, not to let an absent one pass."
+    # Without this every QA row reported `answerCertified: False` -- honest, but
+    # blind, and indistinguishable from a run the gate actually refused. The
+    # artifacts have carried `gate` and `evidence_count` since the Round-2
+    # runner fix; an artifact written before that has neither, and reads
+    # uncertified, which is the truthful answer for a run whose gate was lost.
+    return assess(answer, stopped, gate=gate, evidence_count=evidence_count)
 
 
 def summarise(path: Path, task: Optional[str] = None) -> dict[str, Any]:
@@ -61,7 +71,8 @@ def summarise(path: Path, task: Optional[str] = None) -> dict[str, Any]:
     failed = sum(1 for s in steps if not s.get("ok"))
     top_tool, top_n = (tools.most_common(1) or [("", 0)])[0]
     stopped = str(run.get("stopped") or run.get("stopped_reason") or "")
-    health = _health(str(run.get("answer") or ""), stopped or str(run.get("status") or ""))
+    health = _health(str(run.get("answer") or ""), stopped or str(run.get("status") or ""),
+                     gate=run.get("gate"), evidence_count=int(run.get("evidence_count") or 0))
 
     return {
         "task": task or path.stem.replace("_run", ""),
@@ -70,6 +81,9 @@ def summarise(path: Path, task: Optional[str] = None) -> dict[str, Any]:
         "runHealth": health["run_health"],
         "answerCertified": health["answer_certified"],
         "nextAction": health["next_action"],
+        # How much the run actually measured. A certified answer and an
+        # uncertified one look identical without it.
+        "evidenceCount": health["evidence_count"],
         "steps": len(steps),
         "failedSteps": failed,
         # The two numbers that separated every flailing run in this effort from
@@ -152,6 +166,25 @@ def demo() -> None:
         row = summarise(p)
     assert row["runHealth"] is True and row["failureDensity"] == 0.0, row
     assert row["toolMonoculture"] == 0.5, row
+    # NO GATE IN THE ARTIFACT MEANS NOT CERTIFIED. `assess` says so in its own
+    # docstring, and the fix is to carry the gate, not to let an absent one
+    # pass. Artifacts written before the Round-2 runner fix have none.
+    assert row["answerCertified"] is False, row
+
+    # AND THE GATE, WHEN IT IS THERE, DECIDES. Three ways, because a column
+    # that reads False whether the gate refused or was merely missing is a
+    # column that cannot tell a refusal from a lost field.
+    for gate, evidence, certified in (
+        ({"certifiable": True, "blocking_count": 0}, 4, True),
+        ({"certifiable": False, "blocking_count": 2}, 4, False),
+    ):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "blade_reading_run.json"
+            p.write_text(json.dumps(dict(healthy, gate=gate, evidence_count=evidence)),
+                         encoding="utf-8")
+            row = summarise(p)
+        assert row["answerCertified"] is certified, (gate, row)
+        assert row["evidenceCount"] == evidence, row
 
     print("qa_report: ok")
 

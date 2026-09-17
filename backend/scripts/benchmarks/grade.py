@@ -34,21 +34,42 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-#: Phrases a Labrynn run emits when it did NOT answer. A gold answer can be any
-#: of these (task 70's is "Not Applicable"), which is exactly why matching the
-#: text is never enough on its own -- `run_health` has to be consulted first.
-_HARNESS_NON_ANSWERS = (
-    "partial result",
-    "i could not determine",
-    "could not answer",
-    "no conclusion",
-    "the run stopped",
-)
+import sys as _sys
+from pathlib import Path as _Path
 
-#: `stopped_reason` values that mean the run reached an answer under its own
-#: power. Anything else -- budget_partial, max_steps_partial, ungrounded,
-#: uncertified, schema_failure, model_unavailable -- is a run that did not.
-_HEALTHY = ("finished", "complete")
+_root = _Path(__file__).resolve().parents[2]
+if str(_root) not in _sys.path:
+    _sys.path.insert(0, str(_root))
+from app.run_health import HARNESS_NON_ANSWERS, HEALTHY_STOPS  # noqa: E402
+
+#: Phrases a Labrynn run emits when it did NOT answer. Used ONLY to write the
+#: explanation sentence; the verdict itself is `app.run_health`'s, which holds
+#: the authoritative copy of this list.
+#:
+#: CORRECTION, 2026-09-17 (Round 2). The prose here used to read "A gold answer
+#: can be any of these (task 70's is 'Not Applicable')" -- and "Not Applicable"
+#: IS NOT IN THIS LIST, nor in `run_health.HARNESS_NON_ANSWERS`. The sentence
+#: described the list it illustrated as containing its own example. Measured:
+#: `grade("Not Applicable", "Not Applicable", "finished")` returns
+#: HEALTHY/CORRECT, so a run that gave up scores a point on task 70, 71 or 62.
+#: The prose is kept and corrected rather than deleted, per the standing rule.
+#:
+#: NOT FIXED HERE, deliberately: the hole is in `run_health.assess`, which is
+#: WARDEN's file this round, and the fix is not "add the string" -- a QUALIFIED
+#: abstention ("Not Applicable - the data has no fee column") is the correct
+#: answer to those tasks and must stay healthy. Only the BARE one is a failure.
+#: Flagged to WARDEN; see ledgers/inbox/MEASURER.md.
+#: IMPORTED, NOT COPIED, since 2026-09-17. Both of these were hand-typed
+#: duplicates of `app.run_health`'s tables, which is this codebase's dominant
+#: defect -- one fact in two places -- sitting inside the instrument that
+#: decides whether the council succeeded. If the grader's copy drifted from the
+#: product's, every number reported would be wrong and nothing would say so.
+#: The import is deliberate and unguarded, for the reason `_numbers` gives: a
+#: silent fallback to a weaker local copy is the same defect wearing a
+#: try/except. `app` has no `__init__.py`, so it costs the stdlib and nothing
+#: else.
+_HARNESS_NON_ANSWERS = HARNESS_NON_ANSWERS
+_HEALTHY = HEALTHY_STOPS
 
 #: Relative tolerance for a numeric answer, so 0.120132 matches 0.1201319444.
 #: A benchmark answer is usually printed to fewer decimals than the computation
@@ -114,10 +135,56 @@ def _numbers(text: str) -> list[float]:
     return _numbers_in(text or "")
 
 
+#: One list member: an id, a country code, a merchant name. Never a phrase --
+#: that is what keeps a comma'd SENTENCE from being read as a set answer.
+_MEMBER = r"[-+]?[\w.]+"
+
+
 def _looks_like_a_list(text: str) -> bool:
-    """Three or more comma-separated numbers is a set answer, not a sentence."""
+    """Three or more comma-separated tokens is a set answer, not a sentence.
+
+    WIDENED, 2026-09-17. It used to require every part to be an INTEGER, so
+    `IT, ES, FR` (task 59) and `Belles_cookbook_store, ES, SwiftCharge,
+    Ecommerce` (task 60) -- both plainly set answers, both required by their own
+    guidelines to be "a comma separated list" -- fell through to the token
+    branch and were graded as one literal string. Measured: the correct answer
+    `ES, FR, IT` scored INCORRECT on gold `IT, ES, FR`, purely for its order,
+    and so did `IT, ES and FR`. A grader that scores a correct answer wrong is
+    the mirror of the defect this file's header describes, and it lands on a
+    large slice of the easy tier -- 59, 60, 63, 64, 65, 67, 68, 72.
+    """
     parts = [p.strip() for p in str(text).split(",")]
-    return len(parts) >= 3 and all(re.fullmatch(r"[-+]?\d+", p) for p in parts if p)
+    return len(parts) >= 3 and all(re.fullmatch(_MEMBER, p) for p in parts if p)
+
+
+def _answer_list(text: str) -> Optional[set[str]]:
+    """The answer's OWN comma-separated list, or None if it made none.
+
+    WHY THIS EXISTS, and it is the most important five lines in the file. The
+    set branch used to collect `re.findall(r"\\d+", got)` -- every digit run
+    anywhere in the answer -- and score correct on `wanted <= found`. That is
+    SUBSET containment, while the docstring beside it claimed "SET equality".
+    Measured: gold `1, 2, 5, 6, 8`, answer listing 1..1000, verdict CORRECT.
+
+    So the cheapest way to pass any id-list task was to emit every id in the
+    table. DABstep 1480's gold is 161 of roughly a thousand fee ids; a run that
+    answered "all of them" would have scored a point, and a streak bought that
+    way is the exact failure the header calls "manufacturing the belief that
+    the system works". Prefix was guarded against; superset was not.
+
+    Reading the answer's own list instead of its digits closes both, and it is
+    what the benchmark's guidelines ask for in the first place ("Answer must be
+    a comma separated list"). `and` is normalised to a comma first so
+    `IT, ES and FR` is the same answer as `IT, ES, FR`.
+    """
+    normalised = re.sub(r"\s+and\s+", ", ", str(text or ""), flags=re.IGNORECASE)
+    runs = re.findall(rf"{_MEMBER}(?:\s*,\s*{_MEMBER})+", normalised)
+    if not runs:
+        return None
+    best = max(runs, key=lambda r: r.count(",") + 1)
+    # `.strip(" .")` because a list that ends a sentence ends with a full
+    # stop: "ES, FR, IT." must be the same set as "ES, FR, IT".
+    return {p.strip(" .").lower() for p in best.split(",") if p.strip(" .")}
 
 
 def assess_health(stopped_reason: str, answer: str) -> tuple[bool, str]:
@@ -171,9 +238,10 @@ def compare(expected: str, answer: str) -> tuple[bool, str, str]:
     Three comparisons, chosen by the SHAPE of the gold answer rather than by a
     flag, because the shape is what decides which comparison is meaningful:
 
-      * a list of ids  -> SET equality. Order is not part of the answer, and a
-        substring test would pass on a prefix: "1, 2, 5" is inside
-        "1, 2, 5, 6, 8" and is a different, wrong answer.
+      * a list       -> SET equality, against the answer's OWN comma-separated
+        list. Order is not part of the answer, and neither a prefix nor a
+        superset is the answer: "1, 2, 5" is a different answer from
+        "1, 2, 5, 6, 8", and so is "everything from 1 to 1000".
       * a single number -> relative tolerance. 0.120132 and 0.1201319444 are the
         same answer written to different precision.
       * anything else  -> WORD-BOUNDARY match, never a bare substring, so a
@@ -184,15 +252,24 @@ def compare(expected: str, answer: str) -> tuple[bool, str, str]:
         return False, "the task carries no published answer to compare against", "none"
 
     if _looks_like_a_list(want):
-        wanted = {p.strip() for p in want.split(",") if p.strip()}
-        found = set(re.findall(r"\d+", got))
-        if wanted <= found:
-            extra = len(found - wanted)
-            return True, (f"all {len(wanted)} expected ids are present"
-                          + (f" ({extra} other numbers also appear)" if extra else "")), "set"
-        missing = sorted(wanted - found, key=lambda s: int(s))[:6]
-        return False, (f"{len(wanted - found)} of {len(wanted)} expected ids are "
-                       f"absent, e.g. {', '.join(missing)}"), "set"
+        wanted = {p.strip(" .").lower() for p in want.split(",") if p.strip(" .")}
+        found = _answer_list(got)
+        if found is None:
+            return False, (f"the answer states no comma-separated list; "
+                           f"{len(wanted)} values were expected"), "set"
+        missing, extra = sorted(wanted - found)[:6], sorted(found - wanted)[:6]
+        if not missing and not extra:
+            return True, f"all {len(wanted)} expected values are present, and no others", "set"
+        why = []
+        if missing:
+            why.append(f"{len(wanted - found)} of {len(wanted)} expected values are "
+                       f"absent, e.g. {', '.join(missing)}")
+        if extra:
+            # NAMED, not tolerated. A superset is a different answer, and
+            # tolerating it is what let "list every id" score a point.
+            why.append(f"{len(found - wanted)} value(s) the answer lists are not in "
+                       f"the expected set, e.g. {', '.join(extra)}")
+        return False, "; ".join(why), "set"
 
     want_nums = _numbers(want)
     if len(want_nums) == 1 and not re.search(r"[A-Za-z]{2,}", want):
@@ -247,6 +324,26 @@ def demo() -> None:
     gold = "1, 2, 5, 6, 8"
     assert grade(gold, "the ids are 8, 5, 2, 1, 6", "finished").benchmark_correct
     assert not grade(gold, "the ids are 1, 2, 5", "finished").benchmark_correct
+
+    # 3b. AND A SUPERSET IS ALSO A DIFFERENT ANSWER. This scored CORRECT until
+    #     2026-09-17: the cheapest way past any id-list task was to list every
+    #     id in the table. DABstep 1480's gold is 161 of ~1000 fee ids.
+    dump = ", ".join(str(i) for i in range(1, 1001))
+    v = grade(gold, "the applicable ids are " + dump, "finished")
+    assert not v.benchmark_correct, v
+    assert "not in the expected set" in v.why_correct, v
+
+    # 3c. A NON-NUMERIC COMMA LIST IS ALSO A SET. Scored INCORRECT until
+    #     2026-09-17 purely for its order -- a correct answer graded wrong.
+    assert grade("IT, ES, FR", "The top three are ES, FR, IT.", "finished").benchmark_correct
+    assert grade("IT, ES, FR", "IT, ES and FR", "finished").benchmark_correct
+    assert not grade("IT, ES, FR", "The top three are ES, FR, DE.", "finished").benchmark_correct
+    assert grade("Belles_cookbook_store, ES, SwiftCharge, Ecommerce",
+                 "Belles_cookbook_store, ES, SwiftCharge, Ecommerce",
+                 "finished").benchmark_correct
+
+    # 3d. A GOLD THAT IS A SENTENCE WITH COMMAS IS NOT A SET.
+    assert not _looks_like_a_list("yes, because the rate is higher, clearly")
 
     # 4. A NUMBER PRINTED SHORTER IS THE SAME NUMBER.
     assert grade("0.120132", "the fee is 0.1201319444", "finished").benchmark_correct

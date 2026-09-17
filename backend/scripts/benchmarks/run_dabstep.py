@@ -44,7 +44,22 @@ if TASK_ID not in tasks:
     raise SystemExit(f"no task {TASK_ID}; {len(tasks)} available")
 task = tasks[TASK_ID]
 
-project = f"dabstep-{TASK_ID}"
+#: THE GOLD DOES NOT LEAK FROM THIS FILE -- verified, the header's claim holds:
+#: `task["answer"]` is read in exactly two places, both AFTER `loop.run`.
+#: IT LEAKS FROM THE PROJECT NAME. The project is the unit of persistence: the
+#: workspace directory survives, and so do the project's `findings` and `mem`
+#: rows, which `agent_loop` feeds back through `recall(project_id=...)`. A
+#: SECOND run of the same task therefore starts holding the first run's
+#: conclusions -- and measured on this machine,
+#: `workspace/dabstep-1464/fee_ids.txt` is the exact 416-id gold answer, left
+#: there by a previous run. Repeating a task n>=3 times under one project name
+#: does not measure the system three times; it measures it once and then twice
+#: with the answer on disk.
+#:
+#: So the corridor gives every attempt its own project. One env var, because
+#: the alternative -- wiping -- cannot reach the store rows and would still
+#: leave recall contaminated.
+project = f"dabstep-{TASK_ID}{os.environ.get('LABRYNN_RUN_TAG', '')}"
 ws = pathlib.Path("workspace") / project / "data"
 ws.mkdir(parents=True, exist_ok=True)
 for name in CONTEXT:
@@ -70,14 +85,18 @@ out = HERE / f"dabstep_{TASK_ID}_run.json"
 
 
 def _steps_from(result=None):
+    """`Step.to_dict()`, not a hand-built copy of it.
+
+    The hand-built copy dropped `durationSec` -- which is on the Step and is
+    the only per-step timing that exists -- so no timing claim about a run was
+    falsifiable from its artifact. It also dropped `groundingKind` and
+    `produced`. A second spelling of "what a step is" that omits fields is the
+    duplication defect this repository keeps meeting; the producer owns it.
+    """
     source = (getattr(result, "steps", None) if result is not None else None)
     if source is None:
         source = getattr(loop.state, "steps_so_far", [])
-    return [
-        {"index": i, "tool": s.tool, "args": s.args, "ok": s.ok,
-         "observation": str(s.observation or "")}
-        for i, s in enumerate(source or [], 1)
-    ]
+    return [s.to_dict() for s in (source or [])]
 
 
 def _write(result=None, *, interrupted: str = ""):
@@ -95,6 +114,14 @@ def _write(result=None, *, interrupted: str = ""):
         "detail": interrupted or getattr(result, "stopped_detail", "") or "",
         "answer": "" if result is None else (result.answer or ""),
         "health": result.health() if hasattr(result, "health") else {},
+        # THE GATE'S OWN VERDICT, not just the boolean derived from it. A live
+        # certification bug survived four stored runs because nothing on disk
+        # said what the gate decided -- `answer_certified` reads a key the gate
+        # does not emit, and no artifact carried the gate to contradict it.
+        "gate": getattr(result, "gate", None),
+        "evidence_count": getattr(result, "evidence_count", 0),
+        "gate_refusals": getattr(result, "gate_refusals", 0),
+        "usage": getattr(result, "usage", {}) or {},
         "steps": steps,
     }, indent=2, default=str), encoding="utf-8")
     return steps

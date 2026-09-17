@@ -23,7 +23,13 @@ info = json.loads((BLADE / NAME / "info.json").read_text(encoding="utf-8"))
 question = info["research_questions"][0]
 desc = info["data_desc"]
 
-project = f"blade-{NAME}"
+# Per-attempt project, for the reason run_dabstep.py states at length: the
+# project is the unit of persistence (workspace files, `findings` and `mem`
+# rows fed back by `recall`), so repeating a task under one name measures the
+# system once and then twice with its own previous conclusions in hand. This
+# README already warned about the workspace half ("clear workspace/blade-<name>/
+# between runs"); the store half it could not reach.
+project = f"blade-{NAME}{os.environ.get('LABRYNN_RUN_TAG', '')}"
 ws = pathlib.Path("workspace") / project / "data"
 ws.mkdir(parents=True, exist_ok=True)
 shutil.copy(BLADE / NAME / "data.csv", ws / f"{NAME}.csv")
@@ -54,14 +60,11 @@ objective = (
 
 
 def _steps_from(result=None):
+    """`Step.to_dict()`, not a hand-built copy of it. See run_dabstep.py."""
     source = (getattr(result, "steps", None) if result is not None else None)
     if source is None:
         source = getattr(loop.state, "steps_so_far", [])
-    return [
-        {"index": i, "tool": s.tool, "args": s.args, "ok": s.ok,
-         "observation": str(s.observation or "")}
-        for i, s in enumerate(source or [], 1)
-    ]
+    return [s.to_dict() for s in (source or [])]
 
 
 def _write(result=None, *, interrupted: str = ""):
@@ -72,6 +75,12 @@ def _write(result=None, *, interrupted: str = ""):
         "stopped": "interrupted" if interrupted else getattr(result, "stopped_reason", ""),
         "detail": interrupted or getattr(result, "stopped_detail", "") or "",
         "answer": "" if result is None else (result.answer or ""),
+        "health": result.health() if hasattr(result, "health") else {},
+        # The gate's own verdict, for the reason run_dabstep.py states.
+        "gate": getattr(result, "gate", None),
+        "evidence_count": getattr(result, "evidence_count", 0),
+        "gate_refusals": getattr(result, "gate_refusals", 0),
+        "usage": getattr(result, "usage", {}) or {},
         "steps": steps,
     }, indent=2, default=str), encoding="utf-8")
     return steps
