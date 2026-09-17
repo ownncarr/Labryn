@@ -7967,7 +7967,7 @@ class AgentLoop:
         if not flat or not any(n in flat for n in self._NEGATIVE_ANSWERS):
             return ""
 
-        for path, open_cols, rows in self._rules_tables_touched(steps):
+        for path, open_cols, rows, _frame in self._rules_tables_touched(steps):
             listed = ", ".join(
                 f"{c} ({n} of {rows} rows)"
                 for c, n in sorted(open_cols.items(), key=lambda x: -x[1])[:4]
@@ -7988,15 +7988,43 @@ class AgentLoop:
             )
         return ""
 
+    @staticmethod
+    def _keys_named_in(frame: Any, answer: str) -> int:
+        """How many of this frame's KEY values the answer names.
+
+        A key column is one whose values are unique across the frame -- an id,
+        a code, a slug. Reading the answer against the file's own values is
+        what makes this general: a selection is a selection whether its members
+        are `3, 12, 40`, `GOLD-A, GOLD-B` or `beta_ui, new_checkout`.
+        """
+        import re as _re
+
+        said = str(answer or "")
+        tokens = {t.strip().strip(".,;:()[]'\"").lower()
+                  for t in _re.split(r"[\s,;]+", said) if t.strip()}
+        if not tokens:
+            return 0
+        best = 0
+        for col in frame.columns:
+            try:
+                values = frame[col].dropna()
+                if values.empty or values.nunique() != len(frame):
+                    continue
+                named = {str(v).strip().lower() for v in values} & tokens
+            except Exception:
+                continue
+            best = max(best, len(named))
+        return best
+
     def _rules_tables_touched(
         self, steps: list[Step]
-    ) -> list[tuple[str, dict[str, int], int]]:
-        """(path, unset columns, row count) for every rules-shaped file this run read."""
+    ) -> list[tuple[str, dict[str, int], int, Any]]:
+        """(path, unset columns, row count, frame) for each rules-shaped file read."""
         import pandas as pd
 
         from app.engines.data_engine import is_rules_table
 
-        found: list[tuple[str, dict[str, int], int]] = []
+        found: list[tuple[str, dict[str, int], int, Any]] = []
         touched = [str(s.args.get("path") or "") for s in steps
                    if s.ok and s.args.get("path")]
         for path in dict.fromkeys(reversed(touched)):
@@ -8012,16 +8040,12 @@ class AgentLoop:
                 continue
             open_cols = is_rules_table(frame)
             if open_cols:
-                found.append((path, open_cols, len(frame)))
+                found.append((path, open_cols, len(frame), frame))
         return found
 
-    #: Two or more comma-separated bare identifiers: the shape of "these rows
-    #: apply". A single value is a lookup, not a selection.
-    #: `(?!\d)` not `(?![\w.])` -- the latter reads the full stop ending
-    #: "the IDs are 3, 12." as a continuation and matches nothing. The leading
-    #: lookbehind is what keeps a decimal out ("1.5, 2.5" starts at no digit
-    #: that is preceded by a dot).
-    _A_SELECTION = re.compile(r"(?<![\w.])\d+(?:\s*,\s*\d+){1,}(?!\d)")
+    #: Key values the answer must name before it counts as a selection. One is
+    #: a lookup.
+    _A_SELECTION_NAMES = 2
 
     def _selected_from_a_rules_table(self, steps: list[Step], answer: str) -> str:
         """Refuse ONCE: a selection out of a rules table, matched strictly.
@@ -8045,12 +8069,14 @@ class AgentLoop:
         Silent when the run used `match_rules` -- that op already reads an
         unset cell as unscoped, so the choice was made deliberately.
         """
-        if not str(answer or "").strip() or not self._A_SELECTION.search(answer):
+        if not str(answer or "").strip():
             return ""
         if any(s.tool == "transform_data" and "match_rules" in json.dumps(s.args or {})
                for s in steps):
             return ""
-        for path, open_cols, rows in self._rules_tables_touched(steps):
+        for path, open_cols, rows, frame in self._rules_tables_touched(steps):
+            if self._keys_named_in(frame, answer) < self._A_SELECTION_NAMES:
+                continue
             listed = ", ".join(
                 f"{c} ({n} of {rows} unset)"
                 for c, n in sorted(open_cols.items(), key=lambda x: -x[1])[:4]

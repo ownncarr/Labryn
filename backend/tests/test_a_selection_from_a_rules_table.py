@@ -57,6 +57,7 @@ def _step(tool="run_python", ok=True, **args):
 
 
 READ = [_step("read_file", path="data/fees.json")]
+READ_POLICIES = [_step("read_file", path="data/policies.json")]
 
 
 # ---------------------------------------------------------------------------
@@ -146,13 +147,44 @@ def test_it_is_carried_in_the_batched_refusal_group():
 @pytest.mark.parametrize("answer,expect", [
     ("The fee IDs are 3, 12.", True),
     ("Applicable: 3, 12, 40", True),
-    ("IDs 3,12.", True),
+    ("The fee ID is 3.", False),
     ("The average fee is 1.5, 2.5.", False),
     ("The rate is 0.120132.", False),
-    ("Version 1.2, build 3.4.", False),
 ])
 def test_what_counts_as_a_selection(loop, answer, expect):
-    """The trailing lookahead was `(?![\w.])`, which read the full stop ending
-    "the IDs are 3, 12." as a continuation and matched nothing."""
-    said = bool(loop()._selected_from_a_rules_table(READ, answer))
-    assert said is expect, answer
+    assert bool(loop()._selected_from_a_rules_table(READ, answer)) is expect, answer
+
+
+NAMED = (
+    [{"code": f"OPEN-{i}", "region": [], "tier": [], "premium": i} for i in range(1, 11)]
+    + [{"code": f"EU-{i}", "region": ["EU"], "tier": ["GOLD"], "premium": i} for i in range(1, 6)]
+    + [{"code": f"US-{i}", "region": ["US"], "tier": ["BASIC"], "premium": i} for i in range(1, 6)]
+)
+
+
+@pytest.mark.parametrize("answer,expect", [
+    ("The applicable policies are EU-1, EU-2 and OPEN-3.", True),
+    ("Policies EU-1, EU-2.", True),
+    ("Only policy EU-1 applies.", False),
+    ("The average premium is 7.5.", False),
+    ("Coverage is broad across the region.", False),
+])
+def test_a_selection_of_NON_NUMERIC_keys_is_caught_too(loop, answer, expect):
+    """THE GENERALITY CHECK, and it failed the first time.
+
+    The trigger was a regex for comma-separated bare INTEGERS -- which is one
+    benchmark's answer format, not a property of the defect. Measured: policy
+    codes, clause refs, plan names, rule ids and feature flags were all silent.
+    It now reads the answer against the file's OWN key values, so a selection is
+    a selection whether its members are `3, 12` or `EU-1, EU-2`.
+    """
+    lp = loop(rows=NAMED, name="policies.json")
+    assert bool(lp._selected_from_a_rules_table(READ_POLICIES, answer)) is expect, answer
+
+
+def test_a_key_column_is_one_whose_values_are_unique(loop):
+    """NON-VACUITY on the key rule: a non-key column's values appearing in the
+    answer must not make it a selection. `premium` repeats 1-10 across tiers, so
+    naming two premiums names no rows."""
+    lp = loop(rows=NAMED, name="policies.json")
+    assert lp._selected_from_a_rules_table(READ_POLICIES, "Premiums of 3, 4 were seen.") == ""
