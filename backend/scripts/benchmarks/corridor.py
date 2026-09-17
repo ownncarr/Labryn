@@ -509,6 +509,8 @@ def main() -> int:
     ap.add_argument("--tasks", default="", help="comma-separated ids, else the fixed set")
     ap.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL,
                     help="attempts in flight at once within one sweep (default 1)")
+    ap.add_argument("--wait-for-quiet", type=int, default=0, metavar="MIN",
+                    help="wait up to MIN minutes for the machine to go quiet, then run")
     ap.add_argument("--under-load", action="store_true",
                     help="run even on a busy machine; rows are flagged `starved`")
     ap.add_argument("--report", action="store_true", help="read the log, run nothing")
@@ -537,6 +539,18 @@ def main() -> int:
     # more expensive outcome, because somebody files them as a Labrynn defect.
     load = _machine_load(seconds=2.0)
     cpu = float(load.get("cpuPercent") or 0.0)
+    # A pass needs a quiet machine and this one is shared with eight other
+    # seats, so the useful behaviour is to TAKE the window when it opens rather
+    # than make somebody sit and watch for it.
+    if args.wait_for_quiet and cpu >= QUIET_CPU_PERCENT and not args.under_load:
+        deadline = time.time() + args.wait_for_quiet * 60
+        print(f"machine at {cpu:.0f}% CPU; waiting up to "
+              f"{args.wait_for_quiet} min for it to fall below "
+              f"{QUIET_CPU_PERCENT:.0f}%", flush=True)
+        while time.time() < deadline and cpu >= QUIET_CPU_PERCENT:
+            load = _machine_load(seconds=30.0)
+            cpu = float(load.get("cpuPercent") or 0.0)
+        print(f"machine at {cpu:.0f}% CPU after waiting", flush=True)
     if cpu >= QUIET_CPU_PERCENT and not args.under_load:
         print(f"REFUSING TO START: the machine is at {cpu:.0f}% CPU with "
               f"{load.get('pythonProcs')} python processes running.\n"
