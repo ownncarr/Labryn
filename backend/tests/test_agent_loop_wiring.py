@@ -165,20 +165,14 @@ def test_agent_run_files_its_plan_before_executing_it(client, db, no_llm, monkey
     monkeypatch.setattr(
         "app.engines.agent_loop.LabrynnLLM",
         # Repeated for the grounding gate, which will not let a run that has
-        # observed nothing quit before `_GROUND_BY`, and once more for
-        # `_abstained_over_a_file_never_opened`: this run abstains over a CSV it
-        # never opened, which is exactly that guard's case, and it spends the
-        # abstention group's one bounce. The plan divergence this test is about
-        # is read off the finish that eventually lands.
+        # observed nothing quit before `_GROUND_BY`. The plan divergence this
+        # test is about is read off the finish that eventually lands.
         _ScriptedLLM([{"thought": "done", "tool": "finish",
                        "answer": "I could not determine this."}]
-                     * (MAX_GROUND_REFUSALS + 3)),
+                     * (MAX_GROUND_REFUSALS + 2)),
     )
 
-    # maxSteps sized for the gates, not for the work: every refusal spends a
-    # loop step, and this run is refused by the grounding gate and then once
-    # by the abstention group before its finish can land.
-    client.post(f"/api/workflows/{pid}/agent", json={"maxSteps": 8, "plan": True})
+    client.post(f"/api/workflows/{pid}/agent", json={"maxSteps": 4, "plan": True})
 
     plans = client.get(f"/api/projects/{pid}/plans").json()
     assert len(plans) == 1

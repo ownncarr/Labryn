@@ -854,45 +854,6 @@ _WHOLE_FRAME_KEY = "__labrynn_all_rows"
 _WHOLE_FRAME_LABEL = "all rows"
 
 
-def _second_file(op_name: str, name: str, base_dir: Path) -> Path:
-    """A second file named by the model, resolved the way it actually writes paths.
-
-    MEASURED, DABstep 2768. The op asked for a path "relative to the dataset"
-    and the model sent `data/fees.json` -- which is what every OTHER tool takes,
-    because `read_file`, `profile_dataset` and `inspect_rows` are all
-    project-relative. The dataset was `data/payments.csv`, so the dataset's
-    directory is already `data/` and the lookup became `data/data/fees.json`.
-    Three calls failed on it; the recovery engine then read three failures with
-    different arguments as "the arguments are not the problem" and stopped the
-    run from trying again.
-
-    So both spellings are accepted, dataset-relative first. Containment is
-    unchanged: the resolved path must sit inside the project, and `..` or an
-    absolute path is refused before anything is read.
-    """
-    if Path(name).is_absolute() or ".." in Path(name).parts:
-        raise TransformError(
-            f"{op_name} {name!r} must be a relative path inside the project")
-    tried = [(base_dir / name).resolve()]
-    # The project root is one level up when the dataset sits in a subdirectory,
-    # which is the layout every workspace uses.
-    root = base_dir.parent
-    if root != base_dir:
-        tried.append((root / name).resolve())
-    for candidate in tried:
-        try:
-            candidate.relative_to(root.resolve())
-        except ValueError:
-            continue
-        if candidate.exists():
-            return candidate
-    raise TransformError(
-        f"{op_name} {name!r} does not exist. Tried "
-        + " and ".join(str(t.relative_to(root.resolve())) for t in tried
-                       if str(t).startswith(str(root.resolve())))
-        + f", relative to {base_dir.name}/ and to the project root.")
-
-
 class DataTransformer:
     """Applies one typed operation to a frame. One method per verb."""
 
@@ -1013,159 +974,6 @@ class DataTransformer:
                     "no rule actually scopes on")
         return out, (f"{len(out)} of {len(df)} rule(s) apply: "
                      + "; ".join(notes) + tail)
-
-    @staticmethod
-    def apply_rules(df, op, base_dir: Path):
-        """WHICH RULE APPLIES TO EACH ROW. The other half of `match_rules`.
-
-        `match_rules` answers "which rules apply to ONE case" -- a rules table
-        and a set of selectors. Every real use of a rules table is the other
-        shape: a table of cases, and for each one the rule that governs it. A
-        rate card against an order book, a tax table against transactions, an
-        eligibility matrix against applicants, a fee schedule against payments.
-        There was no grounded path for it.
-
-        MEASURED, DABstep 2768. With no op for this, the run wrote the join by
-        hand in `run_python` and got the semantics inconsistently wrong inside
-        one function:
-
-            if rule.get('card_scheme') != cs:          continue   # strict
-            if rule_ic is not None and rule_ic != ic:  continue   # unset ok
-            if rule_aci and aci not in rule_aci:       continue   # unset ok
-
-        Two of the three columns read an unset cell as "applies to all" and the
-        third did not. That is the defect `match_rules` exists to prevent,
-        rewritten from scratch because the grounded version could not reach
-        this shape.
-
-        SAME PREDICATE AS `match_rules`. `_rule_cell_matches` decides whether a
-        constraint admits a value, here and there. A second spelling of "does
-        this rule apply" is what this whole area keeps paying for.
-
-        MOST SPECIFIC WINS, and ties are REPORTED not broken. A rule constrained
-        on three columns beats one constrained on two; two rules equally
-        specific and both matching is an ambiguity in the rules table, and
-        picking one would invent an answer the data does not contain.
-        """
-        rules_name = str(_need(op, "right", "path to the rules file"))
-        rules_path = _second_file("apply_rules right", rules_name, base_dir)
-        rules = _read_any(rules_path)
-        if rules.empty:
-            raise TransformError(f"apply_rules: {rules_name} holds no rules")
-
-        # `on`, the same argument `join` takes, and a plain list: the columns
-        # that constrain, named identically in both tables. A rules file whose
-        # column is spelled differently is a `rename` away, which is an op that
-        # already exists -- carrying a rule_col -> data_col map here would add a
-        # nested mapping schema to every call for a case `rename` covers.
-        names = _need(op, "on", "the constraint column(s), named in both files")
-        if isinstance(names, str):
-            names = [names]
-        on = {str(c): str(c) for c in names}
-        bad_rule = [c for c in on if c not in rules.columns]
-        bad_data = [c for c in on.values() if c not in df.columns]
-        if bad_rule:
-            raise TransformError(
-                f"apply_rules: no column(s) {bad_rule} in {rules_name}. It has "
-                f"{list(rules.columns)[:12]}.")
-        if bad_data:
-            raise TransformError(
-                f"apply_rules: no column(s) {bad_data} in this file. It has "
-                f"{list(df.columns)[:12]}.")
-
-        id_col = str(op.get("rule_id") or "")
-        if id_col and id_col not in rules.columns:
-            raise TransformError(
-                f"apply_rules: rule_id {id_col!r} is not a column of {rules_name}")
-        if not id_col:
-            # A rules table's constraint columns hold LISTS, which are
-            # unhashable -- `nunique` raises on them rather than returning a
-            # number, so the candidates have to be filtered by trying.
-            unique = []
-            for c in rules.columns:
-                try:
-                    if rules[c].nunique() == len(rules):
-                        unique.append(c)
-                except TypeError:
-                    continue
-            if not unique:
-                raise TransformError(
-                    "apply_rules: no column of the rules file is unique, so a "
-                    "matched rule cannot be named. Pass `rule_id`.")
-            id_col = unique[0]
-
-        bring = [str(c) for c in (op.get("columns") or [])]
-        missing_bring = [c for c in bring if c not in rules.columns]
-        if missing_bring:
-            raise TransformError(
-                f"apply_rules: cannot bring {missing_bring}; not in {rules_name}")
-
-        import numpy as np
-
-        n = len(df)
-        best_spec = np.full(n, -1, dtype=int)
-        best_row = np.full(n, -1, dtype=int)
-        tied = np.zeros(n, dtype=bool)
-
-        # THE PREDICATE RUNS PER DISTINCT VALUE, NOT PER ROW. `_rule_cell_matches`
-        # is the same function `match_rules` uses and it stays the only answer to
-        # "does this constraint admit this value" -- but calling it once per row
-        # is 138,236 x 1,000 x 3 python calls on the measured shape, which does
-        # not finish. A data column has few distinct values, so each rule cell is
-        # decided against the categories once and the rows are indexed.
-        codes: dict[str, tuple[Any, Any]] = {}
-        for _rule_col, data_col in on.items():
-            if data_col not in codes:
-                c, cats = pd.factorize(df[data_col], use_na_sentinel=False)
-                codes[data_col] = (c, cats)
-
-        for pos in range(len(rules)):
-            rule = rules.iloc[pos]
-            mask = np.ones(n, dtype=bool)
-            spec = 0
-            for rule_col, data_col in on.items():
-                cell = rule[rule_col]
-                if _rule_cell_is_open(cell):
-                    continue
-                spec += 1
-                row_codes, cats = codes[data_col]
-                allowed = np.fromiter(
-                    (_rule_cell_matches(cell, v) for v in cats),
-                    dtype=bool, count=len(cats))
-                mask &= allowed[row_codes]
-                if not mask.any():
-                    break
-            if not mask.any():
-                continue
-            better = mask & (spec > best_spec)
-            equal = mask & (spec == best_spec) & (best_row >= 0)
-            tied |= equal
-            tied[better] = False
-            best_spec[better] = spec
-            best_row[better] = pos
-
-        out = df.copy()
-        matched = best_row >= 0
-        ids = rules[id_col].to_numpy()
-        out[id_col] = [ids[i] if i >= 0 else None for i in best_row]
-        for col in bring:
-            values = rules[col].to_numpy()
-            out[col] = [values[i] if i >= 0 else None for i in best_row]
-        out["rule_ambiguous"] = tied
-
-        note = (f"{int(matched.sum())} of {n} row(s) matched a rule in "
-                f"{rules_name}; {int((~matched).sum())} matched none")
-        if tied.any():
-            note += (f"; {int(tied.sum())} matched TWO OR MORE rules equally "
-                     "specific -- `rule_ambiguous` marks them and the rule "
-                     "named for those rows is one of several")
-        unscoped = [c for c in on if int(rules[c].map(_rule_cell_is_open).sum())]
-        if unscoped:
-            note += (". Rules leaving a column unset apply to every value of it: "
-                     + ", ".join(
-                         f"{c} unset in {int(rules[c].map(_rule_cell_is_open).sum())} rule(s)"
-                         for c in unscoped))
-        return out, note
 
     @staticmethod
     def derive(df, op):
@@ -1392,8 +1200,16 @@ class DataTransformer:
 
     @staticmethod
     def join(df, op, base_dir: Path):
-        right_name = str(_need(op, "right", "path to the right-hand file"))
-        right_path = _second_file("join right", right_name, base_dir)
+        right_name = str(_need(op, "right", "path to the right-hand file, relative to the dataset"))
+        if Path(right_name).is_absolute() or ".." in Path(right_name).parts:
+            raise TransformError(f"join right {right_name!r} must be relative to the dataset's directory")
+        right_path = (base_dir / right_name).resolve()
+        try:
+            right_path.relative_to(base_dir.resolve())
+        except ValueError:
+            raise TransformError(f"join right {right_name!r} escapes the dataset's directory")
+        if not right_path.exists():
+            raise TransformError(f"join right {right_name!r} does not exist")
         right = _read_any(right_path)
         on = _cols(df, _need(op, "on", "join key column(s)"))
         _cols(right, on)
@@ -1656,14 +1472,7 @@ _OPS = {
                  "derive", "match_rules")
 }
 
-#: Ops that resolve a SECOND file inside the project, so they need the
-#: dataset's directory. They cannot live in `_OPS`, whose handlers take (df, op).
-_BASE_DIR_OPS = {
-    "join": DataTransformer.join,
-    "apply_rules": DataTransformer.apply_rules,
-}
-
-OP_NAMES = tuple(sorted(list(_OPS) + list(_BASE_DIR_OPS)))
+OP_NAMES = tuple(sorted(list(_OPS) + ["join"]))
 
 
 # ---------------------------------------------------------------------------
@@ -1838,10 +1647,6 @@ UNEMITTED_OPS = {
                    "engine's semantics and has no pandas equivalent at all",
     "join": "its right-hand side is a file resolved inside the project, which "
             "a standalone script has no way to locate",
-    "apply_rules": "matching a table of CONSTRAINTS against a table of cases, "
-                   "where an empty cell means unscoped and the most specific "
-                   "rule wins, is this engine's semantics and has no pandas "
-                   "equivalent",
 }
 
 
@@ -2309,8 +2114,8 @@ def transform_dataset(
         # re-reading it costs a full isna + min/max pass over every column,
         # which on a wide frame is ~0.25s of pure watching per op.
         before_op = after_op if after_op is not None else _flow.shape_of(df)
-        if name in _BASE_DIR_OPS:
-            df, detail = _BASE_DIR_OPS[name](df, raw, base_dir)
+        if name == "join":
+            df, detail = DataTransformer.join(df, raw, base_dir)
         elif name in _OPS:
             df, detail = _OPS[name](df, raw)
         else:
