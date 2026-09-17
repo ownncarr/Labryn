@@ -2856,6 +2856,22 @@ def reachable_tools(
     return reachable
 
 
+_RELATIONSHIP_OBJECTIVE_TERMS = re.compile(
+    r"\b("
+    r"relationship|relationships|relate|relates|association|associations|associate|"
+    r"correlation|correlations|correlate|driver|drivers|drives|driving|"
+    r"explain|explains|influence|influences|effect|effects|causal|cause|causes|"
+    r"map|network|dependency|dependencies|confounder|confounders|"
+    r"predictor|predictors|what\s+affects|what\s+determines|moves?\s+with"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _objective_asks_for_relationship_map(objective: str) -> bool:
+    return bool(_RELATIONSHIP_OBJECTIVE_TERMS.search(objective or ""))
+
+
 #: Sandbox failures whose cause is a harness convention rather than a bug in the
 #: model's reasoning, and what to do about each.
 #:
@@ -11639,6 +11655,19 @@ class AgentLoop:
                         "map_relationships needs 'path' — the dataset to map. It takes no "
                         "target: it measures every usable pair, which is the point of it.",
                         False, "InvalidArguments",
+                    )
+                if self.state.objective and not _objective_asks_for_relationship_map(
+                    self.state.objective
+                ):
+                    return (
+                        "NOT MAPPED: map_relationships is an exploratory whole-file scan. "
+                        "This objective does not ask for relationships, drivers, correlations, "
+                        "confounders, or a dependency map, so running it would spend compute on "
+                        "unrequested evidence. Use targeted tools such as read_file, "
+                        "profile_dataset, transform_data, test_hypothesis, or train_model for "
+                        "the stated task; use map_relationships only when the user asks what "
+                        "relates to what.",
+                        False, "NotRelevant",
                     )
                 out = self.registry.invoke(
                     "map_relationships",

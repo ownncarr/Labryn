@@ -399,6 +399,24 @@ def test_an_identifier_column_is_excluded_and_the_exclusion_is_stated(confounded
     assert "identifier" in skipped["row_id"]
 
 
+def test_a_huge_categorical_grid_is_not_materialised(monkeypatch):
+    frame = pd.DataFrame({
+        "left": [f"left-{i % 40}" for i in range(200)],
+        "right": [f"right-{i % 40}" for i in range(200)],
+    })
+    monkeypatch.setattr(multivariate, "MAX_CATEGORICAL_ASSOCIATION_CELLS", 100)
+
+    def fail_crosstab(*_args, **_kwargs):
+        raise AssertionError("pd.crosstab should not run for an oversized grid")
+
+    monkeypatch.setattr(pd, "crosstab", fail_crosstab)
+
+    assert multivariate.association_strength(frame, "left", "right") is None
+    result = map_relationships(frame, max_chars=0)
+    reasons = [item["reason"] for item in result["unscored"]]
+    assert any("above the 100 safety cap" in reason for reason in reasons)
+
+
 # ----------------------------------------------------------------------
 # DRIFT: the conditioning vocabulary has two copies and must not diverge
 # ----------------------------------------------------------------------

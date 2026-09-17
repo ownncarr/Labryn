@@ -45,28 +45,49 @@ from app.engines.agent_loop import AgentLoop
 
 loop = AgentLoop(project, max_steps=MAX_STEPS, save_pipeline=False,
                  dataset_path=f"data/{NAME}.csv")
-result = loop.run(
+out = pathlib.Path(sys.argv[0]).parent / f"blade_{NAME}_run.json"
+objective = (
     question + f"\n\nThe dataset is data/{NAME}.csv and data/codebook.md "
     "describes every column. Decide which variables answer the question, "
-    "transform the data as needed, and fit a statistical model.",
-    f"data/{NAME}.csv",
+    "transform the data as needed, and fit a statistical model."
 )
 
-steps = [
-    {"index": i, "tool": s.tool, "args": s.args, "ok": s.ok,
-     "observation": str(s.observation or "")}
-    for i, s in enumerate(result.steps or [], 1)
-]
-out = pathlib.Path(f"../../../scratchpad_blade_{NAME}.json")
-out = pathlib.Path(sys.argv[0]).parent / f"blade_{NAME}_run.json"
-out.write_text(json.dumps({
-    "dataset": NAME, "question": question,
-    "status": getattr(result, "run_status", None),
-    "stopped": getattr(result, "stopped_reason", ""),
-    "detail": getattr(result, "stopped_detail", "") or "",
-    "answer": result.answer or "",
-    "steps": steps,
-}, indent=2, default=str), encoding="utf-8")
+
+def _steps_from(result=None):
+    source = (getattr(result, "steps", None) if result is not None else None)
+    if source is None:
+        source = getattr(loop.state, "steps_so_far", [])
+    return [
+        {"index": i, "tool": s.tool, "args": s.args, "ok": s.ok,
+         "observation": str(s.observation or "")}
+        for i, s in enumerate(source or [], 1)
+    ]
+
+
+def _write(result=None, *, interrupted: str = ""):
+    steps = _steps_from(result)
+    out.write_text(json.dumps({
+        "dataset": NAME, "question": question,
+        "status": "interrupted" if interrupted else getattr(result, "run_status", None),
+        "stopped": "interrupted" if interrupted else getattr(result, "stopped_reason", ""),
+        "detail": interrupted or getattr(result, "stopped_detail", "") or "",
+        "answer": "" if result is None else (result.answer or ""),
+        "steps": steps,
+    }, indent=2, default=str), encoding="utf-8")
+    return steps
+
+
+try:
+    result = loop.run(objective, f"data/{NAME}.csv")
+except KeyboardInterrupt:
+    steps = _write(None, interrupted="KeyboardInterrupt")
+    print("=" * 74)
+    print("QUESTION :", question)
+    print("status=interrupted stopped=interrupted steps=%s" % len(steps))
+    print("RUN JSON:", out)
+    raise SystemExit(130)
+
+steps = _write(result)
 
 print("=" * 74)
 print("QUESTION :", question)

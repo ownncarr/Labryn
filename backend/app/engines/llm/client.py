@@ -28,11 +28,14 @@ Structured-output tier ladder (the tier that ran is reported as `strategy`):
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json as _json
 
 import json
 import logging
 import re
+import signal
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Union
@@ -1101,7 +1104,8 @@ class LabrynnLLM:
         while True:
             try:
                 calls += 1
-                return bound.invoke(messages), None, calls
+                with _provider_call_wall_clock_limit():
+                    return bound.invoke(messages), None, calls
             except Exception as e:
                 detail = _describe(e)
                 if _is_auth_error(detail):
@@ -1143,6 +1147,42 @@ class _CallError:
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+def _provider_call_timeout_seconds() -> int:
+    try:
+        from app.config import settings
+
+        return int(getattr(settings, "LLM_REQUEST_TIMEOUT_SECONDS", 180) or 180)
+    except Exception:
+        return 180
+
+
+@contextmanager
+def _provider_call_wall_clock_limit():
+    seconds = _provider_call_timeout_seconds()
+    if seconds <= 0:
+        yield
+        return
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    if not hasattr(signal, "SIGALRM") or not hasattr(signal, "setitimer"):
+        yield
+        return
+
+    def _timeout(_signum: int, _frame: Any) -> None:
+        raise TimeoutError(f"provider call exceeded {seconds}s wall-clock limit")
+
+    old_handler = signal.getsignal(signal.SIGALRM)
+    old_timer = signal.getitimer(signal.ITIMER_REAL)
+    try:
+        signal.signal(signal.SIGALRM, _timeout)
+        signal.setitimer(signal.ITIMER_REAL, float(seconds))
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, old_timer[0], old_timer[1])
+        signal.signal(signal.SIGALRM, old_handler)
+
+
 def _prepare_schema(
     schema: Any, *, strict: bool = False,
 ) -> tuple[Optional[dict], Optional[dict], list[str]]:

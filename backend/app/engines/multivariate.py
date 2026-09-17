@@ -72,6 +72,12 @@ from app.engines import magnitude
 
 logger = logging.getLogger("labrynn.multivariate")
 
+# Dense categorical x categorical association allocates one cell per distinct
+# level pair. Real user files often contain IDs, emails, URLs or free text that
+# are not obvious identifiers after filtering; a preflight cap keeps exploratory
+# mapping from turning one bad pair into a multi-billion-cell table.
+MAX_CATEGORICAL_ASSOCIATION_CELLS = 1_000_000
+
 #: Maximum distinct levels a categorical predictor may have before it is
 #: refused. 60 dummies on a 200-row file is not a model, it is memorisation.
 MAX_LEVELS = 30
@@ -1313,6 +1319,14 @@ def association_strength(df: "pd.DataFrame", a: str, b: str) -> Optional[float]:
             )
             total = float(((values - grand) ** 2).sum())
             return math.sqrt(max(0.0, min(1.0, between / total))) if total > 0 else None
+        a_levels = int(pair[a].nunique(dropna=True))
+        b_levels = int(pair[b].nunique(dropna=True))
+        if (
+            a_levels < 2
+            or b_levels < 2
+            or a_levels * b_levels > MAX_CATEGORICAL_ASSOCIATION_CELLS
+        ):
+            return None
         table = pd.crosstab(pair[a].astype(str), pair[b].astype(str))
         if min(table.shape) < 2:
             return None
@@ -1394,5 +1408,4 @@ def confounder_candidates(
         })
     out.sort(key=lambda c: -c["strength"])
     return out[:limit]
-
 

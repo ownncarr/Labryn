@@ -5,6 +5,7 @@ way the abstraction is actually testable rather than aspirational: the tests
 assert WHICH strategy ran, WHAT was sent on the wire, and that a degraded path
 reports itself as degraded instead of inventing content.
 """
+import time
 from typing import Any, Optional
 
 import pytest
@@ -52,6 +53,8 @@ class FakeChatModel(BaseChatModel):
         step = self.script.pop(0) if self.script else {"content": "{}"}
         if isinstance(step, Exception):
             raise step
+        if step.get("sleep"):
+            time.sleep(float(step["sleep"]))
         message = AIMessage(
             content=step.get("content", ""),
             tool_calls=step.get("tool_calls", []),
@@ -120,6 +123,20 @@ def test_no_provider_returns_unavailable_and_never_content(no_llm, temp_workspac
     assert "no LLM provider configured" in result.reason
     # The mock's canned placeholder must not leak through as a completion.
     assert "MOCK" not in (result.text or "")
+
+
+def test_provider_call_has_a_labrynn_wall_clock_timeout(fake, monkeypatch):
+    fake([{"sleep": 2, "content": '{"evidence":"late","score":0.5}'}])
+    monkeypatch.setattr(client_mod, "_provider_call_timeout_seconds", lambda: 1)
+
+    result = LabrynnLLM(
+        scope="timeout",
+        max_transport_retries=0,
+        repair_attempts=0,
+    ).complete("q", schema=SCHEMA)
+
+    assert result.ok is False
+    assert "provider call exceeded 1s wall-clock limit" in result.reason
 
 
 def test_no_provider_text_path_is_also_empty(no_llm, temp_workspace):

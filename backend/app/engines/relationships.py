@@ -272,8 +272,24 @@ def _score_pairs(
             skipped.append([a, b])
             continue
         n = int(len(df[[a, b]].dropna()))
+        reason = ""
+        if n >= 10 and not (
+            multivariate._is_numeric_column(df[a]) or multivariate._is_numeric_column(df[b])
+        ):
+            pair = df[[a, b]].dropna()
+            a_levels = int(pair[a].nunique(dropna=True))
+            b_levels = int(pair[b].nunique(dropna=True))
+            cells = a_levels * b_levels
+            if cells > multivariate.MAX_CATEGORICAL_ASSOCIATION_CELLS:
+                reason = (
+                    f"categorical grid would need {cells} cells "
+                    f"({a_levels} x {b_levels}), above the "
+                    f"{multivariate.MAX_CATEGORICAL_ASSOCIATION_CELLS} safety cap; "
+                    "this pair was left unmeasured instead of allocating a huge table."
+                )
         strength = multivariate.association_strength(df, a, b)
-        scored.append({"a": a, "b": b, "n": n, "strength": strength})
+        scored.append({"a": a, "b": b, "n": n, "strength": strength,
+                       "unscored_reason": reason})
     return scored, skipped
 
 
@@ -448,8 +464,9 @@ def map_relationships(
     ]
     unscored = [
         {"a": p["a"], "b": p["b"], "n": p["n"],
-         "reason": "no strength is computable for this pair (too few rows carry both values, "
-                   "or one of them does not vary among them)."}
+         "reason": p.get("unscored_reason") or (
+             "no strength is computable for this pair (too few rows carry both values, "
+             "or one of them does not vary among them).")}
         for p in scored if p["strength"] is None
     ]
     strong = sorted(
