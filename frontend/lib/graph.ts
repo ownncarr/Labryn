@@ -264,17 +264,17 @@ export interface InstructResult extends GraphEnvelope {
 /**
  * Say what one node should DO, in words.
  *
- * NO `ifRevision`. Every other write here sends one because two clients could
- * be editing the same draft — but this call READS the draft server-side, edits
- * the node it was pointed at, and writes in the same request, so there is no
- * window between the read and the write for a revision to guard. Sending one
- * would be asking the client to hold a lock it never takes.
+ * IT SENDS `ifRevision`, and the note here used to argue it should not: "this
+ * call reads the draft server-side and writes in the same request, so there is
+ * no window". There is — the widest one in the module. A model call sits
+ * between that read and that write, and the design conversation edits the same
+ * draft, so a node added while it was thinking was erased behind a 200.
  */
-export const instructNode = (p: string, nodeId: string, message: string) =>
-  call(`${base(p)}/nodes/${encodeURIComponent(nodeId)}/instruct`, {
-    method: 'POST',
-    body: JSON.stringify({ message }),
-  }) as Promise<InstructResult>;
+export const instructNode = (p: string, rev: string, nodeId: string, message: string) =>
+  call(
+    `${base(p)}/nodes/${encodeURIComponent(nodeId)}/instruct?ifRevision=${encodeURIComponent(rev)}`,
+    { method: 'POST', body: JSON.stringify({ message }) },
+  ) as Promise<InstructResult>;
 
 export const setMeta = (p: string, rev: string, body: { name?: string; objective?: string }) =>
   write(p, '', 'PATCH', rev, body);

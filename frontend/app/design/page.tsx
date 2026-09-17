@@ -300,7 +300,9 @@ export default function DesignPage() {
               // graph helpers, so what comes back is the same readback every
               // other write on this screen returns.
               onInstruct={async (message) => {
-                const out = await instructNode(projectId, node.id, message);
+                const rev = revisionRef.current;
+                if (!rev) return { reply: 'That draft is not loaded yet.', changed: [] };
+                const out = await instructNode(projectId, rev, node.id, message);
                 revisionRef.current = out.revision;
                 setData(out);
                 return { reply: out.reply, changed: out.changed };
