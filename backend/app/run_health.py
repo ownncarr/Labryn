@@ -35,6 +35,29 @@ HARNESS_NON_ANSWERS = (
     "no conclusion", "the run stopped",
 )
 
+#: The key `GateResult.to_dict()` carries its certification verdict under.
+#: DEFINED HERE AND IMPORTED BY THE PRODUCER, so the two spellings cannot
+#: drift. THEY ALREADY HAD: this module read `gate["blocking"]`, a key
+#: `to_dict()` has never emitted -- it emits `blocking_count` -- so `dict.get`
+#: returned None, `not None` was True, and the anti-hallucination result
+#: reached no certification decision on any run in this repository's history.
+#: MEASURED: a fabricated sentence against an empty ledger scores
+#: blocking_count=2, certifiable=False, and reported answer_certified=True.
+#: A stringly-typed key duplicated across a module boundary FAILS OPEN.
+GATE_CERTIFIABLE = "certifiable"
+
+#: Answers that decline to answer. NOT the same set as HARNESS_NON_ANSWERS,
+#: which only the harness writes: a model can legitimately conclude that a
+#: question does not apply, and DABstep task 70's gold answer IS "Not
+#: Applicable". So this never touches `run_health` -- the run did finish and
+#: the conclusion may be the right one -- it denies CERTIFICATION only, because
+#: certified means "rests on something measured here" and a declining to answer
+#: rests on nothing. MEASURED, DABstep 1464: wrote all 416 gold ids to disk,
+#: answered "Not Applicable", and reported itself certified. 2768 did the same
+#: after 13 thrashing steps.
+ABSTENTIONS = ("not applicable", "n/a", "no answer",
+               "cannot be determined", "unable to determine")
+
 #: What the user can DO about each door. A stop reason names what happened; on
 #: its own it leaves them to work out whether to raise a ceiling, fix a key, or
 #: read the answer anyway.
@@ -43,7 +66,7 @@ NEXT_ACTION = {
                         "measurements taken so far stand.",
     "max_steps": "Raise max_steps; the work so far stands, the conclusion does not.",
     "uncertified": "The answer asserts something the run did not measure. Read "
-                   "`gate.blocking` for which claim.",
+                   "`gate.verdicts` for which claim.",
     "ungrounded": "Nothing was measured, so nothing could be asserted. Check the "
                   "dataset is attached and readable.",
     "schema_failure": "The model would not produce a valid action. Try a "
@@ -75,6 +98,17 @@ def _model_part(answer: str) -> str:
     return str(answer or "").split(_HARNESS_BLOCK, 1)[0]
 
 
+def _is_abstention(answer: str) -> bool:
+    """The model declined rather than answered. See `ABSTENTIONS`.
+
+    Leading, because a reason appended to a refusal is still a refusal: 2557's
+    "The payments dataset does not contain a fee identifier column" is a
+    finding and is judged on its merits; "Not Applicable - no fee column" is
+    the same fact offered as a reason not to answer.
+    """
+    return _model_part(answer).strip().lower().startswith(ABSTENTIONS)
+
+
 def assess(
     answer: Optional[str],
     stopped_reason: Optional[str],
@@ -85,11 +119,24 @@ def assess(
     """The five facts a consumer needs about one run.
 
     The first three are INDEPENDENT on purpose. `run_health` is whether Labrynn
-    did its job; `answer_certified` is whether the gate let the answer stand;
+    did its job; `answer_certified` is whether the gate VOUCHED FOR the answer;
     `evidence_count` is how much was measured. A run can be healthy and
     uncertified, or unhealthy while holding real measurements -- every partial
     result is exactly that, which is why they must not be collapsed into one
     "ok".
+
+    CERTIFIED HAS ONE DEFINITION, `gate["certifiable"]`, the same one
+    `api/workflows.py:1267` publishes. It requires at least one claim traced to
+    recorded evidence, so a bare noun -- `vacuous`, nothing checkable in it --
+    is NOT certified. That is the word meaning what it says: uncertified is not
+    a failure verdict, it is not-vouched-for, which is the truth about an
+    answer with nothing checkable in it. `run_health` is untouched by this and
+    remains the verdict `grade.py` scores on.
+
+    NO GATE MEANS NOT CERTIFIED, never "certified by default". Callers that
+    hold no gate (`qa_report.summarise`, which reads artifacts that do not
+    persist one) get False, and the fix for them is to carry the gate, not to
+    let an absent one pass.
     """
     reason = str(stopped_reason or "").strip().lower()
     said = str(answer or "").strip()
@@ -99,7 +146,8 @@ def assess(
         healthy = False
     return {
         "run_health": healthy,
-        "answer_certified": healthy and not (gate or {}).get("blocking"),
+        "answer_certified": (healthy and bool((gate or {}).get(GATE_CERTIFIABLE))
+                             and not _is_abstention(said)),
         "evidence_count": int(evidence_count or 0),
         "stopped_reason": str(stopped_reason or ""),
         "next_action": NEXT_ACTION.get(
@@ -110,16 +158,60 @@ def assess(
 
 
 def demo() -> None:
-    """The check. Every case is one this contract previously got wrong."""
+    """The check. Every case is one this contract previously got wrong.
+
+    EVERY GATE CASE BUILDS ITS INPUT FROM THE REAL PRODUCER. The previous
+    version hand-wrote `gate={"blocking": [{"claim": "0.4"}]}` -- a key shape
+    no producer in this repository emits -- and therefore passed for as long as
+    `answer_certified` was dead. A self-check that builds its own input
+    validates a fiction, and this one validated the bug it was written to
+    catch. The import is INSIDE the function on purpose: importing this module
+    must still cost the standard library and nothing else (see the header).
+    """
+    from app.engines.antihallucination import (
+        AntiHallucinationEngine, Evidence, EvidenceKind, EvidenceLedger)
+
+    def gate_over(text: str, measured: str = "") -> dict[str, Any]:
+        ledger = EvidenceLedger()
+        if measured:
+            ledger.add(Evidence(EvidenceKind.DATASET_PROFILE, measured))
+        return AntiHallucinationEngine.check(text, ledger).to_dict()
+
     # Task 70's gold answer IS "Not Applicable", which any failed run emits.
     assert assess("Not Applicable", "budget_partial")["run_health"] is False
     assert assess("Not Applicable - no such column.", "finished")["run_health"] is True
     assert assess("", "finished")["run_health"] is False
     assert assess("PARTIAL RESULT - no conclusion", "finished")["run_health"] is False
 
-    # Healthy and uncertified are different facts.
-    v = assess("The rate is 0.4.", "finished", gate={"blocking": [{"claim": "0.4"}]})
-    assert v["run_health"] is True and v["answer_certified"] is False
+    # THE BUG. A fabricated sentence, an empty ledger, two BLOCKING verdicts --
+    # and this reported `answer_certified: True` on every run before this line.
+    made_up = "Churn rose 41.2% in Q3 among enterprise accounts."
+    g = gate_over(made_up)
+    assert g["blocking_count"] == 2 and g["certifiable"] is False, g
+    v = assess(made_up, "finished", gate=g)
+    assert v["run_health"] is True and v["answer_certified"] is False, v
+
+    # A figure the run DID measure still certifies, so the fix is not
+    # "certify nothing". (Not the sentence above: `rose` is a temporal claim
+    # and needs time points, which is the gate being right, not a bug.)
+    real = "The enterprise churn rate is 41.2%."
+    g = gate_over(real, "enterprise churn rate 41.2%")
+    assert g["certifiable"] is True, g
+    assert assess(real, "finished", gate=g)["answer_certified"] is True
+
+    # AN ABSTENTION IS NOT AN ANSWER, so it cannot be certified -- not even
+    # when it carries a figure the run really measured, which is the only shape
+    # `certifiable` alone would still have let through.
+    refusal = "Not Applicable. The dataset holds 416 ids."
+    g = gate_over(refusal, "the dataset holds 416 ids")
+    assert g["certifiable"] is True, "the gate does vouch for the figure"
+    v = assess(refusal, "finished", gate=g)
+    assert v["answer_certified"] is False, v
+    # ...and health is untouched, because task 70's gold answer is that string.
+    assert v["run_health"] is True, v
+
+    # A gate that was never taken is not a pass.
+    assert assess("The rate is 0.4.", "finished")["answer_certified"] is False
 
     # An unhealthy run may still hold real measurements.
     v = assess("PARTIAL RESULT - no conclusion", "max_steps_partial", evidence_count=7)

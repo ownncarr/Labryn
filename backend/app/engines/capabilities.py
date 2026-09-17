@@ -39,7 +39,7 @@ from types import UnionType
 from typing import Any, Callable, Optional, Union, get_args, get_origin, get_type_hints
 
 from app.config import settings
-from app.engines.data_engine import DataEngine
+from app.engines.data_engine import DataEngine, OP_NAMES, _WIRE_FORM
 from app.engines.investigation import InvestigationEngine
 from app.engines.llm_factory import describe_active_model
 from app.engines.sandbox import ExecutionSandbox
@@ -895,11 +895,61 @@ def _profile_dataset(file_path: str) -> dict[str, Any]:
     return DataEngine.profile_file(file_path).model_dump()
 
 
-#: Rows one `inspect_rows` call may return. A report names a league table, not a
-#: dataset: 18 regions, 12 districts, 50 states. Past this the answer is an
-#: aggregate, not a listing, and dumping the file into the context window is how
-#: a grounded read becomes a token bill.
+#: Rows one `inspect_rows` call may return BY DEFAULT. A report names a league
+#: table, not a dataset: 18 regions, 12 districts, 50 states. Past this the
+#: answer is an aggregate, not a listing, and dumping the file into the context
+#: window is how a grounded read becomes a token bill.
+#:
+#: THE QUESTION FAMILY THAT REASONING MISSED, and it is not a small one. "Which
+#: records satisfy X" — which SKUs are below reorder point, which accounts are
+#: in arrears, which rules govern this principal — has a LIST OF KEYS as its
+#: answer, and no aggregate substitutes for it. There is no honest count that
+#: answers "which ones".
+#:
+#: MEASURED on a 1,000-row constraint table with no payments vocabulary in it:
+#: `match_rules` selected 356 rules correctly, `transform_data` reported "356
+#: result rows — read them back with inspect_rows", and every `inspect_rows`
+#: call returned 50 of them whatever `limit` asked for. The run had computed the
+#: answer and the only grounded route back to the answer field could not carry
+#: it. Same shape as DABstep 1464, where 416 correct ids sat on disk under an
+#: answer of "Not Applicable".
 MAX_INSPECT_ROWS = 50
+
+#: So the ceiling on an EXPLICIT `limit` is the context those rows cost, not
+#: their number — 356 one-column keys are 6.4 KB, while 50 twenty-column rows
+#: are more. Measured in the wire form for the same reason
+#: `data_engine.RESULT_PREVIEW_CHARS` is: pretty-printing costs per key, and a
+#: budget enforced against the compact form has no idea what it is admitting.
+#:
+#: WHAT SET IT: what fits under the SMALLEST DELIVERED observation ceiling in
+#: the product — a subagent's 4,000, below the agent loop's own 6,000 floor —
+#: with room left for the rest of the record. A LARGER share of that ceiling
+#: than `RESULT_PREVIEW_CHARS` takes, because this record is almost entirely
+#: rows: a handful of short keys, where a transform record also carries a flow
+#: report and an op log. Measured: at 3,000 the whole record lands on 3,988 of
+#: 4,000, exactly on the line, so the budget is the ROWS and the remainder is
+#: the head.
+#:
+#: NOT the live 28,600 cap, and the first version of this constant made that
+#: mistake. `observation_cap()` DERIVES that number from the model's window; the
+#: floor is 6,000 and a subagent gets 4,000. A record over the ceiling loses its
+#: TAIL — and `truncated` and `detail`, the two keys that stop a partial listing
+#: reading as a complete one, are at the END of this record. A budget set from
+#: the live cap would have silently produced listings that no longer said they
+#: were partial, which is the failure this whole change exists to close.
+#:
+#: Stated here rather than imported, for the reason `RESULT_PREVIEW_CHARS`
+#: gives: a capability must not depend on its callers, and if a caller's
+#: ceiling drops this is the constant that moves.
+#:
+#: It is a judgement, not a measurement, and it FAILS OPEN — over budget the
+#: read is truncated and says `truncated: true` with the counts, exactly as it
+#: does today. Nothing is ever refused by this number and no answer depends on
+#: it being right; get it wrong and a listing is shorter or costlier than ideal.
+#:
+#: It applies ONLY when the caller asked for more than `MAX_INSPECT_ROWS`. The
+#: default read is byte-identical to what it always was.
+MAX_INSPECT_CHARS = 2500
 
 
 def _inspect_rows(
@@ -998,7 +1048,16 @@ def _inspect_rows(
         # reads as a right one.
         df = df.sort_values(sort_by, ascending=not descending, na_position="last")
 
-    capped = max(1, min(int(limit or 20), MAX_INSPECT_ROWS))
+    wanted = max(1, int(limit or 20))
+    capped = min(wanted, MAX_INSPECT_ROWS)
+    # A CALLER WHO ASKED FOR MORE GETS AS MANY AS FIT. See `MAX_INSPECT_CHARS`:
+    # the row cap answers "how much context does this cost" with the wrong unit
+    # for a narrow frame, and a list of keys is the one answer shape that cannot
+    # be aggregated instead. Priced from the rows actually in hand rather than
+    # guessed, and never fewer than the row cap already gave.
+    if wanted > capped < len(df):
+        per = len(json.dumps(df.head(capped).to_dict("records"), **_WIRE_FORM)) / capped
+        capped = min(wanted, len(df), max(capped, int(MAX_INSPECT_CHARS / max(per, 1))))
     shown = df.head(capped)
     out["rows"] = shown.replace({float("nan"): None}).to_dict(orient="records")
     out["rowsReturned"] = int(len(shown))
@@ -2459,7 +2518,12 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "sort_by": "Column to order by. Omit to keep file order.",
             "columns": "Columns to return. Omit for all.",
             "descending": "Highest first. Default true.",
-            "limit": f"Rows to return, capped at {MAX_INSPECT_ROWS}.",
+            # NOT "capped at 50", which was true and is the reason a run whose
+            # answer is a list of 400 keys had no route to report it. The cap is
+            # on what the rows COST, so narrowing `columns` buys rows.
+            "limit": f"Rows to return. Above {MAX_INSPECT_ROWS} you get as many as fit "
+                     f"{MAX_INSPECT_CHARS} characters, so narrow `columns` for a long "
+                     f"list of keys.",
         }),
         output_type="RowListing",
         fn=_inspect_rows,
@@ -2578,9 +2642,24 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         id="data_transform",
         name="Transform a dataset",
         summary="Apply an ordered list of typed data operations and write the result.",
+        # DERIVED FROM `OP_NAMES`, not typed again — the same correction
+        # `agent_loop` already made to its own copy of this list, for the same
+        # reason and with the same result.
+        #
+        # THE DRIFT THIS REMOVES, measured. The sentence below named fifteen
+        # operations by hand while `_OPS` held sixteen and `OP_NAMES`
+        # seventeen — and by the only test that counts, whether an op's NAME
+        # appears in the one sentence the provider is handed, it advertised
+        # FOURTEEN. `derive`, `match_rules` and `outliers` were in the enum, the
+        # schema and the dispatch and in nothing any model ever read; "outlier
+        # handling" is prose, not the name the dispatch answers to.
+        #
+        # `match_rules` reproduces a rules-table selection exactly when it is
+        # called, and no model could know it was there. A capability nothing
+        # names at the moment of decision is, measurably, a capability that does
+        # not exist.
         description=(
-            "Runs join, pivot, resample, aggregate, dedupe, impute, encode, scale, "
-            "outlier handling, filter, select, drop, rename, astype and sort over a data "
+            "Runs " + ", ".join(OP_NAMES) + " over a data "
             "file, in the order given, and writes the result where `output_path` says. "
             "Returns a "
             "per-operation record of the row and column counts either side of it plus the "

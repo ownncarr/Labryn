@@ -177,9 +177,28 @@ def test_verified_and_absent_gates_render_differently(rendered):
     assert "verified" not in none and "lucide-shield" not in none
 
 
-def test_activity_indicator_only_appears_with_gate_data(rendered):
-    assert "1 unsupported claim withheld" in rendered["blocked"]["activity"]
-    activity = rendered["clean"]["activity"]
-    assert "3 claims checked" in activity or "3 claims grounded" in activity
-    assert "claims verified" not in activity
+def test_the_gate_verdict_reaches_the_user_in_the_transcript(rendered):
+    """The gate's verdict is on the ANSWER, which is where the answer is.
+
+    This asserted the verdict appeared in the ACTIVITY panel. That panel is now
+    the agent's screen and nothing else — no step list, no headline, no chips —
+    because everything it held was text about what the picture already showed.
+
+    The verdict did not become invisible, it stopped being duplicated: a claim
+    withheld from an answer is a fact ABOUT that answer, and the transcript is
+    where the reader meets it. `test_withheld_prose_is_not_rendered_as_an_answer`
+    and its siblings pin that side, and they pass.
+
+    So this now pins BOTH halves — present in the transcript, absent from the
+    screen — because an assertion that the panel is empty is the only thing that
+    stops the duplicate being added back by someone who reads the old test name
+    and assumes Activity is where this belongs.
+    """
+    chat = rendered["blocked"]["chat"]
+    assert "withheld" in chat, "the transcript must still say a claim was withheld"
+
+    # And the screen stays a screen.
+    activity = rendered["blocked"]["activity"]
+    assert "unsupported claim withheld" not in activity
+    assert "claims checked" not in rendered["clean"]["activity"]
     assert "lucide-shield" not in rendered["none"]["activity"]

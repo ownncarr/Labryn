@@ -755,6 +755,49 @@ _FIGURE_PLACEMENT_RE = re.compile(r"^[ 	]*\[\[\s*figure\s*\d+\s*\]\][ 	]*$",
                                   re.I | re.M)
 
 
+#: Lines the HARNESS wrote TO the model, which must never reach the user.
+#:
+#: Each of these is a bounce: the evidence gate, the adjudicator or the
+#: reproduction protocol refusing a finish and telling the model what to change.
+#: They are written in the second person and name internal machinery, and the
+#: model reads them in the transcript like any other observation — so it can
+#: quote one straight back into its revised answer. MEASURED on BLADE
+#: `mortgage`: the final answer carried "ADJUDICATION (the harness, not you)"
+#: verbatim, which tells a researcher that a gate fired without telling them
+#: anything they can act on.
+#:
+#: The gate's VERDICT still travels with the answer — it is carried structurally,
+#: on the finding, where a UI can render it. What is stripped is the instruction
+#: to the model, which was never addressed to the reader.
+_HARNESS_TO_MODEL = (
+    "ADJUDICATION (the harness, not you)",
+    "REPRODUCTION (the harness, not you)",
+    "FINISH REFUSED by the evidence gate",
+    "GROUNDING (the harness, not you)",
+)
+
+
+def _without_harness_feedback(answer: str) -> str:
+    """Take the harness's own bounce messages back out of a final answer.
+
+    Whole PARAGRAPHS, not lines: a bounce is a headline followed by bullets and
+    a closing instruction, and dropping only the headline leaves the bullets
+    orphaned under nothing — which reads worse than leaving it whole.
+    """
+    if not answer or not any(m in answer for m in _HARNESS_TO_MODEL):
+        return answer
+    para = chr(10) * 2
+    kept: list[str] = []
+    for block in answer.split(para):
+        if any(marker in block for marker in _HARNESS_TO_MODEL):
+            continue
+        kept.append(block)
+    out = para.join(kept).strip()
+    # An answer that was NOTHING BUT the bounce is not improved by becoming
+    # empty. Better to hand back what was said than to erase the turn.
+    return out or answer
+
+
 def _without_figure_placement(answer: str) -> str:
     """Take the placement tokens back out of an answer.
 
@@ -1735,7 +1778,11 @@ ACTION_SCHEMA: dict[str, Any] = {
         },
         "glob": {
             "type": "string",
-            "description": "Optional glob restricting which files search_files scans.",
+            "description": (
+                "Which files search_files scans. It can name ONE file "
+                "('docs/notes.md') or many ('**/*.md'). This is how you "
+                "search a single file — search_files has no `path`."
+            ),
         },
         "family": {
             "type": "string",
@@ -3243,35 +3290,15 @@ def _property_owners() -> dict[str, set[str]]:
 PROPERTY_OWNERS: dict[str, set[str]] = _property_owners()
 
 
-#: Tools that get a DISCRIMINATED BRANCH even when the prompt shows them on one
-#: line. Structure and prose are priced separately, and only prose is expensive.
-#:
-#: THE PATHOLOGY, which is the one `REQUIRED_ARGS` already records for reachable
-#: tools, still running for compressed ones. Every compressed tool shares the
-#: catch-all branch: `required: ["thought", "tool"]` and ~33 descriptionless
-#: keys. For `tool: "search_files"` the wire schema states, in the only terms a
-#: constrained decoder reads, THAT NO ARGUMENTS ARE REQUIRED, and offers a bag
-#: of nameplates to fill instead. Measured over 62 runs: 8 `search_files`
-#: failures across 7 DABstep tasks, 5 of them sending `query` (which `web_search`
-#: owns) and 3 sending no search term at all. Every junk key in the traces --
-#: `query`, `pattern`, `url`, `value_key`, `verdict` -- is drawn from that bag.
-#:
-#: `REQUIRED_ARGS`' own probe settles which lever works: flat bag 0/3, flat bag
-#: PLUS a prose contract 0/3, discriminated union 3/3. The headline already
-#: carries the signature and it did not help, because the schema outranked it.
-#:
-#: WHY `search_files` AND NOTHING ELSE. It has NO precondition -- it runs on an
-#: empty workspace, exactly as `read_file` does in `_ALWAYS_REACHABLE` -- so its
-#: absence from the reachable set is omission rather than judgement. The rest of
-#: the compressed failures are two runs whose tools' preconditions were genuinely
-#: unmet (crofoot.csv has no clock column, so affordances correctly declined
-#: `test_precedence`); a branch would fix nothing there. And the budget is the
-#: other half of the answer: this is +39 tokens against 56 of slack under the
-#: 8,640 ceiling `test_prompt_compression` enforces. `list_files` would fit with
-#: 2 to spare; `test_precedence`/`reproduce`/`read_page` are +139 and break it.
-#:
-#: `compressed_rules` deliberately does NOT get this set -- the PROMPT line stays
-#: a one-line headline. Structure without prose.
+#: Tools that got a DISCRIMINATED BRANCH even when the prompt showed them on one
+#: line. Structure and prose are priced separately and only prose is expensive --
+#: the rule `compressed_action_schema` now applies to the WHOLE enum, leaving this
+#: set nothing to widen; SCULPTOR holds the deletion. THE BAG outlives it: a
+#: compressed tool shared a catch-all declaring `required: ["thought","tool"]` and
+#: ~33 descriptionless keys, and every junk key in 62 runs of traces -- `query`,
+#: `pattern`, `url`, `value_key`, `verdict` -- came from it. So does the ERROR:
+#: "WHY `search_files` AND NOTHING ELSE" dismissed `test_precedence` because its
+#: precondition was unmet -- it then spent 37 of 101 steps on other tools' args.
 _ALWAYS_PRECISE = frozenset({"search_files"})
 
 
@@ -3347,12 +3374,18 @@ def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
         if "enum" not in json.dumps(spec.get("properties") or {}):
             spec.pop("properties", None)
             spec.pop("required", None)
-    # The branch set is WIDER than the prompt's. Descriptions above are keyed on
-    # `reachable` -- a tool whose specification is not in the prompt gets no
-    # prose here either -- while the union below gets `_ALWAYS_PRECISE` too, so
-    # `search_files` states `required: ["regex"]` instead of sharing a branch
-    # that requires nothing.
-    return _as_union(out, reachable | _ALWAYS_PRECISE)
+    # THE BRANCH SET IS THE ENUM, not `reachable`: a tool the model may NAME is a
+    # tool whose argument contract it has been SHOWN. MEASURED, six runs, 101 steps
+    # -- 53 went to five tools that never succeeded once, 37 to `test_precedence`,
+    # and in all 37 the model sent no `feature`/`target` but sent `value_key`
+    # (publish_signal's) and `values_path` (reproduce's) out of the catch-all's
+    # shared bag, while that branch declared `required: [thought,tool]`. NOT the
+    # other direction: with no dataset `reachable_tools` returns five tools, none
+    # of which acquires anything, so narrowing the enum costs an empty workspace
+    # every route in -- EMITTABLE and UNSPECIFIED are separable. `reachable` still
+    # decides DESCRIPTIONS above, so an unreachable tool gains its `required` list
+    # and its own properties, no prose: +450 tokens, in the CACHED prefix.
+    return _as_union(out, set(out["properties"]["tool"]["enum"]))
 
 
 #: Arguments a tool CANNOT RUN WITHOUT, declared once.
@@ -3513,9 +3546,10 @@ def _as_union(flat: dict[str, Any], precise: set[str]) -> dict[str, Any]:
     """One branch per PRECISE tool, each declaring what that tool requires.
 
     `precise` is NOT the prompt's reachable set. A branch costs a handful of
-    tokens and a specification costs hundreds, so `compressed_action_schema`
-    hands this the reachable set widened by `_ALWAYS_PRECISE` -- a tool can be a
-    one-line headline in the prose and still be structurally pinned here.
+    tokens and a specification costs hundreds, so a tool can be a one-line
+    headline in the prose and still be structurally pinned here. CORRECTED:
+    this said the caller hands over "the reachable set widened by
+    `_ALWAYS_PRECISE`"; it hands over the WHOLE ENUM.
 
     Derived from the flat schema rather than written beside it: the property
     types, enums and surviving descriptions are whatever the compression step
@@ -4789,7 +4823,9 @@ class AgentLoop:
             self._ground_refusals = 0
 
             if tool == "finish":
-                answer = _without_figure_placement(str(action.get("answer") or ""))
+                answer = _without_harness_feedback(
+                    _without_figure_placement(str(action.get("answer") or ""))
+                )
                 # A pre-registered hypothesis that was REFUTED, or answered by a
                 # test that cannot evaluate it, may not be reported as a result.
                 # Bounced ONCE — the model gets the verdict and a turn to revise;
@@ -7316,7 +7352,7 @@ class AgentLoop:
         it fine.
 
         DOCUMENTS were the exception, and they were worse than 1x. An
-        observation is capped at MAX_OBSERVATION_CHARS and HISTORY keeps
+        observation is capped at `observation_cap` and HISTORY keeps
         `_HISTORY_KEEP` turns, so text read at step 1 is gone by step 10 -- and
         the prompt's FILES tree lists names and sizes, never what was READ. So
         the run has no way to know it has already been here.
@@ -7337,8 +7373,17 @@ class AgentLoop:
         luck.
 
         Costs about a dozen tokens per file touched. Derived from `result.steps`,
-        so it cannot drift from what actually happened.
+        so it cannot invent a read that never happened.
+
+        IT DID DRIFT ABOUT THE SIZE OF ONE, and this used to end "so it cannot
+        drift from what actually happened". A page's WIDTH is a second fact and it
+        was written down twice: the spans used `MAX_OBSERVATION_CHARS`, the delivery
+        `observation_cap(self._window_tokens())`. VERIFIED on the 2768 artifact,
+        offsets 0 / 28,604 / 57,208 -- three disjoint 6 KB slices of 85,812
+        contiguous characters, ~45 KB of it listed UNREAD; and ONLY THE TAIL was
+        reported, from `merged[-1][1]`.
         """
+        cap = observation_cap(self._window_tokens())
         seen: dict[str, list[tuple[int, int]]] = {}
         for step in steps:
             if step.tool != "read_file" or not step.ok:
@@ -7350,9 +7395,9 @@ class AgentLoop:
                 start = int(step.args.get("offset") or 0)
             except (TypeError, ValueError):
                 start = 0
-            # What the model was HANDED, which is the capped observation --
-            # not what the tool read off disk.
-            end = start + min(len(str(step.observation or "")), MAX_OBSERVATION_CHARS)
+            # What the model was HANDED, not what the tool read off disk --
+            # THE SAME CAP `delivered` APPLIES, because it is the same cut.
+            end = start + min(len(str(step.observation or "")), cap)
             seen.setdefault(path, []).append((start, end))
         if not seen:
             return ""
@@ -7370,8 +7415,14 @@ class AgentLoop:
             except Exception:
                 size = 0
             covered = ", ".join(f"{a:,}-{b:,}" for a, b in merged)
+            # EVERY HOLE, NOT JUST THE LAST: the complement of the spans.
+            gaps = [(a[1], b[0]) for a, b in zip(merged, merged[1:])]
             if size and merged[-1][1] < size:
-                rest = f"  UNREAD: {merged[-1][1]:,}-{size:,} (read_file offset={merged[-1][1]})"
+                gaps.append((merged[-1][1], size))
+            if gaps:
+                rest = ("  UNREAD: "
+                        + ", ".join(f"{a:,}-{b:,}" for a, b in gaps)
+                        + f" (read_file offset={gaps[0][0]})")
             elif size:
                 rest = "  (whole file seen)"
             else:
@@ -9330,12 +9381,10 @@ class AgentLoop:
         # tools' specifications in.
         #
         # IT IS NOT, BY ITSELF, STRUCTURAL, and that was measured rather than
-        # assumed: `_as_union` deliberately appends a catch-all branch carrying
-        # `[t for t in every if t not in reachable]`, so the enum a provider
-        # validates against is still the WHOLE enum and an unreachable tool
-        # stays emittable — that branch is the promise `_ONE_LINE_NOTE` makes.
-        # `compressed_action_schema({'profile_dataset','finish'})` admits
-        # `read_file`; a gate that stopped here would be one more prompt-level
+        # assumed: the enum a provider validates against is still the WHOLE enum
+        # (see `compressed_action_schema`), so `compressed_action_schema(
+        # {'profile_dataset','finish'})` admits `read_file` and a gate that
+        # stopped here would be one more prompt-level
         # nudge, which is the thing this codebase has measured ~7 times as not
         # working. So the verdict is RECORDED in `self._ground_gate` and
         # enforced where the action is dispatched — see `_ground_refusal`. One
@@ -10162,10 +10211,40 @@ class AgentLoop:
                 regex = str(action.get("regex") or "")
                 if not regex.strip():
                     return "search_files needs 'regex'.", False, "InvalidArguments"
-                out = wt.search_files(
-                    pid, regex, glob=str(action.get("glob") or "**/*")
-                )
-                return _obs(out), True, None
+                # `path` WAS READ BY NOTHING. MEASURED, DABstep 1753: the model
+                # called `search_files(regex=..., path='data/fees.json')`
+                # meaning "search THIS file", and the harness scanned `**/*` and
+                # answered about the whole workspace. The argument was dropped
+                # and the call reported success — the defect class this codebase
+                # already has a commit named after.
+                #
+                # Honoured rather than refused, because a path IS a file-scoped
+                # glob and the intent is unambiguous; refusing would cost a step
+                # to be told what the harness could simply do. Honoured AND
+                # SAID, so the next call uses the argument the schema names.
+                glob = str(action.get("glob") or "").strip()
+                path = str(action.get("path") or "").strip()
+                note = ""
+                if path and not glob:
+                    glob = path
+                    note = (
+                        f"\nNOTE: searched only {path!r}. `search_files` scopes with "
+                        "`glob`, not `path` — your `path` was read as the glob. Send "
+                        "`glob` next time; a glob can name one file or many."
+                    )
+                elif path and glob and path != glob:
+                    # Two different scopes in one call. Picking either is a guess
+                    # about which the caller meant, and a wrong guess here is a
+                    # confident answer about the wrong files.
+                    return (
+                        f"search_files got both `glob`={glob!r} and `path`={path!r}, "
+                        "which name different scopes. Send `glob` alone — it can be "
+                        "one file ('docs/notes.md') or many ('**/*.md').",
+                        False,
+                        "InvalidArguments",
+                    )
+                out = wt.search_files(pid, regex, glob=glob or "**/*")
+                return _obs(out) + note, True, None
 
             if tool == "read_file":
                 try:
@@ -11784,7 +11863,7 @@ class AgentLoop:
                         "profile_dataset, transform_data, test_hypothesis, or train_model for "
                         "the stated task; use map_relationships only when the user asks what "
                         "relates to what.",
-                        False, "NotRelevant",
+                        False, "NotApplicableHere",
                     )
                 out = self.registry.invoke(
                     "map_relationships",

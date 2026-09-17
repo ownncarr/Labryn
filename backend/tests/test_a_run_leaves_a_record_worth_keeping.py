@@ -42,13 +42,52 @@ def test_the_flailing_run_is_visible_in_two_numbers(tmp_path):
 
 
 def test_a_healthy_run_reads_as_healthy(tmp_path):
+    """Healthy, and NOT certified — because this artifact carries no gate.
+
+    THE TEST WAS WRONG, not the code, and it is worth saying how it got here.
+    It asserted `answerCertified is True` for a run that records no gate at
+    all. That could only ever pass while `answer_certified` was
+    `healthy and not gate.get("blocking")` over a key no producer emits: the
+    missing key was falsy, `not falsy` was True, and certification collapsed
+    into an alias for `run_health`. This assertion was the alias, written down.
+
+    Certified now means the anti-hallucination gate vouched for the answer.
+    Nothing vouched for this one, so False is the honest reading, and the fix
+    for a runner whose artifacts lack a gate is to persist the gate -- which
+    `run_dabstep.py` and `run_task.py` now do -- not to let an absent one pass.
+    """
     p = _write(tmp_path, "blade_reading_run.json",
                status="complete", stopped="finished", answer="The effect is 0.13.",
                steps=[{"tool": "profile_dataset", "ok": True},
                       {"tool": "test_hypothesis", "ok": True}])
     row = qa_report.summarise(p)
-    assert row["runHealth"] is True and row["answerCertified"] is True
+    assert row["runHealth"] is True
+    assert row["answerCertified"] is False, (
+        "an artifact with no gate in it is being reported certified")
     assert row["failureDensity"] == 0.0
+
+
+def test_an_artifact_that_carries_its_gate_reads_certified(tmp_path):
+    """NON-VACUITY TWIN. Without it, "never certify" satisfies the test above.
+
+    The gate is BUILT BY THE REAL PRODUCER rather than hand-written, because
+    the defect this pair replaces was a hand-written gate shape agreeing with a
+    misread key. `summarise` already threads `run["gate"]` through; this is what
+    proves that wire carries a verdict rather than just existing.
+    """
+    from app.engines.antihallucination import (
+        AntiHallucinationEngine, Evidence, EvidenceKind, EvidenceLedger)
+
+    answer = "The effect is 0.13."
+    ledger = EvidenceLedger()
+    ledger.add(Evidence(EvidenceKind.DATASET_PROFILE, "effect estimate 0.13, n=420"))
+    gate = AntiHallucinationEngine.check(answer, ledger).to_dict()
+    assert gate["certifiable"] is True, "premise: the gate must vouch for this"
+
+    p = _write(tmp_path, "gated_run.json",
+               status="complete", stopped="finished", answer=answer, gate=gate,
+               steps=[{"tool": "profile_dataset", "ok": True}])
+    assert qa_report.summarise(p)["answerCertified"] is True
 
 
 def test_the_health_verdict_is_the_products(tmp_path):

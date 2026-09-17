@@ -34,11 +34,41 @@ answered the same family of question by loading the whole file in ONE
 names is the one that demonstrably works.
 
 Every test here invokes the code. None reads source text.
+
+THE THRESHOLD IS WRITTEN DOWN HERE, NEVER IMPORTED — and this file is why that
+rule exists.
+
+MEASURED: `_PAGES_BEFORE_A_SCRIPT` was set to **1** and all 13 tests in this
+file passed in 0.14 s. Set to 10**9, they did not fail either — they HUNG,
+trying to build a billion `Step` objects. The constant was untested at every
+value it could hold, including the two that break the product.
+
+The mechanism is the whole lesson. Every fixture here was built with
+`range(_PAGES_BEFORE_A_SCRIPT)` and every assertion read
+`str(_PAGES_BEFORE_A_SCRIPT)`, so the INPUT moved with the constant and so did
+the EXPECTATION. At 1, the guard fires on the first page of any JSON or CSV —
+precisely what `test_orientation_is_not_a_strategy` exists to forbid — and that
+test could not see it, because the loop it iterates shrank to nothing.
+
+A test that reads the implementation's own constant asserts the implementation
+back to itself. `_MAX_BARREN_STEPS` is tested correctly next door, by writing
+`3` and asserting the string `"3 steps in a row"`, and that file's mutant died.
+The identifier is imported below for exactly one purpose: a premise check that
+the number written here is still the number the code holds. If someone changes
+the constant, THAT is what fails, which is the notification this file owed.
+
+The fixture filenames are ordinary business nouns rather than the benchmark's.
+The DABstep trace above is a RECORD of a measured incident and stays as it is;
+a fixture is a choice made today, and a suite that holds `app/` to a vocabulary
+standard it does not keep itself is not going to be obeyed for long.
 """
 import pytest
 
 from app.engines.agent_loop import AgentLoop, Step, _PAGES_BEFORE_A_SCRIPT
 from app.engines.run_state import RunState
+
+#: The number this file is written against. Stated, not imported.
+PAGES = 3
 
 
 def _read(i, path, ok=True):
@@ -59,27 +89,65 @@ def _pages(loop, path, n):
 
 
 # ---------------------------------------------------------------------------
-# It fires on the shape that killed 1871
+# THE BOUNDARY. Three tests, and none of them can move with the constant.
 # ---------------------------------------------------------------------------
-def test_the_fourth_page_of_a_json_file_is_refused(loop):
-    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
-    said = loop._paging_instead_of_querying("data/fees.json")
+def test_the_constant_is_still_the_number_this_file_is_written_against():
+    """The one place the identifier is read, and it is a premise, not a fixture.
+
+    Changing `_PAGES_BEFORE_A_SCRIPT` must break something loudly. Before this,
+    it broke nothing: the fixtures were sized from it, so they tracked it to
+    any value, including 1 — which fires the guard on the first page of every
+    structured file — and 10**9, which hangs the suite instead of failing it.
+
+    If this is the only red test, the change is safe and the number below and
+    in `agent_loop` both need updating. If the ones under it are red too, the
+    new value broke the behaviour.
+    """
+    assert _PAGES_BEFORE_A_SCRIPT == PAGES, (
+        f"the guard now fires at {_PAGES_BEFORE_A_SCRIPT} pages, not {PAGES}. "
+        f"Every expectation in this file is written for {PAGES}; update them "
+        f"deliberately rather than letting them follow the constant.")
+
+
+def test_the_third_page_of_a_json_file_is_refused(loop):
+    """It FIRES at the boundary, stated as a literal.
+
+    *Mutant:* the threshold raised. Nothing else in this file noticed, because
+    every other case is built at 5, 6 or 12 pages.
+    """
+    _pages(loop, "data/orders.json", 3)
+    said = loop._paging_instead_of_querying("data/orders.json")
     assert said, "the run was paging a queryable file and nothing stopped it"
-    assert "fees.json" in said
+    assert "orders.json" in said
     assert "run_python" in said, "a refusal must name the route that works"
-    assert str(_PAGES_BEFORE_A_SCRIPT) in said, "it must say how many it counted"
+    assert "3" in said, (
+        "a detector that cannot say what it counted cannot be argued with")
+
+
+def test_the_page_before_the_boundary_is_not_refused(loop):
+    """It does NOT fire at N-1, stated as a literal.
+
+    *Mutant:* `_PAGES_BEFORE_A_SCRIPT = 1` or `2`. THIS IS THE ONE THAT
+    SURVIVED all 13 tests. At 1 the guard refuses the first read of every JSON
+    and CSV in the workspace, and the run has nowhere to start.
+    """
+    _pages(loop, "data/orders.json", 2)
+    assert loop._paging_instead_of_querying("data/orders.json") == ""
 
 
 def test_orientation_is_not_a_strategy(loop):
-    """Two pages is looking; the fourth is a plan. Do not refuse the first few.
+    """Two pages is looking; the third is a plan. Do not refuse the first few.
 
     A run that reads the head of a file to learn its shape and then writes a
     script is doing exactly the right thing, and a guard that fired on page one
-    would stop it.
+    would stop it. The range is literal: written as
+    `range(_PAGES_BEFORE_A_SCRIPT)` this loop ran ZERO times at a threshold of
+    1 and passed, which is how the guard came to be untested at the only two
+    values that break it.
     """
-    for n in range(_PAGES_BEFORE_A_SCRIPT):
-        _pages(loop, "data/fees.json", n)
-        assert loop._paging_instead_of_querying("data/fees.json") == "", n
+    for n in range(3):
+        _pages(loop, "data/orders.json", n)
+        assert loop._paging_instead_of_querying("data/orders.json") == "", n
 
 
 def test_it_counts_pages_of_THIS_file_not_of_any_file(loop):
@@ -90,17 +158,17 @@ def test_it_counts_pages_of_THIS_file_not_of_any_file(loop):
 
 
 def test_a_failed_read_is_not_a_page(loop):
-    loop.state.steps_so_far = [_read(i, "data/fees.json", ok=False)
+    loop.state.steps_so_far = [_read(i, "data/orders.json", ok=False)
                                for i in range(5)]
-    assert loop._paging_instead_of_querying("data/fees.json") == ""
+    assert loop._paging_instead_of_querying("data/orders.json") == ""
 
 
 def test_a_different_spelling_of_the_same_file_still_counts(loop):
-    """`fees.json` and `data/fees.json` are one file being paged."""
-    loop.state.steps_so_far = [_read(0, "fees.json"),
-                               _read(1, "data/fees.json"),
-                               _read(2, "./data/fees.json")]
-    assert loop._paging_instead_of_querying("workspace/p/data/fees.json")
+    """`orders.json` and `data/orders.json` are one file being paged."""
+    loop.state.steps_so_far = [_read(0, "orders.json"),
+                               _read(1, "data/orders.json"),
+                               _read(2, "./data/orders.json")]
+    assert loop._paging_instead_of_querying("workspace/p/data/orders.json")
 
 
 # ---------------------------------------------------------------------------
@@ -125,12 +193,12 @@ def test_it_does_not_name_a_route_the_run_cannot_take(loop):
     scripting. Telling a run to use a tool it has not been offered leaves it no
     legal move at all.
     """
-    _pages(loop, "data/fees.json", 6)
+    _pages(loop, "data/orders.json", 6)
     loop.state.reachable_this_turn = frozenset({"read_file", "finish"})
-    assert loop._paging_instead_of_querying("data/fees.json") == ""
+    assert loop._paging_instead_of_querying("data/orders.json") == ""
 
     loop.state.reachable_this_turn = frozenset({"read_file", "run_python"})
-    assert loop._paging_instead_of_querying("data/fees.json")
+    assert loop._paging_instead_of_querying("data/orders.json")
 
 
 def test_an_unknown_reachable_set_does_not_block_the_guard(loop):
@@ -139,9 +207,9 @@ def test_an_unknown_reachable_set_does_not_block_the_guard(loop):
     Reading it as "nothing is offered" would silently disable the guard on the
     first turn of every run.
     """
-    _pages(loop, "data/fees.json", 6)
+    _pages(loop, "data/orders.json", 6)
     loop.state.reachable_this_turn = None
-    assert loop._paging_instead_of_querying("data/fees.json")
+    assert loop._paging_instead_of_querying("data/orders.json")
 
 
 # ---------------------------------------------------------------------------
@@ -176,8 +244,8 @@ def test_the_grounded_routes_are_named_before_the_scripted_one(loop):
     from app.engines.agent_loop import _GROUNDING_TOOLS
 
     assert "run_python" not in _GROUNDING_TOOLS, "premise: it does not ground"
-    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
-    said = loop._paging_instead_of_querying("data/fees.json")
+    _pages(loop, "data/orders.json", 3)
+    said = loop._paging_instead_of_querying("data/orders.json")
 
     for tool in ("transform_data", "inspect_rows"):
         assert tool in _GROUNDING_TOOLS
@@ -202,8 +270,8 @@ def test_a_rules_table_is_named_where_the_mistake_is_made(loop):
     scoped by that column. The refusal is one of the few places the run is
     already being told to switch tools, so it costs nothing to say which op.
     """
-    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
-    said = loop._paging_instead_of_querying("data/fees.json")
+    _pages(loop, "data/orders.json", 3)
+    said = loop._paging_instead_of_querying("data/orders.json")
     flat = " ".join(said.split())
     assert "match_rules" in flat
     assert "NOT SCOPED" in flat
@@ -219,9 +287,9 @@ def test_a_rules_table_is_named_where_the_mistake_is_made(loop):
 
 def test_an_unreachable_route_is_never_named(loop):
     """The guard's own rule: naming a route the run cannot take is a trap."""
-    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
+    _pages(loop, "data/orders.json", 3)
     loop.state.reachable_this_turn = {"read_file", "inspect_rows"}
-    said = loop._paging_instead_of_querying("data/fees.json")
+    said = loop._paging_instead_of_querying("data/orders.json")
     assert said
     assert "inspect_rows" in said
     assert "transform_data" not in said
@@ -231,6 +299,6 @@ def test_an_unreachable_route_is_never_named(loop):
 def test_it_stays_silent_when_no_route_at_all_is_reachable(loop):
     """Refusing a read while offering nothing instead is a dead end, not a
     redirection -- the run would have no move left."""
-    _pages(loop, "data/fees.json", _PAGES_BEFORE_A_SCRIPT)
+    _pages(loop, "data/orders.json", 3)
     loop.state.reachable_this_turn = {"read_file", "finish"}
-    assert loop._paging_instead_of_querying("data/fees.json") == ""
+    assert loop._paging_instead_of_querying("data/orders.json") == ""

@@ -1,10 +1,15 @@
 # `backend/tests`
 
-102 `test_*.py` modules plus `conftest.py`, ~29,000 lines, and one Node script.
-**2,566 tests collected** when this was written — 1,625 test functions plus 139
-`@pytest.mark.parametrize` decorators expanding them. Re-measure rather than
-quoting that figure:
-`./.venv/Scripts/python.exe -m pytest --collect-only -q | tail -1`.
+282 `test_*.py` modules plus `conftest.py`, ~80,000 lines, and five Node
+scripts. **5,773 tests collected** on 2026-09-17 — 4,166 test functions plus
+306 `@pytest.mark.parametrize` decorators expanding them.
+
+> These figures were stale by a factor of 2.7 (`102 modules / 2,566 tests`)
+> before anyone re-derived them, which is the defect
+> `test_api_surface_counts.py` exists to prevent, committed by this suite's own
+> README. **Re-measure rather than quoting them:**
+> `./.venv/Scripts/python.exe -m pytest --collect-only -q | tail -1`.
+> A count in prose that nothing checks is a claim, not a fact.
 
 ```bash
 cd backend
@@ -14,7 +19,7 @@ cd backend
 
 `pytest.ini` supplies `pythonpath = .`, `testpaths = tests`,
 `asyncio_mode = auto`, and one marker: `slow` — *"tests that spawn subprocesses
-or bind ports"*, 26 uses across 10 files, almost all sandbox execution and
+or bind ports"*, 28 uses across 12 files, almost all sandbox execution and
 pipeline runs.
 
 This suite is not here to prove the code runs. It is here because the product's

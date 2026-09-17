@@ -76,6 +76,7 @@ from app.engines.llm import (
     LabrynnLLM,
     PromptPlan,
     extract_json,
+    turn_scope,
 )
 
 logger = logging.getLogger("labrynn.retriever")
@@ -1060,7 +1061,15 @@ class ResearchMemoryRetriever:
             ],
             volatile=[f"Query: {query}\n\nEntries:\n{listing}"],
         )
-        res = self._complete(f"{project_id or 'unscoped'}/retriever", plan, _RERANK_SCHEMA, max_calls=4)
+        # A FRESH bucket per rerank. With a fixed label the ledger accumulates
+        # for the life of the process, so max_calls=4 became a cap on the
+        # fourth rerank this process ever did rather than on this one's repair
+        # loop -- and `retriever` is a module-level singleton, so on a server it
+        # never recovered short of a restart. Invisible by construction: the
+        # docstring above says res.ok is False means "keep the lexical answer",
+        # which is exactly what no-provider-configured looks like.
+        with turn_scope(f"{project_id or 'unscoped'}/retriever.rerank") as scope:
+            res = self._complete(scope, plan, _RERANK_SCHEMA, max_calls=4)
         if not res.ok:
             # No real model result -> the lexical order already IS the answer.
             return hits, f"no real model result; lexical order kept: {res.reason}"
@@ -1085,7 +1094,12 @@ class ResearchMemoryRetriever:
         the record of what was measured.
         """
         enriched, reason = 0, "ok"
-        with store.connect() as conn:
+        # ONE bucket for the whole pass, minted fresh each pass. The pass-level
+        # bound below is deliberate and is preserved; what changes is that the
+        # bucket no longer outlives the pass. A fixed label made max_calls a
+        # process-lifetime cap AND shared the bucket with _rerank, so a single
+        # enrichment of 20 rows refused every rerank thereafter.
+        with store.connect() as conn, turn_scope(f"{project_id}/retriever.enrich") as scope:
             _ensure(conn)
             rows = conn.execute(
                 "SELECT id, title, body, keywords FROM mem WHERE project_id = ? AND enriched = 0 "
@@ -1102,9 +1116,7 @@ class ResearchMemoryRetriever:
                 )
                 # One call per row; the shared scope means the budget bounds the
                 # whole enrichment pass, not each row separately.
-                res = self._complete(
-                    f"{project_id}/retriever", plan, _KEYWORDS_SCHEMA, max_calls=limit + 2
-                )
+                res = self._complete(scope, plan, _KEYWORDS_SCHEMA, max_calls=limit + 2)
                 if not res.ok:
                     reason = f"no real model result; deterministic keywords retained: {res.reason}"
                     break  # a budget refusal or missing provider will not fix itself mid-loop

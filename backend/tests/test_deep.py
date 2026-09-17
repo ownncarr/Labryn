@@ -637,7 +637,23 @@ def test_the_time_estimate_counts_optimiser_steps_not_rows(unordered_regression)
     returns the SAME number for both, because the rows did not change.
 
     MUTATION: extrapolate `_scale(pilot_rows, n_train_rows * max_epochs, ...)`
-    again instead of by steps -> the two estimates become equal and this fails.
+    again instead of by steps -> the two multipliers become equal and this fails.
+
+    IT USED TO COMPARE THE TWO ESTIMATES AND ITS VERDICT DEPENDED ON MACHINE
+    LOAD. `estimatedTimeSec = pilotSeconds * scale`, and `pilotSeconds` is a
+    wall-clock measurement of one batch — so the ratio of two estimates carries
+    the ratio of two independent timings, over batches of different sizes, on
+    whatever else the CPU was doing. MEASURED: it passed in 4.17 s alone and
+    failed in a contended suite run at `ratio 0.86`, because at batch=64 the
+    pilot genuinely costs about 8x the batch=8 pilot once per-row work stops
+    being free. The old assertion needed per-step overhead to dominate, which
+    is a property of an idle machine, not of the arithmetic.
+
+    Both timings cancel here: the EXTRAPOLATION MULTIPLIER is
+    `estimatedTimeSec / pilotSeconds`, which is `_scale` alone and contains no
+    clock at all. Under the mutation both multipliers are the row-count one and
+    the ratio is exactly 1.0. Under the correct code it is 8.0 -- the same claim
+    the old test was making, now measured on the deterministic half of it.
     """
     fixed = {"max_epochs": 3}
     big = deep.train_deep("mlp", unordered_regression, target="outcome",
@@ -645,12 +661,17 @@ def test_the_time_estimate_counts_optimiser_steps_not_rows(unordered_regression)
     small = deep.train_deep("mlp", unordered_regression, target="outcome",
                             overrides={**fixed, "batch": 8})
     assert big["status"] == "ok" and small["status"] == "ok"
-    # 8x the steps over the same rows. Bounded loosely on purpose: this asserts
-    # the estimate TRACKS the step count, not that timing is noise-free.
-    ratio = small["feasibility"]["estimatedTimeSec"] / big["feasibility"]["estimatedTimeSec"]
+
+    def _multiplier(report):
+        f = report["feasibility"]
+        assert f["pilotSeconds"] > 0, "premise: the pilot was never timed"
+        return f["estimatedTimeSec"] / f["pilotSeconds"]
+
+    # 8x the steps over the same rows, so 8x the multiplier.
+    ratio = _multiplier(small) / _multiplier(big)
     assert ratio > 3.0, (
-        f"batch=8 estimated {ratio:.1f}x batch=64 over the same rows; a step-blind "
-        "extrapolation returns 1.0x")
+        f"batch=8 extrapolates {ratio:.2f}x batch=64 over the same rows; a "
+        "step-blind extrapolation returns exactly 1.0x")
     assert "steps for the run" in big["feasibility"]["basis"]
 
 

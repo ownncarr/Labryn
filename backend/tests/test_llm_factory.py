@@ -48,6 +48,42 @@ def test_api_key_is_honoured_even_with_mock_model_name(monkeypatch):
     assert active["provider"] == "openai"
 
 
+def test_routing_a_bogus_key_never_opens_a_socket(monkeypatch):
+    """Resolving a provider must not TALK to it. Measured, because it was believed.
+
+    THE 432-SECOND TEST WAS NOT MAKING A NETWORK CALL. A council report put
+    `test_api_key_is_honoured_even_with_mock_model_name` at 432.89 s in-suite
+    against 2.37 s alone and concluded it "sets a bogus key and REACHES THE
+    NETWORK" — 22% of the suite's wall clock. Re-measured with every socket
+    blocked, the whole module passes in 8.78 s and attempts no connection; in a
+    60-file run it costs 3.39 s, all of it the first `langchain_openai` import.
+    The original figure was taken during a run contending with an 8 GB process
+    and measured the machine, not the test.
+
+    *Mutant:* a provider client that probes its endpoint at construction —
+    listing models, validating a key, fetching a catalogue. That would make
+    every routing test a live, billable call whose verdict depends on the
+    developer's `.env` and on whether the wifi is up, and the wrong diagnosis
+    above is what a suite with no such guard costs. This is the check that
+    settles it rather than re-deriving it from a duration.
+    """
+    import socket
+
+    def refuse(*a, **k):
+        raise AssertionError(
+            "resolving a provider opened a socket; a routing unit test must "
+            "never reach a vendor")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-not-a-real-key")
+    monkeypatch.setattr(settings, "DEFAULT_MODEL", "mock-labryn-agent")
+
+    llm = get_llm()
+    assert not isinstance(llm, MockLabrynnChatModel)
+    assert describe_active_model()["provider"] == "openai"
+
+
 def test_anthropic_key_routes_to_anthropic(monkeypatch):
     pytest.importorskip("langchain_anthropic")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "")

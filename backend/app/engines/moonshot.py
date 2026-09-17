@@ -566,14 +566,21 @@ def _complete(llm: Any, volatile: list[str], *, schema: dict[str, Any],
     try:
         from app.engines.llm import Budget, LabrynnLLM, PromptPlan, turn_scope
 
-        client = llm if llm is not None else LabrynnLLM(
-            scope=turn_scope("moonshot"), temperature=temperature,
-        )
-        res = client.complete(
-            PromptPlan(stable=_SYSTEM, volatile=volatile),
-            schema=schema,
-            budget=Budget(max_calls=1),
-        )
+        # `turn_scope` is a context manager, so calling it without `with` made
+        # the ledger key a live _GeneratorContextManager object: the generator
+        # never entered, its `finally: LEDGER.reset(key)` never ran, and every
+        # call minted an orphan bucket that lived for the process. The label
+        # "moonshot" never reached a usage panel either. Survivable only because
+        # max_calls=1 made a per-call bucket accidentally correct.
+        with turn_scope("moonshot") as scope:
+            client = llm if llm is not None else LabrynnLLM(
+                scope=scope, temperature=temperature,
+            )
+            res = client.complete(
+                PromptPlan(stable=_SYSTEM, volatile=volatile),
+                schema=schema,
+                budget=Budget(max_calls=1),
+            )
     except Exception:
         logger.warning("the moonshot stage could not reach a model", exc_info=True)
         return None

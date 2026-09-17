@@ -31,7 +31,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.engines import pipeline_graph as G
 from app.engines.pipeline_design import save_draft
@@ -120,9 +120,27 @@ def _system(node: G.Node, problems: list[str], objective: str) -> list[str]:
 
 
 @router.post("/projects/{project_id}/graph/nodes/{node_id}/instruct")
-async def instruct_node(project_id: str, node_id: str, request: Request) -> dict[str, Any]:
-    """Say what a node should do, in words. Returns the reply and the graph."""
-    from app.api.graph import _envelope, _open, _require_node
+async def instruct_node(
+    project_id: str,
+    node_id: str,
+    request: Request,
+    if_revision: Optional[str] = Query(None, alias="ifRevision"),
+) -> dict[str, Any]:
+    """Say what a node should do, in words. Returns the reply and the graph.
+
+    GUARDED LIKE EVERY OTHER GRAPH WRITE, and it has one extra reason to be.
+    This is a read-modify-write with a MODEL CALL in the middle — seconds, not
+    milliseconds — so the window in which the draft can change underneath it is
+    the widest of any write in this module. The design conversation edits the
+    same draft, and without the check a node added in the chat pane while the
+    model was thinking would be erased by the `INSERT OR REPLACE` behind a 200.
+
+    Checked TWICE, before and after the call: the first is the ordinary
+    optimistic-concurrency contract, and the second is the only thing that can
+    catch a write that landed DURING the call, which is precisely the window
+    this route opens.
+    """
+    from app.api.graph import _envelope, _open, _require_node, _check_revision
     from app.api.projects import _require_project
 
     _require_project(project_id)
@@ -131,7 +149,8 @@ async def instruct_node(project_id: str, node_id: str, request: Request) -> dict
     if not message:
         raise HTTPException(status_code=400, detail="Say what this node should do.")
 
-    graph, cfg, _revision = _open(project_id)
+    graph, cfg, opened_at = _open(project_id)
+    _check_revision(if_revision, opened_at)
     node = _require_node(graph, node_id)
     problems = graph.validate()
 
@@ -201,6 +220,20 @@ async def instruct_node(project_id: str, node_id: str, request: Request) -> dict
         except G.GraphError as e:
             # The engine's own sentence, unchanged. It is the product.
             raise HTTPException(status_code=409, detail=str(e))
+        # THE SECOND CHECK. Re-read and compare against what we opened: if the
+        # draft moved while the model was answering, this write would silently
+        # replace somebody else's edit. Refused with the same sentence the other
+        # routes use, so the client's existing conflict handling applies.
+        _fresh, _fresh_cfg, now_at = _open(project_id)
+        if now_at != opened_at:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "this draft changed while that was being worked out — the design "
+                    "conversation edits the same pipeline. Nothing was written. Read "
+                    "the graph again and say it once more."
+                ),
+            )
         save_draft(project_id, graph, config=cfg)
 
     envelope = _envelope(project_id, graph, cfg)

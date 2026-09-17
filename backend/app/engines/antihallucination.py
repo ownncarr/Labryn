@@ -51,6 +51,13 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Iterable, Optional
 
+# The one spelling of the gate's certification key, shared with the module that
+# READS it. `assess()` asked for `blocking`; this file emitted `blocking_count`;
+# `dict.get` returned None and certification failed open on every run. A key
+# name duplicated across a boundary is the same defect as a duplicated fact, and
+# `run_health` costs the standard library and nothing else to import.
+from app.run_health import GATE_CERTIFIABLE
+
 logger = logging.getLogger("labrynn.antihallucination")
 
 
@@ -776,9 +783,9 @@ class GateResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "safe": self.safe,
-            # What a trust badge must read. `safe` alone is true for text with
-            # nothing checkable in it.
-            "certifiable": self.certifiable,
+            # What a trust badge must read, and what `run_health.assess` reads.
+            # `safe` alone is true for text with nothing checkable in it.
+            GATE_CERTIFIABLE: self.certifiable,
             "vacuous": self.vacuous,
             "confidence": self.confidence,
             "summary": self.summary(),
@@ -2568,7 +2575,15 @@ class AntiHallucinationEngine:
         """Verify every extracted claim in `text` against `ledger`.
 
         `allow_causal` exists only for callers that genuinely hold interventional
-        evidence; it still requires the ledger to prove it.
+        evidence; it still requires the ledger to prove it. VERIFIED 2026-09-17:
+        NO caller in this repository passes it. Executed, on a ledger holding
+        every grounding kind: `allow_causal=False` gives the causal claim
+        UNGROUNDED (blocking, certifiable False); `allow_causal=True` gives it
+        UNVERIFIABLE, which does not block and is not `unresolved`, so a text
+        asserting causation CERTIFIES on the strength of one grounded figure
+        beside it. The parameter is a live hole with no user; it is recorded
+        rather than removed because removing it is SCULPTOR's call, not a
+        correctness fix.
         """
         verdicts = [
             cls._judge(claim, ledger, allow_causal=allow_causal)

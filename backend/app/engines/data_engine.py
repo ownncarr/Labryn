@@ -1905,7 +1905,16 @@ _WIRE_FORM = dict(indent=2, default=str)
 #: Said, not silently omitted. A block the model was never told how to read is
 #: furniture; an ABSENCE it was never told about is worse, because the obvious
 #: reading of "no result key" is "the tool measured nothing".
-_READ_BACK = "; read them back with inspect_rows."
+#:
+#: AND THE ROUTE HAS TO CARRY THE ANSWER, or naming it is worse than silence.
+#: This sentence said only "read them back", and a selection of a few hundred
+#: keys came back fifty at a time however the read was asked for — the one
+#: answer shape that no aggregate can stand in for, sent down a route that
+#: could not carry it. `inspect_rows` prices an explicit `limit` in characters
+#: rather than rows, so the two arguments that make it fit are named here, at
+#: the moment the result is too big to inline.
+_READ_BACK = ("; read them back with inspect_rows, narrowing `columns` to the key you "
+              "need and raising `limit` when the answer is the list itself.")
 
 
 def _result_preview(df: pd.DataFrame) -> dict[str, Any]:

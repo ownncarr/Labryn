@@ -95,15 +95,32 @@ def test_the_half_blob_is_refused_at_the_write():
 
 
 def test_an_already_poisoned_row_is_healed_at_boot(env):
-    """The app has to come back without hand-editing SQLite."""
+    """The app has to come back without hand-editing SQLite.
+
+    THE PREMISE MOVED ROUTES AND THE TEST DID NOT FOLLOW, which is why this was
+    red. It asserted `GET /api/projects` 500s on a poisoned row. That route now
+    passes `summary=True` and sends `dataset=None` for every project — the
+    profile carries `previewRows` and was 2.8 MB of a 3.06 MB list payload — so
+    the half-blob never reaches the schema there any more and the list returns
+    200. MEASURED: list 200, single project 500, PATCH 500.
+
+    The defect the repair exists for is unchanged; only the route that shows it
+    moved. `GET /api/projects/{id}` carries the profile in full and still 500s,
+    and so does the PATCH that would be the only way to fix it from the
+    product. That is the condition `repair_project_profiles` is the sole exit
+    from, so that is what this asserts.
+    """
     pid, client, ws = env
     store.upsert_project(pid, dataset_path=str(ws / "old.pdf"),
                          dataset_profile={"documentSummary": "written by an old build"})
-    assert client.get("/api/projects").status_code == 500
+    assert client.get(f"/api/projects/{pid}").status_code == 500, (
+        "premise: an unreadable profile must still break the route that carries it")
+    assert client.patch(f"/api/projects/{pid}", json={"name": "x"}).status_code == 500, (
+        "premise: and the route that could repair it from the product")
 
     assert repair_project_profiles() == 1
 
-    assert client.get("/api/projects").status_code == 200
+    assert client.get(f"/api/projects/{pid}").status_code == 200
     assert client.patch(f"/api/projects/{pid}", json={"name": "renamed"}).status_code == 200
     healed = store.get_project(pid)["datasetProfile"]
     assert healed["documentSummary"] == "written by an old build", "the summary is kept"
@@ -123,8 +140,26 @@ def test_a_cancelled_run_is_not_left_running(env, monkeypatch, exc, expected):
     from app.api import workflows as wf
 
     class Boom:
+        """A loop that only ever raises -- but that still IS a loop.
+
+        THE STUB HAD DRIFTED FROM THE INTERFACE IT STANDS IN FOR, and three of
+        these four cases were red for it. `run_agent_execution` seeds prior
+        authorship into `agent.state.model_written` BEFORE calling `run()`, so
+        a stub with no `state` raised `AttributeError` there -- before the
+        exception under test was ever raised. Every case then took the generic
+        `Exception` path and filed itself `failed`, so the `ValueError` case
+        passed for the wrong reason and the three cancellation cases failed
+        while the code they test was correct.
+
+        `state` is the REAL `RunState`, not a mock with the one attribute that
+        was missing. A stub that satisfies exactly today's reaches is a stub
+        that goes red again the next time the caller reaches for anything.
+        """
+
         def __init__(self, *a, **k):
-            pass
+            from app.engines.run_state import RunState
+
+            self.state = RunState()
 
         def run(self, *a, **k):
             raise exc

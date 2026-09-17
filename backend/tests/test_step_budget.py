@@ -997,15 +997,29 @@ def test_a_short_observation_is_not_trimmed_at_all(tmp_path, monkeypatch):
 
 
 def test_the_note_is_never_itself_truncated(tmp_path, monkeypatch):
-    """A half sentence of advice is worse than none."""
+    """A half sentence of advice is worse than none.
+
+    THE NOTE'S LENGTH IS A LITERAL, and that is the point. It used to be
+    `"N" * (MAX_OBSERVATION_CHARS // 2)` against an observation of
+    `"x" * MAX_OBSERVATION_CHARS`, so both sides of the test moved with the
+    constant — at a cap of 1 the note is the empty string, `"" in out` is
+    trivially true, and this test passes against a `_with_room_for` that
+    truncates everything. `_with_room_for` reads that constant for itself; a
+    test that also reads it is asserting the implementation back to itself.
+    The same shape is what let `_PAGES_BEFORE_A_SCRIPT = 1` survive 13 tests.
+    """
     from app.config import settings
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     from app.engines.agent_loop import AgentLoop, MAX_OBSERVATION_CHARS
 
-    note = "N" * (MAX_OBSERVATION_CHARS // 2)
-    out = AgentLoop("proj-room-3")._with_room_for("x" * MAX_OBSERVATION_CHARS, note)
+    note = "N" * 200
+    out = AgentLoop("proj-room-3")._with_room_for("x" * 50_000, note)
     assert note in out
+    # And the whole point of making room: the result still fits the cap. The
+    # constant appears only here, inside the assertion, where the function's
+    # own contract is what is being read -- never as the size of the input.
+    assert len(out) <= MAX_OBSERVATION_CHARS
 
 
 # ----------------------------------------------------------------------

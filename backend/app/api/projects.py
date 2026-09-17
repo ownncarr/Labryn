@@ -1736,27 +1736,50 @@ _FAILURE_PLAIN = (
     ("err_name_not_resolved", "that address does not resolve"),
     ("err_cert", "the site's certificate was rejected"),
     ("timed out", "it timed out"),
-    ("404", "the page is not there (404)"),
-    ("403", "the site refused us (403)"),
+)
+
+#: Status codes, matched as WHOLE NUMBERS. A bare `"403" in text` also matches
+#: the middle of a URL: `https://a.com/40312.csv` reported "the site refused us
+#: (403)" about a link that had simply timed out. The word boundaries are what
+#: make it a status code rather than three digits.
+_FAILURE_STATUS = (
+    (re.compile(r"\b404\b"), "the page is not there (404)"),
+    (re.compile(r"\b403\b"), "the site refused us (403)"),
+    (re.compile(r"\b410\b"), "the page is gone (410)"),
+    (re.compile(r"\b5\d\d\b"), "the site had an error"),
 )
 
 
 def _why_it_failed(error: str) -> str:
     """One short reason a person can act on, never the browser's transcript.
 
+    THE ORDER IS THE WHOLE THING, and getting it wrong is how the first version
+    of this broke. It stripped the noise FIRST and then looked for a known
+    signal — but `net::ERR_CONNECTION_REFUSED` lives INSIDE the `Page.goto:`
+    block that the strip removes, so every one of the `err_*` mappings was
+    unreachable and the result was the dangling prefix "The browser could not
+    open that page:". An error that began with `Page.goto:` was stripped to
+    nothing and reported as "no reason given".
+
+    So the text is READ before it is trimmed: the signal is looked for in
+    everything the failure said, and the trim only decides what to show when
+    nothing recognisable was found.
+
     The raw string is still on the record — `SourceCandidate.error` is
     unchanged and the sources panel holds it — so nothing is lost. What changes
-    is that the CHAT gets the reason and not the stack, because a reader
-    deciding whether to paste a different link does not need the navigation log
-    to make that decision.
+    is that the CHAT gets the reason and not the stack.
     """
-    text = _FAILURE_NOISE.sub("", str(error or "")).strip()
-    # Collapse the whitespace the log left behind, then keep it to a sentence.
-    text = re.sub(r"\s+", " ", text).strip(" ;.,()")
-    lowered = text.lower()
+    raw = str(error or "")
+    lowered = raw.lower()
     for needle, plain in _FAILURE_PLAIN:
         if needle in lowered:
             return plain
+    for pattern, plain in _FAILURE_STATUS:
+        if pattern.search(raw):
+            return plain
+    # Nothing recognised: show what it said, without the transcript.
+    text = _FAILURE_NOISE.sub("", raw).strip()
+    text = re.sub(r"\s+", " ", text).strip(" ;.,:()")
     if not text:
         return "no reason given"
     return text if len(text) <= 120 else text[:117].rstrip() + "…"
