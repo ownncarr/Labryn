@@ -60,6 +60,21 @@ NEXT_ACTION = {
 }
 
 
+#: How `agent_loop` joins its own blocks (adjudication, gate verdicts) onto the
+#: model's answer.
+_HARNESS_BLOCK = "\n\n---\n"
+
+
+def _model_part(answer: str) -> str:
+    """The model's own words, without the harness blocks appended after them.
+
+    MEASURED, BLADE `affairs`: the adjudication block quotes "I could not
+    determine" in order to FORBID it, and matching the whole answer scored a
+    healthy run -- OR 1.49, CI 0.84-2.64, p=0.17 -- as a non-answer.
+    """
+    return str(answer or "").split(_HARNESS_BLOCK, 1)[0]
+
+
 def assess(
     answer: Optional[str],
     stopped_reason: Optional[str],
@@ -80,8 +95,7 @@ def assess(
     said = str(answer or "").strip()
     healthy = bool(said) and any(
         reason.startswith(h) or h in reason for h in HEALTHY_STOPS)
-    if healthy and any(p in said.lower() for p in HARNESS_NON_ANSWERS):
-        # The harness's OWN prose for "I could not conclude".
+    if healthy and any(p in _model_part(said).lower() for p in HARNESS_NON_ANSWERS):
         healthy = False
     return {
         "run_health": healthy,

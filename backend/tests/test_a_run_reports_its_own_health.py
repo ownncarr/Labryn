@@ -189,3 +189,22 @@ def test_a_count_that_could_not_be_taken_is_not_reported_as_zero():
     assert "evidence_count = -1" in after, (
         "a failed count still reports 0, which is indistinguishable from a run "
         "that measured nothing")
+
+
+def test_the_harnesss_own_appended_blocks_are_not_the_models_answer():
+    """MEASURED, BLADE `affairs`. The adjudication block quotes "I could not
+    determine" to FORBID it; matching the whole answer scored a run that
+    reported OR 1.49, CI 0.84-2.64, p=0.17 as a non-answer."""
+    answer = (
+        "The adjusted odds ratio for having children is 1.49 "
+        "(95% CI 0.84-2.64), p = 0.17.\n\n---\n"
+        "ADJUDICATION (the harness, not you): ABSTAINING IS NOT ONE OF THE "
+        'EXITS. Finishing with "I could not determine" over a test that '
+        "returned a verdict is refused.")
+    assert _h(answer=answer, stopped_reason="finished")["run_health"] is True
+
+
+def test_the_model_actually_abstaining_is_still_caught():
+    answer = ("I could not determine this from the data.\n\n---\n"
+              "ADJUDICATION (the harness, not you): noted.")
+    assert _h(answer=answer, stopped_reason="finished")["run_health"] is False
