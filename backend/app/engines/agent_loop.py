@@ -1375,7 +1375,9 @@ _OP_ARG_SCHEMA: dict[str, dict[str, Any]] = {
     "right": {"type": "string",
               "description": "join: the other file, by name, inside this workspace."},
     "on": {"type": "array", "items": {"type": "string"},
-           "description": "join/resample: key or time column(s)."},
+           "description": "join/resample key, or apply_rules constraint column(s)."},
+    "rule_id": {"type": "string",
+                "description": "apply_rules: the rules column naming each rule."},
     "how": {"type": "string", "description": "join: inner|left|right|outer."},
     "freq": {"type": "string",
              "description": "resample: a pandas offset, e.g. 'W' or 'M'."},
@@ -1415,12 +1417,23 @@ def _ops_schema() -> dict[str, Any]:
     from app.engines.data_engine import OP_SIGNATURES
 
     branches: list[dict[str, Any]] = []
+    # A required argument's description describes the ARGUMENT, not the op, so
+    # a branch that repeats it restates one fact. `columns` is required by four
+    # ops and `on` by three; carrying the prose once and the type everywhere is
+    # the same trade this function already makes for optional arguments, and it
+    # is what paid for `apply_rules` fitting under the preamble ceiling.
+    described: set[str] = set()
     for op_name in _TRANSFORM_OPS:
         sig = OP_SIGNATURES.get(op_name, {"required": (), "optional": ()})
         fields: dict[str, Any] = {"op": {"type": "string", "enum": [op_name]}}
         for arg in sig["required"]:
             if arg in _OP_ARG_SCHEMA:
-                fields[arg] = _OP_ARG_SCHEMA[arg]
+                spec = _OP_ARG_SCHEMA[arg]
+                if arg in described:
+                    spec = {k: v for k, v in spec.items() if k != "description"}
+                else:
+                    described.add(arg)
+                fields[arg] = spec
         # OPTIONAL arguments keep their type and lose their description. Each
         # one is repeated in every branch that takes it -- `columns` alone
         # appears in five -- and the description is the expensive half. A
