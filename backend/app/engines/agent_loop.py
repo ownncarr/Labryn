@@ -4837,6 +4837,7 @@ class AgentLoop:
                 abstention = [r for r in (
                     self._finish_with_no_answer(action, answer),
                     self._abstained_on_a_measurement(result.steps, answer),
+                    self._abstained_over_a_file_never_opened(result.steps, answer),
                 ) if r]
                 refusals = abstention + [r for r in (
                     self._adjudication_refusal(blocking) if blocking else "",
@@ -8028,6 +8029,59 @@ class AgentLoop:
                 continue
             best = max(best, len(named))
         return best
+
+    def _abstained_over_a_file_never_opened(
+        self, steps: list[Step], answer: str
+    ) -> str:
+        """Refuse ONCE: "the data cannot answer this", with a file unopened.
+
+        Abstention is a real outcome and this does not touch a run that looked.
+        What it refuses is abstaining on data nobody read.
+
+        MEASURED, DABstep 2557 and 2768. Both concluded "the data does not
+        contain a fee_id column, so this cannot be determined" -- and neither
+        ever opened `fees.json`. The files they touched were `payments.csv` and
+        `manual.md`, nothing else. Both went looking for a KEY to join on,
+        found none, and stopped; the fee rules join by CONSTRAINT, not by key,
+        which is what `apply_rules` does and what neither run reached for.
+
+        `_nothing_matched_a_rules_table` could not see this: it scans the files
+        a run READ, and these runs read none of them. A guard on what was
+        touched is blind to the run that touched nothing.
+        """
+        said = str(answer or "").strip().lower()
+        if not said or not any(n in said for n in self._NEGATIVE_ANSWERS):
+            return ""
+        opened = {
+            str(s.args.get("path") or "").replace("\\", "/").rsplit("/", 1)[-1]
+            for s in steps if s.args.get("path")
+        }
+        try:
+            listing = wt.list_files(self.project_id) or {}
+            present = [str(f.get("path") or f) for f in (listing.get("files") or [])]
+        except Exception:
+            return ""
+        unread = [
+            p for p in present
+            if p.replace("\\", "/").rsplit("/", 1)[-1] not in opened
+            and p.lower().endswith((".csv", ".json", ".jsonl", ".parquet", ".tsv"))
+        ]
+        if not unread:
+            return ""
+        return (
+            "REFUSED. You are answering that the data cannot settle this, and "
+            f"{len(unread)} data file(s) in this workspace were never opened:\n\n"
+            + "\n".join(f"    {p}" for p in sorted(unread)[:6])
+            + "\n\nA question is unanswerable when the data has been read and "
+            "does not contain the answer, not when it has not been read. Open "
+            "them, or say which one you checked and what it lacked.\n\n"
+            "If you were looking for a column to JOIN on and found none, note "
+            "that a table of RULES does not join by key: its rows carry "
+            "constraints, and an empty cell means the rule is not scoped by "
+            "that column. `transform_data` op 'apply_rules' matches such a "
+            "table against every row of yours. Abstain again after reading and "
+            "you will not be stopped twice."
+        )
 
     def _rules_tables_touched(
         self, steps: list[Step]
