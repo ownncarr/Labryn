@@ -753,6 +753,7 @@ MEASURED_TOKENS_PER_STEP = 27_000
 #: to ask for.
 _FIGURE_PLACEMENT_RE = re.compile(r"^[ 	]*\[\[\s*figure\s*\d+\s*\]\][ 	]*$",
                                   re.I | re.M)
+_FINAL_RESULT_BLOCK_RE = re.compile(r"<<<LABRYNN_RESULT>>>.*?<<<END>>>", re.S)
 
 
 def _without_figure_placement(answer: str) -> str:
@@ -781,7 +782,8 @@ def _without_figure_placement(answer: str) -> str:
     reader can see, and silently deleting words from an answer is what this
     codebase decided never to do.
     """
-    without = _FIGURE_PLACEMENT_RE.sub("", str(answer or ""))
+    without = _FINAL_RESULT_BLOCK_RE.sub("", str(answer or ""))
+    without = _FIGURE_PLACEMENT_RE.sub("", without)
     # The token took a line of its own and left its blank lines behind, so a
     # paragraph break became four. Collapsed to one blank line — the break the
     # writer intended — and never below that, which would run two paragraphs
@@ -2830,6 +2832,7 @@ def reachable_tools(
     *,
     dataset_path: Optional[str] = None,
     affordance_block: str = "",
+    objective: Optional[str] = None,
 ) -> set[str]:
     """Which of `tools` this workspace can actually use on THIS turn.
 
@@ -2849,6 +2852,8 @@ def reachable_tools(
     reachable = {t for t in tools if t in _ALWAYS_REACHABLE}
     if dataset_path:
         reachable |= {t for t in tools if t in _DATASET_REACHABLE}
+        if objective is not None and not _objective_asks_for_relationship_map(objective):
+            reachable.discard("map_relationships")
     if affordance_block:
         reachable |= {
             t for t in tools
@@ -3135,6 +3140,15 @@ def _ranking_labels(
         return {}
     out: dict[str, list[str]] = {"ranked_candidates": labels}
     measures = [k for k, v in (agg or {}).items() if isinstance(v, str)]
+    if not measures:
+        numeric = [
+            k for k in rows[0]
+            if k not in by
+            and all(not isinstance(r.get(k), bool) and isinstance(r.get(k), (int, float))
+                    for r in rows)
+        ]
+        if len(numeric) == 1:
+            measures = numeric
     if len(measures) != 1:
         return out
     scored: list[tuple[float, str]] = []
@@ -4831,6 +4845,8 @@ class AgentLoop:
                     self._invented_formula(result.steps, answer),
                     self._nothing_matched_a_rules_table(result.steps, answer),
                     self._selected_from_a_rules_table(result.steps, answer),
+                    self._answer_contradicts_objective_ranking(answer),
+                    self._invented_model_family(result.steps, answer),
                     self._answer_quotes_a_superseded_figure(result.steps, answer),
                     self._mislabelled_option(answer),
                     self._reported_as_confirmed(answer),
@@ -6751,6 +6767,126 @@ class AgentLoop:
             "measured, or say the value without a letter.",
         ]
         return "\n".join(lines)
+
+    _OBJECTIVE_HIGH_RANKING = re.compile(
+        r"\b(highest|largest|greatest|most|maximum|max|top|commonest|"
+        r"highest\s+number|highest\s+count)\b",
+        re.I,
+    )
+    _OBJECTIVE_LOW_RANKING = re.compile(
+        r"\b(lowest|smallest|least|minimum|min|bottom|fewest)\b",
+        re.I,
+    )
+
+    @staticmethod
+    def _mentions_token(text: str, token: str) -> bool:
+        token = str(token or "").strip()
+        if not token:
+            return False
+        return re.search(
+            r"(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])",
+            text or "",
+            re.I,
+        ) is not None
+
+    def _answer_contradicts_objective_ranking(self, answer: str) -> str:
+        """A bare entity answer to a ranking question still has to be the winner.
+
+        The normal superlative gate reads the answer. That is correct for prose
+        like "NL has the highest count", but not for "Which country has the
+        highest count?" -> "IT": the ranking claim lives in the objective while
+        the answer names only a candidate. The run already recorded the ranking;
+        this joins the two halves without hardcoding any benchmark's labels.
+        """
+        objective = str(self.state.objective or self._objective or "")
+        answer = str(answer or "")
+        if not objective or not answer:
+            return ""
+        wants_high = bool(self._OBJECTIVE_HIGH_RANKING.search(objective))
+        wants_low = bool(self._OBJECTIVE_LOW_RANKING.search(objective))
+        if not (wants_high or wants_low):
+            return ""
+
+        rankings = [
+            e for e in self.ledger.items
+            if (e.meta or {}).get("ranking")
+            and (e.meta or {}).get("ranked_candidates")
+            and ((e.meta or {}).get("ranked_top") or (e.meta or {}).get("ranked_bottom"))
+        ]
+        if not rankings:
+            return ""
+
+        def objective_names_ranking(e: Any) -> bool:
+            columns = [str(c) for c in ((e.meta or {}).get("columns") or [])]
+            if not columns:
+                return True
+            plain = objective.lower().replace("_", " ")
+            return any(
+                c.lower() in objective.lower() or c.lower().replace("_", " ") in plain
+                for c in columns
+            )
+
+        usable = [e for e in rankings if objective_names_ranking(e)]
+        if not usable:
+            return ""
+        ranking = usable[-1]
+        meta = ranking.meta or {}
+        candidates = [str(c) for c in (meta.get("ranked_candidates") or [])]
+        named = [c for c in candidates if self._mentions_token(answer, c)]
+        if not named:
+            return ""
+        wanted = [
+            str(c) for c in (
+                meta.get("ranked_bottom") if wants_low and not wants_high
+                else meta.get("ranked_top") or []
+            )
+        ]
+        if any(n in wanted for n in named):
+            return ""
+        return (
+            "REFUSED. The objective asks for the "
+            + ("lowest" if wants_low and not wants_high else "highest")
+            + " ranked candidate, and the recorded ranking puts "
+            + ", ".join(wanted)
+            + " there. Your answer names "
+            + ", ".join(named)
+            + ". Re-read the grouped aggregate and answer from the recorded "
+            "top/bottom candidate, or explicitly explain a different ranking measure."
+        )
+
+    _MODEL_FAMILY_CLAIMS: tuple[tuple[re.Pattern[str], str], ...] = (
+        (re.compile(r"\bmixed[-\s]?effects?\b|\brandom[-\s]?effects?\b", re.I),
+         "mixed-effects/random-effects"),
+        (re.compile(r"\bmultilevel\b|\bhierarchical\b", re.I),
+         "multilevel/hierarchical"),
+    )
+
+    def _invented_model_family(self, steps: list[Step], answer: str) -> str:
+        """Do not upgrade the method beyond what the tool actually ran.
+
+        A logistic regression is not a mixed-effects logistic regression. That
+        adjective changes the estimand and the error structure, and a user can
+        rely on it. The evidence gate grounds numbers; this guards the named
+        method family.
+        """
+        said = str(answer or "")
+        if not said:
+            return ""
+        observed = "\n".join(str(s.observation or "") for s in (steps or []) if s.ok)
+        hits = [name for pattern, name in self._MODEL_FAMILY_CLAIMS if pattern.search(said)]
+        invented = [
+            name for name in hits
+            if not re.search(name.replace("/", "|").replace("-", "[-\\s]?"), observed, re.I)
+        ]
+        if not invented:
+            return ""
+        return (
+            "REFUSED. The answer names a model family that no tool reported running: "
+            + ", ".join(invented)
+            + ". Report the method exactly as measured in the observations "
+            "(for example, ordinary logistic regression if the tool says model=logistic), "
+            "or run a tool that actually fits the named model family."
+        )
 
     def _unresolved_reading_choice(self, answer: str) -> list[dict[str, Any]]:
         """Contested filter readings this answer never acknowledges.
@@ -9322,6 +9458,7 @@ class AgentLoop:
             ACTION_SCHEMA["properties"]["tool"]["enum"],
             dataset_path=dataset_path or self.dataset_path,
             affordance_block=affordances,
+            objective=objective,
         )
         # A RUN THAT HAS OBSERVED NOTHING IS NOT OFFERED THE TOOLS THAT OBSERVE
         # NOTHING. `reachable` feeds BOTH `compressed_rules` (the prompt) and
@@ -10450,17 +10587,25 @@ class AgentLoop:
                         "[{'op':'dedupe'},{'op':'impute','columns':['age'],'strategy':'median'}].",
                         False, "InvalidArguments",
                     )
+                output_path = str(action.get("output_path") or "") or None
                 out = self.registry.invoke(
                     "data_transform",
                     dataset_path=str(wt.resolve_in_project(pid, path)),
                     ops=ops,
-                    output_path=str(action.get("output_path") or "") or None,
+                    output_path=output_path,
                     # THE SAME ROOT `path` WAS RESOLVED AGAINST, one line above.
                     # Without it `output_path` lands beside the SOURCE, so a
                     # model that spells both arguments the same way -- the only
                     # sane assumption -- gets `data/data/x.csv`. See
                     # `data_engine.transform_dataset`.
-                    output_root=str(wt.project_root(pid)),
+                    #
+                    # ONLY FOR EXPLICIT OUTPUTS. When the model omits
+                    # `output_path`, `data_engine`'s default is "beside the
+                    # input file"; overriding that to the workspace root writes
+                    # `boxes__transformed.csv` outside `data/`, after which a
+                    # later tool naturally tries `data/boxes__transformed.csv`
+                    # and misses a file the harness itself just created.
+                    output_root=str(wt.project_root(pid)) if output_path else None,
                 )
                 # SAY WHAT TO CALL IT NEXT TIME.
                 #

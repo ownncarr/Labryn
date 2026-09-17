@@ -215,6 +215,23 @@ def test_a_reference_inside_a_sentence_is_left_alone():
     assert strip("See [[figure 1]] for detail.") == "See [[figure 1]] for detail."
 
 
+def test_a_result_block_is_not_part_of_the_final_user_answer():
+    """`<<<LABRYNN_RESULT>>>` is a machine channel for sandbox stdout.
+
+    If a model pastes it into `finish(answer=...)`, the JSON keys become prose
+    the answer gate tries to judge. Measured on BLADE `boxes`: `ci_lower` and
+    `ci_upper` were treated as unsupported claims even though the preceding
+    prose stated the measured confidence interval correctly.
+    """
+    from app.engines.agent_loop import _without_figure_placement as strip
+
+    answer = (
+        "The odds ratio is 0.995 with CI 0.935–1.060.\n"
+        "<<<LABRYNN_RESULT>>>{\"ci_lower\":0.935,\"ci_upper\":1.060}<<<END>>>"
+    )
+    assert strip(answer) == "The odds ratio is 0.995 with CI 0.935–1.060."
+
+
 def test_the_prompt_no_longer_promises_a_placement_it_cannot_make():
     from app.engines.agent_loop import SYSTEM_RULES
 

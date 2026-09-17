@@ -21,6 +21,7 @@ from app.schemas.dataset import (
 
 #: Hard ceiling on an upload. Without one, a single POST fills the disk.
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+MAX_UPLOAD_FILENAME_BYTES = 180
 
 logger = logging.getLogger("labrynn.datasets")
 
@@ -78,12 +79,15 @@ async def upload_dataset(
     # caller can act on that and cannot act on "the harness could not complete
     # that request".
     limit = 259 if os.name == "nt" else 4095
-    if len(str(dest_file)) + len(".part") > limit or len(name.encode("utf-8")) > 255:
+    name_bytes = len(name.encode("utf-8"))
+    if len(str(dest_file)) + len(".part") > limit or name_bytes > MAX_UPLOAD_FILENAME_BYTES:
         raise HTTPException(
             status_code=400,
             detail=(
                 f"That filename is too long for this machine: the full path would be "
-                f"{len(str(dest_file))} characters and the limit is {limit}. "
+                f"{len(str(dest_file))} characters and the limit is {limit}; "
+                f"the filename is {name_bytes} bytes and Labrynn accepts at most "
+                f"{MAX_UPLOAD_FILENAME_BYTES}. "
                 "Upload it under a shorter name."
             ),
         )

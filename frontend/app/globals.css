@@ -325,12 +325,15 @@ html {
   --radius-lg: 14px;
   --radius-xl: 18px;
 
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-geist-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: var(--font-geist-mono);
 }
 
 body {
   background-color: var(--bg-base);
   color: var(--text-primary);
+  font-family: var(--font-geist-sans);
   /* Geist's alternates: straighter l, open g. Sharpens small UI text. */
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;

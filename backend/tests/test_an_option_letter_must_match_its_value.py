@@ -25,7 +25,8 @@ Every test here invokes the gate. None reads source text.
 """
 import pytest
 
-from app.engines.agent_loop import AgentLoop
+from app.engines.antihallucination import Evidence, EvidenceKind
+from app.engines.agent_loop import AgentLoop, Step, _ranking_labels, reachable_tools
 from app.engines.run_state import RunState
 
 QUESTION = ("What is the top country (ip_country) for fraud? "
@@ -105,6 +106,117 @@ def test_one_option_is_not_a_multiple_choice_question(loop):
 def test_an_empty_answer_or_objective_is_left_alone(loop):
     assert loop()._mislabelled_option("") == ""
     assert loop("")._mislabelled_option("A. BE") == ""
+
+
+# ---------------------------------------------------------------------------
+# A bare answer to a ranking question is still checked against the ranking
+# ---------------------------------------------------------------------------
+def test_a_bare_candidate_that_contradicts_the_objective_ranking_is_refused(loop):
+    lp = loop("Which issuing country has the highest number of transactions?")
+    lp.ledger.add(Evidence(
+        EvidenceKind.DATASET_PROFILE,
+        "counts by issuing_country",
+        "step-4:transform_data:ranking",
+        meta={
+            "ranking": True,
+            "columns": ["issuing_country"],
+            "ranked_candidates": ["BE", "ES", "FR", "GR", "IT", "LU", "NL", "SE"],
+            "ranked_top": ["NL"],
+            "ranked_bottom": ["GR"],
+        },
+    ))
+
+    said = lp._answer_contradicts_objective_ranking("IT")
+    assert said
+    assert "NL" in said
+    assert "IT" in said
+
+
+def test_the_recorded_top_candidate_is_allowed_as_a_bare_answer(loop):
+    lp = loop("Which issuing country has the highest number of transactions?")
+    lp.ledger.add(Evidence(
+        EvidenceKind.DATASET_PROFILE,
+        "counts by issuing_country",
+        "step-4:transform_data:ranking",
+        meta={
+            "ranking": True,
+            "columns": ["issuing_country"],
+            "ranked_candidates": ["IT", "NL"],
+            "ranked_top": ["NL"],
+            "ranked_bottom": ["IT"],
+        },
+    ))
+
+    assert lp._answer_contradicts_objective_ranking("NL") == ""
+
+
+def test_a_row_count_ranking_records_its_top_and_bottom():
+    labels = _ranking_labels(
+        [
+            {"issuing_country": "IT", "count": 28329},
+            {"issuing_country": "NL", "count": 29622},
+            {"issuing_country": "GR", "count": 7074},
+        ],
+        ["issuing_country"],
+        {},
+    )
+
+    assert labels["ranked_top"] == ["NL"]
+    assert labels["ranked_bottom"] == ["GR"]
+
+
+def test_relationship_mapping_is_not_reachable_for_a_targeted_model_question():
+    tools = ["finish", "profile_dataset", "map_relationships", "test_hypothesis"]
+    reachable = reachable_tools(
+        tools,
+        dataset_path="data/boxes.csv",
+        objective="Does age predict majority preference across cultures?",
+    )
+
+    assert "map_relationships" not in reachable
+    assert "test_hypothesis" in reachable
+
+
+def test_relationship_mapping_stays_reachable_when_the_objective_asks_for_it():
+    tools = ["finish", "profile_dataset", "map_relationships", "test_hypothesis"]
+    reachable = reachable_tools(
+        tools,
+        dataset_path="data/boxes.csv",
+        objective="Map the relationships and strongest associations in this file.",
+    )
+
+    assert "map_relationships" in reachable
+
+
+def test_an_answer_may_not_upgrade_logistic_to_mixed_effects(loop):
+    lp = loop("Does age predict majority preference?")
+    steps = [
+        Step(index=1, thought="", tool="test_hypothesis", args={},
+             observation="TEST: multivariate feature=age target=majority_follow n=629 model=logistic",
+             ok=True, duration_sec=0.0),
+    ]
+
+    said = lp._invented_model_family(
+        steps,
+        "A mixed-effects logistic regression found no age effect.",
+    )
+
+    assert said
+    assert "no tool reported" in said
+
+
+def test_a_reported_model_family_is_allowed_when_the_observation_names_it(loop):
+    lp = loop("Does age predict majority preference?")
+    steps = [
+        Step(index=1, thought="", tool="run_python", args={},
+             observation="model=mixed-effects logistic regression",
+             ok=True, duration_sec=0.0),
+    ]
+
+    assert lp._invented_model_family(
+        steps,
+        "A mixed-effects logistic regression found no age effect.",
+    ) == ""
 
 
 # ---------------------------------------------------------------------------

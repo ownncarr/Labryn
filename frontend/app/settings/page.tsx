@@ -208,7 +208,7 @@ export default function SettingsPage() {
                   value={
                     <span style={{ color: 'var(--caution)' }}>
                       Armed — if this provider fails, get_llm() resolves the deterministic mock
-                      rather than raising. The mock's text is discarded before it reaches a
+                      rather than raising. The mock&apos;s text is discarded before it reaches a
                       reply, so the effect is a turn answered without a model, not canned text
                       on screen. Set USE_MOCK_FALLBACK=false to make the failure raise instead.
                     </span>
