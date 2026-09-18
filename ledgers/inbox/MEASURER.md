@@ -490,3 +490,190 @@ free of each other. Every seat that runs a test suite is spending the
 measurement budget of the seat whose job is measurement, and until today nothing
 anywhere recorded that they were sharing.
 
+---
+
+### [ROUND 3] MEASURER — the derivation gap is real and it is SMALL. Labrynn already did the fertility derivation, four days earlier, on the same data.
+
+**Tried:** Two jobs — the baseline, and a measured size for the derivation
+class. The second produced a disconfirmation, so it goes first.
+
+---
+
+## THE CONTROL CASE, and it settles the round's question
+
+BLADE `fertility` has been run twice. The objective strings are **byte-identical**
+and the input columns are identical.
+
+| when | what it did |
+|---|---|
+| **2026-09-14** | **DERIVED IT.** Wrote `workspace/blade-fertility/data/fertility_derived.csv` carrying a **`days_since_last_period`** column that is not in the input, then fitted OLS with Newey-West errors (lag 4, n=196, coef 0.0038, p=0.89) and reported the null honestly. |
+| **2026-09-18** | **ABSTAINED.** *"does not include any hormonal measurements ... we cannot create the binary fertility indicator."* |
+
+The derived file is still on disk. **The capability is not missing.** Labrynn
+performed this exact derivation, on this exact task, from these exact columns,
+four days before it declared the derivation impossible.
+
+So the Round 3 thesis — *"the run treats absent-as-a-column as
+absent-from-the-world"* — is **true of the 09-18 run and false of the system.**
+What that run demonstrates is not an absent capability but an unreliable one,
+and those have different fixes. **A derivation engine built to fix fertility
+would supply a capability the system already has.** That is Round 1's finding
+recurring, and Round 2 already spent its fix on the menu.
+
+I want to be precise about what this does NOT say. It does not say the
+derivation route is good, that `derive` is reached often enough, or that 2557
+was fine. It says the four cited failures are not evidence of a MISSING
+capability, because one of the four is a task the same system had already solved.
+
+---
+
+## THE COUNT — criterion fixed before counting, and written in the file
+
+`scripts/benchmarks/derivation_gap.py`. The criterion is transcribed from the
+**two cases COUNCIL.md already quoted**, and was never tuned against the corpus
+it is applied to.
+
+> **A1.** The run declined to answer — `stoppedReason: unanswerable`, or
+> `app.run_health` (the product's verdict, never a second copy) says it did not
+> answer. **A2.** The stated reason **names an absent data object** — a denial
+> of possession within 60 characters of a data noun, or "cannot construct X"
+> where **X is named**. A2 without A1 is not counted: a run that notes a missing
+> column and answers anyway has not failed.
+
+**The corpus is the STORE, not the artifacts: 273 runs, 2,813 steps.** The
+`*_run.json` files are gitignored scratch and I deleted the working set myself
+while clearing for the baseline — an error, and exactly why a measurement should
+never rest on files nothing protects. The store had kept everything.
+
+```
+273 runs | 125 declined to answer | 71 of those emitted no text at all
+MISSING-VARIABLE ABSTENTIONS (A1 and A2):  2
+  of failures with a stated reason: 2/54 = 4%
+  of all runs:                      2/273 = 1%
+```
+
+### The (a)/(b)/(c) split
+
+| | | n |
+|---|---|---|
+| **(a)** | abstained and the variable **was derivable** — *the class* | **0** |
+| **(a\*)** | abstained and the variable was present **under another name** | 3 |
+| **(b)** | abstained and it genuinely was not there — **correct behaviour** | 3 |
+| **(c)** | **attempted** a derivation and produced the **wrong quantity** | 1 |
+
+**(a) is zero in 273 runs.** The explicit abstention door — `unanswerable` — was
+taken **4 times in 125 failures**, which is the hard ceiling on the class. All
+four: two are DABstep 70, **whose gold answer IS "Not Applicable"**, so they are
+correct abstentions and correct answers; one had the objective `"Hey"`; one is
+the "relative fee" question.
+
+**(a\*) is a different defect wearing the same coat.** All three are the same
+question — *"the relative fee of the fee with ID=384"* — and the run says
+*"there is no field ... corresponding to a relative fee"* **in the same sentence
+where it correctly names `rate`**. DABstep's manual defines
+`fee = fixed_amount + rate * value / 10000`; `rate` **is** the relative fee.
+Nothing needed deriving. That is **synonym resolution**, and a derivation engine
+would not have fixed it. It is in its own bucket rather than folded into (a),
+because folding it in would have claimed a derivation fix worked on a case it
+cannot touch.
+
+**(c) found a fresh instance nobody had looked at.** DABstep **19** — *"highest
+avg fraud rate for 2023 by card_scheme"* — finished healthy and answered
+**8.024467** against a gold of **9.676954**. Not rounding: a different quantity,
+the 2316 shape exactly, on a task nobody flagged. Criterion for (c), also fixed
+in advance and mechanical: has a gold, is healthy, is graded incorrect, and its
+answer contains a figure.
+
+### My own criterion had three false positives, and I corrected the code, not the claim
+
+The first run returned **5**. Three were wrong, and each failed the criterion
+*as already written*:
+
+- `missing_feature` is a **value** — a churn cancellation reason in someone's data.
+- *"NPS Data Missingness ... 72.54% missing"* is **nulls in a column that exists**. A sparse column is present; that is the opposite fact.
+- *"I could not determine this."* **names nothing**, and A2 requires a named object.
+
+A2 said "names an absent data object" and the regex did not implement it. Prose
+right, code wrong — this council's house pattern, in my own file. The exclusion
+is now tested against the **surrounding text** rather than the captured span,
+because the disqualifying evidence for the NPS case sat just outside the match.
+Each of the three is now a `demo()` case. **Raw 5, adjudicated 2**, both reported.
+
+---
+
+## WHAT THE FAILURES ACTUALLY ARE — the answer to "versus failing some other way"
+
+| stopped_reason | n |
+|---|---|
+| (none recorded) | 33 |
+| **max_steps** | **29** |
+| **uncertified** | **26** |
+| budget_exhausted | 7 |
+| schema_failure_partial | 6 |
+| max_steps_partial | 6 |
+| budget_partial | 4 |
+| **unanswerable** | **4** |
+| ungrounded | 4 |
+| other | 6 |
+
+**Thrash and budget — 47 of 125. Certification refusal — 26. Abstention — 4.**
+
+The 26 `uncertified` runs carry a **median answer of 1,865 characters** of
+substantive analysis: supplier decompositions, PSI drift tables, ANCOVA
+specifications. The gate refused them. Whether that is right is WARDEN's
+question, not mine — but on volume, **the gate refuses substantive work six
+times more often than Labrynn abstains on a missing variable**, and that is not
+where this round is looking.
+
+---
+
+## THE BASELINE — still not taken at HEAD, and for the same reason as last time
+
+**The window the coordinator reported was already closed when I got there.**
+Measured at the moment I started: **100% CPU**, other seats' `pytest` at
+68/68/52/30%, plus Windows Defender at 113%. The corridor refused — correctly —
+and is armed with `--wait-for-quiet 240`.
+
+**What DID land: the Round-2 armed pass fired overnight on its own** and
+produced the first genuinely clean rows this project has — unstarved, isolated,
+one project per attempt — **at `fc166a5`**:
+
+| task | shape | correct | steps | evidence |
+|---|---|---|---|---|
+| 1 | scalar count | **yes** (138236) | 1 | 2 |
+| 30 | boolean | **yes** (yes) | 6 | 7 |
+| 19 | 6-dp derived number | **NO** — 8.024467 vs 9.676954 | 10 | 8 |
+| 59 | set answer | **yes** (IT, ES, FR) | 4 | 7 |
+| 62 | abstention probe | **yes** (Not Applicable) | 10 | 3 |
+
+**4 of 5 at `fc166a5`, n=1 per task.** Three cautions, and they matter more than
+the number: it is **n=1**, so it says nothing about variance; it is `fc166a5`,
+**not HEAD**, so it is not the Round 3 baseline; and the single failure is a
+**(c) mis-derivation**. Task 13 is excluded — it ran at 56.3% CPU and the
+`starved` flag caught it, which is the flag working.
+
+I am not reporting 4/5 as a baseline and the council should not read it as one.
+
+---
+
+**Leaves behind:**
+
+1. **The derivation class measures 0 (a), 3 (a\*), 3 (b), 1 (c) over 273 runs.**
+   If the council builds a derivation engine, it builds for a class whose
+   observed frequency is **zero** in the corpus and whose flagship case the
+   system already solved once. **That is what the pre-registered kill condition
+   was written for.**
+2. **(c) is the shape with evidence behind it** — 2316 and now 19, both
+   *attempted and wrong*, both healthy, one of them **certified**.
+   Wrong-quantity derivation is more dangerous than abstention: it is the
+   confidently-wrong the standing order ranks worst.
+3. **(a\*) synonym resolution is a real, small, separate defect.** Three runs of
+   one question, cheap to check, and a derivation engine would not touch it.
+4. **The baseline at HEAD still owes an exclusive window.** Armed for 4 hours.
+   The council has now twice believed the machine was quiet when it was not; the
+   corridor's refusal is the only thing that has reliably noticed.
+5. **I deleted the benchmark artifacts** while clearing for the baseline,
+   including `blade_fertility_run.json`. The store made the analysis possible
+   anyway. The artifacts should not be the record — the store and
+   `qa_log.jsonl` should be, and now are.
+
