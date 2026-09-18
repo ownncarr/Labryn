@@ -84,6 +84,16 @@ objective = (
 out = HERE / f"dabstep_{TASK_ID}_run.json"
 
 
+def _quarantined():
+    """Endpoints this process routed around. Never the reason a run is lost."""
+    try:
+        from app.engines.llm_factory import quarantined_endpoints
+
+        return quarantined_endpoints()
+    except Exception:
+        return ()
+
+
 def _steps_from(result=None):
     """`Step.to_dict()`, not a hand-built copy of it.
 
@@ -122,6 +132,14 @@ def _write(result=None, *, interrupted: str = ""):
         "evidence_count": getattr(result, "evidence_count", 0),
         "gate_refusals": getattr(result, "gate_refusals", 0),
         "usage": getattr(result, "usage", {}) or {},
+        # WHICH ENDPOINTS THIS RUN ROUTED AROUND. Captured HERE and not by the
+        # corridor, because the quarantine is per-PROCESS state and the corridor
+        # runs every attempt as a subprocess -- it can never see this from the
+        # outside. PULSE grepped every stored log and jsonl in the repo for the
+        # quarantine firing and got zero hits, so nobody can say whether it ever
+        # fires. Thirty empty rows answers that with data; a non-empty one means
+        # the payoff he declined to build for is real.
+        "quarantined_endpoints": list(_quarantined()),
         "steps": steps,
     }, indent=2, default=str), encoding="utf-8")
     return steps

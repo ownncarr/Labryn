@@ -59,6 +59,16 @@ objective = (
 )
 
 
+def _quarantined():
+    """Endpoints this process routed around. See run_dabstep.py for why here."""
+    try:
+        from app.engines.llm_factory import quarantined_endpoints
+
+        return quarantined_endpoints()
+    except Exception:
+        return ()
+
+
 def _steps_from(result=None):
     """`Step.to_dict()`, not a hand-built copy of it. See run_dabstep.py."""
     source = (getattr(result, "steps", None) if result is not None else None)
@@ -81,6 +91,8 @@ def _write(result=None, *, interrupted: str = ""):
         "evidence_count": getattr(result, "evidence_count", 0),
         "gate_refusals": getattr(result, "gate_refusals", 0),
         "usage": getattr(result, "usage", {}) or {},
+        # Per-PROCESS state, so it cannot be read from the corridor.
+        "quarantined_endpoints": list(_quarantined()),
         "steps": steps,
     }, indent=2, default=str), encoding="utf-8")
     return steps

@@ -146,11 +146,22 @@ BLADE: tuple[tuple[str, str, str], ...] = (
 #: setting -- which is itself a source of variance the log records via `steps`.
 MAX_STEPS = 25
 
-#: A single attempt that has not finished in this long is recorded as a timeout
-#: rather than hanging the pass. It is a fact about the run, so it is logged.
-#: MEASURED: a healthy serial attempt takes 6-10 minutes, so 20 bounds a stuck
-#: one without truncating a slow-but-working one.
-TIMEOUT_SEC = 1200
+#: A single attempt that has not finished in this long is recorded rather than
+#: hanging the pass.
+#:
+#: CORRECTED 2026-09-18, and the old comment was wrong in a way that would have
+#: corrupted this round's baseline. It read "a healthy serial attempt takes 6-10
+#: minutes"; the completed attempts actually ran 73-815 s, and 815 s is 13.6 min
+#: -- already outside the range its own justification claimed. PULSE then
+#: measured the step cost: **58.1 s median, 61.7 s mean**. A run granted 17
+#: steps therefore needs ~988 s and one granted 19 needs ~1,104 s BEFORE setup,
+#: so a HEALTHY hard run sat barely inside 1,200 s and any above-median step
+#: pushed it out -- where it was logged as a timeout, indistinguishable from a
+#: genuine hang, ON EXACTLY THE HARD TIER THE CORRIDOR EXISTS TO MEASURE.
+#:
+#: 25 steps x 61.7 s = 1,543 s plus setup. 1,800 gives that headroom and is
+#: still far below anything a real hang would reach.
+TIMEOUT_SEC = 1800
 
 #: DEFAULT 1, AND THE MEASUREMENT SAYS SO. `--parallel 4` was tried first and
 #: all four attempts DEADLOCKED: 10 seconds of CPU each over 30 minutes, zero
@@ -254,6 +265,12 @@ def _run_once(bench: str, task: str, level: str, shape: str, idx: int,
     load = _machine_load()
     started = time.perf_counter()
     crashed = ""
+    # A TIMEOUT IS NOT A CRASH and must not be logged as one. A crash means the
+    # process died; a timeout means WE stopped waiting, which is a fact about
+    # this script's patience and not about the run. Collapsing them is the
+    # council's signature defect -- two states, one field -- and it had got
+    # inside the instrument, which is the one place we agreed it must not.
+    timed_out = False
     try:
         proc = subprocess.run([sys.executable, script, arg, str(MAX_STEPS)],
                               cwd=BACKEND, env=env, capture_output=True,
@@ -262,6 +279,7 @@ def _run_once(bench: str, task: str, level: str, shape: str, idx: int,
             crashed = (proc.stderr or proc.stdout or "")[-400:].strip() or "nonzero exit"
     except subprocess.TimeoutExpired:
         crashed = f"timed out after {TIMEOUT_SEC}s"
+        timed_out = True
     wall = time.perf_counter() - started
 
     row: dict[str, Any] = {
@@ -282,15 +300,23 @@ def _run_once(bench: str, task: str, level: str, shape: str, idx: int,
         # run and a thrashing run are the same row.
         "load": load,
         "starved": bool(load.get("cpuPercent", 0) >= QUIET_CPU_PERCENT),
+        "timedOut": timed_out,
+        "timeoutSec": TIMEOUT_SEC,
     }
 
     if not artifact.exists():
         # A crash IS a result. It is the least-reported and most-informative
         # kind, and a corridor that skipped it would report a better system
         # than the one that exists.
+        # TWO REASONS, TWO WORDS. `timeout` says this script stopped waiting;
+        # `crashed` says the process died. A reader who cannot tell them apart
+        # cannot tell a slow hard task from a hung one, and the corridor exists
+        # to measure the hard tier.
         row.update({"correct": False, "runHealth": False, "answerCertified": False,
-                    "stoppedReason": "crashed", "steps": 0, "failedSteps": 0,
+                    "stoppedReason": "timeout" if timed_out else "crashed",
+                    "steps": 0, "failedSteps": 0,
                     "evidenceCount": 0, "toolSeq": [], "toolMix": {},
+                    "tokens": None, "quarantinedEndpoints": None,
                     "crash": crashed or "no artifact written"})
         return row
 
@@ -351,6 +377,18 @@ def _run_once(bench: str, task: str, level: str, shape: str, idx: int,
         "toolSeq": _tool_sequence(steps),
         # Per-step timing, which the artifact dropped until Round 2: without it
         # no timing claim about a run is falsifiable.
+        # THE RUN'S OWN LEDGER TOTAL, not a derivation from it. Until this
+        # field existed, every token number in this project was inferred, and
+        # PULSE said plainly that nobody -- including him -- could state a
+        # benchmark run's token cost as a fact. `measured` rides along because
+        # an estimated total and a counted one are different facts.
+        "tokens": (run.get("usage") or {}).get("total_tokens"),
+        "tokensMeasured": bool((run.get("usage") or {}).get("measured")),
+        "llmCalls": (run.get("usage") or {}).get("calls"),
+        # Empty list = the quarantine did not fire. That is a MEASUREMENT, and
+        # it is the one PULSE needs: 30 empty rows kill the idea of persisting
+        # it, a non-empty one makes the payoff real.
+        "quarantinedEndpoints": run.get("quarantined_endpoints") or [],
         "stepSecTotal": round(sum(float(s.get("durationSec") or 0) for s in steps), 1),
         "stepSecMax": round(max((float(s.get("durationSec") or 0) for s in steps),
                                 default=0.0), 1),

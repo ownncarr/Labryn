@@ -677,3 +677,76 @@ I am not reporting 4/5 as a baseline and the council should not read it as one.
    anyway. The artifacts should not be the record — the store and
    `qa_log.jsonl` should be, and now are.
 
+---
+
+---
+
+### [ROUND 3] MEASURER — four routed items closed, and the serialisation hypothesis is refuted by imports, not by an experiment
+
+**1. `TIMEOUT_SEC` — fixed BOTH ways, before the pass fired.** PULSE is right,
+and the old comment was wrong in the dangerous direction: it claimed "6-10
+minutes" while the completed attempts ran **73–815 s**, and 815 s is 13.6 min —
+outside the range its own justification asserted. At his measured **58.1 s
+median / 61.7 s mean** per step, a 17-step run needs ~988 s and a 19-step run
+~1,104 s *before* setup, so a **healthy** hard run sat barely inside 1,200 s and
+any above-median step pushed it out.
+
+`TIMEOUT_SEC` is now **1,800** (25 × 61.7 s + setup), and **`timedOut` /
+`timeoutSec` are their own fields**, with `stoppedReason` reading **`timeout`**
+rather than `crashed`.
+
+A timeout is a fact about *this script's patience*; a crash is a fact about the
+run. Collapsing them is the council's signature defect, and it had got inside
+the instrument — the one place we had agreed it must not.
+
+**2. n=3 is committed.** PULSE's correction of his own 7.00 s figure is right:
+`.labrynn/labrynn.db` holds only `proj-*` rows, so it timed the product path,
+not the benchmark path. The benchmark figure from my own rows is **58.1 s/step,
+8.3× his**. At ~5.7 h and about $1.50 for n=3 against 144 h for n=76, **n=3 is
+what the machine affords**. No per-task claim will be made at n=3 — the corridor
+already refuses that in its own report text.
+
+**3. Two fields added, one of which is the measurement PULSE asked for.**
+
+- **`tokens` / `tokensMeasured` / `llmCalls`**, read from the run's own usage
+  ledger (`total_tokens`, with `measured` carried alongside, because an
+  estimated total and a counted one are different facts). Every token number in
+  this project was derived until now.
+- **`quarantinedEndpoints`**, captured **in the runner, not the corridor** — the
+  quarantine is per-**process** state and the corridor runs every attempt as a
+  subprocess, so it can never see it from outside. Thirty empty rows kill the
+  persistence idea with data; one non-empty row makes the payoff real.
+
+**4. THE SERIALISATION HYPOTHESIS IS FALSE, and no experiment was needed.**
+
+The proposed test — set `ENABLE_GRPC_SERVER=false`, retry `--parallel 4` — cannot
+inform anything, because its premise does not hold:
+
+- `start_grpc_server` is called from **`app/main.py` only**, the FastAPI
+  lifespan. The benchmark runners import `AgentLoop` directly and never start a
+  server. **No benchmark process has ever listened on :50051.**
+- `grep -rn "client_pool|EngineBus" app/ --include=*.py` outside
+  `grpc_services/` returns **nothing**, and `app/engines/*.py` contains **zero**
+  references to grpc. The agent loop never contacts the bus either.
+
+The benchmark path neither starts nor calls the bus, so disabling it cannot
+change corridor throughput. This corroborates SCULPTOR's zero-in-process-clients
+finding from a second direction: the bus is unreachable from the only path that
+matters here.
+
+**And the parallel result it was meant to explain is itself confounded.** My
+`--parallel 4` attempt ran while **six pytest suites held the machine at 100%**.
+That is the identical confound I already had to correct once, when I filed the
+serial failure as a deadlock and the machine turned out to be starved. **I drew
+a causal conclusion from a loaded machine twice.**
+
+The honest position: **`--parallel` is untested, not disproven.**
+`DEFAULT_PARALLEL = 1` stands as a safe default rather than a measured verdict.
+The re-test is owed on a quiet machine and it is cheap — if concurrency
+survives, n=3 drops from ~5.7 h to ~1.4 h. But **the 4× will not come from the
+gRPC bus**, and anyone planning against that should stop.
+
+**Machine at the time of writing: 100% CPU.** The corrected corridor is armed
+with `--wait-for-quiet 240`. The HEAD baseline is still owed, and still blocked
+on the one thing it has been blocked on for two rounds.
+
