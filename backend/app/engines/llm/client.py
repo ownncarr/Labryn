@@ -554,6 +554,36 @@ class LabrynnLLM:
         ledger: Optional[TokenLedger] = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        # THE LEDGER KEY IS A STRING, AND NOTHING USED TO SAY SO IN CODE.
+        #
+        # The signature above says `scope: str` and the class docstring says
+        # "one instance per logical scope"; neither is enforced at runtime, and
+        # `TokenLedger` keys a plain dict, which accepts any hashable. MEASURED
+        # on `moonshot.py`: `LabrynnLLM(scope=turn_scope("moonshot"))` — the
+        # context manager CALLED but never entered — put a live
+        # `_GeneratorContextManager` in that dict. The generator never ran, so
+        # `turn_scope`'s `finally: LEDGER.reset(key)` never ran either, and
+        # every call minted an orphan bucket that lived for the process. The
+        # label never reached a usage panel, and a leak check that greps the key
+        # for its label cannot see it, because `"moonshot" in <object>` is not a
+        # match — it is a TypeError swallowed by the check.
+        #
+        # STRUCTURE, NOT ADVICE. That is this repository's own measured lesson
+        # (`harness beats advice`): the prose was correct and three call sites in
+        # two files did not follow it. A type that refuses the mistake is the
+        # only version of this rule that cannot be ignored, and it costs one
+        # isinstance at construction — not per call.
+        #
+        # A FIXED STRING IS STILL LEGAL, and must be: run-scoped work keys on
+        # `"<project_id>/<run_id>"` on purpose, where a cumulative ceiling is
+        # exactly the point. What this refuses is a non-string, which is never
+        # anything but a bug.
+        if not isinstance(scope, str):
+            raise TypeError(
+                f"scope must be a str; got {type(scope).__name__}. "
+                "turn_scope() is a context manager -- use "
+                "`with turn_scope(label) as scope:`."
+            )
         self.scope = scope
         self.model_name = model
         self.temperature = temperature

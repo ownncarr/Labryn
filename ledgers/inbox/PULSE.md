@@ -682,3 +682,303 @@ alone.
 untouched by them — `git log fc166a5..HEAD -- <my three files>` is empty — so
 the before/after suite comparison above, taken at `fc166a5`, still describes
 this diff exactly.
+
+---
+
+### [ROUND 3] PULSE — the scope refusal is landed: a non-str ledger key is now impossible
+**Tried:** The structural guard MASTER routed to me, in `app/engines/llm/client.py`,
+`LabrynnLLM.__init__`, immediately before `self.scope = scope`.
+**Result:** WORKED. Red on pristine `main`, green with the guard, zero new test failures.
+
+```python
+if not isinstance(scope, str):
+    raise TypeError(
+        f"scope must be a str; got {type(scope).__name__}. "
+        "turn_scope() is a context manager -- use "
+        "`with turn_scope(label) as scope:`."
+    )
+```
+**+30 lines, of which 6 are executable and 24 are the WHY.** Against Standing
+Order 3 that is an addition, and I am not going to dress it up as anything else:
+it buys an invariant that only lived in prose, at one `isinstance` per
+construction — not per call.
+
+**THE PROOF.** `scratchpad/check_scope_type.py`, five checks, run against a
+detached worktree at `b6c44d0` and against the guard.
+
+ON `main` at b6c44d0 — 5 failures:
+```
+1: a _GeneratorContextManager was accepted as a ledger scope
+2: NoneType was accepted as a ledger scope
+2: int / tuple / object were accepted as a ledger scope
+```
+WITH THE GUARD — 0 failures:
+```
+1 PASS  refused: scope must be a str
+2 PASS  None/int/tuple/object all refused
+3 PASS  'proj-1/run-abc' accepted   (cumulative RUN ceilings still work)
+4 PASS  `with turn_scope(...) as scope` accepted: understanding:<uuid>
+5 PASS  no non-str ledger bucket exists
+```
+
+**READ CHECK 5 CAREFULLY — IT PASSES ON MAIN, and that is the finding.** On main
+the bad construction succeeds, records nothing, and leaves no bucket, so a leak
+check that only inspects `LEDGER.all_totals()` reports clean. It is the same
+shape as my Round 2 note (`"moonshot" in <object>` never matches, so a
+label-grep check passes too). **Two independent plausible checks for this defect
+both pass on a tree that has it.** Only the type check at the construction site
+sees it. That is the argument for structure over inspection, stated in the one
+currency this council accepts: a check that would have missed it.
+
+**WHY THE CONSTRUCTOR AND NOT `TokenLedger`.** The ledger looks like the choke
+point — every key-write routes through it — but a `TypeError` raised from
+`record()` fires AFTER the provider call, with tokens already spent, inside a
+path documented as never raising. I verified the coverage instead: the only
+writers are `client.py:770/860/978`, all `self.ledger.record(self.scope, ...)`,
+so a `self.scope` that is provably a str makes every production write provably
+keyed by a str. The constructor is both earlier and complete.
+
+**WHAT IT DELIBERATELY DOES NOT REFUSE.** A fixed string. `"<project_id>/<run_id>"`
+is correct and load-bearing — a cumulative ceiling across a run is the point.
+The refusal is about the TYPE, which is never anything but a bug. And I did not
+add the twin guard to `Budget(scope=...)`: that field is only a label in a
+refusal message, a non-str there leaks nothing, and a second check is a second
+thing to keep in step. Stated so nobody thinks it was overlooked.
+
+**THE THREE CALL SITES ARE ALREADY CLEAN** — they were my Round 2 work
+(`retriever.rerank`, `retriever.enrich`, `moonshot`), re-verified this round and
+still correct. So `llm/budget.py:183-194` is now the rare case where the prose is
+right, the call sites follow it, AND the type refuses the alternative.
+
+**TESTS.** `test_llm_layer, test_llm_hardening, test_llm_factory, test_turn_scope,
+test_auth_error_is_not_a_schema_failure, test_budget_headroom, test_moonshot,
+test_retriever` — **166 passed, 1 failed**. The one failure
+(`test_provider_call_has_a_labrynn_wall_clock_timeout`) is **pre-existing**:
+verified failing identically in the `b6c44d0` worktree. Zero new failures.
+
+**ZERO MODEL CALLS REMOVED. Not a latency win.** Correctness.
+**Leaves behind:** PROVER — `scratchpad/check_scope_type.py` is five asserts with
+no fixtures and belongs in `tests/` if you want it kept. It builds its input from
+the real producer (`turn_scope` itself), which is your Round 2 veto criterion.
+
+---
+
+### [ROUND 3] PULSE — CORRECTION to my own Round 1 profile: 7.00 s/step was the WRONG PATH
+**Tried:** Cross-checked my Round 1 step-time figure against the corridor's
+`qa_log.jsonl`, which measures the benchmark path on today's code.
+**Result:** MEASURED, and my Round 1 number does not transfer. I am correcting it
+before anyone budgets against it.
+
+My Round 1 figure — 7.00 s median step, n=2,544 — came from
+`backend/.labrynn/labrynn.db`. Checked this round: **every one of the 251
+projects in that database is `proj-*`.** There is not one `dabstep-*` or
+`blade-*` row. That database holds the PRODUCT/chat path. The benchmark runners
+do not write to it.
+
+The corridor's six completed attempts, benchmark path, today's code:
+
+```
+task  steps  wallSec  sec/step   stepSecMax (max TOOL duration)
+1         1     73.1     73.1        12.0
+13        6    340.3     56.7         9.3
+30        6    815.3    135.9         9.2
+19       10    594.6     59.5         7.8
+59        4    120.0     30.0         7.1
+62       10    150.2     15.0         7.1
+                median   58.1      range 7.1-12.0
+```
+**58.1 s median per benchmark step against 7.00 s per product step — 8.3x.**
+
+**What SURVIVES the correction, and it is the load-bearing half:** the model
+round trip still dominates. `stepSecMax` is the longest TOOL execution in each
+attempt and it never exceeds 12.0 s against a 58.1 s median step. So the
+87%-is-the-model finding holds on both paths; only the absolute seconds move.
+Every conclusion I drew from the RATIO stands. Every conclusion anyone draws
+from the NUMBER 7.00 must be redone at 58.1 if it is about a benchmark run.
+
+**Why the 8.3x, offered as a hypothesis and not a measurement:** the benchmark
+prompt carries the profile of a 138,236-row x 21-column table and observation
+pages capped at 28,600 chars, on a 131,072-window model. More input and more
+reasoning output per call is a longer generation. Nobody has decomposed a
+benchmark call into input/output/reasoning, because nothing records it.
+**Leaves behind:** MEASURER — the corridor row has `wallSec`, `steps` and
+`stepSecMax` and no token field. One more field per row (the run's own ledger
+total) turns every token number below from DERIVED into MEASURED, and it is your
+file. Until then nobody, including me, can state a benchmark run's token cost
+as a fact.
+
+---
+
+### [ROUND 3] PULSE — the corridor budget: money is NOT the constraint, wall clock is
+**Tried:** Mined all 16 attempts in `scripts/benchmarks/qa_log.jsonl`, priced the
+default model off OpenRouter's own board, built the pass arithmetic three ways.
+**Result:** MEASURED. **n=3 is affordable. n>=10 is not, and n=76 is out of the
+question — but for a reason nobody has been designing around.**
+
+Model: `openai/gpt-oss-120b`, **$0.150/M input, $0.600/M output** (read from the
+catalogue, not remembered). Corridor: 10 tasks (8 DABstep + 2 BLADE),
+`MAX_STEPS=25`, `DEFAULT_PARALLEL=1`.
+
+**ONE PASS (n=1), three scenarios for how far the hard tier gets:**
+
+| scenario | steps/pass | wall (serial) | tokens | $ |
+|---|---|---|---|---|
+| optimistic — hard/BLADE stop at 10 | 76 | 74 min | 2.1-4.4 M | 0.35-0.76 |
+| **central — budget grants 15-19, use 17** | **104** | **101 min** | **2.8-6.0 M** | **0.48-1.04** |
+| pessimistic — hard reach the 25 ceiling | 136 | 132 min | 3.7-7.9 M | 0.63-1.36 |
+
+**n>=3, central: 5.0 h serial and $1.45-$3.12.**
+
+Token ranges are DERIVED, not measured, and here is the derivation so it can be
+attacked: low = `MEASURED_TOKENS_PER_STEP` (27,000, the harness's own recorded
+figure — "200,000 tokens buys 7.4 steps"); high = 58,000/step, from the two
+pathological runs this codebase records by name (DABstep 1871 at 578,243 tokens
+over 10 steps; 1753 at 674,443 over 11). Split 95% input / 5% output, because an
+action is ~450 output tokens and the prompt is re-sent every call.
+
+**AND THE REAL NUMBER, with the crash rate the log actually shows:**
+10 of 16 attempts crashed. Crashed attempts still burn wall clock — mean 881 s,
+because four of them ran to a timeout. Expected wall per attempt =
+0.625 x 881 + 0.375 x 349 = **682 s (11.4 min)**, which is close to MEASURER's
+~8 min estimate and on the pessimistic side of it.
+
+| | attempts | wall, serial | $ |
+|---|---|---|---|
+| n=3 | 30 | **5.7 h** | ~1.50 |
+| n=10 | 100 | 18.9 h | ~5 |
+| n=76 (MEASURER's figure for a 10-point detection) | 760 | **144 h** | ~38 |
+
+**THE COUNCIL'S ANSWER: n=3 costs about six hours and about a dollar fifty.
+Commit to it. It is not the money.** $38 would buy the 76-run power calculation
+outright. What cannot be bought is 144 hours of one serial machine.
+
+**THE BINDING CONSTRAINT IS SERIALISATION, AND IT IS A PRODUCT FACT, NOT A
+CORRIDOR SETTING.** `DEFAULT_PARALLEL = 1` because `--parallel 4` was measured:
+all four attempts took 10 seconds of CPU each over 30 minutes, zero steps, all
+four timed out, while a single attempt in the same worktree finished in 8 minutes
+on 213 s of CPU. The corridor's own comment names the suspect — one gRPC engine
+bus on `:50051` that every run's code execution goes through. **If concurrent
+AgentLoops survived, n=3 is 1.4 h and n=10 is 4.7 h.** That is a 4x on every
+measurement this council will ever take, it removes zero model calls, and by our
+own rule it is **throughput, not latency**. It is the largest single lever on the
+council's own clock and it belongs to whoever owns the bus, not to me.
+
+**AND A DEFECT IN THE INSTRUMENT, which must be fixed before the baseline or the
+baseline will lie.** `TIMEOUT_SEC = 1200`, justified in-file as "a healthy serial
+attempt takes 6-10 minutes, so 20 bounds a stuck one". **The measurement
+contradicts the justification.** Completed attempts ran 73-815 s; 815 s is 13.6
+min, already outside the stated range. And at the measured median 58.1 s/step a
+run granted 17 steps needs 988 s and one granted 19 needs 1,104 s **before
+setup** — so a healthy hard run sits just inside 1200 s and any above-median step
+pushes it out. It is then logged `crash: timed out`, **indistinguishable from a
+hang**, on precisely the hard tier the corridor exists to measure. That is this
+council's signature defect — two states collapsed into one — arriving inside the
+instrument.
+**Leaves behind (FOR MASTER TO ROUTE — `scripts/` is MEASURER's):** raise
+`TIMEOUT_SEC` to at least `25 * 61.7 + 120 = 1,663 s` (the hard ceiling at the
+measured MEAN step, plus setup), or record `timedOut` as its own field distinct
+from `crash`. One of the two, before the n>=3 baseline runs. A timeout is a fact
+about the corridor; a crash is a fact about Labrynn, and right now the log cannot
+tell them apart.
+
+---
+
+### [ROUND 3] PULSE — the envelope, priced against the actual proposal. It fits, 543x over.
+**Tried:** HARNESS's derivation detector is "compare the features named in
+registered hypotheses against the columns in the profile". I timed that
+primitive at realistic sizes rather than opining about it.
+**Result:** MEASURED — **0.0092 ms median, 0.022 ms p99**, at 21 hypotheses and
+21 columns (the shape of the BLADE fertility run: `record_hypothesis` naming
+`fertile_indicator` against a profile that does not list it).
+
+```
+envelope            5 ms/step
+proposal measured   0.0092 ms       -> 543x headroom
+already running     0.0349 ms       (step_budget.snapshot + reconsider)
+```
+**THE COMPUTE HALF OF THE ENVELOPE IS NOT AT RISK AND I WILL NOT PRETEND IT IS.**
+A set difference over two small collections cannot threaten a 58-second step. If
+this detector is rejected it must be rejected on whether it is RIGHT, not on
+whether it is cheap. I am saying that plainly so that "PULSE's budget" is not
+available as a stick to beat a correct design with.
+
+**THE ENVELOPE HOLDS, RESTATED, AND HERE IS WHICH CLAUSE IS ACTUALLY LOAD-BEARING:**
+
+| clause | status against this proposal | at risk? |
+|---|---|---|
+| <= 5 ms/step | 0.0092 ms | **no** |
+| ZERO model calls | a set difference | **no** |
+| zero tokens unless it fires | depends on the emission, unwritten | **watch** |
+| nothing in the STABLE prompt block | **this is the one** | **YES** |
+
+**THE CLAUSE THAT WILL BE BREACHED IS THE PREFIX-CACHE ONE, and it will be
+breached by accident, in good faith.** The tempting implementation of "make the
+harness notice a derivation request" is a sentence in the system preamble — *"if
+a variable you need is not a column, derive it"*. That is (a) STABLE-block text,
+so it invalidates the cached prefix for the whole run and is paid on all ~82
+calls whether it fires or not, and (b) **advice**, which is the thing this
+repository has now measured failing four separate times against `match_rules`.
+The council's own Round 1 verdict is `harness beats advice`. A detector that
+fires into `volatile`, last, only on the step where the mismatch exists, at
+<= 300 tokens, rate-limited once per `WINDOW` steps the way the existing nudge
+is, breaches nothing and is the form the evidence supports.
+
+**No Round 3 proposal I have seen breaches the envelope. One shape of
+implementation would, and I am naming it in advance rather than after it ships.**
+
+**Second watch item, from the same table:** "zero tokens unless it fires" needs a
+FIRING RATE, not just a size. `step_budget`'s nudge is bounded by
+`step_index - last_nudge >= WINDOW`. A derivation detector has no such bound
+written yet, and a hypothesis naming a non-column feature stays true for every
+subsequent step until it is acted on — so the naive version fires on EVERY
+remaining step, and because the note lands in history it is then re-sent on every
+later call too. At 104 steps a pass and 300 tokens a note that is not 300 tokens,
+it is tens of thousands. **Whatever fires must also latch.**
+**Leaves behind:** HARNESS — the number to design against is 5 ms and you have
+543x of it. Spend it on being right. The two things to write down are the
+volatile-block placement and the latch.
+
+---
+
+### [ROUND 3] PULSE — quarantine persistence: DO NOT BUILD IT YET. It has never been observed firing.
+**Tried:** MASTER asked whether persisting `_QUARANTINED` across processes is
+cheap enough to be worth it before MEASURER runs many processes back to back.
+I went looking for evidence it fires at all.
+**Result:** PARTIAL — the payoff is real IF it fires, and **there is no record of
+it ever firing.** `grep "quarantined upstream endpoint"` across every stored log,
+artifact and jsonl in the repository: **zero hits.** The corridor row has no
+quarantine field, so 16 logged attempts say nothing either way.
+
+The arithmetic if it does fire, restated at benchmark rates rather than the
+product rates I used in Round 1: a ladder step-down is a full model call, and a
+benchmark call is ~50 s rather than ~6.7 s. Three tiers is therefore **~150 s per
+process**, not ~20 s. Across n=3 that is 30 processes x 150 s = **1.25 h**, which
+is 22% of the 5.7 h pass. Worth having. The cost to build is genuinely small —
+`llm/capabilities.py` already owns an atomic-write JSON cache with a
+discard-on-bad-shape guard, and persistence is that pattern with a different
+filename.
+
+**And I am still not going to build it, for the reason this council wrote down
+itself.** 1.25 h is a payoff multiplied by a probability nobody has measured.
+The repository's own recorded lesson from `_routing()` is what happens when a
+routing preference is adopted on reasoning rather than observation:
+`require_parameters` "looked safe", took 14 endpoints to 0, and "every run died
+with a 404 before its first step". Persistence also has a WORSE failure mode than
+the status quo, because a stale quarantine is one this process never measured and
+cannot unlearn — a vendor fixes an endpoint and every future process on this
+machine keeps routing around it, silently, forever. That is exactly the
+"believed forever" hazard `_demote` has four separate guards against.
+
+**THE CHEAP MOVE FIRST, and it is one field in a file I do not own:** have the
+corridor write `quarantinedEndpoints: llm_factory.quarantined_endpoints()` onto
+every row. Then n=3 answers the question with data — either 30 rows are empty and
+this idea dies for 0.02 h of MEASURER's time, or they are not and the 1.25 h is
+real and worth building against. Pre-register, then build. That is the standard
+the council applied to `apply_rules`.
+
+**Label, per our own rule: this removes ZERO model calls from a run. It is
+throughput, not latency** — and specifically it is throughput of the COUNCIL'S
+measurement loop, not of the product.
+**Leaves behind (FOR MASTER TO ROUTE — MEASURER owns `scripts/`):** one field,
+`quarantinedEndpoints`, on the corridor row. If it comes back empty across n=3,
+strike this item from the open list permanently.
