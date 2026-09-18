@@ -430,18 +430,36 @@ def _need_n(p: float, delta: float) -> int:
     return max(1, int(round(16 * p * (1 - p) / (delta * delta))))
 
 
-def report(sha: Optional[str] = None) -> str:
+def report(sha: Optional[str] = None, include_dirty: bool = False) -> str:
+    """The variance table. `include_dirty` reads rows taken on a WORKING TREE.
+
+    WHY THE ESCAPE HATCH EXISTS, and why it is opt-in. Dirty rows are excluded
+    by default so a working-tree number can never be mistaken for a baseline at
+    a commit. But the exclusion had a trap in it: a full n=3 pass against a
+    dirty tree costs ~5.7 hours and would then print "no attempt was taken on a
+    clean tree" -- five hours of real runs, an empty report, and nothing saying
+    the rows were there all along.
+
+    So the rows can be read, ON CONDITION that the reader asked for them and the
+    header says what they are. That is the same bargain the starved and
+    load-unrecorded rows get: kept, named, never silently counted.
+    """
     data = rows(sha)
     if not data:
         return "no corridor attempts recorded yet"
     out: list[str] = []
+    if include_dirty:
+        out.append("!! INCLUDING WORKING-TREE ROWS. These name no commit: `sha` is "
+                   "the last commit, NOT the code that ran. Not a baseline.")
+        out.append("")
     # A ROW TAKEN AGAINST A DIRTY `app/` IS NOT PART OF A BASELINE, and in a
     # round where four agents edit `app/` concurrently it is not even part of a
     # consistent one. It STAYS IN THE LOG -- an attempt that happened is a fact
     # -- and is excluded from the aggregate with the exclusion stated, which is
     # the opposite of quietly dropping it.
-    dirty_rows = [r for r in data if r.get("appDirty")]
-    data = [r for r in data if not r.get("appDirty")]
+    dirty_rows = [] if include_dirty else [r for r in data if r.get("appDirty")]
+    if not include_dirty:
+        data = [r for r in data if not r.get("appDirty")]
     # AND AN ATTEMPT THAT HAD NO CORE IS NOT A MEASUREMENT OF LABRYNN. Same
     # rule as the dirty rows: it stays in the log, it is named, it is excluded.
     # AND A ROW THAT CANNOT SAY WHETHER IT HAD A MACHINE IS NOT A MEASUREMENT.
@@ -553,11 +571,13 @@ def main() -> int:
                     help="run even on a busy machine; rows are flagged `starved`")
     ap.add_argument("--report", action="store_true", help="read the log, run nothing")
     ap.add_argument("--this-sha", action="store_true", help="report only the current sha")
+    ap.add_argument("--include-dirty", action="store_true",
+                    help="report rows taken on a working tree (they name no commit)")
     args = ap.parse_args()
 
     sha, dirty = _sha()
     if args.report:
-        print(report(sha if args.this_sha else None))
+        print(report(sha if args.this_sha else None, include_dirty=args.include_dirty))
         return 0
 
     plan: list[tuple[str, str, str, str]] = []
@@ -633,7 +653,9 @@ def main() -> int:
                       f"stopped={row.get('stoppedReason')} steps={row.get('steps')} "
                       f"{row.get('wallSec')}s", flush=True)
     print(f"\nfull pass: {(time.perf_counter() - started) / 60:.1f} min\n")
-    print(report(sha))
+    # If the tree was dirty, show the rows rather than an empty table after
+    # hours of real runs.
+    print(report(sha, include_dirty=dirty))
     return 0
 
 
