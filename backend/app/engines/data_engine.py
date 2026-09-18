@@ -335,8 +335,71 @@ _ARITH_OPS = {
 }
 
 
-def _safe_arithmetic(df: "pd.DataFrame", expression: str) -> tuple["pd.Series", list[str]]:
+#: The origin a date is counted from. It cancels in any difference, so which
+#: instant it is never affects an interval — it only has to be the SAME one on
+#: both sides, which is why it is a constant and not a per-column minimum.
+#: UTC-aware so that one expression reads naive and tz-aware columns alike:
+#: `to_datetime(..., utc=True)` makes a naive column UTC and converts an aware
+#: one, and subtracting a naive epoch from an aware column raises.
+_EPOCH = pd.Timestamp("1970-01-01", tz="UTC")
+
+#: The unit a date is read in. DAYS, and the choice is forced rather than
+#: preferred: a duration has no natural number attached to it, so SOMETHING
+#: picks the unit, and until now the something was `pd.to_numeric`, which
+#: returns the integer count of whatever storage resolution pandas happened to
+#: use. Days is the unit `.dt.days` gives, the unit a calendar date is
+#: expressed in, and — as a float rather than a truncated integer — lossless
+#: for sub-day timestamps. It is also SAID, in `derive`'s note, which the old
+#: unit never was.
+_DAY = pd.Timedelta(days=1)
+
+
+def _as_days(values: "pd.Series") -> Optional["pd.Series"]:
+    """A DATE column as float days since `_EPOCH`, or None when it is not dates.
+
+    THE DEFECT THIS CLOSES, measured on a real 275-row study file. Two date
+    columns, cast to datetime and subtracted by `derive`:
+
+        truth                       mean 15.4655 days
+        what the harness reported   1,336,215,272,727.27
+
+    Both are the same interval. `pd.to_numeric` on a datetime column does not
+    refuse and does not warn — it returns the integer count of the column's
+    storage resolution since the epoch, here microseconds — so the subtraction
+    was arithmetically perfect and eleven orders of magnitude away from the
+    quantity anybody meant. It then aggregated, grounded and certified, because
+    nothing downstream can tell a number from a number. A tool that answers a
+    different question than the one asked, with full confidence, is this
+    system's most expensive defect class.
+
+    NUMBERS WIN, and that ordering is the whole safety of reading text as
+    dates. `to_datetime` parses "2012" and "1970" happily, so a column of years
+    or of numeric codes would silently become timestamps; a column that already
+    reads as numbers is therefore never re-read as dates. Only a column with NO
+    numeric reading at all is offered to the parser, which is exactly the
+    column `derive` used to refuse outright.
+
+    Returns None rather than raising: the caller has a numeric path and a
+    refusal of its own, and a helper that decided the error message would be
+    making the caller's decision for it.
+    """
+    if not pd.api.types.is_datetime64_any_dtype(values):
+        if not pd.to_numeric(values, errors="coerce").isna().all():
+            return None
+    parsed = pd.to_datetime(values, errors="coerce", utc=True)
+    if parsed.isna().all():
+        return None
+    return (parsed - _EPOCH) / _DAY
+
+
+def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[str]] = None
+                     ) -> tuple["pd.Series", list[str]]:
     """Evaluate `expression` over `df`'s columns. Returns (series, columns used).
+
+    `dated`, when given, is APPENDED TO with the columns that were read as
+    dates. An out-parameter rather than a third return value because the caller
+    has to SAY it converted — a conversion nobody reports is the unstated unit
+    this exists to end — and the two-tuple is what every caller unpacks.
 
     NOT `eval`, and deliberately not `pandas.eval`/`df.eval` either.
 
@@ -388,12 +451,19 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str) -> tuple["pd.Series", 
                     f"derive: no column named {node.id!r} in this file.{hint} "
                     f"Columns are: {', '.join(map(str, df.columns[:20]))}"
                 )
-            series = pd.to_numeric(df[node.id], errors="coerce")
-            if series.isna().all() and len(df):
-                raise TransformError(
-                    f"derive: {node.id!r} holds no numeric values, so arithmetic on "
-                    "it would produce a column of nulls."
-                )
+            series = _as_days(df[node.id])
+            if series is not None:
+                if dated is not None:
+                    dated.append(node.id)
+            else:
+                series = pd.to_numeric(df[node.id], errors="coerce")
+                if series.isna().all() and len(df):
+                    raise TransformError(
+                        f"derive: {node.id!r} holds no numeric values and does not read "
+                        "as dates either, so arithmetic on it would produce a column of "
+                        "nulls. If it is a number stored as text, cast it first: "
+                        f"{{'op':'astype','map':{{{node.id!r}:'numeric'}}}}."
+                    )
             used.append(node.id)
             return series
         raise TransformError(
@@ -1001,10 +1071,22 @@ class DataTransformer:
         is admissible evidence the moment it exists, and `rank_signals` can then
         rank by it.
 
+        AND DATES ARE NUMBERS HERE, in DAYS. "Arithmetic on existing columns"
+        read as "numeric columns only" for as long as this op existed, and the
+        second most common derivation in analysis — an interval between two
+        dates: tenure, age, days-to-ship, time-to-churn — was therefore either
+        refused outright (a date column parses as no number at all) or, after
+        an `astype`, computed in whatever storage resolution pandas happened to
+        be using. See `_as_days` for the measurement. A date column named in an
+        expression is now read as float days and the note SAYS it was, so a
+        difference of two dates is a number of days.
+
         NOT `eval`, and not `df.eval` either: the expression comes from a
         language model and this process holds the user's data and credentials.
         `_safe_arithmetic` walks a parsed AST and admits column names, numeric
-        literals and five operators. Anything else is refused by name.
+        literals and the six operators in `_ARITH_OPS` — + - * / ** % —
+        counted there rather than here, because this said FIVE while the set
+        held six. Anything else is refused by name.
         """
         name = str(_need(op, "name", "the new column's name")).strip()
         expression = str(_need(op, "expression",
@@ -1018,7 +1100,8 @@ class DataTransformer:
                 f"derive: {name!r} already exists. Deriving over a column silently "
                 "replaces the measured values with computed ones; rename or drop it first."
             )
-        series, used = _safe_arithmetic(out, expression)
+        dated: list[str] = []
+        series, used = _safe_arithmetic(out, expression, dated)
 
         # Division by zero yields inf, not an error, and an inf that reaches a
         # mean makes every downstream figure inf without saying so.
@@ -1029,6 +1112,11 @@ class DataTransformer:
 
         nulls = int(series.isna().sum())
         note = f"{name} = {expression} over [{', '.join(used)}]"
+        if dated:
+            # SAID, because the unit is the answer. A date read as a number is a
+            # count of something, and which something decides whether this
+            # column is 15 or 1,336,215,272,727.
+            note += f"; {', '.join(dated)} read as DAYS, so a difference of two is in days"
         if infinite:
             note += f"; {infinite} division-by-zero result(s) became null"
         if nulls - infinite:
@@ -1607,8 +1695,20 @@ def _emit_derive(op) -> str:
     # frames print identically and write identical CSVs. That is exactly the
     # failure this emitter split exists to prevent: code that runs, looks
     # right, and rebuilds a different frame.
+    # AND THE DATE READING IS MIRRORED TOO, in full, because a mirror that
+    # drops a coercion is the thing this split exists to prevent: the op reads
+    # a date column as DAYS (`_as_days`) and `pd.to_numeric` alone reads the
+    # same column as a count of microseconds since the epoch. Both scripts run,
+    # both look right, and their columns differ by eleven orders of magnitude.
+    # Written out rather than imported because exported code has to stand on
+    # pandas alone.
     arithmetic, used = _emit_expression(expression)
-    return (f"_n = df[{used!r}].apply(pd.to_numeric, errors='coerce')\n"
+    return (f"_num = lambda s: pd.to_numeric(s, errors='coerce')\n"
+            f"_days = lambda s: (pd.to_datetime(s, errors='coerce', utc=True) "
+            f"- pd.Timestamp('1970-01-01', tz='UTC')) / pd.Timedelta(days=1)\n"
+            f"_n = df[{used!r}].apply(lambda s: _days(s) if "
+            f"pd.api.types.is_datetime64_any_dtype(s) or _num(s).isna().all() "
+            f"else _num(s))\n"
             f"df[{name!r}] = ({arithmetic}).replace("
             f"[float('inf'), float('-inf')], float('nan'))")
 

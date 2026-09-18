@@ -37,10 +37,37 @@ def test_the_measured_call_is_routed_to_the_tool_it_named():
 
 def test_an_unreachable_tool_is_not_a_reason_to_stop_looking():
     """REGRESSION, self-inflicted. The first version returned early when the
-    declared tool had no branch -- which is the measured case exactly, since
-    `read_page` is not in the schema for a dataset run. "Not offered this turn"
-    is the strongest evidence a call will not work."""
-    assert _tool_branch("read_page", DATASET) is None
+    declared tool had no branch -- and "not offered this turn" is the strongest
+    evidence a call will not work, not a reason to stop looking.
+
+    `read_page` IS NO LONGER AN EXAMPLE OF THAT, and the reason is an
+    improvement rather than a regression. This test pinned
+    `_tool_branch("read_page", DATASET) is None`, true while only reachable
+    tools got a branch. Handing `_as_union` the whole enum gave every tool its
+    own branch -- MEASURED: 30 of 30 have one, on a dataset turn, a document
+    turn and a turn with no dataset at all -- because a tool the model can name
+    must be shown its argument contract.
+
+    So the measured `read_page` case now routes through the OTHER door: the
+    branch exists and requires `url`, the payload has none, so it cannot run as
+    called. Same verdict, stronger basis -- "you did not supply what it
+    requires" beats "it was not offered".
+
+    THE `branch is None` DOOR IS STILL REACHABLE and still needs the guard, so
+    the premise moves to a name that really has no branch: one the model
+    invented. That is the live source of an unbranched tool now, and pinning it
+    on a real tool would have quietly stopped testing anything.
+    """
+    assert _tool_branch("read_page", DATASET) is not None, (
+        "every tool in the enum is supposed to have a branch now")
+    assert _tool_branch("not_a_real_tool", DATASET) is None, (
+        "premise: this is the case where the early return used to fire")
+
+    # The invented name: no branch at all.
+    assert _tool_that_can_run(
+        {"action": "read_file", "path": "x.csv"}, "not_a_real_tool",
+        DATASET) == "read_file"
+    # And the measured BLADE `reading` payload, through the requirements door.
     assert _tool_that_can_run(
         {"action": "read_file", "path": "x.csv"}, "read_page", DATASET) == "read_file"
 

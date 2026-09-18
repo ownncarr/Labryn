@@ -23,6 +23,7 @@ const claim = (verdict: string, blocks: boolean): GateClaimVerdict => ({
   reason: 'copied from the live row',
   supporting_ref: null,
   blocks,
+  unresolved: false,
 });
 const many = (verdict: string, blocks: boolean, n: number) =>
   Array.from({ length: n }, () => claim(verdict, blocks));

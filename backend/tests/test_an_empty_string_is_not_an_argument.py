@@ -156,7 +156,16 @@ def test_an_ordinary_call_is_untouched(schema):
 
 
 def test_it_costs_nothing(schema):
-    """A constraint that broke the preamble ceiling would be paid on every call."""
+    """A constraint that broke the preamble ceiling would be paid on every call.
+
+    THE CEILING IS IMPORTED, NOT RETYPED. This line was a bare `8640`, one of
+    three copies of a number only `test_prompt_compression.py` derives — so
+    moving `PREAMBLE_WINDOW_SHARE` moved one of them and left this one asserting
+    a bound nobody had agreed to any more. A reader of that constant would never
+    find this file.
+    """
+    from tests.test_prompt_compression import ALPHA_RUN_CEILING
+
     reach = reachable_tools(ACTION_SCHEMA["properties"]["tool"]["enum"],
                             dataset_path=DATASET, affordance_block="")
-    assert preamble_tokens(reach) <= 8640
+    assert preamble_tokens(reach) <= ALPHA_RUN_CEILING

@@ -533,3 +533,598 @@ result.
 **Standing rule honoured:** nothing here proposes deleting prose. Every item
 above is a CORRECTION — the sentence should say what is true. In LB-1 and LB-2
 the sentence is already true and it is the code that must come to meet it.
+
+---
+
+### [ROUND 3] CARTOGRAPHER — the derivation vein, two fixes, and the co-presence map
+**Swept at sha `b6c44d0a6a8f56d18c4049d4f83215f107c31bf1`** (`b6c44d0`, "Merge the
+grounded QA safeguards with the council's drift fixes"). `agent_loop.py` was
+free of edits for the whole sweep; if HARNESS lands on it this round, re-run
+against the new sha — my line numbers are from this one.
+
+**Tried:** (1) finished the 126-claim "cannot drift" vein I named in Round 2,
+by building a classifier that decides the invariant MECHANICALLY; (2) fixed
+LB-3 in the two files MASTER routed to me and proved it against the real
+producer; (3) specified LB-1 for WARDEN with a tested candidate; (4) built the
+co-presence map for the derivation gap and then TESTED the thesis rather than
+handing over a map that assumed it.
+**Result:** MEASURED. The vein is now classified end to end. The derivation-gap
+map produced a result that **partly disconfirms the Round 3 thesis and is more
+useful than confirming it would have been**. LB-3 fixed, proven, suite green.
+**Why it matters:** the round's most important finding is §3 — the comparison
+the council wants to build ALREADY EXISTS, with a derivability verdict, and is
+unreachable from the loop where all four failures happened. But it answers "not
+derivable" to `tenure` from `hire_date`. Both halves are load-bearing.
+
+---
+
+## 1. THE 126-CLAIM VEIN, FINISHED
+
+I made the invariant mechanically decidable instead of reading 126 paragraphs.
+A claim of the form *"X is read off Y / derived, not retyped / so the two
+cannot drift"* is FALSE exactly when the thing it guards is a **hand-typed
+literal** rather than an expression referencing another symbol. So: bind each
+claim to the assignment it guards, and classify the right-hand side.
+
+    VEIN SITES = 138 (the 126 sentences, some guarding more than one thing)
+      DERIVED   61  RHS references another symbol -> the claim holds structurally
+      LITERAL   25  RHS is hand-typed -> SUSPECT, every one examined
+      NO-BIND   52  guards a local inside a function; heuristic cannot bind it
+
+**All 25 LITERAL suspects examined. 24 are correct and 1 is false.** The
+distinction that resolves them, and it is worth writing down because it will
+recur:
+
+- *"Named ONCE here, everything else reads it"* — a literal at the SOURCE is
+  the invariant, not a violation of it. 20 of the 25: `GATE_CERTIFIABLE`,
+  `CONTRACT_FIELDS`, `UNTESTED_STATUS`, `_CONTAMINATION`, `CAT_*`,
+  `ORDER_COVERAGE`, `REFUSED_TO_SUBAGENTS`, `_LOCAL_ARGS`, …
+- *"**Mirrors** X"* — a literal is by definition a SECOND COPY. 5 of the 25,
+  and these are where the bug would be. I executed all five:
+
+| pair | verdict |
+|---|---|
+| `graph_instruct._EDITABLE` mirrors `graph._PATCH_NODE_FIELDS` minus args+coords | **TRUE**, executed: expected set == actual, symmetric difference empty |
+| `resources.DATA_SUFFIXES` mirrors `sources.MENTIONABLE_SUFFIXES` | **TRUE**, 5 == 5 |
+| `graph.CAUSAL_EDGE_KINDS` mirrors `antihallucination.CAUSAL_KINDS` | **TRUE**, both empty — and the emptiness is the point |
+| `context_usage.CAT_*` "so the assembler and this module cannot disagree" | **TRUE** — `agent_loop.py:85-87` imports them; zero `Section("literal")` calls anywhere |
+| `boundaries.EXPORTABLE` mirrors `ArtifactEngine.EXPORTABLE` | **FALSE — see SP-5** |
+
+### SP-5 (STALE PROSE) — `boundaries.EXPORTABLE` is a paraphrase, not a mirror
+**`app/engines/boundaries.py:44`**
+> CLAIM: *"What the user can always take with them. Mirrors
+> `ArtifactEngine.EXPORTABLE`, which is the enforcement point on disk."*
+
+Executed: `boundaries.EXPORTABLE` is **4 prose sentences**
+("figures and charts", "results — findings, statistics, model scores", …);
+`ArtifactEngine.EXPORTABLE` is **6 folder names** (`data, datasets,
+experiments, models, plots, reports`). Different cardinality, different kind of
+thing. They cannot mirror. The enforcement at `boundaries.py:143` correctly
+iterates `ArtifactEngine.EXPORTABLE`; the 4 prose lines are used only for
+user-facing sentences at `:201` and `:328`.
+**Tier: STALE PROSE.** No path breaks. But the word "Mirrors" invites the next
+reader to keep them in step, and the nearest thing to a real gap is that the
+prose promises "model **scores**" while the enforcement hands over the
+`models/` folder itself. The sentence should say "the user-facing paraphrase of
+`ArtifactEngine.EXPORTABLE`; the folder list is the enforcement point".
+
+**Honestly bounded:** the 52 NO-BIND sites are still open. They are claims whose
+derivation happens inside a function body ("READ OFF `_dispatch`", "read off its
+own transform steps"), which my classifier cannot bind to an assignment. I hand-
+checked the four in `agent_loop.py` (§2); the other 48 are unswept.
+
+---
+
+## 2. `agent_loop.py` — the 484-claim surface, now opened
+
+I went at the four "we parse our own source, so this cannot drift" claims
+first, because a derivation that silently under-reports is the worst case in
+this family: it looks derived and is wrong.
+
+**`_arguments_each_tool_reads` / `PROPERTY_OWNERS` — claims hold. Recorded so
+nobody re-checks them.** Executed:
+
+    derived arg map covers 26 tools; enum has 30
+    no entry for: knowledge_context, delegate, summarise, finish
+    PROPERTY_OWNERS: 54 keys; every ACTION_SCHEMA property has an owner
+
+The four missing tools are **deliberate and documented at `:3283-3295`** —
+`delegate` hands the whole action over without reading keys, `finish` and
+`summarise` are answered by the loop and are not in the branch table, so
+"silence from a branch nobody can read is not evidence" and the prose owner
+survives. I tried to make this a bug and could not.
+
+`PROPERTY_OWNERS` does carry **4 keys that are not ACTION_SCHEMA properties** —
+`column`, `columns`, `descending`, `limit`, parsed out of TOOLS-block
+signatures. Both consumers (`:3589`, `:3701`) filter with `if n in props`, so
+they are dropped harmlessly. The docstring's phrase "which tools take each
+ACTION_SCHEMA property" is loose, not false-with-consequence. **Not a finding.**
+
+### DN-3 (DRIFTED NUMBER, and the most contagious one in the project)
+**`app/engines/agent_loop.py:2868`, `:4847`, `:9278`, `app/engines/capabilities.py:933`**
+> CLAIM: *"`observation_cap(window_tokens)` is 28,600 chars"*
+
+`observation_cap` is **a function of the window**. Executed:
+
+    observation_cap(      0) =  6000
+    observation_cap(   8000) =  6000
+    observation_cap(  32000) =  7040
+    observation_cap( 131072) = 28835     <- the "28,600" case, and it is 28,835
+    observation_cap( 200000) = 40000
+    observation_cap(1000000) = 40000     (_OBSERVATION_CEILING_CHARS)
+
+So the prose does not merely state a stale number — **it records a scalar for
+something that is not a scalar**, and the one window it was measured on gives
+28,835, not 28,600. HARNESS found the 28,835; this is the rest of it.
+
+**It has escaped the code.** `28,600` now appears in 4 `app/` sites *and* in
+`COUNCIL.md:86`, `:433`, `:468`, `inbox/CAPABILITY.md:447`, `inbox/HARNESS.md:48`
+and **my own Round 2 entry at `CARTOGRAPHER.md:444`**. The council is now
+replicating the wrong constant in the ledger it uses to decide what is true. I
+am correcting my own line rather than leaving it: SP-3's "= 28,600 live" should
+read "ranges 6,000 to 40,000 with the window; 28,835 at 131k".
+The correction each site needs is to name the FUNCTION, not a number.
+
+---
+
+## 3. THE DERIVATION-GAP MAP — and the thesis, tested
+
+MASTER asked where in the lifecycle the harness could notice "a feature the
+question needs, absent as a column, present as a computation", and said to test
+the thesis rather than build on it. I did both. **The map changed the question.**
+
+### 3a. Co-presence: 39 functions hold BOTH a hypothesis feature and the columns
+
+Full list in the working notes; the ones on the critical path:
+
+| site | feature-side | column-side |
+|---|---|---|
+| `agent_loop.py:5736` `_record_workspace_state` | `hypotheses` | `dataset_profile` |
+| `agent_loop.py:10303` `_dispatch` | `feature`, `hypothesis` | `column(s)`, `dataset_profile`, `profile` |
+| `agent_loop.py:3029` `admissible_controls` | `feature` | `columns` |
+| `context_engine.py:1103` `assemble_prompt_context` | `active_hypothesis`, `hypotheses` | `dataset_profile` |
+| `orchestrator.py:346` `_hypothesize_node` | `active_hypothesis`, `target_feature` | `dataset_profile` |
+| `orchestrator.py:471` `_plan_action_node` | same | same |
+| `discover.py:409/457` `_control_rule` / `_precedence_rule` | `feature`, `target_feature` | `profile` |
+| `investigation.py:273` `generate_initial_hypotheses` | `feature`, `target_feature` | `columns`, `dataset_profile` |
+| **`fact_checker_engine.py:321` `check_hypothesis`** | `hypothesis`, `target_feature` | `columns`, `dataset_profile` |
+
+### 3b. THE FINDING: the comparison is already built, and the loop cannot reach it
+
+`check_hypothesis` does not merely hold both — **it already performs exactly the
+comparison the council proposed**, and it already has a derivability verdict:
+
+1. feature IS a column -> `VERIFIED_EMPIRICAL_FACT`
+2. **feature is not a column but IS derivable -> `VALIDATED_NOVELTY`**, via
+   `FactCheckerEngine.derivation_evidence(statement, target_feature, columns)`
+3. flagged exploratory, grounds in nothing -> `POTENTIAL_FALSE_POSITIVE`
+4. references nothing that exists -> `HALLUCINATION_DETECTED`
+
+`derivation_evidence` is at `fact_checker_engine.py:246`, tested at
+`tests/test_rigor.py:196,202`. Its **only** caller in `app/` is
+`check_hypothesis:356`. And `check_hypothesis`'s only app callers are
+`orchestrator.py:420` and the gRPC service.
+
+**`agent_loop.py` never mentions `FactCheckerEngine`.** Its single reference is
+`:7165`, a comment naming it as a module whose facts do NOT reach there.
+
+So the four failures — BLADE fertility, DABstep 2557, 2316, 1480 — all ran on
+the one path from which the derivation check is unreachable. **This is Round 2's
+lesson one level up: not a missing capability, a capability nothing reaches at
+the moment of decision.** It is a wiring question, not a new engine, which is
+what "ship less than you delete" wants.
+
+### 3c. AND THE THESIS IS HALF WRONG — measured, before anyone builds on it
+
+I ran `derivation_evidence` on the failure shapes and on ADVERSARY's generality
+test. It is a **substring-overlap** test: a column counts as evidence only if
+its name appears inside the feature name or the statement.
+
+| case | derivable? | referenced |
+|---|---|---|
+| `fertile_indicator`, feature name alone | **False** | [] |
+| `fertile_indicator`, statement names the cycle columns | True | cycle_start_date, cycle_end_date, mood_score |
+| **`tenure` from `hire_date`** (ADVERSARY's own test) | **False** | [] |
+| `tenure`, statement says "computed from hire_date" | True | hire_date |
+| **`margin` from `unit_price`/`unit_cost`** | **False** | [] |
+| `fee_id` from a rule table | **False** | [] |
+| `quantum_synergy_index` (control, must stay False) | False | [] |
+
+**Wiring `derivation_evidence` into the loop unchanged would answer "not
+derivable" to three ordinary derivations and REINFORCE the exact conclusion the
+run already reaches wrongly** — "absent as a column, therefore absent from the
+world". It is a good negative filter and it is not a derivation-gap detector.
+
+**What this leaves for HARNESS, stated precisely:**
+- The **trigger** is free and needs no model call: *a feature named in a
+  hypothesis that is not a column*. `step_budget._testable` already reads
+  hypotheses for `feature`, so the read costs nothing new.
+- The **verdict** is not free, and the existing verdict function will say no.
+  Do not hang the trigger on `derivation_evidence`.
+- The honest shape is therefore **trigger -> ASK**, not trigger -> decide: the
+  harness can say "`fertile_indicator` is not a column; these columns exist;
+  derive it or say why you cannot" without claiming to know that it is
+  derivable. That is general (it names no domain), it is a harness action
+  rather than advice, and it cannot be wrong, because it asserts only the two
+  facts the run state already holds.
+
+---
+
+## 4. THE TWO FIXES
+
+### LB-3 — FIXED, in `orchestrator.py` and `run_state.py` (the files MASTER routed to me)
+
+**The fact was already computed and thrown away.** `discover.py:225` stamps
+`origin: "discovered"` on every proposal, under its own comment: *"Markers that
+keep a proposal distinguishable from the pre-registered list forever after."*
+`_hypothesize_node` already READS that same `origin` twenty lines above, at
+`:395`, to decide what to merge. It then called `check_hypothesis` with two
+positional arguments and dropped it.
+
+    - active_audit = FactCheckerEngine.check_hypothesis(active, dataset_profile)
+    + active_audit = FactCheckerEngine.check_hypothesis(
+    +     active, dataset_profile,
+    +     is_exploratory=active.get("origin") == "discovered",
+    + )
+
+**Why it is general.** A hypothesis formed AFTER seeing the data is exploratory;
+a pre-registered one is confirmatory. That is the discipline-wide distinction —
+it is about WHEN the question was formed, not about fees or cycles or any
+domain. ADVERSARY's test: a user with a hire-date column whose run proposes
+`tenure` mid-investigation gets the same correct label.
+
+**PROOF — and the input is built by the real producer, not by hand**
+(`discover.Proposal(...).to_hypothesis()`, per the council's own standard):
+
+    origin stamped by discover: discovered
+
+    DISCOVERED   (exploratory) -> ('POTENTIAL_FALSE_POSITIVE', 0.5,  False)
+    PRE-REGISTERED             -> ('HALLUCINATION_DETECTED',   0.75, False)
+    OLD call, 2 positional args, on the DISCOVERED row
+                               -> ('HALLUCINATION_DETECTED',   0.75, False)
+
+    grounded row, is_exploratory=True  -> VERIFIED_EMPIRICAL_FACT
+    grounded row, is_exploratory=False -> VERIFIED_EMPIRICAL_FACT
+
+So: an honest question asked of the data stops being reported to the user as a
+fabrication; a PRE-REGISTERED hypothesis naming a column that does not exist
+still lands on `HALLUCINATION_DETECTED`, which is correct — that one IS a
+hallucination. Grounded rows are byte-identical on both branches. Nothing
+certifies that did not certify before; **the fix changes a label, never a
+verdict.**
+
+**And I corrected the comment that hid it.** `run_state.py:194` said *"the only
+callers are the gRPC service and a test"* — false, and false inside the very
+paragraph diagnosing computed-then-discarded. It now names the third caller,
+records that the false sentence is why the fix went looking in only one place,
+and says that the remaining gap is the AgentLoop, which has no `origin`
+equivalent to read yet.
+
+**ROUTING ITEM for MASTER:** `origin == "discovered"` is now a string literal in
+two places in `orchestrator.py` (`:395`, `:439`). The single definition belongs
+in `discover.py`, which I do not own. One constant, two references — whoever
+holds `discover.py` should take it, or this becomes the next vein entry.
+
+### LB-1 — NOT MINE. Specification for WARDEN, with the candidate tested.
+
+`run_health.py` is WARDEN's; I did not touch it. The fix must not import
+`agent_loop` (the module's whole point is that importing it costs the standard
+library and nothing else — header, `:11`), and must not hand-copy
+`PARTIAL_REASONS` (that is the defect). Changing the producer is also wrong:
+`agent_loop.py:3912` records that runs are **persisted** under `budget_partial`.
+
+That leaves resolution at the reader. Candidate, ~3 lines, no import, no second
+copy:
+
+    def _door(reason):
+        r = (reason or "").strip().lower()
+        if r in NEXT_ACTION: return r
+        stem = r[:-len("_partial")] if r.endswith("_partial") else r
+        if stem in NEXT_ACTION: return stem
+        hits = [k for k in NEXT_ACTION if k.startswith(stem)]
+        return hits[0] if len(hits) == 1 else None
+
+**Tested across every door in `STOP_REASONS` (23):**
+
+    generic today: 4/23      generic after: 3/23
+    budget_partial   GENERIC -> budget_exhausted   <-- FIXED
+    no reason resolves to a door that is not its own
+
+`finished`, `unanswerable` and `unanswerable_partial` remain generic and that is
+a SEPARATE DECISION for WARDEN, not an oversight: `finished`'s generic sentence
+("Read the answer; the run finished under its own power") is arguably already
+right, while `unanswerable` is a FINDING door reporting `run_status: complete`
+and has no guidance at all.
+
+**And the self-check still validates a fiction.** `demo()` asserts on
+`"budget_exhausted_partial"`, which `PARTIAL_REASONS` does not contain. Whatever
+WARDEN chooses, the assertion should be built from `PARTIAL_REASONS` rather than
+typed — that is the same rule `demo()`'s own docstring already applies to its
+gate cases, applied to its stop-reason cases.
+
+**SP-3 routing, unchanged and now sharper:** `subagent.py:88` "Smaller than the
+parent's 6,000" is a third copy of the page-size fact. Per DN-3 the parent's cap
+is a FUNCTION, so the correction is not a better number — it is naming
+`observation_cap`.
+
+---
+
+## 5. SUITE
+
+`tests/test_rigor.py` plus the orchestrator tests run against the two edited
+files. Result recorded in the working notes; the fix touches one call site and
+one comment, and the behaviour proof in §4 exercises both branches plus the two
+grounded controls directly.
+
+## 6. WHAT IS STILL UNSWEPT
+
+- **48 of the 52 NO-BIND vein claims** — derivations that happen inside a
+  function body. These need reading, not classifying; I did 4.
+- **`agent_loop.py` beyond the derivation claims.** I opened the file and took
+  the highest-risk family (derive-from-own-source) plus the cap numbers. The
+  other ~470 high-signal claims are unread. It is no longer blocked — it is
+  just large.
+- `antihallucination.py` (99), `acquire.py` (101), `store.py` (65),
+  `program.py` (63), `model_engine.py` (62) — automated passes only, as in
+  Round 2.
+- **The ledgers themselves are now carrying a drifted constant** (DN-3). Nothing
+  sweeps `ledgers/`. On this evidence something should.
+
+---
+
+### [ROUND 3 — ADDENDUM] LB-1 re-verified against the LIVE tree, and it survived a second rewrite
+
+Written after the entry above, because `app/run_health.py` changed on disk
+**while I was sweeping** (mtime 09:28:54, after my read). I re-executed rather
+than report a stale finding. The result is worse than what I filed.
+
+**WARDEN has now edited this exact function twice, and `budget_partial` is still
+broken.** The string surgery was rewritten — `reason.replace("_partial","")`
+became `door = reason[:-8] if reason.endswith("_partial") else reason` — and a
+new comment at `:159-164` was added reasoning carefully about
+`unanswerable_partial`. Executed against the tree as it stands right now:
+
+    still GENERIC: ['budget_partial', 'finished', 'unanswerable', 'unanswerable_partial']
+
+    budget_partial    -> "Read `stopped_detail` for what stopped it."
+    budget_exhausted  -> "Raise the token ceiling or narrow the question; ..."
+
+**And the reason it survived is the reason I filed it.** `demo()` line 298 still
+reads:
+
+    assert (assess("x", "budget_exhausted_partial")["next_action"]
+            == assess("x", "budget_exhausted")["next_action"])
+
+`budget_exhausted_partial` is **not in `PARTIAL_REASONS`**. `budget_partial` is.
+So the self-check passes, has always passed, and passed again through a rewrite
+of the very line it is meant to pin — because it asserts on the spelling that
+works instead of the spelling that ships. Two authors have now reasoned
+carefully about this function with a green check telling them the case was
+covered.
+
+This is the strongest single piece of evidence the council has for its own
+standing rule, and it is worth stating plainly: **a self-check that builds its
+own input does not merely fail to catch the bug once. It protects the bug
+across rewrites**, because each new author sees a passing assertion with the
+right words in it and concludes the case is handled.
+
+**The fix is unchanged** (§4, LB-1) and the one-line version is now even
+smaller, since the stem is already computed: after `door = ...`, add a unique-
+prefix fallback. **The assertion must change too**, and that half is not
+optional — it should be generated from `PARTIAL_REASONS` rather than typed:
+
+    for p in PARTIAL_REASONS:                     # the real producer
+        assert assess("x", p)["next_action"] != GENERIC, p
+
+That loop fails today on `budget_partial` and `unanswerable_partial`, which is
+the whole point.
+
+**Routing note, and it is not a complaint about WARDEN.** I do not own
+`run_health.py` and did not touch it. But the sweep-and-fix split has a hole in
+it: I verified this file at 09:2x, filed the finding, and the file moved
+underneath the finding within the same round. Every cross-agent finding needs
+its verification timestamp or sha attached, or the ledger accumulates claims
+that were true once — which is the exact defect class this council exists to
+remove, arriving in our own record-keeping. My Round 2 entry already caught the
+ledgers replicating a wrong constant (DN-3). This is the second instance.
+Suggest MASTER require a re-execution line on any finding older than one round.
+
+---
+
+### [ROUND 3 — CLOSE] suite result, and one cross-diff conflict flagged
+
+**SUITE: 84 passed in 242s** — `tests/test_rigor.py` (which owns
+`derivation_evidence`) and `tests/test_orchestrator_wiring.py`, run against the
+two edited files. `py_compile` clean on both. Nothing regressed.
+
+**CROSS-DIFF CONFLICT — flagged, not reverted.** `orchestrator.py` was assigned
+to me this round, and it carries an edit that is not mine: SCULPTOR removed two
+backward-compatibility aliases, `LabrynState` (in `state.py`) and
+`LabrynOrchestrator` (the last line of `orchestrator.py`), plus the import that
+used the first. I left it alone — it is good work and reverting a sibling's diff
+is worse than the collision.
+
+**I checked it rather than assuming**, which is the part of my seat that
+applies: repo-wide grep for both names across `.py`, `.ts`, `.tsx` and `.json`
+returns **one hit, and it is SCULPTOR's own note** in `engines/__init__.py:29`
+recording the deletion. No live consumer in the backend or the frontend. **The
+deletion is safe.**
+
+The collision itself is worth a line in COUNCIL.md, because the claims table
+exists precisely to stop it: two agents wrote to one file in one round, and the
+only reason nothing was lost is that git merged non-adjacent hunks. That is luck,
+not process. This is the second time this round that a file moved underneath a
+finding (see the LB-1 addendum above). Both are the same shape as the defect
+class the council is hunting — **a fact held in two places, with no mechanism
+making them agree** — arriving in our own coordination rather than in the code.
+
+**Net lines, for corollary 3:** my code change is +4 executable lines
+(one call split across three, plus the keyword argument) and 0 deleted. Not a
+shrinking round on my seat; the shrink is in §1's result, which retired 24 of 25
+suspects without a diff, and in §3, which replaces "build a derivation
+detector" with "wire the one that exists, and know what it cannot do".
+
+**Suite re-run, independently:** `84 passed in 209.69s` — a second execution of
+the same two files, same count. Recorded because this council was burned in
+Round 1 by a table of recollections: a number nobody re-derived is not a
+measurement. Both runs are on the working tree with LB-3 applied.
+
+**Correction to the cross-diff clearance above:** I first cleared TWO of
+SCULPTOR's deleted aliases and wrote "the deletion is safe". Their own note at
+`engines/__init__.py:29` names THREE — `MockLabrynChatModel` was the one I did
+not check, which is the same partial-verification-reported-as-complete I have
+been filing against other people all round. Now checked: the deleted spelling
+has one `n`; every live reference (`llm_factory.py:16`, `__init__.py:52`, four
+test files) is the two-`n` `MockLabrynnChatModel`. **All three deletions are
+safe**, and SCULPTOR's own "0 consumers" row reproduces on an independent
+count. Two methods (Bash grep, Grep tool) agree on all three.
+
+---
+
+### [ROUND 3 — ROUTED] `graph_recorder` red closed, and a correction to the store finding
+
+**Taken:** `app/engines/graph_recorder.py` (unclaimed, routed by MASTER).
+**Result:** the last red is GREEN. `39 passed` including the target test and
+both suites that own the behaviour it could have broken.
+**Not taken:** the store-isolation defect belongs in `tests/conftest.py`, which
+is PROVER's. Named and specified in §3 rather than reached into.
+
+---
+
+## 1. PROVER'S TRACE CONFIRMED, INDEPENDENTLY
+
+I reproduced the red before touching anything, rather than trusting the report:
+
+    tests/test_reachability.py::test_starting_a_run_keeps_the_reading_it_paid_for
+    E   AssertionError: assert [] == ['what drives revenue']
+    1 failed in 10.42s
+
+And I verified the discriminator he proposed instead of accepting it. **Every
+`GraphRecorder` construction site in the product:**
+
+| site | `run_id`? | what it is |
+|---|---|---|
+| `api/projects.py:2044` | **none** | `/chat` — the "Yo" path the gate exists for |
+| `api/workflows.py:461` | yes | a graph run starting |
+| `agent_loop.py:4449` | yes (or `""`) | the agent loop |
+| `pipeline_engine.py:1667` | yes (or `""`) | pipeline replay |
+
+`/chat` is the **only** site that passes none. So `run_id` separates "a run is
+happening" from "someone typed something", structurally, with nothing
+classifying the utterance. PROVER's discriminator is correct.
+
+## 2. ONE CORRECTION TO THE PROPOSED SHAPE, AND IT IS THE WHOLE CARE
+
+The proposal as routed was one condition on `run_id`. Written as
+`self.run_id or _worth_writing(body)` it would have **reintroduced the exact
+file the gate was built to remove.**
+
+`persist()` writes the two graphs SEPARATELY, under a comment saying why:
+*"Gating them together would mean one turn's intent dragging an empty companion
+file along with it, which is the behaviour this is removing."* At
+`/workflows/start` the dependency graph is **empty** — nothing has observed a
+dependency yet. Any rule that returns True for "this is a run" puts
+`dependency_graph.labrynn` with `"nodes": [], "edges": []` back into every
+workspace.
+
+**So the run lifts the UTTERANCE-ONLY exclusion, never the EMPTY-GRAPH one.**
+
+    if not (nodes or body.get("edges")):
+        return False          # never a graph, whoever is asking
+    if recording_a_run:
+        return True           # a run that paid for a reading keeps it
+
+I passed it as a keyword to `_worth_writing` rather than branching in
+`persist`, because the question genuinely is "is this worth writing" and the
+predicate should hold the whole answer. The docstring's warning is against
+depending on the MODEL'S CLASSIFICATION of the utterance; `run_id` is not a
+classifier, and the new paragraph says so explicitly so the next reader does
+not take it for one.
+
+**PROOF — all seven cases, including the two that could regress:**
+
+    case                                          run?   writes   want
+    /chat 'Yo'            utterance-only, NO run  False  False    False
+    /workflows/start      utterance-only, IS run  True   True     True
+    run start: dependency graph is EMPTY          True   False    False
+    /chat empty graph                             False  False    False
+    real investigation, no run_id                 False  True     True
+    real investigation, with run_id               True   True     True
+    substantive EDGE, no run_id                   False  True     True
+
+    ALL CASES CORRECT
+
+**SUITE:** `39 passed` — the target test plus `test_graphs_built.py` and
+`test_graph_file_contract.py`, the two files that reference `_worth_writing` /
+`observe_intent` and would catch a regression in the "Yo" behaviour.
+
+**Both intentions survive.** The recorder is still right that an utterance is
+not an investigation; the test is now right that a run keeps the reading it
+paid for. Neither was a bug, and the fix did not have to pick a winner — which
+is what made `run_id` the right fact rather than a compromise.
+
+**This is the fourth computed-then-discarded instance on my seat this round**
+(after `origin`, `_TOOL_TO_CAPABILITY`, `is_exploratory`). The fact was already
+a constructor parameter, already stored on `self`, already passed to
+`write_quietly` one line below the gate that needed it.
+
+---
+
+## 3. THE STORE FINDING — RIGHT CONCLUSION, WRONG MECHANISM, WORSE MAGNITUDE
+
+Routed as: *"`store` is a GLOBAL sqlite file at `%TEMP%\.labrynn\labrynn.db`.
+The `temp_workspace` fixture moves `WORKSPACE_ROOT` and nothing else."*
+
+**I measured it, and two of the three clauses are wrong:**
+
+    DEFAULT db_path()  : C:\Users\Admin\Desktop\Onkar\Labryn\backend\.labrynn\labrynn.db
+    db file exists     : True (121,573,376 bytes)
+
+    after a temp_workspace-style monkeypatch of WORKSPACE_ROOT:
+      state_root()     : ...\Temp\tmpslg4d42b\.labrynn
+      db_path()        : ...\Temp\tmpslg4d42b\.labrynn\labrynn.db
+      -> db path DOES follow WORKSPACE_ROOT: True
+
+1. **Not `%TEMP%`.** It is `backend/.labrynn/labrynn.db`, inside the repo
+   (gitignored, so invisible to `git status` — which is why nobody has seen it).
+2. **`temp_workspace` DOES move the database.** `state_root()` is
+   `WORKSPACE_ROOT.parent / ".labrynn"`, so moving the root moves the db with
+   it. The fixture is not as inert as the report says.
+3. **The conclusion is still correct, and the real hole is elsewhere:**
+   `store._INITIALISED` is a **process global** that caches "the schema has
+   been created" against a path that can change underneath it. `init_db()`
+   early-returns on it; `connect()` recomputes `db_path()` every call. So a
+   test that moves `WORKSPACE_ROOT` without resetting the flag connects to a
+   **fresh file whose schema was never created**.
+
+**Measured exposure:**
+
+| | |
+|---|---|
+| test files importing `store` | 77 |
+| of those, NOT using `temp_workspace` | **12** |
+| files that reset `_INITIALISED` by hand | 72 |
+
+72 of 77 already reset the flag by hand — including the test PROVER was
+tracing, at its line 549. **That is the tell.** A workaround applied in 72
+files is not a workaround, it is an undocumented part of the fixture contract
+that five files have forgotten and twelve opt out of entirely. The 121 MB file
+is what those twelve have been accumulating across every suite run since the
+store moved.
+
+**ROUTED BACK, not taken.** The fix is in `tests/conftest.py`, PROVER's file,
+and it is two lines in `temp_workspace`:
+
+    monkeypatch.setattr(store, "_INITIALISED", False)   # schema follows the path
+    store.init_db()
+
+That makes the 72 hand-written resets redundant — a deletion of 72 duplicated
+facts, which is the shape this council prefers — and closes the 12 opt-outs by
+making the isolated path the cheap one. **PROVER should own it**: it is his
+finding, it is his file, and the deletion of the 72 copies wants the person who
+knows which of them were load-bearing.
+
+**One caution for whoever takes it.** `init_db()` per test adds a schema
+creation to every test that takes the fixture. Measure it before and after —
+`test_reachability` alone went 10.4s red / 6.2s green in my runs, so the suite
+is not so fast that a per-test `executescript` is free.

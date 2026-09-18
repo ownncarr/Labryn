@@ -125,7 +125,68 @@ def _uncompressed_tokens() -> int:
 #: schema's per-op repetition — but MEASURE it first: deduplicating every
 #: repeated `description` in it today saves 87 tokens, not enough to matter, so
 #: the cut would have to be whole op variants rather than their prose.
-PREAMBLE_WINDOW_SHARE = 0.27
+#:
+#:   0.29  THE FIFTH, taken, and the note above is why this paragraph is long.
+#:         The cut it names was RE-MEASURED before the raise rather than
+#:         dismissed: the wire schema now carries 39 `description` strings, 29
+#:         of them unique, and deduplicating every repeat saves **85 tokens** —
+#:         the same 87 as before, against a 438-token overrun. The file's own
+#:         advice holds: the cut would have to be whole op variants, which is a
+#:         structural change in `app/` nobody has scoped, and an unscoped cut is
+#:         not a reason to block a measured behavioural fix.
+#:
+#:         WHAT IT BUYS. The tool enum and the branch set were two sets. A tool
+#:         absent from both reachable sets kept its name in the enum and fell
+#:         through to the CATCH-ALL branch, so the model could pick a tool whose
+#:         argument contract it had never been shown and fill the gap from the
+#:         shared property pool. Measured: **37 calls to `test_precedence`, zero
+#:         successes, not once sending the two arguments it requires.**
+#:         `compressed_action_schema` now hands `_as_union` the enum itself, so
+#:         a tool in the enum has a branch and a tool with no branch is not in
+#:         the enum. That is argument completeness, and it is the same defect
+#:         class the 0.27 entry above bought the op schemas for.
+#:
+#:         THE TRADE, PRICED. +438 tokens per call, measured at 9,078 against
+#:         the old 8,640. That is 1.4% of the 32,000-token floor this bound is
+#:         written against, 0.22% of a 200,000 window and 0.04% of 1,000,000 —
+#:         and it lands in the CACHED stable prefix, so the marginal cost on a
+#:         cache hit is a read, not fresh input. A wasted step carries a full
+#:         preamble AND a full observation, upwards of 10,000 tokens, so 438
+#:         per call breaks even against ONE wasted step in ~23. It was measured
+#:         preventing 37.
+#:
+#:         THE HEADROOM IS DELIBERATELY SMALL. 0.29 gives 9,280 against a
+#:         measured 9,078 at the time of the raise: 202 tokens, 2.2%.
+#:
+#:         RE-MEASURED after `_tolerated` landed: **9,064, so 216**. Dropping
+#:         `path` from `search_files`'s ADVERTISED set gave 14 tokens back —
+#:         not the ~56 the round's net line suggests, because that net is
+#:         across the whole round and only part of it is in this preamble. The
+#:         decision is unchanged; the number is written down because a headroom
+#:         quoted from a summary rather than measured is how a bound stops
+#:         meaning anything, and this file has that lesson four entries up.
+#:         Enough that ordinary prose edits do
+#:         not trip the guard, small enough that the next structural addition
+#:         has to be argued for here rather than absorbed. The 0.27 entry ran on
+#:         2 tokens of headroom (8,638 against 8,640) on purpose; this bound is
+#:         meant to bite.
+#:
+#: A SIXTH increase: the argument has now been made five times and each time the
+#: answer was "the schema is worth more than it costs". That will stop being
+#: true. Before a sixth, measure the ALTERNATIVE and publish the number the way
+#: the 85 above is published — a raise whose alternative was never priced is not
+#: a decision, it is a default.
+PREAMBLE_WINDOW_SHARE = 0.29
+
+#: THE ONE DEFINITION OF THE PREAMBLE CEILING. Imported by every module that
+#: asserts on it; see `test_the_preamble_ceiling_has_one_definition` below.
+#:
+#: It had THREE copies and only this one derived it. `test_an_empty_string_is_
+#: not_an_argument.py:162` and `test_the_schema_describes_what_can_be_skipped
+#: .py:126` were bare `8640` literals, so moving the share moved one number and
+#: left two behind — and neither is anywhere a reader of `PREAMBLE_WINDOW_SHARE`
+#: would look. `test_pipeline_schedule.py:412` already forbids exactly this
+#: pattern for `staleAfterSec`'s 86400 and greps the source to keep it gone.
 ALPHA_RUN_CEILING = int(DEFAULT_WINDOW_TOKENS * PREAMBLE_WINDOW_SHARE)
 
 
@@ -156,6 +217,45 @@ def alpha_reachable(temp_workspace) -> set[str]:
     )
     return agent_loop.reachable_tools(
         TOOL_ENUM, dataset_path="churn.csv", affordance_block=block,
+    )
+
+
+def test_the_preamble_ceiling_has_one_definition():
+    """The ceiling is DERIVED here and imported everywhere else.
+
+    *Mutant:* `PREAMBLE_WINDOW_SHARE` moved without moving the copies. It had
+    three: this derivation, and bare `8640` literals in
+    `test_an_empty_string_is_not_an_argument.py` and
+    `test_the_schema_describes_what_can_be_skipped.py`. Raising the share fixed
+    one number and left two modules asserting a bound nobody had agreed to —
+    the same defect class as `staleAfterSec`'s three copies of 86400, which
+    `test_pipeline_schedule.py:412` already forbids by grepping the source.
+    This is that guard, pointed at this constant.
+
+    COMMENTS AND DOCSTRINGS ARE STRIPPED FIRST, via `code_text`. Four places in
+    `app/engines/agent_loop.py` and three in `tests/` record a measurement
+    against "a ceiling of 8,640", and those are HISTORY — the number a run was
+    measured against on the day it was measured. A guard that fired on them
+    would be answered by deleting the record, which is the seventh time that
+    would have happened in this repository and the reason `code_text` exists.
+    """
+    import pathlib
+    import re
+
+    from tests.conftest import code_text
+
+    digits = re.compile(r"(?<![\w.,])" + str(ALPHA_RUN_CEILING) + r"(?![\w.,])")
+    here = pathlib.Path(__file__).resolve()
+    offenders = sorted(
+        p.name for p in here.parent.glob("test_*.py")
+        if p != here and digits.search(code_text(p.read_text(encoding="utf-8")))
+    )
+    assert not offenders, (
+        f"{ALPHA_RUN_CEILING} is typed into {offenders} instead of imported from "
+        f"this module. Those are the copies that drift: the argument for the "
+        f"number lives beside PREAMBLE_WINDOW_SHARE here, and a reader who moves "
+        f"the share has no way to find a literal in another file. Import "
+        f"`ALPHA_RUN_CEILING`."
     )
 
 
@@ -569,7 +669,10 @@ def test_the_union_describes_what_can_be_skipped(alpha_reachable):
         if len(enum) != 1:
             continue
         if enum[0] not in alpha_reachable:
-            # `_ALWAYS_PRECISE`: a branch WITHOUT the prompt specification.
+            # A branch WITHOUT the prompt specification. Every tool in the
+            # enum has one now; it used to take a hand-kept `_ALWAYS_PRECISE`
+            # to get one, and that set is gone.
+            #
             # The rule above is about which of a described tool's arguments keep
             # their prose; a tool whose specification is not in the prompt keeps
             # none of it, by the rule the test above this one states.
@@ -591,7 +694,14 @@ def test_the_union_describes_what_can_be_skipped(alpha_reachable):
 
 
 def test_a_compressed_tool_can_still_be_pinned_by_the_schema(alpha_reachable):
-    """STRUCTURE WITHOUT PROSE, which is what `_ALWAYS_PRECISE` buys.
+    """STRUCTURE WITHOUT PROSE, for a tool the prompt never specified.
+
+    This used to say "which is what `_ALWAYS_PRECISE` buys". That set is gone:
+    it named one tool, and handing `_as_union` the whole enum gives every tool
+    its own branch, so it bought nothing that was not already bought. The
+    property it was keeping -- a precise branch for a compressed tool -- is
+    what this test asserts, and asserting it is what made the set safe to
+    delete.
 
     `search_files` is a one-line headline in the prompt and must stay one -- its
     specification is what costs hundreds of tokens. What it shared before was
@@ -603,6 +713,36 @@ def test_a_compressed_tool_can_still_be_pinned_by_the_schema(alpha_reachable):
     So the branch is precise and the prose is absent, and both halves are
     asserted here -- a branch that quietly acquired descriptions would be paying
     for the specification twice.
+
+    IT ACQUIRED ONE, THIS TEST WAS RED FOR A ROUND, AND THE CODE WAS FIXED.
+    Kept as a record because the sequence is the point. `_dispatch`'s
+    `search_files` branch began reading `path` -- correctly, and for a measured
+    reason (DABstep 1753 sent `path='...'` meaning "search THIS file", the
+    harness scanned `**/*` and reported success on the wrong scope). The offer
+    set is derived from `_dispatch` by parsing literal `action.get("<const>")`,
+    so `path` became an ADVERTISED property and `_as_union` gave it the shared
+    description written for other tools:
+
+        search_files.path: 'File path for read/write/edit_file.'
+
+    False for this tool, on the same turn as `glob`'s sentence saying
+    search_files has no `path`. Two sentences in one prompt, one of them wrong.
+
+    RESOLVED AS `_tolerated(action, "path")`: the dispatcher SAYS which kind of
+    read it is, and because the parser matches only the literal form, the
+    helper is invisible to the derivation by construction. No second list.
+    Both halves are pinned in `test_harness_round3.py` -- the runtime one
+    matters most, since "do not offer" silently becoming "do not accept" would
+    re-open 1753.
+
+    WHAT THIS TEST STILL CANNOT SEE, and why it is not the guard it reads as:
+    it asserts "no prose on a compressed branch" for `search_files` ALONE, and
+    that held only while `search_files` happened to own no optional argument --
+    an accident, not an invariant. `design_pipeline` and `test_precedence` are
+    carrying such descriptions right now.
+    `test_no_compressed_branch_pays_for_prose` in
+    `test_the_schema_describes_what_can_be_skipped.py` is the general form and
+    is the one still red.
     """
     assert "search_files" not in alpha_reachable, (
         "search_files is specified in the prompt now; this test measures the "
@@ -619,7 +759,7 @@ def test_a_compressed_tool_can_still_be_pinned_by_the_schema(alpha_reachable):
     # And a bare call is now refused where the flat bag accepted it.
     assert validate({"tool": "search_files", "thought": "x"}, compressed)
     assert validate(
-        {"tool": "search_files", "thought": "x", "regex": "GlobalCard"}, compressed) == []
+        {"tool": "search_files", "thought": "x", "regex": "northbridge"}, compressed) == []
 
 
 def test_the_measurement_helper_is_the_one_the_loop_uses():

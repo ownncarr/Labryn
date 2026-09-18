@@ -196,9 +196,20 @@ class RunState:
     #: prediction", which is telling the model -- measured not to work six times
     #: in this codebase. `fact_checker.check_hypothesis` has taken an
     #: `is_exploratory` flag all along ("allowed to run, not certified") and
-    #: this loop has never once passed it: the only callers are the gRPC
-    #: service and a test. So the fact was computed, written into prose, and
-    #: handed to nobody who could act on it.
+    #: THIS loop has never once passed it. So the fact is computed, written
+    #: into prose, and handed to nobody on this path who could act on it.
+    #:
+    #: THE CALLER LIST HERE USED TO READ "the only callers are the gRPC service
+    #: and a test", AND THAT WAS FALSE -- which is the defect this paragraph is
+    #: about, committed by the paragraph itself. There is a third caller:
+    #: `orchestrator._hypothesize_node`, the graph path, and it was passing two
+    #: positional arguments like this one. Because the sentence said that path
+    #: did not exist, the fix went looking only here. It is fixed there now --
+    #: the orchestrator passes `origin == "discovered"`, the marker `discover`
+    #: already stamps on every proposal -- and the remaining gap is THIS loop,
+    #: which has no equivalent marker to read yet. A cross-reference claim in a
+    #: comment is a claim like any other: check it with grep before trusting
+    #: it, because a wrong one hides the very path it is describing.
     exploratory_tests: list[dict[str, Any]] = field(default_factory=list)
 
     #: Upstream endpoints this RUN routed around, copied off the routing layer

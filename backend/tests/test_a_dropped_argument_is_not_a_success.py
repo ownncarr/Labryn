@@ -144,6 +144,38 @@ def test_the_map_is_read_off_the_dispatcher_not_written_beside_it():
     Asserted by CONTENT, on branches whose arguments differ from one another --
     a map built from anything but the source could not know that `search_files`
     reads `glob` and `regex` while `transform_data` reads `ops`.
+
+    `path` IS NOT IN THIS SET, AND THIS TEST SPENT A ROUND SAYING IT WAS.
+    `_dispatch` does read a `path` on `search_files` -- MEASURED, DABstep 1753:
+    the model called `search_files(regex=..., path='...')` meaning "search THIS
+    file", the harness scanned `**/*`, answered about the whole workspace and
+    reported success. It is honoured as a file-scoped glob and SAID, so the next
+    call uses the argument the schema names.
+
+    But READING an argument and ADVERTISING it are different questions, and this
+    map had become one answer to both: the parser matches literal
+    `action.get("<const>")`, so a tolerated MISSPELLING was advertised, and
+    `search_files` carried `path`'s description -- written for
+    read/write/edit_file -- on the same turn as `glob`'s sentence saying it has
+    no `path`. Two sentences in one prompt, one of them false.
+
+    THE FIX IS A SPELLING, NOT A LIST, and the version I proposed was worse than
+    the one that landed. I suggested a set of read-but-unadvertised arguments;
+    HARNESS declined it -- "a hand-kept set beside a source-derived map is the
+    defect class we exist to kill, and I would have been committing it inside
+    the fix for it" -- and made the dispatcher SAY which kind of read it is:
+    `path = _tolerated(action, "path")`. Because the parser only matches the
+    literal form, the helper is invisible to the derivation BY CONSTRUCTION.
+    One helper, one call site, the map still derived, and no second list to
+    drift. My set would have been the sixth instance of this round's own class.
+
+    BOTH SIDES ARE PINNED IN `test_harness_round3.py`, NOT HERE, and that is
+    deliberate: `test_search_files_still_honours_a_path_it_does_not_advertise`
+    drives `_execute` end to end, because without it "do not offer" silently
+    becomes "do not accept" and re-opens 1753; and
+    `test_a_tolerated_key_is_not_advertised_to_the_model` holds the schema half.
+    Restating either here would be a second copy of a fact, which is the thing
+    this file exists to prevent.
     """
     reads = _arguments_each_tool_reads()
     assert reads["list_files"] == frozenset({"pattern"})

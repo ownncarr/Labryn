@@ -667,3 +667,401 @@ agents were editing `app/` concurrently (`run_health.py`, `capabilities.py`,
 `antihallucination.py`, `engines/__init__.py`, `data_engine.py`, `retriever.py`,
 `moonshot.py`, `api/`). The three unattributed failures are most likely theirs, in
 flight. Nobody should treat 16/5737 as a verdict on any single diff, including mine.
+
+---
+
+### [ROUND 3] HARNESS — a file extension was deciding whether a correct answer could be cited, and the model was told a capability it has does not exist
+
+**Tried:** three changes in `app/engines/agent_loop.py` (the only `app/` file I
+touched) and one new test file of my own, `tests/test_harness_round3.py`.
+Everything below was verified by EXECUTION, not by reading a comment — including
+the two claims that were routed to me as already established.
+
+**Line delta: 12,763 → 12,763. Net zero.**
+
+A note on the cap before anything else: the brief says *"capped at 12,618 and may
+only fall"*. **The file was at 12,763 when I opened it** — the user's own merge
+(`b6c44d0`) added 145 lines. The stated cap is stale, and I cannot meet it
+without deleting other people's code. I held myself to the INTENT instead: no net
+growth from my Round 3 edits, paid for out of my own Round 2 prose. If the cap is
+meant literally it needs restating against HEAD.
+
+---
+
+## CHANGE 1 — `_DATA_SUFFIXES` becomes `_SKIPPED_FOR_REPLAY`. The gate is inverted.
+
+```python
+_DATA_SUFFIXES = (".csv", ".json", ".jsonl", ".parquet", ".tsv")      # was
+if not str(_out).lower().endswith(_DATA_SUFFIXES): continue
+
+_SKIPPED_FOR_REPLAY = (".png", ".jpg", ".jpeg", ".gif", ".svg",       # is
+                       ".webp", ".pdf", ".pkl", ".joblib", ".h5", ".zip")
+if str(_out).lower().endswith(_SKIPPED_FOR_REPLAY): continue
+```
+
+**WHY A DENY-LIST AND NOT A DERIVED ALLOW-LIST.** I first built this as
+`wt.TEXT_SUFFIXES | {".parquet", ...}` — shorter, derived from an existing fact,
+and exactly the shape this council prefers. **I threw it away, and the reason is
+the whole point of the change.** An allow-list fails CLOSED: an unlisted
+extension is silently dropped, which IS the bug — `.txt` cost DABstep 1464 its
+416 correct ids. A deny-list fails OPEN: an unknown extension costs one `verify`,
+cached per path. When one failure mode costs a correct answer and the other costs
+a cached function call, take the cheap one even when it is the longer list.
+
+**AND I CUT THE LIST DOWN.** My first version had 25 entries — `.7z`, `.dll`,
+`.exe`, `.pyc`, `.onnx`, `.tar`. A sandbox script does not write a `.dll`. Eleven
+entries cover what a `run_python` step actually produces: plots, a PDF, a pickled
+model, an archive. YAGNI applies to deny-lists too.
+
+**WHAT I VERIFIED RATHER THAN ACCEPTED.** `replay.Verdict.admissible` is
+`reproduced and derived is True` (`replay.py:184`) and `_verify` byte-digests the
+target (`:306`) — **it never looks at the filename.** The suffix list was never a
+guarantee, only a cost filter, and the comment justifying it argued only about
+PNGs. That argument is sound and is preserved; it simply never reached `.txt`.
+
+**ONE HONEST ASYMMETRY, found by reading rather than by being told.**
+`replay.invariant_cells` returns `[]` for anything that is not `.csv`/`.tsv`
+(`:525`), so a `.txt` gets the whole-file `derived` bit and no per-cell scrutiny.
+**That is not a new weakening**: `.json`, `.jsonl` and `.parquet` were already
+admitted on that same single bit, so three of the five extensions this replaces
+were never cell-checked either. Worth knowing; not a reason to keep the bug.
+
+### PROOF — `tests/test_harness_round3.py`, run BOTH ways
+
+```
+before (agent_loop.py stashed out):  7 failed,  9 passed
+after:                              16 passed
+```
+
+The helper `_gate()` deliberately reads EITHER constant, because **a check that
+fails with `AttributeError` proves a rename happened and says nothing about
+behaviour.** My first draft did exactly that — 15 "failures" on the old code,
+most of them meaningless. Caught and fixed before reporting.
+
+The nine that pass both ways are the controls, and they are what makes this a
+test rather than a demonstration:
+
+* `test_the_replayer_does_not_care_what_the_file_is_called` — end to end: one
+  script writes the SAME rows to `picked.csv` and `picked.txt`; same digest, and
+  `reproduced` / `derived` / `admissible` all True and all EQUAL. If those
+  verdicts differed, the gate would be defensible and this change would be wrong.
+* `test_the_png_argument_still_holds` (7 cases) — passes before AND after.
+  Without it, this change is just "admit everything".
+* `test_the_filter_is_a_cost_filter_and_says_so` — pins `admissible`'s truth
+  table, so a future edit cannot quietly make the suffix load-bearing again.
+
+The seven that flip are `picked.txt` plus `answer.txt`, `ids.md`, `table.html`,
+`rows.xlsx`, `notes.log`, `x.yaml` — **not one of which is a benchmark.** Every
+analyst writes at least one of them.
+
+---
+
+## CHANGE 2 — `derive` does date arithmetic. The wire schema said it does not.
+
+Routed as ADVERSARY's finding. **I re-proved it myself before touching anything**,
+across four unrelated domains, calling `_safe_arithmetic` directly:
+
+```
+tenure (HR)          as_of - hire_date        -> 1768.0  dated=['as_of','hire_date']
+days_to_ship (ops)   delivered - ordered      ->    3.0  dated=['delivered','ordered']
+cycle day (survey)   tested - last_start      ->   12.0  dated=['tested','last_start']
+margin (finance)     (price - cost) / price   ->    0.55 dated=[]
+```
+
+**THE CORRECTION IS AT ONE SITE, NOT THREE — AND ONLY ONE OF THE THREE WAS
+ACTUALLY FALSE.** I checked each rather than relaying the count:
+
+| site | what it says | verdict |
+|---|---|---|
+| `_OP_ARG_SCHEMA["expression"]` | *"Column names, **numbers** and + - * / ** % **only**"* | **FALSE. Fixed.** |
+| the ops-array description | "each entry names its `op` and carries its arguments" + a rate example | omits, does not deny |
+| the tool catalogue | "any rate, ratio, share, **difference** or percent change goes here" | omits, does not deny |
+
+Only the first is a denial, and it is the one that matters: `expression` is
+REQUIRED for `derive`, so `_ops_schema` KEEPS its description (optional arguments
+are stripped — `agent_loop.py:1500`). **Verified by dumping the branch**: it ships
+in the wire schema of every call that offers `transform_data`. It now reads
+
+> *"A DATE column reads as days, so the difference of two dates is a number of days."*
+
+ADVERSARY's wording, which names no cycle, no fee and no hire date. **+9 tokens.**
+
+**I DELIBERATELY DID NOT TOUCH THE OTHER TWO**, and I want that on the record
+rather than buried. They omit; they do not deny. Adding sentences to the TOOLS
+block is (a) advice, which this codebase has measured failing six times, and (b)
+STABLE-block tokens against a ceiling that is already breached and under review.
+The schema is the lever — `REQUIRED_ARGS`' own probe says flat-bag-plus-prose
+0/3, structure 3/3. If MEASURER's re-run still abstains, the schema fix was
+necessary and not sufficient, and we learn that for the price of a sentence,
+which is exactly the cheap test ADVERSARY proposed.
+
+### `data_engine.py` NEEDS NO CHANGE — that half of the report is wrong
+
+I was asked to specify the `derive` docstring for routing to CAPABILITY because
+it "understates the code". **It does not.** `data_engine.py:1074-1083` says, in
+its own heading, *"AND DATES ARE NUMBERS HERE, in DAYS"*, names the four
+canonical cases (tenure, age, days-to-ship, time-to-churn), explains the old
+`astype` resolution bug and points at `_as_days`. It was more complete than the
+schema. **Do not route it; there is nothing to fix.** The drift was entirely in
+my file, in the one place the model actually reads.
+
+### THE END-TO-END CONFIRMATION, on the failing run's own data
+
+```
+_OPS["derive"](fertility.csv, "DateTesting - StartDateofLastPeriod")
+  note: cycle_day = ... read as DAYS ...; range 0 to 37, n=275
+  cycle_day: count=275, min=0, max=37, mean=15.47
+```
+
+**All 275 rows, range 0-37, mean 15.5 — a menstrual cycle-day distribution.** The
+run said the dataset *"does not include any hormonal measurements that would
+allow us to construct a fertility phase indicator"*. The indicator is one
+`derive` over two columns it already had, and it works today, unmodified.
+
+---
+
+## THE DERIVATION SIGNAL — verdict: the signal is REAL, and the comparison IS NOT MISSING
+
+Tested before building, as instructed. Both halves of the hypothesis hold — and
+then a third finding overturns the prescription.
+
+**1. The signal is there.** Verified in the stored artifact
+`workspace/blade-fertility-rnd-092141/`:
+
+* `findings.labrynn` → `body.pre_registration[1].feature == "fertile_indicator"`
+  (and `.key`, and `.structured.feature` — three times over);
+* `evidence.labrynn` → four `dataset_profile` items whose `meta.columns` lists
+  the eleven real columns. `fertile_indicator` is not among them.
+
+Both facts were in run state at the same moment. **Confirmed, not assumed.**
+
+**2. But "nothing compared them" is true only of the AgentLoop path.**
+`FactCheckerEngine.check_hypothesis` (`fact_checker_engine.py:378-410`) does
+exactly this comparison, and even distinguishes the two cases — *"Exploratory
+construct references no column"* versus a derivable one — via
+`derivation_evidence` (`:244`). It is called from **`orchestrator.py:437` and
+nowhere else.** The AgentLoop never calls it.
+
+**This is Round 1's built-but-unwired class again**, the same shape as
+`api/projects.py:1565`. The cheaper fix MASTER anticipated is the real one, and
+it is a WIRING question rather than a building question.
+
+**3. AND THE EXISTING COMPARISON RETURNS THE RIGHT ANSWER.** Run against the real
+artifact rather than assumed:
+
+```
+derivation_evidence("Women in the fertile phase will report higher Rel1 ...",
+                    "fertile_indicator", <the 11 real columns>)
+  -> derivable=True  referenced=['Rel1','Sure1','Sure2','Relationship','ReportedCycleLength']
+tenure_years -> (True, ['hire_date','as_of_date'])
+days_to_ship -> (True, ['ordered','delivered'])
+gross_margin -> (True, ['price','cost'])
+```
+
+Right verdict in all four, general across three domains sharing no vocabulary.
+**One honest caveat:** it is a substring scan, not a derivation planner — it
+matched the CONTROLS named in the sentence, not the two DATE columns the
+derivation actually needs. It answers "is this derivable?" correctly, for a
+partly wrong reason.
+
+### THE PRESCRIPTION THIS CHANGES
+
+`check_hypothesis` returns a LABEL — `POTENTIAL_FALSE_POSITIVE`,
+`isTruthCertified=False`, and the prose *"is not a column and cannot be derived"*.
+**Wiring it into the AgentLoop as-is would hand the model an annotation, and an
+annotation is advice.** Worse, its "uncertified exploration" branch would attach a
+discouraging label to a hypothesis that is in fact derivable — closer to
+reinforcing the abstention than to repairing it.
+
+So: **do not wire `check_hypothesis` in.** What a harness-does-the-conversion
+version needs is the one bit underneath it — *a feature named in a hypothesis is
+not a column* — turned into an ACTION in the step lifecycle, per the ruling
+(extend `step_budget.reconsider`, no ninth judge). **I have not built that this
+round**: the priority change came first, and the ruling says test before
+building. What this round establishes is that the bit is cheap, present, already
+implemented once, and correct. That is the input the design needed.
+
+---
+
+## ITEM 3 — THE TOKEN CEILING. Recommendation, and it is MASTER's call.
+
+Unchanged from my Round 2 correction; Round 3 adds **+9 tokens** (the `derive`
+description) on top of Round 2's +450. The ceiling lives in three places, one
+derived and two bare `8640` literals
+(`test_an_empty_string_is_not_an_argument.py:162`,
+`test_the_schema_describes_what_can_be_skipped.py:126`).
+
+**Recommendation, stated plainly so it can be refused:** make the two literals
+import `ALPHA_RUN_CEILING`, then move `PREAMBLE_WINDOW_SHARE` 0.27 → 0.285. **The
+de-duplication should happen whatever is decided about the number** — it is this
+council's own defect class sitting inside the suite meant to catch it, and
+`test_pipeline_schedule.py:412` already forbids exactly this pattern for a
+different constant. I am not treating the number as decided. Both files are
+PROVER's; I have edited no test but my own.
+
+---
+
+## TEST RESULT
+
+`test_replay_grounding`, `test_harness_round2`, `test_harness_round3`,
+`test_prompt_compression`, `test_grounded_routes`, `test_derive_op`,
+`test_provenance_admission`, `test_pipeline_staleness`:
+**206 passed, 1 failed in 5m07s.**
+
+The one failure is `test_prompt_compression::test_a_compressed_tool_can_still_be_pinned_by_the_schema`
+— the pre-existing `search_files`-reads-`path` tripwire from the working tree,
+which survived the merge. **Not mine, and unchanged by this round.** I did not run
+the whole suite again: yesterday it took 59 minutes under contention and none of
+these three changes touches the step lifecycle, the prompt structure or the
+budget.
+
+---
+
+**Why:** all three items are one shape, and it is Round 2's shape one level out.
+**A capability the system has, that nothing names at the moment of decision, does
+not exist** — and a capability the system actively DENIES at that moment is worse
+than absent, because the model then reasons correctly from a false premise and
+stops. The suffix gate denied a correct answer on the strength of four
+characters; the schema denied date arithmetic that has worked since `63cb1d3`.
+Neither fix adds a capability. Both remove something untrue that the harness was
+saying.
+
+**Leaves behind:**
+
+1. **Wire the derivation bit as an ACTION, not a label.** Design input above; the
+   ruling is respected and the thing is unbuilt.
+2. **The `antihallucination` trap is real and is WARDEN's** — a derived column is
+   by definition not an original column. I did not verify it myself (not my
+   file), so treat it as relayed, not established.
+3. **`check_hypothesis` is orchestrator-only.** CARTOGRAPHER should have this: it
+   is the built-but-unwired class, and there are likely more.
+4. **`_ALWAYS_PRECISE` is still dead** and is now referenced by three test files,
+   so SCULPTOR's deletion needs PROVER in the same commit.
+5. **The line cap 12,618 is stale** — HEAD is 12,763 after the user's merge.
+
+---
+
+## CHANGE 3 — `search_files` TOLERATES `path`; it does not OFFER it. The decision, and the mechanism.
+
+Routed to me as a decision only I could make, because the prompt was shipping two
+sentences about one argument and one of them was false whichever way you read it:
+
+```
+path : "File path for read/write/edit_file."                    <- false if search_files offers it
+glob : "...This is how you search a single file — search_files has no `path`."  <- false if it does
+```
+
+### THE DECISION: TOLERATE, NOT OFFER. And I did not have to guess my own intent.
+
+The comment I wrote in that branch settles it:
+
+> *"Honoured rather than refused, because a path IS a file-scoped glob and the
+> intent is unambiguous... Honoured AND SAID, **so the next call uses the
+> argument the schema names**."*
+
+The schema names `glob`. `path` is a MISSPELLING the harness accepts once and
+corrects out loud. Advertising it would invite the exact spelling the note asks
+the model to stop using — and would do so under a description written for
+`read/write/edit_file`. So: tolerate, do not offer. PROVER read my intent
+correctly.
+
+### THE MECHANISM — and it is not a second list
+
+The cause is the derivation working exactly as designed: `_arguments_each_tool_reads`
+parses literal `action.get("...")` out of `_dispatch` to decide what a tool
+OFFERS, so reading a key made it advertised. **Two different questions had
+collapsed into one** — *does this branch read the key* and *should the model be
+offered it*.
+
+The obvious fix is a `_DELIBERATELY_UNOFFERED = {("search_files", "path")}`
+frozenset. **I did not write it**, because a hand-maintained set beside a
+source-derived map is precisely the defect class this council exists to kill, and
+I would have been committing it inside the fix for it.
+
+Instead the dispatcher SAYS which kind of read it is:
+
+```python
+def _tolerated(action: dict[str, Any], key: str) -> str:
+    """A key the harness ACCEPTS but does not ADVERTISE. ..."""
+    return str(action.get(key) or "").strip()
+
+path = _tolerated(action, "path")          # was: str(action.get("path") or "").strip()
+```
+
+The parser matches a literal `action.get("<const>")`; the helper's own read uses a
+variable, so it is invisible by construction. **The map stays derived from the
+source, with nothing beside it.** One call-site change, one helper.
+
+### MEASURED AFTER
+
+```
+_arguments_each_tool_reads()["search_files"] -> {'glob', 'regex'}
+PROPERTY_OWNERS["path"]                      -> search_files no longer in it
+search_files branch offers                   -> ['glob', 'regex'], required ['regex']
+prompt, dataset turn: path -> (no description)    glob -> "Which files search_files scans."
+```
+
+Both sentences are true again. `glob`'s "search_files has no `path`" is now a true
+statement about the schema, and `path`'s description is true of every tool that
+offers it.
+
+**AND IT GAVE TOKENS BACK.** `path` was riding with its description on every turn
+where `search_files` was precise — which is every turn, since `search_files` is
+`_ALWAYS_PRECISE`. The alpha-shaped scenario measures **9,143 → 9,078** and the
+dataset scenario **8,960**, against PROVER's new 9,280. That headroom was bought
+by deleting a false sentence, which is the cheapest kind.
+
+### PROOF — both sides, in `tests/test_harness_round3.py`
+
+* `test_search_files_still_honours_a_path_it_does_not_advertise` — the RUNTIME half,
+  end to end through `_execute`: a real call with `path` and no `glob` still scopes
+  to that file and still returns the "was read as the glob" note. **This is the half
+  that must not regress**, and without it "do not offer" would quietly become "do
+  not accept", re-opening DABstep 1753.
+* `test_a_tolerated_key_is_not_advertised_to_the_model` — the SCHEMA half, asserting
+  the derived map and `PROPERTY_OWNERS` together.
+
+Tolerate and offer are now pinned as separate facts, which is what the concept
+needed and what nothing had.
+
+### ONE TEST IS STILL RED AND IT IS PROVER'S TO TURN
+
+`test_a_dropped_argument_is_not_a_success.py:166` asserts
+`reads["search_files"] == frozenset({"glob", "path", "regex"})` — the OFFER
+reading. Given the decision above it should return to `{"glob", "regex"}`.
+**I have not touched it.** The runtime tolerance it is presumably protecting is
+covered by my first check above, so nothing is lost by the revert.
+
+---
+
+## ADDENDUM — THE CEILING, now decided
+
+PROVER's raise (0.27 → 0.29, ceiling 9,280) lands and
+`test_the_preamble_stays_smaller_than_the_uncompressed_prompt` **passes**. Two
+things worth recording:
+
+1. **He priced the alternative first — 85 tokens of de-duplication against 438 of
+   overage — and that is the part that makes it a decision rather than a default.**
+   My Round 2 report asked for the raise and did NOT price the alternative. His
+   line is right and it is a correction of me.
+2. My Round 3 work moved the number in BOTH directions: `+9` for the `derive`
+   description, `−65` from un-advertising `path`. **Net −56.** The headroom he left
+   deliberately is slightly larger than he measured it.
+
+## TEST RESULT — 11 files, 186 passed, 4 failed
+
+| failure | whose |
+|---|---|
+| `test_the_map_is_read_off_the_dispatcher_not_written_beside_it` | **mine to hand back** — pins the OFFER reading; see above |
+| `test_an_unreachable_tool_is_not_a_reason_to_stop_looking` | Round 2 carry-over, PROVER's, unchanged |
+| `test_no_tool_is_offered_on_a_dataset_turn_with_nothing_it_accepts` | Round 2 carry-over, PROVER's, unchanged |
+| `test_starting_a_run_keeps_the_reading_it_paid_for` | pre-existing on PROVER's original list |
+
+**`test_prompt_compression.py` is fully green**, including PROVER's new
+`test_no_compressed_branch_pays_for_prose` — the general guard that caught
+`design_pipeline` carrying two descriptions. Worth noting what he found beside it:
+**that file's own docstring already asserted the rule its code never held.**
+Standing Order 2, inside `tests/`, which is the one place nobody thought to look.
+
+**Line delta for Round 3, all three changes: 12,763 → 12,763. Net zero**, paid out
+of my own Round 2 and Round 3 prose. The stale-cap note above still stands.

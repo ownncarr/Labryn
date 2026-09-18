@@ -64,10 +64,6 @@ class MockLabrynnChatModel(BaseChatModel):
         return "mock-labrynn-chat-model"
 
 
-# Backward compatibility alias
-MockLabrynChatModel = MockLabrynnChatModel
-
-
 class NoModelAvailableError(RuntimeError):
     """Raised when no real provider can be reached and mocking is not permitted."""
 

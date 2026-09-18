@@ -122,6 +122,10 @@ export interface GateClaimVerdict {
   reason: string;
   supporting_ref: string | null;
   blocks: boolean;
+  /** Names something in this data that nothing measured here settles.
+   *  Does NOT block, and DOES deny certification -- 22% of stored gate
+   *  results were refused on this alone while it was unserialised. */
+  unresolved: boolean;
 }
 
 export interface GateResult {

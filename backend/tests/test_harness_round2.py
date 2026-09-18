@@ -66,6 +66,15 @@ def test_every_tool_in_the_enum_declares_what_it_requires():
     catch-all branch, whose `required` is `['thought', 'tool']`. That is the
     schema stating, in the only terms a constrained decoder reads, that
     `test_precedence` needs no arguments.
+
+    `_ALWAYS_PRECISE` NO LONGER EXISTS, and this test is why it could go. It
+    was a hand-kept set of tools promoted to a precise branch while compressed
+    -- one name, `search_files`. Handing `_as_union` the whole enum made every
+    tool precise, so the set selected nobody and selected it redundantly.
+    MEASURED before the deletion: emptying it to `frozenset()` changed no test
+    in this suite. The sentence above is kept rather than rewritten because it
+    names the state this test was written against; deleting the record of what
+    a guard replaced is how the next person reinvents it.
     """
     schema = compressed_action_schema(_unreachable_scenario())
     missing = {}

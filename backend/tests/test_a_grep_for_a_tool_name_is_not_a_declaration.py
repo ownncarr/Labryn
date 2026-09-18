@@ -26,30 +26,74 @@ DATASET = "data/reading.csv"
 TOOLS = sorted(ACTION_SCHEMA["properties"]["tool"]["enum"])
 
 
-def test_no_tool_is_offered_on_a_dataset_turn_with_nothing_it_accepts():
-    """PIN THE PREMISE -- and the premise turned out to have a cause.
+def test_a_tool_with_nothing_it_accepts_cannot_be_REACHED_by_naming_it():
+    """THE HAZARD ITSELF, not a proxy for it -- and the proxy had gone stale.
 
-    This read `_tool_branch("query_graph", DATASET) == (set(), set())`, pinning
-    the one tool whose empty branch made the guard above two vacuous truths.
-    `query_graph` now accepts `target` and `why`, and the reason it did not is
-    the defect rather than a design: the TOOLS block wrote its signature
-    `query_graph(target|column|why)` while `_property_owners` splits a signature
-    on COMMAS, so that parsed as ONE argument named "target|column|why" and all
-    three real ones were owned by nobody. The 30 false routes into `query_graph`
-    were downstream of a typo in a signature.
+    This asserted that NO tool is offered with an empty branch, because an
+    empty branch made `_tool_named_in_payload`'s residue guard two vacuous
+    truths. That was the right shape when only reachable tools got branches.
+    Handing `_as_union` the whole enum gives EVERY tool one, so
+    `knowledge_context` -- which genuinely takes no arguments -- now has
+    `(set(), set())` and the old assertion went red.
 
-    So the premise is now asked of EVERY tool instead of pinned on one. An empty
-    branch anywhere re-opens exactly the same hole, and this is the shape of
-    assertion that would have found this one.
+    NOTHING IN `app/` NEEDED FIXING, AND THAT IS WHY THE TEST CHANGED RATHER
+    THAN THE CODE. Making an argumentless tool accept an argument it does not
+    need, to satisfy a test, is the tail wagging the dog. MEASURED: all three
+    grep payloads below return "" today, and the guard that stops them is not
+    the branch at all --
+
+        residue = {k for k, v in args.items() if str(v) not in named}
+        if not residue:
+            return ""
+
+    `meaningful_args` drops `tool`, so `{"tool": "search_files", "regex":
+    "knowledge_context"}` leaves NO residue and the early return fires. Any
+    payload that does leave residue then fails `residue <= accepted`, because
+    `accepted` is empty. Two independent conditions, and an empty branch is no
+    longer sufficient to open the hole.
+
+    *Mutant:* delete `if not residue: return ""`. The old assertion could not
+    see that -- it watched a correlate. This drives the router.
+
+    ITS SIBLING BELOW ALREADY KILLS THAT MUTANT on two tools NAMED BY HAND.
+    What this adds is the class: the argumentless set is DERIVED, so a tool
+    that acquires an empty branch next month is covered without anyone
+    remembering to add a parametrize case. Enumerated-versus-derived is the
+    distinction this council exists for, and it is the only reason to keep two
+    tests that fail together today.
+
+    MEASURED, the incident: 32 false routes on a dataset turn, 30 into
+    `query_graph`, and they SUCCEEDED -- a model grepping the workspace for the
+    name of a tool it does not understand had its search answered by running the
+    thing searched for.
     """
     offered = {t: _tool_branch(t, DATASET) for t in TOOLS}
-    argumentless = sorted(t for t, b in offered.items() if b is not None and not b[0])
-    assert not argumentless, (
-        f"{argumentless} are offered with nothing they accept, which makes "
-        f"`_tool_named_in_payload`'s residue guard vacuous for them")
-    # NON-VACUITY: this turn must actually offer tools, or the loop above
-    # asserts nothing at all.
     assert sum(b is not None for b in offered.values()) >= 10, offered
+    argumentless = sorted(t for t, b in offered.items() if b is not None and not b[0])
+    assert argumentless, (
+        "premise: no tool has an empty branch any more, so this test is "
+        "asserting nothing. Delete it rather than keeping it as decoration.")
+
+    for tool in argumentless:
+        for declared, key in (("search_files", "regex"), ("list_files", "pattern"),
+                              ("read_file", "path")):
+            payload = {"tool": declared, key: tool}
+            assert _tool_named_in_payload(payload, DATASET) == "", (
+                f"grepping for {tool!r} reads as a declaration of it")
+            assert _tool_that_can_run(payload, declared, DATASET) == declared, (
+                f"a search for {tool!r} was answered by RUNNING {tool!r}")
+
+
+def test_a_real_declaration_with_a_real_residue_still_routes():
+    """NON-VACUITY for the test above.
+
+    "Never route anything" passes every assertion up there. The measured true
+    case has a real residue -- `{"action": "read_file", "path": "..."}` leaves
+    `path`, which is what `read_file` requires -- so demanding one costs it
+    nothing, and this is the test that proves the demand did not cost it.
+    """
+    assert _tool_named_in_payload(
+        {"action": "read_file", "path": "data/codebook.md"}, DATASET) == "read_file"
 
 
 @pytest.mark.parametrize("declared,key,value", [

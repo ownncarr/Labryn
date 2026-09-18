@@ -62,8 +62,3 @@ class LabrynnState(TypedDict):
     #: `speculative: true` on every one. It must never be rendered where a
     #: measured result would be.
     moonshot: Optional[dict[str, Any]]
-
-
-# Backward compatibility alias
-LabrynState = LabrynnState
-

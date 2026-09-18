@@ -24,15 +24,18 @@ back to the module, so resolving without caching would hand the singleton to
 the first caller and the module to the second. Writing the resolved value into
 the package globals reproduces the eager binding exactly, and is verified by
 execution rather than by reading: see the eager/lazy state diff in PULSE's
-Round 2 inbox entry, which compares all twenty names, both aliases and both
-singletons.
+Round 2 inbox entry, which compared all twenty names, both aliases and both
+singletons; the three misspelled back-compat aliases it listed
+(`LabrynState`, `MockLabrynChatModel`, `LabrynOrchestrator`) were deleted at
+their definitions in Round 3 -- zero callers in the repo, and no package is
+published from it, so there was no out-of-repo caller either.
 
 WHY `__all__` IS DERIVED. It was hand-typed beside the imports and had to be
 kept in step with them by hand -- the duplicate-fact defect this codebase
 keeps paying for, in miniature. There is now one list.
 
 NOTE FOR SCULPTOR: measured 2026-09-17, nothing in this repository imports any
-of these twenty names from the package. Every caller reaches past it to the
+of these seventeen names from the package. Every caller reaches past it to the
 submodule (`from app.engines.orchestrator import orchestrator`). The whole
 file is a candidate for deletion rather than laziness; it is kept because
 deleting it would change what `from app.engines import orchestrator` means for
@@ -45,8 +48,8 @@ from importlib import import_module
 _EXPORTS = {
     name: module
     for module, names in {
-        ".state": ("LabrynnState", "LabrynState"),
-        ".llm_factory": ("get_llm", "MockLabrynnChatModel", "MockLabrynChatModel"),
+        ".state": ("LabrynnState",),
+        ".llm_factory": ("get_llm", "MockLabrynnChatModel"),
         ".sandbox": ("ExecutionSandbox",),
         ".data_engine": ("DataEngine",),
         ".context_engine": ("ContextEngine",),
@@ -58,7 +61,7 @@ _EXPORTS = {
         ".socratic_engine": ("SocraticInquiryEngine",),
         ".dataset_synthesis_engine": ("DatasetSynthesisEngine",),
         ".artifact_engine": ("ArtifactEngine",),
-        ".orchestrator": ("orchestrator", "LabrynnOrchestrator", "LabrynOrchestrator"),
+        ".orchestrator": ("orchestrator", "LabrynnOrchestrator"),
     }.items()
     for name in names
 }

@@ -720,3 +720,455 @@ def test_the_budget_is_honoured_in_the_form_the_caller_sends(acl):
     out = _inspect_rows(acl, columns=["grant_id"], limit=100000)
     assert len(json.dumps(out["rows"], **_WIRE_FORM)) <= MAX_INSPECT_CHARS * 1.2
 ```
+
+---
+
+### [ROUND 3] CAPABILITY — STOP. The evidence that stood this round down was produced by my own uncommitted edit. `derive` cannot do date arithmetic at HEAD; three of ADVERSARY's four cases REFUSE there. And the thing I found on the way is class (c), measured: 1,336,215,272,727.27 where the answer is 15.4655.
+
+**Tried:**
+
+1. Read `derive` and `_safe_arithmetic`, then RAN them on the real fertility CSV rather
+   than reasoning from the prose (Standing Order 2).
+2. When the stand-down arrived citing `derive`'s date support "since `63cb1d3` on
+   2026-09-10", re-derived that claim three independent ways before accepting or
+   disputing it.
+3. Reproduced ADVERSARY's four quoted numbers against the working tree and against HEAD.
+4. Probed for a SECOND instance of the silent-adjacency class MASTER named as the new
+   target.
+
+**Result:**
+
+#### THE URGENT ONE. The council disconfirmed its thesis using my in-flight change as evidence.
+
+MASTER's message quotes `derive`'s note verbatim: *"read as DAYS, so a difference of two
+of them is a number of days"*. **I wrote that string in this session, roughly forty
+minutes before the message arrived**, and then shortened it — so that exact wording
+existed on disk only between my edit and my own next edit. Three checks:
+
+```
+git log --all -S"read as DAYS" -- backend/app/engines/data_engine.py   ->  (nothing)
+git show HEAD:...data_engine.py | grep -c "read as DAYS|_as_days"      ->  0
+HEAD, _safe_arithmetic line 391:  series = pd.to_numeric(df[node.id], errors="coerce")
+```
+
+There is no date path at HEAD. And ADVERSARY's own four cases, run against each tree:
+
+| case | working tree (my uncommitted edit) | HEAD |
+|---|---|---|
+| tenure from a hire date | **1767.0** | REFUSED — `'review_date' holds no numeric values` |
+| days to ship | **3.0** | REFUSED — `'shipped' holds no numeric values` |
+| elapsed survey days | **12.0** | REFUSED — `'closed' holds no numeric values` |
+| margin (numeric control) | 0.55 | 0.55 |
+
+The three date numbers in the stand-down are my edit's output, reproduced to the digit.
+The fourth is pure arithmetic and works either way. `63cb1d3` is a real commit and it did
+not touch this branch.
+
+**WHAT I AM NOT CLAIMING.** MEASURER's 273-run study is independent of my tree and I have
+no basis to dispute it. The 2026-09-14 fertility run that DID derive wrote
+`fertility_derived.csv` from **`run_python`** — a sandbox script, which needs nothing from
+the `derive` op — so that finding stands and is entirely consistent with mine. **MASTER's
+conclusion may well survive**: I am not asking to build a derivation route, and I did not
+build one. I am reporting that one plank under it is load-bearing and false.
+
+**THE IMMEDIATE RISK, and it is the reason this is the first section.** HARNESS is
+correcting the model-facing descriptions in parallel, and one is already live — I read it
+out of `_ops_schema()` on the current tree:
+
+> `"derive: arithmetic over existing columns, e.g. '...'. A DATE column reads as days, so
+> the difference of two dates is a number of days."`
+
+**That sentence is true only while my `data_engine.py` change is in the tree.** Revert me
+and HARNESS has shipped a promise the code does not keep — a model told an op handles
+dates, calling it, and being refused. That is Round 2's defect inverted, and inverted is
+worse: an absent capability that is advertised costs a step and a retry every time.
+**The two changes must land together or revert together.** MASTER's call; I have not
+reverted anything.
+
+#### WHAT I MEASURED BEFORE ANY OF THAT — and it is exactly class (c)
+
+MASTER's new target: *"attempted the derivation and produced the WRONG QUANTITY … an op
+that silently does something adjacent to what was asked."* I have one, on a real file,
+found before the target was named.
+
+Real 275-row study file, two date columns, the ordinary two-step (`astype` to datetime,
+then `derive` the difference):
+
+```
+truth                       mean 15.4655 days
+what the harness reported   1,336,215,272,727.27
+```
+
+`pd.to_numeric` on a datetime column neither refuses nor warns. It returns the integer
+count of that column's **storage resolution** since the epoch — here microseconds. The
+subtraction was arithmetically perfect and eleven orders of magnitude from the quantity
+anyone meant, and it then aggregated, grounded and was citable, because nothing downstream
+can tell a number from a number. The op's own note read `range 0 to 3.197e+12` and named
+no unit.
+
+Without the `astype` it did not compute a wrong number — it REFUSED: *"holds no numeric
+values, so arithmetic on it would produce a column of nulls."* Accurate, and a dead end: it
+reads as "this column is unusable". A run that meets it concludes the dataset cannot
+support the variable.
+
+So the op had **both** failure modes on the same question, and no third path.
+
+#### THE CHANGE (in the tree, uncommitted, awaiting MASTER's call)
+
+`_as_days` — one shared reading of a date column as FLOAT DAYS — used by
+`_safe_arithmetic` when a named column is a datetime or has no numeric reading at all.
+**NUMBERS WIN**: a column that already reads as numbers is never re-read as dates, because
+`to_datetime` parses `"2012"` happily and a year column silently becoming a timestamp is
+the same defect wearing the other hat. The unit is SAID, in the note.
+
+After: `15.4654545455`. The one-step raw-string derive now works (`range 0 to 37`) instead
+of refusing. Purely numeric derives are byte-identical.
+
+**It is not a route, not a new op, not a helper that knows what a cycle or a fee is.** It
+is one line of coercion in an op that already existed, plus the sentence that says what
+the coercion did. ADVERSARY's generality test, run rather than argued: a user with a
+hire-date column and a tenure question gets **1767 days** instead of a refusal.
+
+**The emitter is mirrored in full**, and that is 5 of the 31 lines. A mirror that drops a
+coercion produces exported code that runs, looks right and rebuilds a different frame —
+the exact failure the emitter split exists to prevent. Verified by executing the emitted
+pandas: 366.0 both ways.
+
+#### A SECOND INSTANCE OF THE SAME CLASS — pre-existing, NOT fixed, not mine to decide
+
+Same probe, different shape. A column with a thousands separator:
+
+```
+amount = ["1,200", "800", "1,500", "300"],  units = [2, 4, 3, 1]
+derive per_unit = amount / units  ->  note: "2 row(s) null because an input was null"
+                                      reported mean 250.0      truth 400.0
+```
+
+Identical at HEAD and after my change — I ran both, it is untouched by anything I did.
+Two things are wrong and only one of them is arithmetic:
+
+- **the note is false.** The input was not null. It was `"1,200"`, a number the coercion
+  could not read. `astype` already distinguishes these — *"N value(s) became null"* — and
+  `derive` does not.
+- a run told "these rows were null" will reasonably report a mean over the non-missing
+  rows, which is 250.0, and be wrong by 38%.
+
+This is currency symbols, percent signs, `"N/A"`, and thousands separators — the ordinary
+contents of a real CSV. I have NOT fixed it: I am stood down, the fix is a reporting
+correction rather than a capability, and after the last hour I am not adding more
+uncommitted change to a tree whose provenance has already confused the council once.
+**Measured and handed over.** The fix is small: count the values that were UNREADABLE
+separately from the values that were genuinely null, and say so.
+
+#### THE ADJACENCY SWEEP MASTER ASKED FOR — four ops put to the code, not the comment
+
+He named three candidates. Measured, all of them, plus the two above:
+
+| candidate | verdict |
+|---|---|
+| a join that multiplies rows | **CLEAN.** Refused by name: *"join key ['id'] is not unique in ... a join on a non-unique key multiplies rows"* |
+| an aggregate that picks the wrong grain | **CLEAN on grain** — a whole-frame aggregate says `'scope': 'whole frame', 'over_rows': N` in its own detail. But see below |
+| a filter that drops the unset | **NOT CLEAN — third instance of the class** |
+| `aggregate` mean over a numeric column stored as TEXT | a raw pandas `TypeError: dtype 'str' does not support operation 'mean'` **escapes `transform_dataset`**. LOUD, so not class (c), but it crosses the op boundary as an unhandled exception rather than a `TransformError` carrying a remediation |
+
+**The filter one, measured above its own thresholds so it is not a fixture artefact:**
+
+```
+20 rows, 6 of them UNSET in `x`.   filter "x > 0"
+  detail: query 'x > 0' kept 14 of 20 row(s)
+  the next aggregate then reports over 14
+```
+
+"Kept 14 of 20" reads as *six rows had x <= 0*. Six rows had NO VALUE. That is the
+denominator of every figure computed afterwards, and it is class (c) exactly: a different
+quantity, quietly.
+
+`_unset_rows_dropped` exists for precisely this and did NOT fire — not because of the
+thresholds ADVERSARY flagged in Round 1 (20 rows clears `_UNSET_NOTE_MIN_ROWS`=5, and
+30% clears `_UNSET_NOTE_FLOOR`=0.08), but because the whole note is gated on
+`is_rules_table(before)`. On an ordinary frame it returns `""`.
+
+That gating is defensible for the second half of the note — the rules-table paragraph
+would be noise on ordinary data. It is not defensible for the **count**. "Of the 6 rows
+this dropped, 6 had no value in `x`" is a fact about any frame, needs no threshold and no
+detector, and is the difference between a denominator a reader can trust and one they
+cannot. I have NOT built it. Same reason as above.
+
+#### The other two questions in the brief, answered
+
+**Is `derive` reachable?** Yes, verified against current HEAD rather than memory.
+`transform_data` is in `_DATASET_REACHABLE`, so its full block is on every dataset turn,
+and `_ops_schema()` builds **17 branches**, one of which is `derive` with `expression` and
+`name` both required and both described.
+
+**Would a model recognise it as the op for "I need a column that is not here"?** Not from
+what it was handed. The catalogue headline is **"DERIVE IS HOW YOU COMPUTE A RATE"** and
+the argument description was *"arithmetic over existing columns, e.g. 'cases_reported /
+population * 100000'"*. Both frame it as a RATE over columns you have. Neither frames it as
+the variable you need and do not have. Both are `agent_loop.py` and HARNESS is already on
+them.
+
+The half that is mine was the same omission on the registry surface: eight worked examples
+in the `ops` schema and **not one of them `derive`**. Corrected — `derive` leads now, with
+the general framing and both shapes (a date difference and a rate).
+
+**And the profiler was never the problem.** `profile_dataset` correctly reports
+`type=datetime` for all three date columns in that file. The run was told the dates were
+there.
+
+#### IT HAPPENED A SECOND TIME, ninety minutes later, with the retraction
+
+MASTER then retracted the docstring item, on the grounds that HARNESS had checked and
+MASTER had confirmed at `data_engine.py:1074` that the docstring ALREADY says *"AND DATES
+ARE NUMBERS HERE, in DAYS"*, already names tenure / age / days-to-ship / time-to-churn,
+and already points at `_as_days`.
+
+**Every one of those sentences is mine, written in this session, uncommitted.** `_as_days`
+is a function I added today; there is nothing for a docstring to point at without it.
+
+```
+sed -n '1074p' app/engines/data_engine.py      -> AND DATES ARE NUMBERS HERE, in DAYS. ...
+git diff -U0 -- .../data_engine.py | grep      -> 93:+        AND DATES ARE NUMBERS HERE...
+git log --all -S"AND DATES ARE NUMBERS HERE"   -> (nothing)
+```
+
+The `+` is the whole story: it is in my uncommitted diff, so it is not at HEAD, and no
+commit in any branch has ever contained it.
+
+And the end-to-end proof in the retraction — *"derive('DateTesting -
+StartDateofLastPeriod') on fertility.csv -> 275 rows, range 0-37, mean 15.47"* — is my
+probe's output. The same call, both trees:
+
+```
+WORKING TREE (my uncommitted edit)  ->  275 rows; range 0 to 37, n=275
+HEAD                                ->  REFUSED: derive: 'DateTesting' holds no numeric
+                                        values, so arithmetic on it would produce a
+                                        column of nulls.
+```
+
+So the conclusion drawn from it — *"the only thing standing between it and the answer was
+a sentence in a schema saying 'numbers only'"* — is not what the code does. At HEAD the
+sentence was **accurate**. The op could not do it. HARNESS has now replaced that accurate
+sentence with a promise, and the promise is kept only by uncommitted code.
+
+Three agents have now independently verified a capability by running my working tree:
+ADVERSARY, MASTER, and HARNESS. Each did the right thing — they executed instead of
+reading — and each executed a tree that three of us were editing at once.
+
+#### Docstring corrections — the item is withdrawn, and the file already had them
+
+MASTER withdrew the docstring correction. Nothing further is needed: the paragraph he was
+told to ask for is the paragraph I had already written an hour earlier as part of the code
+change, and it is correct **as long as the code change stays**.
+
+#### One drifted count found on the way
+
+- `derive`'s docstring now states the date behaviour and cites the measurement. **It is
+  true only with the code change; they are coupled.**
+- And a drifted count found while there: the docstring said `_safe_arithmetic` admits
+  *"five operators"*. `_ARITH_OPS` holds **six** (`+ - * / ** %`). Corrected to name the
+  set rather than a number, so it cannot drift again — the Round 2 pattern.
+
+#### THE SUITE — 5,787 passed, 9 failed, 5 xfailed. None of the 9 are mine.
+
+Three sequential chunks (`test_[a-d]` 1,819 passed / 4 failed; `test_[e-l]` 1,319 / 2;
+`test_[m-z]` 2,649 / 3), sequential because concurrent pytest processes starve each other
+on this machine.
+
+Attributed by running the eight files that own those 9 failures TOGETHER, twice — once
+with my two files at HEAD and once with my changes in:
+
+```
+my files at HEAD :  2 failed, 164 passed
+my changes in    :  2 failed, 164 passed     -- the SAME two
+```
+
+So my diff is innocent of all nine, and seven of the nine pass when their own files run
+together: they are order/state artefacts of the big chunk, not regressions. The two that
+survive isolation are `test_llm_layer::test_provider_call_has_a_labrynn_wall_clock_timeout`
+(`llm/client.py`) and `test_the_schema_describes_what_can_be_skipped::test_no_compressed_branch_pays_for_prose`.
+
+On that second one, so nobody has to guess: its offenders are `test_precedence.controls`,
+`design_pipeline.objective` and `design_pipeline.target`. **It is NOT HARNESS's new
+`expression` sentence** — I checked, because that was my first suspicion and it would have
+been an easy thing to assert without looking.
+
+**Why:**
+
+The lesson of the last hour is the one this council already wrote down and then paid for
+again: *a table of measurements that nobody re-derives is a table of recollections.*
+ADVERSARY did the right thing — he probed instead of reading, which is Standing Order 2 —
+and probed a working tree that three agents were editing at once. The reading was
+accurate; the attribution was not. Nine agents sharing one uncommitted tree means "I ran
+it and it works" no longer identifies WHICH code ran.
+
+**The cheap fix, and I would like it adopted:** any measurement offered as evidence about
+the codebase names the commit or says "working tree". One clause. The same discipline this
+file already demands of a baseline row.
+
+**Leaves behind:**
+
+**FOR MASTER — THE DECISION.** Keep or revert. If revert: HARNESS's `expression`
+description must revert with it, or the product advertises an op that refuses. If keep: it
+is +31 executable lines, it closes a measured confidently-wrong path, and it is the only
+thing in this round that touches the class you renamed as the real target.
+
+**FOR MASTER — ROUTE TO WHOEVER OWNS IT:** the thousands-separator note is false and
+produces a wrong figure with full confidence. Pre-existing, general, and smaller than the
+change above.
+
+**FOR PROVER — one test file, 7 tests, 6 of which fail on HEAD.** Fixture is employment
+tenure — no vocabulary shared with the file the defect was measured on, per ADVERSARY item
+E. It asserts the number, that the UNIT is stated, that no cast is needed first, that the
+cast and no-cast routes agree, that **numbers win over dates**, that a column which is
+neither is still refused AND the refusal names `astype`, and that the emitted script
+rebuilds the same column. The one that passes on HEAD is the numbers-win guard, which
+guards my change rather than demonstrating the bug. Source inlined below.
+
+**FOR ADVERSARY:** no name, default, branch or constant added is domain-shaped. The one
+new constant is an EPOCH and a DAY — units, not thresholds. There is no threshold on any
+path and nothing is refused that was not refused before. The generality test is executed
+above in four unrelated domains, not argued.
+
+**STILL OPEN AND STILL MINE:** the ~90-key ceiling on a grounded read, unchanged and still
+honest.
+
+#### `tests/test_a_date_difference_is_a_number_of_days.py` — for PROVER
+
+```python
+"""An interval between two dates is a NUMBER OF DAYS, and the note says so.
+
+MEASURED, on a 275-row study file with two date columns. `astype` to datetime,
+then `derive` the difference:
+
+    truth                       mean 15.4655 days
+    what the harness reported   1,336,215,272,727.27
+
+`pd.to_numeric` on a datetime column neither refuses nor warns: it returns the
+integer count of that column's storage resolution since the epoch. The
+subtraction was arithmetically perfect and eleven orders of magnitude away from
+the quantity anyone meant, and it then aggregated, grounded and certified,
+because nothing downstream can tell a number from a number.
+
+Without the `astype` first it did not compute a wrong number, it REFUSED --
+"holds no numeric values" -- which reads as "this column is unusable" and is how
+a run concludes a dataset cannot support a variable that is two subtractions
+away.
+
+The fixture is employment tenure. Same operation, no vocabulary in common with
+the file where it was measured: if this passed there and failed here it would
+not be general. Every test invokes the code.
+"""
+import pandas as pd
+import pytest
+
+from app.engines.data_engine import TransformError, transform_dataset
+
+
+@pytest.fixture
+def staff(tmp_path):
+    """Hire and exit dates as TEXT, which is how a CSV carries a date."""
+    path = tmp_path / "staff.csv"
+    pd.DataFrame({
+        "staff_id": [1, 2, 3, 4],
+        "hire_date": ["2020-01-01", "2020-03-15", "2019-06-30", "2021-11-05"],
+        "exit_date": ["2021-01-01", "2020-04-15", "2020-06-29", "2021-12-05"],
+        "grade": [3, 5, 4, 2],
+        # A YEAR. Numeric, and `to_datetime` would happily read it as a
+        # timestamp -- the reason numbers must win.
+        "intake_year": [2020, 2020, 2019, 2021],
+    }).to_csv(path, index=False)
+    return str(path)
+
+
+def _detail(result, index=-1):
+    return str(result["operations"][index]["detail"])
+
+
+def test_a_difference_of_two_dates_is_a_number_of_days(staff):
+    """THE SIGNAL. 366, 31, 365 and 30 days -- not 3.16e+13 microseconds."""
+    out = transform_dataset(staff, [
+        {"op": "derive", "name": "tenure_days",
+         "expression": "exit_date - hire_date"},
+        {"op": "aggregate", "agg": {"tenure_days": "max"}},
+    ], persist=False)
+    assert out["result"] == [{"tenure_days": 366.0}], out["result"]
+
+
+def test_the_unit_is_stated_not_assumed(staff):
+    """A duration has no number attached to it until something picks a unit.
+    Something always does; the defect was that nothing said which."""
+    out = transform_dataset(staff, [
+        {"op": "derive", "name": "tenure_days",
+         "expression": "exit_date - hire_date"},
+    ], persist=False)
+    detail = _detail(out)
+    assert "DAYS" in detail, detail
+    assert "hire_date" in detail and "exit_date" in detail, detail
+
+
+def test_a_date_column_needs_no_cast_first(staff):
+    """The refusal that reads as "this column is unusable". A CSV date is text,
+    and the op it needs is the one it was refused by."""
+    out = transform_dataset(staff, [
+        {"op": "derive", "name": "tenure_days",
+         "expression": "exit_date - hire_date"},
+    ], persist=False)
+    assert out["rowsOut"] == 4
+
+
+def test_an_explicit_cast_reaches_the_same_number(staff):
+    """Two routes, one answer. A caller who casts first must not get a
+    different column from one who did not -- that is two implementations of one
+    decision, which is how the two come to disagree."""
+    cast = transform_dataset(staff, [
+        {"op": "astype", "map": {"hire_date": "datetime", "exit_date": "datetime"}},
+        {"op": "derive", "name": "tenure_days", "expression": "exit_date - hire_date"},
+        {"op": "aggregate", "agg": {"tenure_days": "max"}},
+    ], persist=False)
+    raw = transform_dataset(staff, [
+        {"op": "derive", "name": "tenure_days", "expression": "exit_date - hire_date"},
+        {"op": "aggregate", "agg": {"tenure_days": "max"}},
+    ], persist=False)
+    assert cast["result"] == raw["result"]
+
+
+def test_numbers_win_over_dates(staff):
+    """A column that already reads as numbers is never re-read as dates.
+    `to_datetime` parses "2020" happily, and a year column silently becoming a
+    timestamp is the same silent change of quantity this fix exists to stop."""
+    out = transform_dataset(staff, [
+        {"op": "derive", "name": "since_intake", "expression": "intake_year - 2019"},
+        {"op": "aggregate", "agg": {"since_intake": "max"}},
+    ], persist=False)
+    assert out["result"] == [{"since_intake": 2.0}], out["result"]
+    assert "DAYS" not in _detail(out, 0)
+
+
+def test_a_column_that_is_neither_is_still_refused_and_names_the_route(staff, tmp_path):
+    """Reading text as dates must not become reading anything as anything. A
+    column with no numeric AND no date reading is refused -- and the refusal
+    names the op that would fix it, because a refusal that does not name the
+    honest route is just an obstacle."""
+    path = tmp_path / "codes.csv"
+    pd.DataFrame({"code": ["zzz", "qqq", "www"], "n": [1, 2, 3]}).to_csv(path, index=False)
+    with pytest.raises(TransformError) as exc:
+        transform_dataset(str(path), [
+            {"op": "derive", "name": "x", "expression": "code * 2"},
+        ], persist=False)
+    assert "astype" in str(exc.value), str(exc.value)
+
+
+def test_the_exported_script_rebuilds_the_same_column(staff):
+    """The emitted pandas is a MIRROR of the op. A mirror that drops a coercion
+    produces code that runs, looks right, and rebuilds a different frame."""
+    from app.engines.data_engine import pandas_for
+
+    lines, _gaps = pandas_for([
+        {"op": "derive", "name": "tenure_days", "expression": "exit_date - hire_date"},
+    ])
+    df = pd.read_csv(staff)
+    scope = {"pd": pd, "df": df}
+    exec("\n".join(lines), scope)  # noqa: S102 - the emitter's own output
+    assert scope["df"]["tenure_days"].max() == 366.0
+```

@@ -12,7 +12,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
 
 from app.engines import moonshot
-from app.engines.state import LabrynnState, LabrynState
+from app.engines.state import LabrynnState
 from app.engines.data_engine import DataEngine
 from app.engines.context_engine import ContextEngine
 from app.engines.investigation import (
@@ -417,7 +417,27 @@ class LabrynnOrchestrator:
 
         active_audit = None
         if active:
-            active_audit = FactCheckerEngine.check_hypothesis(active, dataset_profile)
+            # EXPLORATORY IS A FACT THIS ROW ALREADY CARRIES. `discover` stamps
+            # `origin: "discovered"` on every proposal it appends and says why
+            # in its own words -- "markers that keep a proposal distinguishable
+            # from the pre-registered list forever after". A hypothesis formed
+            # AFTER seeing the data is exploratory; one that was pre-registered
+            # is confirmatory. That is the discipline-wide distinction, not a
+            # judgement about any domain, and it is the same `origin` this node
+            # already reads twenty lines above to decide what to merge.
+            #
+            # IT WAS COMPUTED AND DISCARDED. `check_hypothesis` has taken
+            # `is_exploratory` ("allowed to run, not certified") all along and
+            # this call passed two positional arguments, so a discovered
+            # hypothesis that grounds in no column fell past the exploratory
+            # branch to `HALLUCINATION_DETECTED` at 0.75 -- an honest question
+            # asked of the data, reported to the user as a fabrication. A
+            # PRE-REGISTERED hypothesis naming a column that does not exist
+            # still lands there, which is correct: that one IS a hallucination.
+            active_audit = FactCheckerEngine.check_hypothesis(
+                active, dataset_profile,
+                is_exploratory=active.get("origin") == "discovered",
+            )
             active["factCheck"] = active_audit.model_dump()
 
         step_2 = InvestigationStep(
@@ -1068,5 +1088,3 @@ class LabrynnOrchestrator:
 
 # Global orchestrator singleton
 orchestrator = LabrynnOrchestrator()
-LabrynOrchestrator = LabrynnOrchestrator
-

@@ -590,6 +590,17 @@ _REPORTS_ITS_OWN_REPEATS = frozenset({"read_file"})
 _UNIVERSAL_ARGS = frozenset({"thought", "tool"})
 
 
+def _tolerated(action: dict[str, Any], key: str) -> str:
+    """A key the harness ACCEPTS but does not ADVERTISE.
+
+    "Does this branch read it" and "should the model be offered it" had become
+    one question: `_arguments_each_tool_reads` parses literal `action.get("...")`
+    out of `_dispatch`, so a tolerated MISSPELLING read that way was advertised --
+    `search_files` carried `path`'s description, written for read/write/edit_file,
+    beside `glob`'s saying it has no `path`. This call says which a read is."""
+    return str(action.get(key) or "").strip()
+
+
 def _arguments_each_tool_reads() -> dict[str, frozenset[str]]:
     """Which argument names each tool actually reads, READ OFF `_dispatch`.
 
@@ -1140,11 +1151,12 @@ _SNAPSHOT_TRIGGER = _MODEL_AUTHORING_TOOLS | {"delegate"}
 #: told apart from the model inventing one, so a table a subagent scraped was
 #: claimed by the mtime backstop and refused as evidence.
 _ACQUIRING_TOOLS = frozenset({"fetch_source", "read_document", "open_page"})
-
-#: What counts as a file a figure could be READ OUT OF. A script also writes
-#: logs, plots and scratch text, and replaying the whole script to certify a
-#: PNG buys nothing -- no claim is ever cited from it.
-_DATA_SUFFIXES = (".csv", ".json", ".jsonl", ".parquet", ".tsv")
+#: What a figure CANNOT be read out of. Replaying a script to certify a PNG buys
+#: nothing, and that is all this list is. INVERTED from an allow-list of five:
+#: DABstep 1464 wrote 416 correct gold ids to a `.txt` that was never offered to
+#: the replayer. `admissible` is the guarantee and ignores the name: fails OPEN.
+_SKIPPED_FOR_REPLAY = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp",
+                       ".pdf", ".pkl", ".joblib", ".h5", ".zip")
 
 
 def grounding_tool_list() -> str:
@@ -1379,8 +1391,9 @@ _OP_ARG_SCHEMA: dict[str, dict[str, Any]] = {
     "name": {"type": "string", "description": "derive: the new column's name."},
     "expression": {"type": "string",
                    "description": ("derive: arithmetic over existing columns, e.g. "
-                                   "'cases_reported / population * 100000'. Column names, "
-                                   "numbers and + - * / ** % only.")},
+                                   "'cases_reported / population * 100000'. A DATE column "
+                                   "reads as days, so the difference of two dates is a "
+                                   "number of days.")},
     "columns": {"type": "array", "items": {"type": "string"},
                 "description": "the columns this op acts on."},
     "by": {"type": "array", "items": {"type": "string"},
@@ -3304,15 +3317,9 @@ def _property_owners() -> dict[str, set[str]]:
 PROPERTY_OWNERS: dict[str, set[str]] = _property_owners()
 
 
-#: Tools that got a DISCRIMINATED BRANCH even when the prompt showed them on one
-#: line. Structure and prose are priced separately and only prose is expensive --
-#: the rule `compressed_action_schema` now applies to the WHOLE enum, leaving this
-#: set nothing to widen; SCULPTOR holds the deletion. THE BAG outlives it: a
-#: compressed tool shared a catch-all declaring `required: ["thought","tool"]` and
-#: ~33 descriptionless keys, and every junk key in 62 runs of traces -- `query`,
-#: `pattern`, `url`, `value_key`, `verdict` -- came from it. So does the ERROR:
-#: "WHY `search_files` AND NOTHING ELSE" dismissed `test_precedence` because its
-#: precondition was unmet -- it then spent 37 of 101 steps on other tools' args.
+#: line. `compressed_action_schema` applies that to the WHOLE enum now, so this
+#: set has nothing left to widen; SCULPTOR holds the deletion. THE BAG outlives
+#: it: a catch-all requiring nothing, source of every junk key in 62 runs.
 _ALWAYS_PRECISE = frozenset({"search_files"})
 
 
@@ -5273,7 +5280,7 @@ class AgentLoop:
                         # costs nothing more, and a script writing several files
                         # is judged once per file rather than once per mention.
                         for _out in (_written if tool == "run_python" else []):
-                            if not str(_out).lower().endswith(_DATA_SUFFIXES):
+                            if str(_out).lower().endswith(_SKIPPED_FOR_REPLAY):
                                 continue
                             _v = self._verify_replay(_out)
                             if _v is not None and getattr(_v, "admissible", False):
@@ -10348,19 +10355,12 @@ class AgentLoop:
                 regex = str(action.get("regex") or "")
                 if not regex.strip():
                     return "search_files needs 'regex'.", False, "InvalidArguments"
-                # `path` WAS READ BY NOTHING. MEASURED, DABstep 1753: the model
-                # called `search_files(regex=..., path='data/fees.json')`
-                # meaning "search THIS file", and the harness scanned `**/*` and
-                # answered about the whole workspace. The argument was dropped
-                # and the call reported success — the defect class this codebase
-                # already has a commit named after.
-                #
-                # Honoured rather than refused, because a path IS a file-scoped
-                # glob and the intent is unambiguous; refusing would cost a step
-                # to be told what the harness could simply do. Honoured AND
-                # SAID, so the next call uses the argument the schema names.
+                # MEASURED, DABstep 1753: `search_files(regex=..., path=<a data
+                # file>)` meant "search THIS file"; the harness scanned `**/*` and
+                # reported success. A path IS a file-scoped glob, so it is honoured
+                # AND SAID. NOT OFFERED, deliberately -- see `_tolerated`.
                 glob = str(action.get("glob") or "").strip()
-                path = str(action.get("path") or "").strip()
+                path = _tolerated(action, "path")
                 note = ""
                 if path and not glob:
                     glob = path

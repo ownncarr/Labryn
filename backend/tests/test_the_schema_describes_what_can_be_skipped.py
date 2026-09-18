@@ -61,10 +61,15 @@ def test_controls_says_what_it_does(branches):
 def test_every_optional_argument_of_every_reachable_tool_is_described(branches, reach):
     """Derived over the registry, so a tool that gains an option is covered.
 
-    REACHABLE tools only, and the branch set is wider than that now:
-    `_ALWAYS_PRECISE` gives `search_files` a branch while its specification stays
-    a one-line headline, and an argument of a tool the prompt does not describe
-    is deliberately prose-free -- the rule this file's docstring states.
+    REACHABLE tools only, and the branch set is wider than that: EVERY tool in
+    the enum has its own branch while its specification may stay a one-line
+    headline. (It took a hand-kept `_ALWAYS_PRECISE` to promote one tool that
+    way; the enum/branch change made the set redundant and it is gone.)
+
+    An argument of a tool the prompt does not describe is deliberately
+    prose-free -- the rule this file's docstring states, and which
+    `test_no_compressed_branch_pays_for_prose` below shows the code does not
+    yet hold.
     """
     naked = []
     for tool, branch in branches.items():
@@ -122,8 +127,16 @@ def test_the_turn_field_is_explained_once_in_the_prompt_not_per_branch(branches)
 
 
 def test_the_swap_did_not_cost_tokens(reach):
-    """It has to fit under a ceiling the preamble was already sitting on."""
-    assert preamble_tokens(reach) <= 8640
+    """It has to fit under a ceiling the preamble was already sitting on.
+
+    THE CEILING IS IMPORTED, NOT RETYPED — the third of three copies, and the
+    second that no reader of `PREAMBLE_WINDOW_SHARE` would ever find. The
+    argument for the number, and the four-and-now-five recorded increases that
+    produced it, live beside the definition in `test_prompt_compression.py`.
+    """
+    from tests.test_prompt_compression import ALPHA_RUN_CEILING
+
+    assert preamble_tokens(reach) <= ALPHA_RUN_CEILING
 
 
 def test_the_swap_is_net_cheaper(reach):
@@ -149,4 +162,73 @@ def test_the_swap_is_net_cheaper(reach):
         f"describing the optional arguments ({optional_cost} chars) is no longer "
         f"cheaper than describing the required ones ({required_cost} chars); the "
         f"swap's budget argument has stopped holding"
+    )
+
+
+# ---------------------------------------------------------------------------
+# THE OTHER HALF OF THE RULE, and it has never held.
+#
+# "Optional arguments get prose" is right for a SPECIFIED tool: its full
+# specification is already in the prompt and the description is what makes an
+# argument reachable. It is wrong for a COMPRESSED one. A compressed tool is a
+# one-line headline precisely because nobody is paying for its specification
+# this turn -- and then its optional arguments arrive in the wire schema with
+# full descriptions anyway, which is paying for half of it after all.
+#
+# `_as_union` applies the required/optional rule uniformly and has no idea
+# whether the tool it is building a branch for was specified or compressed.
+# ---------------------------------------------------------------------------
+def test_no_compressed_branch_pays_for_prose(reach):
+    """A tool the prompt did not specify must not describe its arguments.
+
+    *Mutant:* `_as_union` carrying a shared property's description onto a
+    compressed branch. Nothing tested it.
+    `test_a_compressed_tool_can_still_be_pinned_by_the_schema` asserts it for
+    `search_files` alone, and that held only while `search_files` happened to
+    own no optional argument -- an accident, not an invariant.
+
+    MEASURED, on this file's reachable set (no affordance block), four:
+
+        search_files.path         'File path for read/write/edit_file.'
+        test_precedence.controls  'Columns to HOLD FIXED.'
+        design_pipeline.objective 'The question a pipeline answers, for ...'
+        design_pipeline.target    'Target column.'
+
+    On the alpha set (`test_prompt_compression.alpha_reachable`, which carries a
+    real affordance block and therefore specifies `test_precedence`) it is
+    three, costing 27 tokens a call.
+
+    `design_pipeline` has been paying this since the swap landed and no test
+    could see it. `search_files.path` is worse than a cost: that sentence is
+    FALSE for `search_files`, and the `glob` description tells the model
+    "search_files has no `path`" on the same turn.
+
+    THE PROSE IN THIS FILE ALREADY ASSERTED THIS AND NOTHING CHECKED IT.
+    `test_every_optional_argument_of_every_reachable_tool_is_described`'s own
+    docstring says "an argument of a tool the prompt does not describe is
+    deliberately prose-free -- the rule this file's docstring states." It is
+    not. That is STANDING ORDER 2 landing inside `tests/`: the comment stated
+    the invariant, the code never held it, and the test beside it only checked
+    the half that was true.
+
+    THE COST IS 27 TOKENS A CALL AND THAT IS NOT THE ARGUMENT. A description
+    written for three other tools, attached to a fourth, contradicting the
+    prompt -- that is the defect this council keeps finding, arriving in
+    model-facing text. The fix is in `app/`: an argument `_dispatch` reads
+    DEFENSIVELY must not become an argument the schema ADVERTISES.
+    """
+    offenders = []
+    for branch in compressed_action_schema(reach)["anyOf"]:
+        enum = ((branch["properties"].get("tool") or {}).get("enum") or [])
+        if len(enum) != 1 or enum[0] in reach:
+            continue
+        for name, spec in branch["properties"].items():
+            if name != "thought" and spec.get("description"):
+                offenders.append(f"  {enum[0]}.{name}: {spec['description']!r}")
+
+    assert not offenders, (
+        "compressed branches describe their arguments, so the prompt pays for "
+        "part of a specification it decided not to send:\n" + "\n".join(offenders)
+        + "\n\nAnd at least one of those sentences was written for a different "
+        "tool. Strip descriptions when the tool is not in the reachable set."
     )

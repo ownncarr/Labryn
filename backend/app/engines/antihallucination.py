@@ -662,6 +662,20 @@ class ClaimVerdict:
             "reason": self.reason,
             "supporting_ref": self.supporting_ref,
             "blocks": self.blocks,
+            # THE REFUSAL REASON THAT WAS INVISIBLE. `certifiable` is
+            # `safe AND >=1 grounded AND no unresolved`, and this flag was the
+            # only one of the three that never left the process.
+            #
+            # MEASURED over the 483 gate results in `.labrynn/labrynn.db`:
+            # 398 were not certifiable, and 108 of them had at least one
+            # GROUNDED claim and ZERO blocking verdicts -- 4,248 grounded
+            # claims and 621 unverifiable ones between them. `safe` was True
+            # and something grounded, so the ONLY conjunct that can have denied
+            # them is this one, and a reader of the payload could not see it.
+            # An answer was refused and the field naming why was dropped on
+            # serialisation. Disclosure only: nothing about what blocks or
+            # certifies changes.
+            "unresolved": self.unresolved,
         }
 
 

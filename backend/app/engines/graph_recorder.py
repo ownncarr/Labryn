@@ -59,7 +59,7 @@ LEARNS_FROM = ("map_relationships", "screen_leakage", "profile_dataset")
 _UTTERANCE_ONLY = frozenset({"intent", "goal"})
 
 
-def _worth_writing(body: Mapping[str, Any]) -> bool:
+def _worth_writing(body: Mapping[str, Any], *, recording_a_run: bool = False) -> bool:
     """Has this graph got anything in it worth a file in the user's workspace?
 
     THE RULE IS STRUCTURAL, BECAUSE THE CLASSIFIER IS NOT RELIABLE HERE. The
@@ -76,8 +76,37 @@ def _worth_writing(body: Mapping[str, Any]) -> bool:
     holding only what someone SAID is not an investigation; one holding a
     question, a hypothesis, a test, a finding or a dataset is. Files then
     appear as the conversation earns them, which is the behaviour wanted.
+
+    `recording_a_run` IS THE ONE EXCEPTION, AND IT IS STILL NOT A CLASSIFIER.
+    The paragraph above warns against depending on a judgement about the
+    UTTERANCE. This depends on nothing about the utterance: a `GraphRecorder`
+    built with a `run_id` was built by a RUN starting, and `/chat` -- the "Yo"
+    path, `api/projects.py:2044` -- is the only construction site in the
+    product that passes none. So the fact is structural, already in hand, and
+    was simply never read.
+
+    WHAT IT FIXES. `/workflows/start` pays for an `understand` call, records
+    the reading as `intent --pursues--> goal`, and persisted NOTHING: two
+    utterance-only nodes plus one `pursues` edge is exactly the shape excluded
+    above. So a graph-mode run had no INTENT node, `why()` had no root to walk
+    from, and every finding in it was unattributable to a request -- which is
+    the failure `api/workflows.py:456-462` says in its own comment it exists to
+    prevent.
+
+    IT LIFTS THE UTTERANCE EXCLUSION, NOT THE EMPTY-GRAPH ONE, and the
+    difference is the whole care here. `persist` writes the two graphs
+    separately precisely so one turn's intent cannot drag an empty companion
+    file along; a run start has an empty dependency graph, so returning True
+    for any run would put `dependency_graph.labrynn` with `"nodes": []` back in
+    every workspace -- the exact file the gate below was built to stop.
     """
     nodes = body.get("nodes") or []
+    if not (nodes or body.get("edges")):
+        # AN EMPTY GRAPH IS NEVER A GRAPH, whoever is asking and whatever is
+        # happening. This is the one rule a run does not get to override.
+        return False
+    if recording_a_run:
+        return True
     if body.get("edges"):
         # An edge means two things were related to each other, which no single
         # utterance produces on its own -- except `intent --pursues--> goal`,
@@ -275,7 +304,7 @@ class GraphRecorder:
         for name, graph in (("knowledge_graph", self.knowledge),
                             ("dependency_graph", self.dependency)):
             body = graph.to_dict()
-            if not _worth_writing(body):
+            if not _worth_writing(body, recording_a_run=bool(self.run_id)):
                 continue
             wf.write_quietly(self.project_id, name, body, run_id=self.run_id)
         self._dirty = False

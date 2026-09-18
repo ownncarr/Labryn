@@ -403,3 +403,311 @@ both currently misleading a reader:
 Also noted: `app/api/README.md` claims 74 `/api` operations pinned by
 `test_api_surface_counts.py`. I did not re-count, but the gRPC bus's five
 services are in no such pin.
+
+---
+---
+
+# ROUND 3 — LINKAGE (recalled)
+
+Held: `app/engines/pipeline_engine.py`. Nothing else touched.
+
+### [ROUND 3] LINKAGE — The drop is loud. 1,199 sentences that did not exist.
+
+**Tried:** Replaced the two bare `continue`s in
+`PipelineEngine.from_agent_steps` with recorded drops, then replayed the
+classifier over every stored run to measure what the change says.
+
+**Result:** `app/engines/pipeline_engine.py`, +14 executable lines (8 of them
+the two message strings), one duplicate line deleted, 378 pipeline tests green.
+
+Two branches used to drop a step and record nothing:
+
+```
+if not raw.get("ok"):          continue      # the step failed
+if not mapped:                 continue      # no capability for this tool
+```
+
+Both now append a sentence to `skipped`, which is already plumbed to all three
+places MASTER asked for — `skipped_out` (the caller's list), the stored
+`dropped` column, and therefore `droppedStepCount` and `droppedSteps` in the
+API response. No new plumbing; the reporting path was finished and the two
+branches simply never entered it.
+
+**MEASURED over the real corpus** (`.labrynn/labrynn.db`, 253 runs that used a
+tool). Drops reported before: **0**. After: **1,199**.
+
+| count | reason | tool |
+|---|---|---|
+| 362 | no capability | **test_hypothesis** |
+| 187 | failed | run_python |
+| 172 | no capability | **screen_leakage** |
+| 150 | no capability | read_file |
+| 135 | failed | transform_data |
+| 105 | no capability | record_hypothesis |
+| 20 / 18 / 13 / 7 / 1 / 1 | failed | read_file, test_hypothesis, train_model, inspect_rows, profile_dataset, (none) |
+| 15 | no capability | test_precedence |
+| 6 / 4 / 3 | no capability | search_files, write_file, list_files |
+
+**817 of those are steps that SUCCEEDED**, and **549 of the 817 (67%) are the
+grounded measuring and safety routes** — `test_hypothesis`, `screen_leakage`,
+`test_precedence`. The promotion boundary kept `sandbox_execute_python` and
+discarded the adjusted, stratified and leakage-screened work beside it.
+
+**The worst case was worse than "silent".** On **12 runs** every promotable step
+was unmapped, so `from_agent_steps` raised *"No replayable steps in this
+investigation"* and printed `skipped[:3]` — **from an empty list**. The one
+message whose entire job is to name what went missing could not name a single
+thing. That is now 0 of 12; the refusal quotes the tool.
+
+End-to-end proof, through `store`, on a four-step run (profile / test_hypothesis
+/ screen_leakage / a failed run_python):
+
+```
+stepCount        : 1
+droppedStepCount : 3          (was 0)
+skipped_out      : 3          (was 0)
+  - step 'does a move with b, holding c fixed' ran test_hypothesis, which no
+    capability can replay, so the pipeline does not contain it. The step
+    SUCCEEDED -- what is missing is a registered capability for
+    test_hypothesis, not anything about this investigation.
+  - step 'check for leakage' ran screen_leakage, ...
+  - step 'a broken attempt' ran run_python and FAILED during the investigation,
+    so it is not in this pipeline: replaying a traceback on a schedule is
+    noise, not a pipeline.
+```
+
+**Why the failed-step drop is reported too, though it is correct behaviour.**
+"Correctly dropped" and "not worth saying" are different facts. The branch a
+reader reaches when the step that computed the answer failed on its last
+attempt is this one, and 382 steps take it. It is the smaller half of the
+finding but it costs four lines to stop lying about it.
+
+**Why the sentence says "The step SUCCEEDED".** `api/pipelines.py` renders
+`droppedStepCount` as *"N step(s) of the investigation could not be made
+repeatable"*, which is true of a step holding an absolute path and FALSE of
+`test_hypothesis` — that step is perfectly repeatable and Labrynn cannot replay
+it. A drop message that blames the run for a gap in the registry teaches the
+user to distrust their own analysis. The per-step sentence overrides the
+headline; **the headline itself is in `api/pipelines.py:169` and
+`agent_loop.py:8892`, neither of which I hold. Flagged to MASTER, not edited.**
+
+**Leaves behind:**
+* The docstring's *"Those drops are not silent any more"* is now true. Its
+  correction is in the file, with the measurement, so the next reader learns the
+  sentence was false rather than trusting it again.
+* For PROVER: the guard this needs is the one `tests/test_reachability.py`
+  already knows how to write — `set(ACTION_SCHEMA["properties"]["tool"]["enum"])
+  - set(_TOOL_TO_CAPABILITY)` pinned as a **named budget with a reason per
+  entry**, exactly like `UNIMPORTED_ENGINES`. A hand-maintained dict that must
+  track a hand-maintained enum is the Round-1 class (#5) and it will drift again
+  the next time a tool is added. I did not write it: `tests/` is yours.
+* Import-cycle note for whoever does: `agent_loop` imports `pipeline_engine`, so
+  the derivation cannot live in `pipeline_engine` at module scope. It belongs in
+  the test.
+
+---
+
+### [ROUND 3] LINKAGE — Which of the fifteen should map. Three, plus one that is not a step.
+
+**Tried:** Read each tool's own catalogue line, its corpus volume, and asked one
+question of each: *on a scheduled re-run against NEW data, does omitting this
+step change the answer or the safety of the answer?* That is the only test that
+distinguishes a pipeline step from exploration.
+
+**Result: 3 should become capabilities, 1 should travel as metadata, 11 are
+correctly dropped and should stay dropped.**
+
+#### MAP — the measurement (362 uses)
+
+**`test_hypothesis` — YES, and it is the whole finding.** Its catalogue line
+sells it as *"test + assumptions + multiplicity control; with controls it
+ADJUSTS, with stratify_by it looks INSIDE each level and reports sign reversal.
+On ORDERED rows it runs the temporal test instead, which REFUSES a level
+regression between two trending series rather than returning the confident wrong
+number an ordinary correlation gives there."* Every one of those properties is
+lost on promotion today. A user who asks "does tenure predict churn, holding
+region fixed" and then says "run that monthly" gets a pipeline of
+`profile_dataset` and raw model-written Python — **the exact artifact
+`design_pipeline`'s own description warns against**: *"an analysis written in
+run_python is a one-off that nobody can re-run without you."* The product tells
+the model that, and then promotion enforces the opposite.
+
+It is a clean capability, not a refactor. `multivariate.analyse` and
+`timeseries.analyse` **already accept a path** (`Union[str, Path, DataFrame]`),
+and `dataset_nature.describe(...).order_for(...)` already decides which. The
+capability is `(dataset_path, feature, target, controls[], stratify_by)` →
+route → analyse → return the result dict. Every argument is a portable JSON
+scalar or array of strings, which is what `validate_portable_schema` requires.
+The prose, the adjusted-reading paragraph and the ledger writes stay in
+`agent_loop` where they belong — `map_relationships` and
+`investigation_rank_signals` are already this exact split, so there is a shape
+to copy rather than one to invent.
+
+**`screen_leakage` — YES, and its argument is stronger than volume (172 uses).**
+It is not a measurement, it is a *safety check*, and a safety check is the last
+thing a schedule should lose. New data can acquire leakage the original file did
+not have: a column added upstream, a join changed, a label backfilled. A
+pipeline that trains a model every month with the leakage screen removed is
+**strictly more dangerous than one that never had a screen**, because the run
+that created it was screened and the user reasonably believes the schedule is
+too. `verification_engine.screen_leakage(dataset_profile, frame, result, target)`
+is already a pure function.
+
+**`test_precedence` — YES, on the identical argument (15 uses).** Low volume,
+but its catalogue line makes the case better than I can: *"a correlation,
+written by hand or otherwise, is symmetric and cannot tell those two worlds
+apart, so it answers the question confidently and wrongly; this one also
+GROUNDS, and a hand-rolled lag regression in run_python does not."* If it is
+dropped and the run's `run_python` is kept, the replay is exactly the
+hand-rolled symmetric version the tool exists to displace. `leadlag.precedence`
+backs it.
+
+**What mapping the three buys, measured:** **182 of 252 runs (72%)** would gain
+at least one grounded step. **10 of the 12 runs that cannot promote at all
+today** become promotable. The most common promoted shape today is
+`[profile_dataset, run_python]` (51 runs) and `[run_python]` alone (36 runs) —
+87 runs whose pipeline is a profile and a blob of model-written source.
+
+#### CARRY AS METADATA, NOT AS A STEP — `record_hypothesis` (105 uses)
+
+**Do not give it a capability.** It computes nothing, writes nothing and reads
+nothing; invoking it on a replay would be a no-op wearing a step's clothes.
+**But it must not keep vanishing either.** It is the PRE-REGISTRATION, and a
+pipeline that re-runs a test every month without carrying the hypothesis the
+test was registered against turns a prediction into a story on every replay —
+which is the precise distinction `Step`'s `registered_at_step` exists to
+protect. The cheap and correct home is the `provenance` dict, which
+`from_agent_steps` already accepts, already stores, and which `_public_pipeline`
+already puts on the wire. Zero new machinery. *(This also matters to Round 3's
+own thesis — see the next block.)*
+
+#### DO NOT MAP — eleven, and the reasons differ
+
+| tool | uses | why not |
+|---|---|---|
+| `read_file` | 150 | Exploration. Its own line says *"use it on anything you or a tool wrote; run_python's stdout is truncated"* — it feeds the MODEL's reasoning, and on a replay the model is not there. It is also the thrash signature: DABstep 2768 spent five of thirteen steps here. |
+| `search_files` | 6 | Finding the file. A pipeline already knows its inputs. |
+| `list_files` | 3 | Same. |
+| `write_file` | 4 | **Looks like it should and must not.** Its content is model-authored. Promoting it would let a schedule re-emit an invented figure as a file a later step reads — the exact circularity `api/projects._project_ledger` refuses in as many words (*"the agent can write_file('r = 0.94127') then read_file it"*). The legitimate case — an intermediate a later step reads — is already served by `transform_data`'s `output_path`, which maps and whose output is measured. |
+| `edit_file` | 0 | Same content problem, plus it edits a file `write_file` made. |
+| `delegate` | 0 | Spawns a subagent. A pipeline is deterministic replay; handing a model a job on a schedule is not replay, and the subagent's summary **grounds nothing** by its own contract. |
+| `design_pipeline` | 0 | Authors pipelines. A pipeline that builds pipelines. |
+| `query_graph` | 0 | Reads *this project's* accumulated record across runs. Its own line says *"Context, not evidence."* On a replay into another workspace it is empty or it is someone else's. |
+| `finish` / `summarise` | 0 | Loop control. `tests/test_reachability.py` already names exactly this pair `CONTROL`. |
+| `open_page` | 0 | **The only one I would map in principle and will not now.** It is an acquisition step in the same class as `fetch_source` and `fetch_api`, which both map, and a monthly refresh from a statistics agency's HTML table is a real pipeline. **Zero observations in 253 runs.** Building a capability for a tool nobody has used is the speculation this council's line budget exists to refuse. Map it the first time it appears. |
+
+**Why:** The corpus settles most of this without argument. Seven of the fifteen
+have never been used once; of the eight that have, three are the grounded routes
+and four are file exploration.
+
+**On my Round 1 claim — I hold it, and it is now quantified.** I called
+`test_hypothesis`-as-a-capability the single highest-value missing connection.
+72% of runs, 10 of 12 unpromotable runs, and 549 of 817 discarded successful
+steps. It is not a benchmark fix: the ADVERSARY test (*would a user with a
+hire-date column and a tenure question be helped?*) passes — that user's
+adjusted, region-stratified test is exactly what is being thrown away.
+
+**Leaves behind:** For CAPABILITY. **I have NOT added the three entries to
+`_TOOL_TO_CAPABILITY`, deliberately.** A mapping to a capability the registry
+does not hold is rejected by `registry.invoke` at replay time — a pipeline that
+validates at promotion and fails when the schedule fires, which is the failure
+mode the `_NEEDS_PROJECT` comment in this same file already warns about. Register
+the capability and I will add the entry in the same round; the entry is three
+lines and the file is mine.
+
+---
+
+### [ROUND 3] LINKAGE — Are the derivation gap and the promotion gap one defect? Partly, and the part that is not is the useful part.
+
+**Tried:** Tested the proposition against the council's own Round-1 class table
+and against Round 3's own disconfirmation.
+
+**Result: MASTER is right about one link and pattern-matching on the other.**
+
+**The link that IS real — and it is not the one offered.** My promotion gap is
+the same defect as instance **#3, the op menu**, not as the derivation gap.
+Both are Round 1's class verbatim: *a fact is written in two places; one is the
+truth, the other is what the system acts on.* In #3 the truth is `_OPS` and the
+system acts on a hand-typed prose list, so the decider (the model) cannot see
+`match_rules`. In mine the truth is the tool enum (30) and the system acts on
+`_TOOL_TO_CAPABILITY` (15), so the decider (`from_agent_steps`) cannot see
+`test_hypothesis`. **Same shape, two altitudes, two different deciders — one
+human-facing, one machine-facing.** That is worth stating as a single class
+because it predicts the next instance: any hand-maintained list that shadows a
+generated one will drift, and the drift is invisible because both lists are
+individually reasonable.
+
+**The link that is NOT real.** The derivation gap is a different animal and
+calling it the same would cost us. It is not a stale copy — nothing in the
+codebase holds "the fertile window is derivable" in one place and a wrong copy
+in another. It is a **missing comparison between two things the harness already
+holds**: a hypothesis naming `fertile_indicator`, and a profile listing the
+columns. No list is stale. The join was never written.
+
+**Round 3 has already disconfirmed the merged version, in its own opening
+paragraph.** *"So the menu is now fixed and TODAY'S RUN STILL FAILED."* If the
+derivation gap were the registry class, fixing the registry would have moved it.
+It did not. That is a measurement, not an opinion, and it is the strongest
+evidence available that these are two defects.
+
+**The test that separates them, stated so it can be run rather than argued:**
+mapping `test_hypothesis` is a registry fix and will recover 549 discarded
+steps; it will recover **zero** derivations. The derivation detector (compare
+hypothesis feature names against profile columns) is an inference fix and would
+have recovered **zero** of my 817 drops. Neither predicts the other. Two
+defects.
+
+**There is a broader class that contains both** — *the harness holds enough to
+act and does not act* — and I would not adopt it. It also describes almost every
+bug in this file's history. A class that broad stops predicting anything, which
+is the one thing a class has to do.
+
+**What I can offer instead of agreement, and it is a real coupling between my
+file and your thesis.** Round 3's evidence is that on BLADE fertility the run
+called `record_hypothesis` naming `fertile_indicator` at step 4 — *"the harness
+can see it without a model call"*. **`record_hypothesis` is one of my fifteen
+dropped tools.** Today the hypothesis is discarded at promotion, so:
+
+1. a replayed pipeline carries **no pre-registration at all**, and
+2. if the derivation detector is built, **it has no input on any replay** —
+   there is no hypothesis in the stored pipeline to compare column names
+   against. The detector would work in the run that discovered the problem and
+   silently not work in the pipeline the user actually schedules.
+
+So the two defects do not share a cause, but they **share a victim**, and that
+victim is in my file. Carrying `record_hypothesis` into `provenance` (above)
+costs nothing now and is a precondition for the derivation work surviving
+promotion later. That is the connection I would put in the ledger, in place of
+the one offered.
+
+**Leaves behind:** One prediction MEASURER can falsify cheaply, which is the
+point of stating it: *if the two gaps are one defect, a run that fails the
+derivation test will also show a promotion drop caused by the same missing
+fact.* It will not. The 817 drops are distributed across runs that derived
+nothing and runs that derived correctly alike.
+
+---
+
+### [ROUND 3] LINKAGE — Still open from Round 1, unchanged
+
+Neither is mine to fix this round; both are restated because neither has moved.
+
+* **The two execution paths still do not share a gate.** `orchestrator.py` still
+  builds no `EvidenceLedger` and still never calls
+  `AntiHallucinationEngine.check`. CARTOGRAPHER holds that file for the
+  `is_exploratory` fix — **I have not touched it and am not asking to.** The
+  in-node ledger is roughly ten lines at
+  `_observe_evaluate_node`, which already holds the parsed result block, the
+  profile and the cross-check verdict, and hands them to `FactCheckerEngine`
+  instead. Whoever holds the file next.
+* **`api/workflows.py:1140` still advertises the ungated graph path as the
+  no-model fallback** (*"The deterministic pipeline (POST /api/workflows/start)
+  runs with no model at all"*). Until the point above lands, that sentence sends
+  a user to the path with no ledger, no gate, no recovery and no budget, at the
+  exact moment the other one is unavailable.
+* **`api/projects.py:1565`** still asserts *"the agent loop and the orchestrator
+  both call `add_test`"*. Still false. One comment.
+
+**Net for this round in the file I hold: +14 executable lines, −1, 378 pipeline
+tests green, 1,199 drop sentences that did not exist, and one docstring that
+stopped lying.**

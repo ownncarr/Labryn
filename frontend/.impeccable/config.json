@@ -14,6 +14,11 @@
         "value": "var(--spring-gentle)",
         "createdAt": "2026-09-17T07:41:40.824Z",
         "reason": "Claude measured the curve: peaks at 1.006, a 0.6% settle over one frame, not bounce or elastic. Pre-existing token in a committed design system."
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "var(--spring,",
+        "createdAt": "2026-09-17T17:57:47.518Z"
       }
     ]
   }

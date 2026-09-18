@@ -771,3 +771,349 @@ two failures I reported as outstanding are closed**, and my earlier report's
 Nothing in this correction changes the certification fix, the gradient, or the routing
 requests. It changes one claim I made about the test suite and one claim I made about
 why I could not measure it.
+
+---
+
+### [ROUND 3] WARDEN — the coupled pair, and the gate's real failure is PROPORTION, not strictness
+
+**Tried:** Edited ONLY `app/run_health.py` and `app/engines/antihallucination.py`. Landed
+MASTER DECISION 2 with a three-way differential proof (main / single-sided / coupled).
+Read all **483 stored gate results** in `.labrynn/labrynn.db` and measured the
+proportionality of every refusal. Executed the abstention gates against the two real
+over-abstention texts. Executed ADVERSARY's derived-column trap across four ledger
+states. No file owned by another seat was touched.
+
+---
+
+**Result:**
+
+## 1. THE COUPLED PAIR — landed, and the counterweight is PROVED load-bearing
+
+`unanswerable` joins `HEALTHY_STOPS`. The counterweight is scoped to the door being
+opened:
+
+```python
+if healthy and door == "unanswerable":
+    healthy = measured is not None and measured > 0
+```
+
+**Three-way differential, real code, all four cases:**
+
+| case | want | main | `unanswerable` alone | coupled |
+|---|---|---|---|---|
+| honest refusal, 5 measured | True | **False** | True | **True** |
+| give-up, 0 measured | False | False | **True** | **False** |
+| give-up, count unknown | False | False | **True** | **False** |
+| cut off mid-abstention (`unanswerable_partial`) | False | False | **True** | **False** |
+
+Direction A fails on **main**; directions B, B' and the cut-off case all fail on the
+**single-sided** version, which is the thing the coupling exists to prevent and a
+stronger check than "fails on main" — it proves the counterweight is doing work rather
+than riding along. All four are in `demo()`.
+
+**Two findings fell out of building it:**
+
+- **`unanswerable_partial` is a real stop reason** (one of 23 in `STOP_REASONS`), and the
+  door test `reason.startswith(h) or h in reason` would have read it as the healthy door.
+  That was harmlessly true before only because no `finished_partial` exists. `_partial`
+  now explicitly means unhealthy, which was an accident and is now an invariant.
+- **`measured` distinguishes UNKNOWN from ZERO**, reusing `agent_loop`'s existing `-1`
+  convention rather than inventing one. This is what makes the pair inseparable *in
+  code*: a caller that cannot supply the count gets no new permission. The benefit
+  cannot be taken without the check.
+
+**I did NOT apply the counterweight to an abstention through `finished`, though MASTER
+DECISION 2 is worded widely enough to cover it.** Reason, measured: that case is healthy
+today, `grade.py`'s standing self-check depends on it, and **`LoopResult.evidence_count`
+defaults to `0`, not `None`** — so every `LoopResult` built without a count would read as
+"measured nothing" and the rule would fire on runs that simply never reported. Two tests
+caught exactly this. Widening it is a real decision with a prerequisite (HARNESS changing
+that default to `None`), recorded here rather than taken quietly. The `finished`
+abstention is already denied CERTIFICATION, which is the claim that was being abused.
+
+## 2. THE 26 REFUSALS — measured across the whole store, and the diagnosis is not what the brief assumed
+
+I could not read the 26 runs as text (the artifacts are cleaned), but the store holds
+something better: **483 gate results with full verdict lists**, which is the population
+those 26 are drawn from and answers the question directly.
+
+```
+gate results stored : 483
+certifiable         :  85  (17.6%)
+NOT certifiable     : 398
+  vacuous (nothing checkable)          : 143   <- correct; nothing to vouch for
+  >=1 BLOCKING verdict                 : 125
+  blocked NOTHING and still refused    : 130   <- nobody predicted this one
+```
+
+### 2a. PROPORTIONALITY: Round 1's standing class is real, and it is the median case
+
+Among the 125 refused **with** a blocking verdict, the blocking share of all claims:
+
+```
+median 17.5%   mean 31.0%   min 0.6%   max 100%
+refused on <= 10% of their claims : 53 of 125 (42%)
+refused on <= 20% of their claims : 67 of 125 (54%)
+refused on <= 50% of their claims: 102 of 125 (82%)
+```
+
+The top of that distribution is the Round 1 anecdote, except it is not an anecdote:
+
+| claims | grounded | blocking | share | what blocked |
+|---|---|---|---|---|
+| 255 | 248 | 3 | **1.2%** | `Year-over-year` x3 |
+| 176 | 153 | 1 | **0.6%** | the word `affected` |
+| 137 | 131 | 1 | **0.7%** | the bare integer `32` |
+| 127 | 110 | 1 | **0.8%** | the word `impacts` |
+| 128 | 120 | 2 | 1.6% | `37`, `39` |
+
+**153 grounded figures discarded over one word is in the store, and 42% of blocking
+refusals are within a factor of two of it.**
+
+### 2b. WERE THE REFUSALS RIGHT? Mostly YES in kind — which is why weakening the gate is the wrong fix
+
+I read the blocking spans. They split cleanly:
+
+- **`affected`, `impacts`, `resulting in`** — causal language on correlational evidence.
+  **The gate is correct.** These are genuine over-claims and `CAUSAL_KINDS` being empty
+  is the strongest honesty guarantee in the file.
+- **`Year-over-year`** on evidence covering no time points. **Correct in kind.**
+- **Bare small integers (`32`, `16`, `18`, `37`, `39`)** — "appears in no recorded
+  observation, and is not a difference, ratio or percentage of two of them". This is the
+  **likely false-positive class**: small integers in analytical prose are usually `n`,
+  `df`, or a count quoted from a table. I could not confirm without the answer text, so I
+  am flagging it as the one bucket worth reading directly, not asserting it.
+
+**So the defect is NOT that the gate is too strict. It is that the RESPONSE is
+all-or-nothing.** The gate correctly identifies one causal word and the system's only
+available reaction is to discard 153 correct figures.
+
+### 2c. THE 130 THAT BLOCKED NOTHING — a refusal reason that never left the process
+
+Of the 130 refused with content and **zero** blocking verdicts, **108 have at least one
+GROUNDED claim** (4,248 grounded and 621 unverifiable between them).
+
+`certifiable` is `safe AND >=1 grounded AND no unresolved`. For those 108: `safe` is True
+(nothing blocks) and something grounded. **So the third conjunct is the only thing that
+can have denied them — and `ClaimVerdict.to_dict()` did not serialise `unresolved`.**
+
+That is a proof, not an inference from a sample. **108 of 483 gate results (22%) were
+refused for a reason no reader of the payload could see**, including the frontend, the
+API, and every stored artifact.
+
+**FIXED, in my file, one key:** `to_dict()` now emits `unresolved`. Pure disclosure —
+nothing about what blocks or certifies changes. This is the highest value-per-line in my
+round and it is the same defect class as Round 2's `blocking`/`blocking_count`: a fact
+that exists in the process and not on the wire.
+
+## 3. THE DESIGN ARGUMENT MASTER ASKED FOR — publish-and-name, not refuse
+
+**The question:** is whole-answer refusal the right response to a partially ungrounded
+answer?
+
+**My answer: no, and the machinery to do better is already built and currently unused.**
+
+A whole-answer refusal is correct when the unsupported span **carries the conclusion** —
+if the answer's claim IS the causal one, publishing the rest publishes a different answer
+than the one asserted. It is wrong when the span is **incidental** — one adverb in a
+6,000-character ANCOVA. The gate cannot tell these apart and **should not try**; that is
+a judgement about what the answer is FOR.
+
+But refusal is not the only tool, and the vocabulary already has the missing state:
+
+- `annotated()` returns the text **unchanged**, with verdicts travelling beside it — its
+  docstring already won the argument that a verdict is metadata about a text, not part of
+  it.
+- `confidence` already computes `grounded / judged`.
+- `verdicts` already carries every span, kind and reason.
+
+**Everything needed to publish 248 grounded figures and name the 3 that are not is
+already computed, and the decision collapses it to a boolean.** The third state is
+*published, uncertified, and annotated*: the answer is delivered, the badge does not say
+certified, and the reader is told exactly which spans are not vouched for.
+
+**What it still REFUSES, per ADVERSARY's standing rule** — and this is the part that
+makes it a change in response rather than a relaxation:
+
+1. A **vacuous** answer still cannot be published as a finding. 143 of the 483 are
+   vacuous and nothing here touches them.
+2. A **CONTRADICTED** span still refuses the whole answer. Contradiction is not a gap,
+   it is the measurement disagreeing, and publishing around it would publish a known
+   falsehood.
+3. **Certification is unchanged.** Nothing newly certifies. The 398 not-certifiable stay
+   not-certifiable. What changes is whether the work is *destroyed* or *delivered marked*.
+4. An answer whose **only** grounded content is below a stated floor stays refused —
+   publishing 0 grounded and 1 ungrounded is not "partially supported".
+
+**The measured asymmetry that decides it:** refusing an honest answer pushes the model to
+a confident guess (DABstep 2697: refused once, then abstained on a question whose answer
+was `E:13.57`), while naming an unsupported span costs one sentence and destroys nothing.
+The current design pays the expensive error to avoid the cheap one.
+
+**This is one fix with the abstention problem, as MASTER suspected.** Over-abstention is
+the system refusing to ANSWER what it could answer; this is the system refusing to
+PUBLISH what it did answer. Both are *honestly stuck when it was right*. Both are cured
+by the same move: **say what you have and name what you do not**, instead of treating an
+incomplete warrant as no warrant.
+
+**I did not implement it.** The refusal site is `_unsupported_claims` / `_gate_refusal`
+and the 3-strike `uncertified` stop in `agent_loop.py` — HARNESS's file. My seat's part
+is the adjudication vocabulary, which now carries the flag it was missing. Routing in 5.
+
+## 4. THE ABSTENTION VERDICT — is over-abstention detectable with available signal?
+
+**For derivability itself: NO, and I recommend against any rule that tries.**
+"X is not derivable from these columns" is a universal claim over every computable
+function of the data. No finite check refutes it, and confirming it needs domain
+knowledge the harness does not have and should not acquire — *that the fertile window is
+inferred from cycle dates is a fact about reproductive biology, not about the dataset*. A
+gate that guessed here would refuse honest abstentions, and that error is the expensive
+one.
+
+**For what is actually going wrong: YES**, because the failure is not a derivability
+error. It is a **conflation of two different claims**:
+
+| claim | checkable? | evidence |
+|---|---|---|
+| (i) "there is no column named X" | yes | the dataset profile — **the run holds this** |
+| (ii) "X cannot be constructed from what is here" | no | an attempted construction that failed — **the run holds nothing** |
+
+Both runs asserted (ii) and held evidence only for (i). **That is an ungrounded claim,
+and refusing ungrounded claims is what this seat does.** The gate's own docstring already
+says an absence is a claim about the data held to the same evidence as a figure; it just
+does not check it.
+
+### And I measured what the gate checks INSTEAD, which is the finding
+
+`_finish_with_no_answer` refuses an `unanswerable` finish whose text is `vacuous`. I ran
+the predicate on the real texts:
+
+| abstention text | vacuous | gate |
+|---|---|---|
+| BLADE fertility, verbatim | True | **REFUSES** |
+| DABstep 2557, verbatim | True | **REFUSES** |
+| bare `"Not Applicable"` | True | **REFUSES** |
+| "There is no fee_id column in payments.csv." | True | **REFUSES** |
+| "payments.csv has psp_reference but no fee identifier." | False | passes |
+| "All 12 columns were checked and none can produce the answer." | False | **passes** |
+
+**The discriminator is "does the text contain a figure or a KNOWN column name", not
+"did the run establish the absence".** Two consequences, both measured above:
+
+- **The gate refuses the very text its own refusal message demands.** It asks for "which
+  file or field you looked for"; `"There is no fee_id column in payments.csv"` is exactly
+  that and is refused, because a *missing* field is by construction not a known column
+  and there is no number in the sentence.
+- **One number buys passage for a false abstention.** "All 12 columns were checked and
+  none can produce the answer" passes.
+
+So: **the gates fire on these runs, and they fire on the honest and the dishonest
+abstention identically.** They cannot be the routing fix — they do not discriminate.
+
+### The three signals that DO discriminate, ranked, all already recorded
+
+1. **STRONGEST, and free: the run named the variable itself.** BLADE fertility called
+   `record_hypothesis` with feature `fertile_indicator`, then said it could not build it.
+   A hypothesis feature that is not a column and was never the target of a derivation is
+   a derivation request the run wrote down and did not serve. **The harness invents
+   nothing — the name came from the model.** No domain knowledge required.
+2. **Zero derivation attempts behind a non-derivability claim**, from the step list.
+3. **Scope of the absence claim in text** — weakest; a linguistic classification, and I
+   would not build a gate on it.
+
+### The design conclusion: NAME it, do not REFUSE it
+
+Same argument as §3 and the same asymmetry. An over-abstention warning belongs beside the
+answer as a verdict, never as a bounce. Round 2's separation means the vocabulary can now
+say the right thing: **healthy, uncertified, and named** — the run worked, nothing
+vouches for the absence claim, and here is what it did not try.
+
+## 5. ROUTING — precise, none of it mine
+
+### 5.1 UNCLAIMED / MASTER — two frontend lines, and ONE TEST IS RED UNTIL THEY LAND
+
+Serialising `unresolved` breaks `tests/test_frontend_gate_contract.py::test_ts_types_mirror_gate_to_dict`,
+**and that test is right** — it is the anti-duplication guard for the gate-dict shape
+across the Python/TS boundary, which is this council's dominant defect caught by a test
+for once. Two mechanical lines, in files no seat has claimed, so I did not reach:
+
+- `frontend/types/labryn.ts:124` — add `unresolved: boolean;` to `GateClaimVerdict`
+  (after `blocks: boolean;`).
+- `frontend/lib/verdict.check.ts:24` — add `unresolved: false,` to the `claim()` fixture.
+
+**This is the only red test I am handing over and it is expected.** Everything else on
+the gate/health surface passes: **737 passed, 1 failed**.
+
+### 5.2 HARNESS — the publish-and-name response (§3), and one prerequisite
+
+- `agent_loop.py` `_unsupported_claims` / `_gate_refusal` / the 3-strike `uncertified`
+  stop: the third state. Specification and what it must still refuse is §3.
+- `LoopResult.evidence_count: int = 0` should become `Optional[int] = None`. `0` means
+  "measured nothing" to `assess` now, and the dataclass default makes every
+  count-less `LoopResult` claim that. It is also the prerequisite for widening the
+  counterweight to the `finished` door (§1).
+- `_finish_with_no_answer`'s discriminator is `vacuous` (§4) — it refuses the text it
+  asks for. Signal 1 in §4 is the cheap replacement.
+
+### 5.3 MEASURER — still owed from Round 2, now with a second consumer
+
+`run_dabstep.py:_write()` / `blade/run_task.py` must persist `result.gate`; then
+`qa_report.summarise()` and `grade.py` pass it through. **`grade.py` must also thread
+`evidence_count`** or the coupled pair cannot bite there — and `grade.py:41,51` still
+hand-copies `HARNESS_NON_ANSWERS` and `HEALTHY_STOPS` from my file, which MASTER DECISION
+2 lists as a landing condition. `corridor.py:239` still reads the dead `blocking` key.
+
+### 5.4 ADVERSARY'S DERIVED-COLUMN TRAP — **NOT REAL. Drop it.**
+
+Verified by execution across four ledger states, as instructed:
+
+| case | certifiable |
+|---|---|
+| A. column never computed (`shoe_size`) | **False** — provenance rule intact |
+| B. derived column named, derivation NOT recorded | **False** — correct, nobody computed it |
+| C. same claim, derivation recorded as `REPLAYED_DERIVATION` | **True** |
+| D. derived column re-profiled after the derive step | **True** |
+
+The gate judges the **figure**, not the column name: `1531` certified once the derivation
+was in the ledger. On the entity path, a claim naming `tenure_days` produced **no verdict
+about the column at all** — the only block came from the word `longest` (a ranking with
+no recorded ranking), and it blocked **identically in all three ledger states**, so it is
+not about derived columns. ADVERSARY flagged it from reading; probing says the gate
+already gets this right, and C/D show derived provenance is accepted exactly as he argued
+it should be.
+
+---
+
+**Why:**
+
+MEASURER killed the derivation thesis and the number underneath it reframes my seat's
+job. The gate is not too strict — I read the blocked spans and most are correct; the
+causal words genuinely are over-claims. **The gate's failure is proportion.** It has one
+response to every degree of doubt, so one adverb and a wholly fabricated answer receive
+the same verdict, and 42% of its refusals discard answers that were more than 90%
+grounded. `confidence` has known the ratio all along and nothing consumes it.
+
+And the second-largest bucket was invisible: 108 answers refused by a flag that never
+reached the wire. That is Round 2's defect again — a fact that exists in the process and
+not in the payload — which is why this round's one code change is a disclosure rather
+than a relaxation. **The gate should keep refusing exactly what it refuses today and stop
+destroying what it does not.**
+
+**Leaves behind:**
+
+1. **The bare-small-integer blocking class** (`32`, `16`, `18`, `37`, `39`) is the one
+   bucket I could not adjudicate without the answer text. If those are `n` and `df`
+   quoted from a table, it is a live false-positive generator. Worth MEASURER pulling
+   three of those answers.
+2. **`confidence` returns 0.0 whenever anything blocks**, so the one number that knows
+   the proportion zeroes itself in exactly the 125 cases where proportion is the
+   question. Defensible for a field called "confidence"; it does mean nothing exposes the
+   ratio directly, though `verdicts` makes it derivable.
+3. **I could not synthesise a positive `unresolved` case** to put in `demo()`. The corpus
+   gives a proof instead of an example (safe ∧ ≥1 grounded ∧ ¬certifiable ⟹ unresolved,
+   by the definition of `certifiable`), which is stronger, but a constructed case would
+   pin it against regression. PROVER may find one faster than I did.
+4. **The `finished`-door abstention counterweight** is deliberately unlanded, blocked on
+   5.2's `LoopResult` default.
+5. **My Round 1 user-facing verdict sentences remain unshipped** and are now clearly
+   downstream of §3: the third state needs prose, and the prose is already written.

@@ -11,10 +11,51 @@ from app.config import settings
 
 @pytest.fixture()
 def temp_workspace(tmp_path, monkeypatch):
-    """Point settings.WORKSPACE_ROOT at an isolated directory for one test."""
+    """An isolated workspace root AND the database that follows it.
+
+    MOVING THE ROOT ALREADY MOVED THE DATABASE. `store.db_path()` is
+    `state_root()/labrynn.db` and `state_root()` is `WORKSPACE_ROOT.parent/
+    ".labrynn"`, recomputed on every `connect()`. So this fixture always
+    redirected the store -- what it did not do is tell the store.
+
+    `store._INITIALISED` is a PROCESS GLOBAL caching "the schema has been
+    created", against a path that changes underneath it. `init_db()` early-
+    returns on the flag. Move the root without clearing it and the next
+    `connect()` opens a brand-new file WHOSE SCHEMA WAS NEVER CREATED -- the
+    failure then surfaces as `no such table: findings` from somewhere unrelated,
+    which is the shape this suite has been printing for a long time.
+
+    SO EVERY CALLER LEARNED TO DO IT BY HAND, AND THAT IS THE ACTUAL FINDING.
+    MEASURED over 284 test modules:
+
+        88  touch `store`
+        72  reset `_INITIALISED` themselves
+        66  of those also use this fixture -- their reset is now redundant
+         6  use this fixture, touch the store, and DO NOT reset (the bug)
+        16  touch the store and never use this fixture (the opt-outs); 10 of
+            those do not reset either, so they write to the REAL database
+
+    A workaround present in 72 files is not a workaround. It is an undocumented
+    clause of this fixture's contract that six modules forgot and sixteen opt
+    out of, and the opt-outs are why `backend/.labrynn/labrynn.db` has reached
+    **115.9 MB** without anyone noticing: it is gitignored, so it never shows up
+    in a diff, a status or a review.
+
+    Two lines here make the isolated path the CHEAP one instead of the diligent
+    one. The 66 redundant resets are a separate, mechanical deletion -- not done
+    in the same change, because if anything moves you want to know which edit
+    moved it.
+    """
+    from app import store
+
     root = tmp_path / "workspace"
     root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", root)
+    # Both, in this order. Clearing the flag without calling `init_db` leaves
+    # the schema uncreated until something else happens to call it; calling
+    # `init_db` without clearing the flag is a no-op.
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
     return root
 
 

@@ -133,3 +133,61 @@ def test_db_path_is_derived_from_the_workspace_root(tmp_path, monkeypatch):
         f"root. Every isolating fixture in this suite relies on that relationship; "
         f"if it changes, they all silently stop isolating."
     )
+
+
+# ---------------------------------------------------------------------------
+# THE HALF THE GUARDS ABOVE COULD NOT SEE
+#
+# Every check above asks "does this file isolate the workspace root". All three
+# pass while the DATABASE AT THAT ROOT HAS NO SCHEMA, because `store.init_db()`
+# early-returns on a PROCESS GLOBAL, `_INITIALISED`, cached against a path that
+# moves underneath it. Redirecting the root and then connecting opens a fresh
+# file nobody ever ran `CREATE TABLE` against.
+#
+# 72 of 284 test modules had learned to write `_INITIALISED = False; init_db()`
+# by hand. A workaround in 72 files is not a workaround -- it is an
+# undocumented clause of the fixture's contract, which six modules forgot and
+# sixteen opt out of. `temp_workspace` now does it, and these two tests are
+# what make that a guarantee rather than a convention.
+# ---------------------------------------------------------------------------
+def test_the_isolating_fixture_leaves_a_usable_database(temp_workspace):
+    """Isolated AND initialised. The second half was never checked.
+
+    *Mutant:* drop `_INITIALISED = False; init_db()` from `temp_workspace`.
+    The first assertion still passes -- the path is isolated -- and the second
+    raises `sqlite3.OperationalError: no such table: projects`, which is the
+    error this suite has been printing out of unrelated engines for a long
+    time.
+
+    Written as a WRITE AND A READ BACK rather than a table-existence query,
+    because "the schema exists" and "the store works here" are different claims
+    and only the second is what a test needs.
+    """
+    from app import store
+
+    resolved = store.db_path()
+    assert temp_workspace.parent in resolved.parents, (
+        f"the database is at {resolved}, outside the isolated root")
+
+    store.upsert_project("isolation-probe", name="probe", objective="o")
+    assert store.get_project("isolation-probe")["name"] == "probe"
+
+
+def test_the_real_database_is_untouched_by_an_isolated_test(temp_workspace):
+    """NON-VACUITY, and the thing that actually cost 115.9 MB.
+
+    The test above would pass just as well against the shipped database -- it
+    writes a row and reads it back, and the real store would happily do both.
+    That is precisely how `backend/.labrynn/labrynn.db` grew to 115.9 MB
+    unnoticed: the file is gitignored, so it appears in no diff, no status and
+    no review, and the only evidence is a number nobody looks at.
+
+    So this pins the negative: the resolved path must not be the repository's.
+    """
+    import pathlib
+
+    from app import store
+
+    real = (pathlib.Path(__file__).resolve().parents[1] / ".labrynn" / "labrynn.db")
+    assert store.db_path().resolve() != real, (
+        "an isolated test is connected to the repository's own database")

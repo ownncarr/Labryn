@@ -335,7 +335,7 @@ def test_a_real_run_that_measured_nothing_cannot_certify_an_answer(
     is whether anything was measured, which is exactly what certification is
     supposed to be sensitive to and was not.
     """
-    said = dict(_FINISH, answer="TransactPlus.")
+    said = dict(_FINISH, answer="Northbridge.")
     loop, result = _real_run(temp_workspace, monkeypatch, [said, said],
                              "proj-cert-no")
 

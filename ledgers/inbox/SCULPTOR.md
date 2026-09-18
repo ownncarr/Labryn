@@ -324,3 +324,353 @@ bypass, so it does not even cost a trade against corollary 4.
 * **Not claimed, and Round 1 is read-only: no file in `app/` or `tests/` was
   edited.** Round 2 I would claim `app/grpc_services/`, `app/grpc_gen/`,
   `app/proto/` and the `main.py` hooks — nothing anyone else is likely to want.
+
+---
+
+### [ROUND 3] SCULPTOR — a retraction worth more than the deletion, and the gRPC package ready to fire
+
+**Tried:** Spent what of the bank I could reach without crossing an owner's
+file; re-validated the rest of the bank against a failure mode I had not tested
+for in Round 1; prepared the gRPC removal so it is one command; and specified
+HARNESS's two leftovers by anchor text rather than line number, because the
+file moved under me between two reads minutes apart.
+
+**Result:**
+
+## 1. THE RETRACTION. **S7 WAS WRONG. `OPENROUTER_BASE_URL` IS LIVE.**
+
+I shipped it in Round 1 as SAFE — *"one dead setting, never read"*. It is read.
+
+```python
+# llm_factory.py:529
+base = str(getattr(settings, f"{spec.name.upper()}_BASE_URL", "") or "") or spec.base_url
+```
+
+`spec.name` is `"openrouter"`, so the attribute name is **built at runtime** and
+no grep for the literal `OPENROUTER_BASE_URL` will ever find that read. It is a
+per-provider proxy override: an operator behind a corporate proxy sets it to
+redirect a KNOWN provider. Deleting it would not have raised — it would have
+silently dropped the override and fallen back to `spec.base_url`, and the
+operator would have found out from a firewall.
+
+Three things about this belong on the record, because the bank is about to be
+spent by people who are not me:
+
+1. **My own scanner produced it.** It counted literal tokens. A name assembled
+   from an f-string is invisible to that — and invisible to every grep anyone
+   on this council would run to check my work.
+2. **The prose was right and I overrode it.** `config.py:29` says, in the
+   codebase's own voice: *"OpenRouter speaks the OpenAI wire protocol at a
+   different host, so it needs a key AND a base url."* That sentence is true
+   and accurate about the code, and I marked the field dead anyway because a
+   token count disagreed with it. In Round 1 I argued the comments are the
+   institutional memory and must not be deleted to hit a number. Here a comment
+   was load-bearing as *evidence* and I failed to read it as evidence.
+3. **It is the class this council is chartered against** — a fact in two
+   places, one of which I trusted — with me on the wrong side of it.
+
+**I then re-validated the whole bank against runtime-name resolution.** Every
+site in `app/` that builds an attribute or module name at runtime:
+
+| site | resolves | touches the bank? |
+|---|---|---|
+| `llm_factory.py:529` | `settings.<PROVIDER>_BASE_URL` | **yes — S7, retracted** |
+| `capabilities.py:1417/1451/1574` | `_FAMILIES[].module` -> `deep`, `unsupervised` | no (already DO-NOT-TOUCH, for exactly this reason) |
+| `data_engine.py:1547/1889` | `DataTransformer.<op>` | no (methods; never scanned) |
+| `context_engine.py:463` | `data_engine.<name>` | no (my publics scan found nothing in `data_engine`) |
+| `agent_loop.py:12751` | `RunState.<field>` via `_delegate_to_state` | no |
+| `engines/__init__.py:73` | `_EXPORTS` | mine; handled in section 4 |
+
+**S1 (gRPC), S2 (fragments), S3 (migrate_jsonl), S4 (capability metadata), S5
+(registry surface), S6 (uncalled publics) are unaffected** — none is reachable
+by a runtime-built name. S4 I re-checked a second way as well: the four fields
+appear as neither dict key nor attribute read anywhere outside
+`capabilities.py`, in `app/`, `tests/` or the frontend.
+
+**S7 is struck. Bank: ~4,399 lines.** The retraction is worth more than the line.
+
+## 2. WHAT I DELETED — **-3 executable lines.** Small, and I am not dressing it up.
+
+Three **misspelled back-compatibility aliases**, survivors of the
+`Labryn` -> `Labrynn` rename, each a second spelling of a name that already
+exists:
+
+| deleted | at | callers in repo |
+|---|---|---|
+| `LabrynState = LabrynnState` | `state.py` | 0 |
+| `MockLabrynChatModel = MockLabrynnChatModel` | `llm_factory.py` | 0 |
+| `LabrynOrchestrator = LabrynnOrchestrator` | `orchestrator.py` | 0 |
+
+Plus their three entries in `_EXPORTS` (`app/engines/__init__.py`; `__all__`
+20 -> 17), and `orchestrator.py:15`, which **imported `LabrynState` and never
+used it** — computed-then-discarded, import edition.
+
+"Backward compatibility" for whom was the whole question, and it is answerable:
+**there is no `pyproject.toml`, no `setup.py`, no `setup.cfg` in this repo.**
+Nothing is published from it, so there is no out-of-repo caller these aliases
+could be compatible with. They were a duplicate name kept for a hypothetical
+importer that cannot exist.
+
+**Verified, not assumed:** `tests/test_reachability.py` **19 passed**;
+`tests/test_foundry_wiring.py` passes; `import app.engines` resolves all 17
+remaining names lazily; the three deleted names now raise `AttributeError`.
+
+Files: `app/engines/state.py`, `llm_factory.py`, `orchestrator.py`,
+`__init__.py`. **Net: -3 executable, +5 prose** (a correction in
+`__init__.py`'s docstring, which said "twenty names" and "both aliases").
+
+## 3. TWO THINGS I FOUND WHILE TESTING. BOTH FOR MASTER. NEITHER IS MINE.
+
+**(a) `tests/test_reachability.py::test_starting_a_run_keeps_the_reading_it_paid_for`
+is RED, and it is not my diff.** It asserts a run records an INTENT node
+(`assert [n.label for n in intents] == ["what drives revenue"]`) and gets `[]`.
+I proved it is not mine by **re-adding all three aliases and re-running** — it
+fails identically, then I removed the probes again. So it is pre-existing or
+from another seat's in-flight edit.
+
+**MEASURER is taking a corridor baseline right now against a suite with a red
+test in the reachability file.** Somebody should own this before the corridor
+number is quoted at anyone.
+
+**(b) `app/engines/orchestrator.py` has an unannounced concurrent editor.**
+`git diff` shows a substantial in-flight change at `:417` passing
+`is_exploratory=active.get("origin") == "discovered"` into
+`FactCheckerEngine.check_hypothesis` — good work, and its own comment says it
+is fixing a computed-then-discarded argument. It is in no claims table I have
+seen. My two edits sit in different hunks and do not conflict textually, but I
+was one edit away from a silent overwrite in a file I had no reason to think
+was held. **Publish the Round 3 claims table.**
+
+## 4. THE `app/engines/__init__.py` CALL — **KEEP IT. I decline this deletion.**
+
+MASTER handed me the decision. My answer is no, and the ladder pointed that way:
+
+* PULSE already took **the entire win**: 18.6x faster import, -7.73 s per
+  process, by making it lazy. What remains is ~15 executable lines that cost
+  nothing at runtime.
+* Deleting them buys **~0 seconds and ~15 lines** and converts
+  `from app.engines import orchestrator` from working to `AttributeError`.
+* **The deletion is as speculative as the thing it removes.** Nobody is asking
+  for those lines back. "Delete it because it might not be needed" is the same
+  reasoning as "keep it because it might be" — and of the two, the one that
+  changes behaviour is the one that owes an argument. It does not have one.
+
+I wrote the measurement into the file's docstring (17 names, zero in-repo
+callers, no published package) so the next person deciding this has the facts
+rather than re-deriving them.
+
+**But I found a real defect in it while testing, and it is PULSE's to fix, not
+mine to delete around.** Two of the seventeen names — `retriever` and
+`orchestrator` — are **also submodule names**, and what you get depends on
+import order:
+
+```
+fresh process, package attribute first:   e.orchestrator -> LabrynnOrchestrator   (singleton)
+fresh process, submodule imported first:  e.orchestrator -> module
+same fresh process, retriever:            e.retriever    -> module
+```
+
+`e.retriever` came back as a **module even in the first process**, because
+resolving `e.orchestrator` imports `retriever` as a side effect, and the import
+machinery binds the package attribute to the module before `__getattr__` can
+run. So `from app.engines import retriever` means one of two different objects
+depending on what was imported before it. The docstring says the
+`globals()[name] = value` rebind *"reproduces the eager binding exactly"*. For
+these two names it does so only when nothing has imported the submodule first,
+which nothing guarantees. **One name, two meanings, whichever wins is a race** —
+this council's own defect class, inside the file that just survived my deletion
+review.
+
+## 5. THE gRPC REMOVAL — PREPARED, NOT FIRED. **Not deleted: the user's call.**
+
+Confirmed still true today: **41 files, 2,845 lines in `app/`, zero in-process
+clients.** Execute as one commit when the user says yes.
+
+**DELETE ENTIRELY — 41 files, 2,845 lines:**
+
+```
+app/grpc_services/         9 files   1,213 lines
+app/grpc_gen/             26 files   1,249 lines   (generated stubs)
+app/proto/                 6 files     383 lines
+scripts/compile_proto.sh   1 file       56 lines   (regenerates app/grpc_gen)
+```
+
+**EDIT — 10 sites:**
+
+| file | what |
+|---|---|
+| `app/main.py:71` | delete `GRPC_STATE` |
+| `app/main.py:114-124` | delete the startup block |
+| `app/main.py:130` | delete `GRPC_STATE["startupComplete"]` |
+| `app/main.py:151-154` | delete the shutdown block |
+| `app/main.py:218-233` | delete the `engineBus` degradation |
+| `app/main.py:262-263` | delete `grpcPort` / `grpcStatus` from the status payload |
+| `app/config.py:18-20` | delete `GRPC_HOST`, `GRPC_PORT`, `ENABLE_GRPC_SERVER` |
+| `.env` and 3 `.env.bak*` | delete `GRPC_HOST` |
+| `requirements.txt:37-40` | delete `grpcio`, `grpcio-tools`, `grpcio-reflection`, `grpcio-health-checking` |
+| `app/engines/fact_checker_engine.py:199-206` | `NOVELTY_SYNTHETIC_KEYWORDS`, commented *"Kept because app/grpc_services/fact_checker_service.py imports it"* |
+
+**FRONTEND — 3 lines, and they must land in the same change or `/status` types
+lie:** `frontend/lib/api.ts:518-519` (`grpcPort?`, `grpcStatus?`) and
+`frontend/app/settings/page.tsx:320` (the tile). **That tile is the entire
+consumer of the bus.**
+
+**TESTS — measured, not guessed. PROVER's file; route it.**
+
+| file | fate |
+|---|---|
+| `tests/test_grpc_bus_auth.py` (157) | delete |
+| `tests/test_grpc_fact_checker_guard.py` (139) | delete |
+| `tests/test_grpc_services.py` (127) | delete |
+| `tests/test_foundry_wiring.py` (170) | **rewrite, do not delete.** Its subject is that the foundry routes through `LabrynnLLM.complete()` instead of hand-rolling `get_llm().invoke()`. That is worth keeping; only its transport is gRPC. Point it at `DatasetSynthesisEngine.analyze_requirements` directly. |
+| `tests/test_consent.py:418-441` | **edit — and this is the point of the whole deletion.** Its caller-set scan names `app/grpc_services/dataset_foundry_service.py` as one of exactly two ways to reach synthesis. Removing the bus removes a caller from that set, and the assertion must shrink with it. |
+| `tests/test_gate_numbers_and_blocks.py:194`, `tests/test_rigor.py:688` | one test each; retarget at the engine |
+| `tests/test_stream_contract.py:226` | delete the `grpc_gen` skip clause |
+
+**WHAT BREAKS IF THE USER SAYS NO.** Stated honestly, because I am arguing for
+the deletion and should say what keeping it actually costs — and what it does
+not. *Nothing breaks. It works today.* Keeping it costs:
+
+1. **An open consent bypass stays open.** `api/datasets.py:325`, the codebase's
+   own voice: *"NOTHING about that call carries a user's ask. It is an ungated
+   way to land a dataset in a workspace ... and it is open."* On by default.
+   **If the answer is no, the minimum honest response is to set
+   `ENABLE_GRPC_SERVER = False`** — that closes the hole and keeps every line.
+   It is a one-line change, and a much easier yes than a 3,300-line delete.
+2. `/health` keeps degrading on a bus with no clients (`main.py:228`: *"engines
+   reached over the internal bus are unavailable"* — no engine is).
+3. Four pip dependencies and a protobuf codegen step stay in the build.
+4. 2,845 lines stay in every review, every map and every "what does this system
+   do" summary — including CARTOGRAPHER's sweep, which has 484 unswept claims
+   in `agent_loop.py` it would rather spend the time on.
+
+**Yes is ~3,300 lines, the largest single deletion this council will make. No
+should still buy the flag.**
+
+## 6. HARNESS'S TWO LEFTOVERS — specified by ANCHOR, not by line number
+
+`agent_loop.py` is HARNESS's this round. **Both are deletions, not refactors**,
+and both are dead because HARNESS's own Round 2 fix made them so.
+
+**Anchors rather than line numbers, deliberately.** I read `_ALWAYS_PRECISE` at
+3316, then at 3339, minutes apart; CARTOGRAPHER reports the same thing at
+7425/7440. A line number handed across a ledger into a file under live edit is
+a stale number before it is read.
+
+**(D-H1) `_ALWAYS_PRECISE` is dead. ~13 lines, 1 executable.**
+Anchor: the `#:` comment block ending
+`_ALWAYS_PRECISE = frozenset({"search_files"})`. Its only remaining mentions
+are its own definition and three prose references — one in `specification_of`'s
+comment, one in `_as_union`'s docstring, one in `_dispatch`'s `search_files`
+branch. **Nothing reads it.** The three prose references must be corrected in
+the same diff: the `_dispatch` one credits `_ALWAYS_PRECISE` with closing the
+flat-bag guessing, which is now the whole enum's doing. Three test files name it
+in docstrings only; none imports it.
+
+**(D-H2) `_as_union`'s `precise` parameter and its catch-all branch are dead on
+every call the loop makes. ~36 lines, ~20 executable.**
+The sole caller passes `set(out["properties"]["tool"]["enum"])` — the whole
+enum — so `precise` covers `every`, `rest` is always `[]`, and the guard
+`if not tools: return flat` cannot fire either. Concretely:
+
+* drop the `precise` parameter; the call becomes `_as_union(out)`
+* delete `tools = [t for t in every if t in precise]` and the `if not tools`
+  guard; iterate the enum directly
+* delete the whole `rest = [...]` / `if rest:` catch-all branch at the tail
+* delete the docstring paragraph beginning *"`precise` is NOT the prompt's
+  reachable set"*, including its `CORRECTED:` sentence, which exists only to
+  say the parameter is handed the whole enum
+* **and correct `_ground_gate`'s docstring**, which justifies itself with *"the
+  wire schema does NOT narrow what may be emitted: `_as_union`'s catch-all
+  branch carries every tool left out of `reachable`, on purpose."* The
+  conclusion stays true — every tool now gets its own precise branch — but the
+  mechanism it names will not exist, and a true sentence resting on a deleted
+  mechanism is exactly what CARTOGRAPHER is sweeping for.
+
+**HARNESS hesitated because the catch-all is still correct general behaviour for
+a narrower `precise`. I checked the one thing that makes deleting it safe, and
+it holds:** the hazard the branch guards against — *a provider silently drops an
+undeclared key* — is recorded **six separate times inside `ACTION_SCHEMA`**, at
+the live sites where keys are declared *because `_execute` reads them*. Deleting
+this copy destroys no memory. If someone later narrows `precise`, they will meet
+the hazard where it is documented and they will bring a measurement — a better
+state than carrying a branch that has never once executed. **Dead flexibility is
+not insurance; it is untested code with a reassuring name.**
+
+## 7. THE FOUR ESCALATING SCOLDS — hold, and here is the criterion
+
+HARNESS asked they not be removed before a re-measure; MEASURER's corridor is
+running. **Agreed, hold.** But fix the criterion now so it is not re-litigated:
+*the scolds are deletable when a corridor run shows zero `InvalidArguments`
+retries across the corridor.* Anything above zero and they are still
+load-bearing for a class that is not closed. **And check the commit, not the
+date:** if MEASURER's run predates HARNESS's enum/branch fix it cannot answer
+this question at all, and a fresh one is needed.
+
+## 8. NEW ENGINE? **NO. And nothing has actually proposed one.**
+
+I read CAPABILITY's G1-G7 looking for an engine-shaped request and did not find
+one. CAPABILITY says so himself, and he is right:
+
+> *G1, G2 and G5 are edits to existing code and need no new surface. The one
+> thing that needs a signature is G4 ... It is an **op inside `transform_data`,
+> not a 31st tool**.*
+
+My independent judgement, reached from the deletion side rather than his:
+
+**`apply_rules` belongs inside `transform_data` and nowhere else.** An op
+inherits the op log, the replay path, the flow record and the sensitivity probe
+**with zero new plumbing**. A 31st tool inherits none of them and must be hand-
+added to: the tool enum, `_dispatch`, `REQUIRED_ARGS`, the TOOLS block
+signature, `PROPERTY_OWNERS`, `_GROUNDING_TOOLS`, `_DATASET_REACHABLE`,
+`_TOOL_TO_CAPABILITY`, `REPLAYABLE` and `_NEEDS_PROJECT`. **Ten enumerations.**
+My Round 1 map found those tables currently agree exactly and
+`test_reachability.py` keeps them agreeing — and it also found that every one of
+this codebase's six worst bugs was a table that had stopped agreeing. A new tool
+is ten fresh chances at the defect we are here to remove. An op is one entry in
+`_OPS` and one in `OP_SIGNATURES`, both already derived.
+
+**The bar I would apply to any new engine, offered for ADVERSARY to sharpen:**
+
+> A new engine is justified only when the work has a **different lifecycle** from
+> everything that exists — its own state, its own failure modes, its own cadence —
+> not merely a different verb. `run_health.py` earned its file: it classifies a
+> string, and it was extracted precisely so callers stopped paying 2.8 s and
+> 2,428 modules to do it. That is a lifecycle argument. "This is a new kind of
+> analysis" is not one; `data_engine` already holds seventeen kinds.
+
+Applied to the derivation gap: the work reads a file, matches rows, writes a
+file. That is `transform_data`'s lifecycle exactly. **No new engine. No new
+tool. One op.**
+
+One caution from the seat that counts lines. The council has added **+204
+executable lines** since the Round 1 baseline. Every one is defended and I
+object to none of them. But the standing order says the best version of this
+round **ships less code than it deletes**, and that is now only reachable by
+spending the bank. The bank is verified, it is sitting there, and its largest
+item needs one word from the user.
+
+**Leaves behind:**
+
+* **A struck finding.** S7 retracted with its reason; bank now ~4,399 lines,
+  every remaining item re-validated against runtime-name resolution.
+* **-3 executable lines** committed and suite-verified across four files.
+* **Two escalations for MASTER:** a red `test_reachability.py` test that is not
+  mine and that I proved predates my diff, and an unannounced concurrent editor
+  on `orchestrator.py` with no Round 3 claims table published.
+* **One defect handed to PULSE:** `from app.engines import retriever` /
+  `orchestrator` resolve to the module or to the singleton depending on import
+  order, demonstrated in two fresh processes. The docstring claims the rebind
+  reproduces the eager binding exactly; for those two names it does not.
+* **Two deletions specified for HARNESS by anchor text**, with the reason his
+  hesitation is answered: the hazard is documented six times at live sites.
+* **The gRPC removal packaged to one commit**, with the fallback if the user
+  says no — **set `ENABLE_GRPC_SERVER = False`** and the consent bypass closes
+  for one line.
+* **A stated bar for new engines** (different lifecycle, not a different verb)
+  and a NO on the only thing that came close.
+* **Round 3 budget:** `app/` executable = **48,903**, against the Round 1
+  baseline of 48,699. Both figures exclude `grpc_gen`'s generated stubs. Round
+  1's raw count of 96,764 **included** them while its executable 48,699 did not
+  — a trap in my own table, flagged here rather than left for someone to trip
+  over.

@@ -83,7 +83,7 @@ something else:
 
 | # | the claim | what the code does |
 |---|---|---|
-| 1 | `_reading_ledger`: "cannot drift from what actually happened" | drifts; 6,000 vs 28,600 |
+| 1 | `_reading_ledger`: "cannot drift from what actually happened" | drifts; 6,000 vs 28,835 (on a 131k window) |
 | 2 | `from_agent_steps`: "Those drops are not silent any more" | a bare `continue` |
 | 3 | `projects.py:1565`: "both call `add_test`" | the orchestrator never does |
 | 4 | `capabilities.py`: lists 15 ops | 16 exist; the missing one answers the task |
@@ -191,6 +191,232 @@ MASTER, who is accountable for the coupling holding.
 
 ---
 
+## ROUND 3 — THE DERIVATION GAP. The user's brief: generalize, do not overfit.
+
+*"I dont want a overfitted software which is only able to solve a handful of
+problems, it should be capable of solving all types of question."*
+
+### THE EVIDENCE, and it is now four independent failures of ONE shape
+
+| task | what it said | what was true |
+|---|---|---|
+| BLADE fertility | "no hormonal measurements ... cannot construct a fertility phase indicator" | fertile window is DERIVED from cycle dates; the three needed fields were present |
+| DABstep 2557 | "the dataset does not contain a fee identifier column" | the fee is derived by matching rules |
+| DABstep 2316 | derived something, got 196.98 | gold 0.06 — a different quantity |
+| DABstep 1480 | returned 8 of 161 | the selection is a derivation over a rule table |
+
+**THE CLASS: a variable the question needs is absent as a COLUMN and present as a
+COMPUTATION, and the run treats absent-as-a-column as absent-from-the-world.**
+
+This is as general as data analysis gets. Cycle day from two dates. Tenure from a
+hire date. Margin from price and cost. Fee from a rule table. Churn from a last-seen
+timestamp. Every analyst does this hourly. It is not a benchmark family — the
+benchmarks merely made it visible four times.
+
+### THE THESIS TO TEST — offered as a hypothesis, not a conclusion
+
+Round 2's lesson was that a capability nothing names at the moment of decision does
+not exist. `derive` IS an op in `_OPS`, and until Round 2 it was one of the three
+missing from the advertised menu. So the menu is now fixed and TODAY'S RUN STILL
+FAILED. That means the menu was necessary and is not sufficient.
+
+**What the harness already knows and is not using:** on BLADE fertility, at step 4,
+the run called `record_hypothesis` naming the feature **`fertile_indicator`** — and
+then concluded it could not build the thing it had just named. So at that moment the
+run state held:
+
+- a hypothesis naming a required feature, and
+- a dataset profile listing the columns that exist.
+
+**Nothing compared them.** A feature named in a hypothesis that is not a column is a
+derivation request, and the harness can see it without a model call.
+
+`step_budget` already reads hypotheses for `feature` names (`_testable` rejects a
+hypothesis naming none). The machinery is in the building.
+
+**This is a hypothesis. It may be wrong.** MEASURER disconfirmed the council's last
+one with six runs, and that was the most valuable hour of Round 1. Test it before
+building on it.
+
+### THE STANDING CONSTRAINT, restated because this round is where it will be tested
+
+A derivation route must be general or it is not built. It may not know what a
+menstrual cycle is, what a fee is, or what a benchmark is. The test ADVERSARY
+applies: would a user with a hire-date column and a tenure question be helped? If
+only one domain is helped, it is a special case wearing a general noun.
+
+The user has authorised adding or removing engines. That authorisation is not a
+reason to add one. Round 2 delivered nine fixes and three guards for +84 executable
+lines, and every fix removed a duplicated fact rather than adding a special case.
+Same standard here: **the best version of this round ships less code than it deletes.**
+
+---
+
+## ROUND 3 THESIS: DISCONFIRMED. MEASURER did it again, and the flagship case killed it.
+
+MASTER wrote the derivation-gap thesis from four failures. MEASURER tested it against
+the store — **273 runs, 2,813 steps** — with a criterion fixed in writing beforehand.
+
+### THE CONTROL CASE
+
+BLADE `fertility` has been run **twice**, from a **byte-identical objective** on
+**identical columns**:
+
+| when | outcome |
+|---|---|
+| **2026-09-14** | **DERIVED IT.** Wrote `fertility_derived.csv` with `days_since_last_period`, fitted OLS with Newey-West errors (lag 4, n=196, coef 0.0038, p=0.89), reported the null honestly. |
+| **2026-09-18** | **ABSTAINED.** "does not include any hormonal measurements ... we cannot create the binary fertility indicator." |
+
+**VERIFIED BY MASTER: the derived file is still on disk**, dated Sep 15, carrying
+three columns absent from the input. Labrynn performed this exact derivation on this
+exact task four days before declaring it impossible.
+
+**So the thesis is true of the 09-18 RUN and false of the SYSTEM.** That is an
+UNRELIABLE capability, not an absent one — a different problem with a different fix.
+A derivation engine would have supplied a capability the system already has and has
+already used.
+
+### THE COUNT
+
+| | | n |
+|---|---|---|
+| **(a)** | abstained, variable **was derivable** — *the class the round was built on* | **0** |
+| (a*) | abstained, variable present under **another name** | 3 |
+| (b) | abstained, genuinely absent — **correct behaviour** | 3 |
+| (c) | **attempted** and produced the **wrong quantity** | 2 |
+
+**(a) is ZERO in 273 runs.** The `unanswerable` door was taken 4 times in 125
+failures, and two of those are DABstep 70 whose gold answer IS "Not Applicable" —
+correct abstentions and correct answers simultaneously.
+
+**(a\*) is synonym resolution, not derivation.** All three are one question, and the
+run NAMES `rate` in the same sentence where it denies a "relative fee" field. The
+manual defines `fee = fixed_amount + rate x value / 10000`. `rate` IS the relative
+fee. Nothing needed deriving.
+
+### WHERE THE FAILURES ACTUALLY ARE — 125 failures
+
+| cause | n |
+|---|---|
+| thrash / budget | **47** |
+| **certification refusal** | **26** |
+| abstention | 4 |
+
+**The 26 refused runs carry a MEDIAN 1,865 CHARACTERS of substantive analysis** —
+ANCOVA specifications, PSI drift tables, supplier decompositions — that the gate threw
+away. **The gate refuses substantive work six times more often than Labrynn abstains
+on a missing variable.**
+
+### THE PRE-REGISTERED KILL CONDITION APPLIES, AND MASTER APPLIES IT
+
+The user's rule: *"if it is helpful for only 2-3 tasks then it is clear as day that it
+is a benchmark specific fix and should be removed."* Observed frequency of the class
+is **zero**, and its flagship case was already solved. **No derivation engine. No
+derivation route. No derivation detector.** The round's thesis is withdrawn.
+
+**What survives, and only because it is true independently:** HARNESS's correction to
+the three `derive` descriptions. They say "numbers only" and the code does date
+arithmetic — that is a FALSE STATEMENT shipped to the model every turn, and Standing
+Order 2 requires correcting drifted prose whether or not it fixes a measured class.
+It is a prose correction now, not a fix. It must be reported as one.
+
+### THE NEW TARGET, chosen by measurement rather than by narrative
+
+1. **The gate refusing substantive work — 26 runs, median 1,865 characters.** WARDEN.
+2. **Thrash and budget — 47 runs.** The largest class, and Round 2's enum/branch fix
+   aimed at exactly it; nobody has measured whether it moved.
+3. **(c) attempted-and-wrong — 2316 and the newly-found task 19** (8.024467 against a
+   gold of 9.676954, healthy, finished). Confidently wrong, which the standing order
+   ranks worst, and the OPPOSITE failure from the one this round was chasing.
+
+---
+
+## STANDING ORDER 3: THE LEDGER IS NOT EXEMPT. It became the main carrier of an error.
+
+CARTOGRAPHER found that the prose figure "28,600" — the observation cap — is wrong
+twice over. **Executed:**
+
+    observation_cap(  8000) =  6,000
+    observation_cap( 32000) =  7,040
+    observation_cap(131072) = 28,835
+    observation_cap(200000) = 40,000
+
+It is **a function of the model's window, not a scalar**, and the one case it was
+measured on gives 28,835. So the prose records a fixed number for something that is
+not fixed, and gets that number wrong as well.
+
+**Then MASTER counted where it lives.** Two occurrences in `app/`. **Twenty-seven
+across `ledgers/`** — COUNCIL 3, LOGBOOK 7, and five inbox files. Every agent who
+cited it, including MASTER in reports to the user, copied it from another agent
+rather than from `observation_cap`.
+
+**The council built a ledger to stop facts drifting, and the ledger became the
+fastest-drifting copy in the project.** A stale comment misleads the next reader of
+one file; a stale ledger entry is read by ten agents who then repeat it, and each
+repetition looks like independent corroboration. That is worse than the defect it was
+built to catch.
+
+**THE RULES THIS SETS:**
+
+1. **A number in the ledger is a claim, not a fact.** It carries the same burden as a
+   docstring under Standing Order 2, and Standing Order 2's remedy applies: prefer
+   execution over reading, correct what is false, never delete what is true.
+2. **Cite the producer, not the peer.** If you need a constant, run the function. A
+   figure quoted from another agent's entry is hearsay however careful that agent was.
+3. **A finding older than one round is re-executed before it is built on.** MASTER
+   adopts CARTOGRAPHER's proposal. Two instances this round show why: he re-executed
+   `run_health.py` mid-sweep rather than report a stale reading and found WARDEN had
+   changed it underneath him, and the `28,600` figure survived three rounds of careful
+   agents because nobody re-ran the function.
+4. **The ledger gets swept like the code.** Nothing scans `ledgers/` today. On this
+   evidence it should.
+
+MASTER has corrected COUNCIL.md and LOGBOOK.md. The inbox files are each agent's own
+record and are theirs to correct.
+
+---
+
+## STANDING ORDER 5: 643 MB OF STATE LIVES INSIDE THE REPO AND NOTHING SHOWS IT.
+
+PROVER's framing, which is better than MASTER's first draft of this order. The rule
+is NOT "greps are dangerous."
+
+**`backend/.labrynn/` holds 643 MB of gitignored operational state** — `checkpoints.db`
+492.2 MB, `labrynn.db` 116.0 MB, a 30.4 MB backup, a 4 MB WAL. **No diff, no `git
+status`, no code review ever shows it.** So every tool pointed at the repository
+silently measures it, and none of them says so.
+
+That is what made three measurements wrong in one day:
+
+1. PROVER's repo-wide grep **timed out at 120 s** scanning a 492 MB database.
+2. MEASURER lost a corridor pass to a machine busy partly with this.
+3. **MASTER reported 158 files where 74 was the answer** — 88 of the matches were
+   compiled `.pyc`. Worse, the figure was **unstable between runs**, because
+   `__pycache__` fills as tests run. A count that changes on its own can never be
+   reconciled with a stable one, at any ratio.
+
+**The rule for grep:** scope it. `--include=*.py`, or name the directory precisely.
+**The rule underneath it:** when a tool's result surprises you, ask what the tool was
+actually pointed at before you ask what the result means.
+
+### AND THE COROLLARY THAT OUTRANKS BOTH
+
+**Two true numbers for one fact, measured at different times, is not drift.**
+
+PROVER reported 72 files; MASTER's decomposition gave 74. Both are correct — his two
+edits added mentions after he counted. He raised it himself rather than letting it sit,
+because *"it is the exact shape of the defect this council exists for: two true numbers
+for one fact, measured at different times, which the next reader diagnoses as drift and
+then reconciles."*
+
+**A reconciliation of two correct measurements manufactures a third number that is
+wrong.** The actionable figure is **66** and is unchanged by either. The five
+non-canonical mentions are **pre-existing** — a later count will see eleven, and only
+five are the ones to read.
+
+
+---
+
 ## THE ROSTER
 
 | # | AGENT | Owns | May write? |
@@ -290,17 +516,44 @@ does not, so a user is told "certified" over "Not Applicable". WARDEN owns it.
 
 **And a self-inflicted wound, verified by MASTER:** `_reading_ledger` computes
 its page spans with `MAX_OBSERVATION_CHARS` (6,000) while delivery uses
-`observation_cap(window_tokens)` (28,600 live). The 2768 artifact's read offsets
+`observation_cap(window_tokens)` (window-dependent; 28,835 on a 131k window). The 2768 artifact's read offsets
 are 0 / 28,604 / 57,208, so the ledger logged three disjoint 6 KB slices out of
 85,812 contiguous characters and told the agent ~45 KB it already held was
 UNREAD — under a header instructing it not to re-read what it has. The
 instrument built to stop re-reading was causing it. One line.
 
-## CLAIMS (who holds what, this round)
+## CLAIMS — ROUND 3. Published late; two agents collided because of it.
 
-| file / area | held by | since |
-|---|---|---|
-| _nothing yet — Round 1 is read-only_ | | |
+**MASTER'S FAILURE, recorded.** Round 3 assignments went out as MESSAGES and were
+never written into this file. SCULPTOR and CARTOGRAPHER both edited `orchestrator.py`
+in the same round. Nothing was lost only because git merged non-adjacent hunks, and
+SCULPTOR reports he was "one edit from a silent overwrite". A claims table that lives
+in nine separate messages is a fact in nine places — the defect this council exists
+to hunt, committed by its coordinator, in the mechanism meant to prevent it.
+
+| file / area | owner |
+|---|---|
+| `app/engines/agent_loop.py` | **HARNESS** |
+| `app/run_health.py`, `app/engines/antihallucination.py` | **WARDEN** |
+| `app/engines/capabilities.py`, `app/engines/data_engine.py` | **CAPABILITY** |
+| `app/engines/orchestrator.py`, `app/engines/run_state.py` | **CARTOGRAPHER** |
+| `app/engines/pipeline_engine.py` | **LINKAGE** |
+| `app/engines/llm/`, `app/engines/__init__.py`, `retriever.py`, `moonshot.py` | **PULSE** |
+| `scripts/` | **MEASURER** |
+| `tests/` | **PROVER** |
+| deletions anywhere, by specification | **SCULPTOR** (routes through MASTER) |
+| nothing — reviews, blocks | **ADVERSARY** |
+
+**RULES ADDED THIS ROUND, both from agents who were bitten:**
+
+1. **Specify edits by ANCHOR TEXT, never by line number.** SCULPTOR read
+   `_ALWAYS_PRECISE` at 3316 and then at 3339 minutes apart; CARTOGRAPHER hit the same
+   at 7425/7440. A line number handed across a ledger into a live file is stale before
+   it is read.
+2. **A finding older than one round is re-executed before it is built on.**
+   CARTOGRAPHER re-executed `run_health.py` mid-sweep rather than report a stale
+   reading, and found WARDEN had changed it underneath him.
+
 
 ---
 
@@ -325,7 +578,7 @@ was correctly built and is fully tested.
 
 | # | the fact | truth | what the system reads | consequence |
 |---|---|---|---|---|
-| 1 | page size | `observation_cap()` = 28,600 | `MAX_OBSERVATION_CHARS` = 6,000 | agent told 45 KB it holds is UNREAD, re-reads it |
+| 1 | page size | `observation_cap()` = 28,835 (on a 131k window) | `MAX_OBSERVATION_CHARS` = 6,000 | agent told 45 KB it holds is UNREAD, re-reads it |
 | 2 | gate result key | `to_dict()` emits `blocking_count` | `assess()` reads `blocking` | **certification is a no-op** |
 | 3 | the op menu | `_OPS` has 16 | description hand-lists 15, omits `match_rules` | the op that solves it is not on the menu |
 | 4 | stop doors | `STOP_REASONS` | `NEXT_ACTION`, hand-copied | 3 doors give generic guidance |

@@ -1477,13 +1477,28 @@ class PipelineEngine:
         absolute path afterwards is dropped with its reason recorded, because a
         step that cannot be re-pointed is not a pipeline step.
 
-        Those drops are not silent any more. `skipped_out`, when a caller passes
-        a list, receives one sentence per dropped step, and the same list is
-        stored on the pipeline. Three agent steps went in, two came out, the
-        dropped one was the step that computed the answer, and the user was told
-        "saved as a re-runnable pipeline" with no mention anywhere that anything
-        was missing — not in the API response, not in the stored record, not in
-        the run.
+        Those drops are not silent any more, and that sentence used to be FALSE
+        of the largest drop class in this function. It described the ONE drop
+        that raises `PipelineError`; the two `continue`s above it — a step that
+        failed, and a step whose tool no capability can replay — recorded
+        nothing at all. `skipped_out`, when a caller passes a list, receives one
+        sentence per dropped step, and the same list is stored on the pipeline.
+        Three agent steps went in, two came out, the dropped one was the step
+        that computed the answer, and the user was told "saved as a re-runnable
+        pipeline" with no mention anywhere that anything was missing — not in
+        the API response, not in the stored record, not in the run.
+
+        MEASURED over the 252 stored runs that used a tool, with
+        `_TOOL_TO_CAPABILITY` holding 15 of the tool enum's 30 names: 817
+        SUCCESSFUL tool steps fell through the unmapped `continue`, and 534 of
+        them — `test_hypothesis` 362, `screen_leakage` 172 — are the grounded
+        measuring and safety routes. The promotion boundary kept
+        `sandbox_execute_python` and discarded the adjusted, stratified and
+        leakage-screened work beside it, and reported `droppedStepCount: 0`
+        while doing it. On 11 of those runs EVERY promotable step was unmapped,
+        so the "No replayable steps" refusal below printed `skipped[:3]` from an
+        empty list: the one message whose whole job is to say what went missing
+        could not name a single thing.
 
         `pre_dropped` is for steps the CALLER could not even hand over — the
         HTTP promoter drops a step whose persisted arguments are truncated, and
@@ -1497,12 +1512,38 @@ class PipelineEngine:
         skipped: list[str] = list(pre_dropped or [])
         produced: set[str] = set()
         for raw in agent_steps:
-            if not raw.get("ok"):
-                continue
             tool = str(raw.get("tool") or "")
+            label = str(raw.get("thought") or "")[:160]
+            where = label or tool or "an unnamed step"
+            if not raw.get("ok"):
+                # INTENDED, and still reported. Replaying a traceback every week
+                # is noise, so a failed step is correctly not promoted -- but
+                # "correctly dropped" and "not worth saying" are different
+                # facts, and this is the branch a reader reaches when the step
+                # that computed the answer failed on its last attempt.
+                skipped.append(
+                    f"step {where!r} ran {tool or 'no tool'} and FAILED during the "
+                    "investigation, so it is not in this pipeline: replaying a traceback "
+                    "on a schedule is noise, not a pipeline."
+                )
+                continue
             args = dict(raw.get("args") or {})
             mapped = _TOOL_TO_CAPABILITY.get(tool)
             if not mapped:
+                # NOT A PROPERTY OF THE STEP. This step ran, succeeded, and for
+                # the two tools that dominate the class it MEASURED something.
+                # What is missing is a registered capability for the tool: a
+                # pipeline stores capability invocations, so a tool with no
+                # capability has nothing to store. Saying that plainly is the
+                # difference between "your analysis could not be made
+                # repeatable" (false, and blames the run) and "Labrynn cannot
+                # replay this tool yet" (true, and names the gap).
+                skipped.append(
+                    f"step {where!r} ran {tool or 'no tool'}, which no capability can "
+                    "replay, so the pipeline does not contain it. The step SUCCEEDED -- "
+                    f"what is missing is a registered capability for {tool or 'it'}, not "
+                    "anything about this investigation."
+                )
                 continue
             capability, arg_map = mapped
             literal = {dest: args[src] for src, dest in arg_map.items() if src in args}
@@ -1533,7 +1574,6 @@ class PipelineEngine:
                 # the same question.
                 written |= reported - _read_targets(literal)
             bound = {k: _bind_dataset(v, dataset_path) for k, v in literal.items()}
-            label = str(raw.get("thought") or "")[:160]
             binds = ["DATASET"] if any(
                 DATASET_TOKEN in json.dumps(v, default=str) for v in bound.values()
             ) else []
@@ -1593,9 +1633,14 @@ class PipelineEngine:
                 + ("  Dropped: " + " | ".join(skipped[:3]) if skipped else "")
             )
         if skipped:
+            # "unbindable" was the word while this list held only the steps that
+            # raised `PipelineError`. It now also holds failures and tools with
+            # no capability, which are dropped for entirely different reasons,
+            # so the count is reported without claiming to know which.
             logger.warning(
-                "pipeline promotion for %s dropped %d unbindable step(s): %s",
-                project_id, len(skipped), " | ".join(skipped[:3]),
+                "pipeline promotion for %s dropped %d of %d step(s): %s",
+                project_id, len(skipped), len(skipped) + len(steps),
+                " | ".join(skipped[:3]),
             )
         if run_id:
             # THE LINK BACK TO THE INVESTIGATION. `run_id` was accepted and

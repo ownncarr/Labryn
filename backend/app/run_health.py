@@ -25,7 +25,23 @@ from typing import Any, Optional
 #: `stopped_reason` values meaning the run reached an answer under its own
 #: power. Everything else -- budget_partial, max_steps_partial, ungrounded,
 #: uncertified, schema_failure, model_unavailable -- is a run that did not.
-HEALTHY_STOPS = ("finished", "complete")
+#:
+#: `unanswerable` IS ONE OF THEM (MASTER DECISION 2). A run that concludes,
+#: under its own power, that the question cannot be answered from this data has
+#: WORKED: it reached a conclusion and reported it honestly. The product
+#: argument decides this, not the benchmark one -- Labrynn's whole pitch is that
+#: it never fabricates, and a system that files its own honest refusal as a
+#: FAILED RUN punishes the behaviour it advertises. MEASURED: of the four
+#: baseline runs, 2557 was the only honest one (five measurements, correctly
+#: reporting a column it could not find) and the only one graded "not scored:
+#: gated", while three wrong answers passed as healthy. `LoopResult.run_status`
+#: already called this door `complete`; the two definitions disagreed here.
+#:
+#: IT NEVER SHIPS ALONE. See the counterweight in `assess`: an abstention is a
+#: finding only if the run measured something. The two are coupled in code
+#: rather than by promise -- the new door opens ONLY when a caller supplies the
+#: evidence count, so the benefit cannot be taken without the check.
+HEALTHY_STOPS = ("finished", "complete", "unanswerable")
 
 #: Phrases the harness itself emits when it did NOT answer. A gold answer can be
 #: any of them -- DABstep task 70's is literally "Not Applicable" -- which is
@@ -114,7 +130,7 @@ def assess(
     stopped_reason: Optional[str],
     *,
     gate: Optional[dict[str, Any]] = None,
-    evidence_count: int = 0,
+    evidence_count: Optional[int] = None,
 ) -> dict[str, Any]:
     """The five facts a consumer needs about one run.
 
@@ -140,10 +156,45 @@ def assess(
     """
     reason = str(stopped_reason or "").strip().lower()
     said = str(answer or "").strip()
-    healthy = bool(said) and any(
+    # The door, without the "ran out of room" suffix. `_partial` ALWAYS means
+    # the run was cut off, so it is never healthy whatever door it was heading
+    # for. That was accidentally true until now -- no `finished_partial` exists
+    # -- but `unanswerable_partial` DOES (STOP_REASONS, 23 doors), and the loose
+    # `h in reason` test below would have read it as the healthy door it is not.
+    door = reason[:-8] if reason.endswith("_partial") else reason
+    healthy = bool(said) and not reason.endswith("_partial") and any(
         reason.startswith(h) or h in reason for h in HEALTHY_STOPS)
     if healthy and any(p in _model_part(said).lower() for p in HARNESS_NON_ANSWERS):
         healthy = False
+
+    # THE COUNTERWEIGHT TO `unanswerable` BEING HEALTHY: an abstention is a
+    # FINDING only if the run LOOKED. Without this, a run that gives up at step
+    # one scores correct on any task whose gold happens to be an abstention --
+    # the exact hole `grade.py` was built to close. The rule is general, not a
+    # benchmark patch: concluding "no" counts only if you looked.
+    #
+    # A negative count is `agent_loop`'s "could not take the count", not zero.
+    measured = None if evidence_count is None else int(evidence_count)
+    if measured is not None and measured < 0:
+        measured = None
+    # SCOPED TO THE DOOR THIS CHANGE OPENS, and only that one. A door that was
+    # CLOSED opens only on proof; a door that was already open is left alone.
+    # That is what couples the pair -- a caller that cannot supply the count
+    # gets no new permission, so the permission and its check arrive together
+    # or not at all.
+    #
+    # NOT applied to an abstention through `finished`, though MASTER DECISION 2
+    # is worded widely enough to cover it, and the reason is measured: that
+    # case is healthy TODAY, `grade.py`'s standing self-check depends on it
+    # ("Not Applicable - the data has no such column" through `finished` scores
+    # CORRECT), and `LoopResult.evidence_count` defaults to 0 rather than None
+    # -- so every LoopResult built without a count would read as "measured
+    # nothing" and the rule would fire on runs that simply never reported.
+    # Widening it is a real decision with a prerequisite, recorded in the inbox
+    # rather than taken quietly here. The `finished` abstention is already
+    # denied CERTIFICATION, which is the claim that was actually being abused.
+    if healthy and door == "unanswerable":
+        healthy = measured is not None and measured > 0
     return {
         "run_health": healthy,
         "answer_certified": (healthy and bool((gate or {}).get(GATE_CERTIFIABLE))
@@ -151,7 +202,7 @@ def assess(
         "evidence_count": int(evidence_count or 0),
         "stopped_reason": str(stopped_reason or ""),
         "next_action": NEXT_ACTION.get(
-            reason.replace("_partial", ""),
+            door,
             "Read the answer; the run finished under its own power."
             if healthy else "Read `stopped_detail` for what stopped it."),
     }
@@ -212,6 +263,41 @@ def demo() -> None:
 
     # A gate that was never taken is not a pass.
     assert assess("The rate is 0.4.", "finished")["answer_certified"] is False
+
+    # MASTER DECISION 2 -- THE COUPLED PAIR, proved in BOTH directions because
+    # either half alone is a regression with a good intention.
+    #
+    # MEASURED, DABstep 2557: five real measurements, correctly reporting a
+    # column it could not find, and the ONLY baseline run graded "not scored".
+    honest = "No fee identifier column exists in the payments data."
+    assert assess(honest, "unanswerable", evidence_count=5)["run_health"] is True
+    # ...AND it is uncertified at the same time. Healthy says the run did its
+    # job; uncertified says nothing vouches for the claim. Both are true of an
+    # honest refusal, and until Round 2 the code could not say both.
+    assert assess(honest, "unanswerable", evidence_count=5)["answer_certified"] is False
+
+    # The other direction. A give-up that measured NOTHING is not a finding, or
+    # every crashed run scores correct on task 70, whose gold IS "Not
+    # Applicable". This one fails on main through the `finished` door.
+    assert assess(honest, "unanswerable", evidence_count=0)["run_health"] is False
+    # An abstention through `finished` is NOT touched (see `assess`): it was
+    # already healthy, and it is already denied certification.
+    assert assess("Not Applicable", "finished", evidence_count=0)["run_health"] is True
+    assert assess("Not Applicable", "finished",
+                  evidence_count=0)["answer_certified"] is False
+
+    # UNKNOWN IS NOT ZERO, and this is what makes the pair inseparable: the new
+    # door does not open for a caller that cannot supply the count, while the
+    # doors that were already open keep their old reading.
+    assert assess(honest, "unanswerable")["run_health"] is False
+    assert assess("Not Applicable - no such column.", "finished")["run_health"] is True
+    # `agent_loop` reports -1 when it could not take the count. That is unknown.
+    assert assess(honest, "unanswerable", evidence_count=-1)["run_health"] is False
+
+    # A cut-off run is never healthy, whatever door it was heading for.
+    # `unanswerable_partial` is a real stop reason and the loose door test used
+    # to read it as the healthy door it is not.
+    assert assess(honest, "unanswerable_partial", evidence_count=5)["run_health"] is False
 
     # An unhealthy run may still hold real measurements.
     v = assess("PARTIAL RESULT - no conclusion", "max_steps_partial", evidence_count=7)

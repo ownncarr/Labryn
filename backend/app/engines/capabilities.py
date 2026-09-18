@@ -2672,9 +2672,22 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         ),
         input_schema=schema_of(_data_transform, {
             "dataset_path": "Absolute path to the input data file.",
+            # `derive` FIRST, and described by what it is FOR rather than by
+            # what it does. Eight worked examples stood here and none of them
+            # was `derive`, so the op that answers "the variable I need is not
+            # a column" had no example on the one surface a caller reads to
+            # learn how to call an op. MEASURED, twice: a run abandoned a study
+            # because the dataset held dates rather than the variable, and
+            # another because it held a rule table rather than the identifier.
+            # Both are subtractions and lookups over columns that were present.
             "ops": (
                 "Ordered operations. Each is an object with 'op' plus that op's "
-                "arguments, e.g. {'op':'dedupe','subset':['id']}, "
+                "arguments. A VARIABLE THE QUESTION NEEDS AND THE FILE DOES NOT "
+                "HAVE IS A `derive`, not a reason to stop: "
+                "{'op':'derive','name':'days_elapsed','expression':'end_date - "
+                "start_date'} (dates are read as days), "
+                "{'op':'derive','name':'rate','expression':'cases / population "
+                "* 100000'}. Then e.g. {'op':'dedupe','subset':['id']}, "
                 "{'op':'impute','columns':['age'],'strategy':'median'}, "
                 "{'op':'join','right':'lookup.csv','on':['id'],'how':'left'}, "
                 "{'op':'resample','on':'date','freq':'ME','agg':'sum'}, "
