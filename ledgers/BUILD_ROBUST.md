@@ -192,15 +192,27 @@ curve.
    with a single covariate a clean sign reversal came back `inconclusive`. One
    counter-example settles an axis; two are required only to earn `stable`.
    Asserted: `test_a_single_decisive_counter_example_is_fragile_not_inconclusive`.
-2. **The spread yardstick is the widest interval in play, not the primary's.**
-   Measured at n=200,000: the suite returned `inconclusive` on a textbook
-   effect, and would have on every large dataset. The cause is structural, not
-   a threshold needing a tune — a fold holding out a quarter of the rows is fit
-   on 75% of them, so its own interval is ~15% wider, and judging that scatter
-   against the narrower full-sample interval uses a ruler that is too short by
-   construction, with the error growing in n. Taking the widest interval among
-   the primary and the variants keeps the question honest and introduces no
-   constant to fit.
+2. **The spread yardstick is the widest interval in play, not the primary's —
+   and the story I first told about it was wrong.**
+
+   The principle is sound: a fold holding out a quarter of the rows is fit on
+   75% of them, so its own interval is ~15% wider, and judging that scatter
+   against the narrower full-sample interval uses a ruler too short by
+   construction.
+
+   I wrote a comment saying this rescued large-n runs from false
+   `inconclusive`, having reasoned it rather than run it. **Measured: it moves
+   1 verdict in 144** — three axes x four sample sizes (300 to 50,000) x twelve
+   draws, counting the cases whose spread exceeds the primary's width but not
+   the widest. That band is the whole effect, and almost nothing lands in it.
+
+   The large-n `inconclusive` that prompted the investigation has a completely
+   different cause — tail-trimming attenuates a real slope — and this change
+   does not fix it (Part 6, item 6). The change is kept because the widths were
+   already computed, it costs nothing, and the narrower ruler is simply the
+   wrong one. It is not kept because of the story. **The comment has been
+   rewritten to carry the 1-in-144 figure**, so the next reader inherits the
+   measurement and not the reasoning.
 
 ---
 

@@ -215,19 +215,29 @@ def judge(
 
     # THE YARDSTICK IS THE WIDEST SAMPLING INTERVAL IN PLAY, not the primary's.
     #
-    # MEASURED, working tree, n = 200,000, four covariates: against the
-    # primary's interval alone the suite returned `inconclusive` on a textbook
-    # effect, and it would have done so on every large dataset. The reason is
-    # structural, not a threshold that needs tuning: a fold that holds out a
-    # quarter of the rows is estimated on 75% of them, so its own interval is
-    # ~15% wider, and the scatter ACROSS folds is scatter of the wider
-    # estimator. Judging that scatter against the narrower full-sample interval
-    # compares a quantity to a ruler that is too short by construction, and the
-    # error grows with n because the full-sample interval shrinks faster.
+    # The reason is structural rather than tuned. A fold that holds out a
+    # quarter of the rows is fit on 75% of them, so its own interval is ~15%
+    # wider, and the scatter ACROSS folds is the scatter of that wider
+    # estimator. Judging it against the narrower full-sample interval measures
+    # a quantity with a ruler that is too short by construction. Taking the
+    # widest interval in play asks the question the rule means to ask -- "did
+    # the estimate move further than sampling alone would have moved it?" --
+    # and introduces no constant to fit.
     #
-    # Taking the widest interval among the primary and the variants keeps the
-    # question honest -- "did the estimate move further than sampling alone
-    # would have moved it?" -- and introduces no constant to fit.
+    # HOW MUCH IT ACTUALLY CHANGES: 1 verdict in 144. Measured, working tree,
+    # three axes x four sample sizes (300 -> 50,000) x twelve draws, counting
+    # the cases whose spread exceeds the primary's width but not the widest.
+    # That band is the entire effect of this choice, and on clean data almost
+    # nothing lands in it.
+    #
+    # It is kept because it is free -- the widths are already computed -- and
+    # because the narrower ruler is simply the wrong one. It is NOT kept on the
+    # strength of a story about rescuing large-n runs: the first version of
+    # this comment claimed exactly that, having reasoned it rather than run it,
+    # and the measurement above is what the claim was worth. The large-n
+    # `inconclusive` that prompted the investigation has a different cause
+    # entirely (tail-trimming attenuates a real slope) and this does not fix
+    # it; see `ledgers/BUILD_ROBUST.md` Part 6.
     comparable = [v for v in usable if v.comparable]
     spread = yardstick = None
     widths = [w for w in [interval_width] + [v.interval_width for v in comparable]
