@@ -125,6 +125,28 @@ def _is_abstention(answer: str) -> bool:
     return _model_part(answer).strip().lower().startswith(ABSTENTIONS)
 
 
+def reported_an_answer(answer: Optional[str]) -> bool:
+    """Did the run come back with something, as opposed to a way of saying no?
+
+    ONE DEFINITION, HERE, because the three ingredients already live here and a
+    second copy of them elsewhere is how this pair drifts. `assess` composes the
+    same three with the stop reason to decide HEALTH; this asks only about the
+    text, so a caller that does not hold a door can still tell an answer from a
+    shrug.
+
+    Deliberately NOT a judgement of quality: a wrong answer is an answer, and a
+    correct abstention is not one. It is the model's own words that are read —
+    the harness's appended blocks are skipped, or a refusal quoting "I could not
+    determine" in order to forbid it would read as the non-answer it forbids.
+    """
+    said = _model_part(str(answer or "")).strip()
+    if not said:
+        return False
+    if _is_abstention(said):
+        return False
+    return not any(p in said.lower() for p in HARNESS_NON_ANSWERS)
+
+
 def assess(
     answer: Optional[str],
     stopped_reason: Optional[str],

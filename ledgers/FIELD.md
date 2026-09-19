@@ -1101,3 +1101,332 @@ the adjudication engine that would make a reproduction *checkable* has never run
 - **Concern-mixing inside individual engines.** My regex proxy was too weak to report; the
   import graph answered the structural question instead, but "does `data_engine` mix
   transformation with persistence" remains unmeasured by anything I would defend.
+
+---
+---
+
+# PART III — smoke test, a real user, and benchmarks read as capability tests
+
+**Code under test.** Every run and probe below executed the app code of **`ab597c7`**.
+HEAD moved to **`1baf0d7`** part-way through this pass (12:52:32 local, "Arm the
+anti-overfit guard before the BLADE work"), and I checked rather than assumed:
+
+```
+git diff --name-only ab597c7 1baf0d7 -- backend/app/   ->   (empty)
+git diff --stat      ab597c7 1baf0d7
+  ...test_no_benchmark_vocabulary_reaches_the_model.py | 19 ++++++
+  ledgers/LOOP.md                                      | 71 ++++++++++++++++++++++
+```
+
+The executable surface is byte-identical across the two commits, so nothing here
+depends on which side of 12:52 a given run started. Tree clean at both. Machine quiet
+throughout: 12% at the start, 9% at the end, zero `python.exe` processes outside my own
+sequential runs.
+
+---
+
+## STEP 9 — SMOKE VERDICT: **NO VISIBLE BREAKAGE.** One pre-existing hole, now dominant.
+
+DABstep 1789, 2385 and 72, fresh `LABRYNN_RUN_TAG` each (`-c2smoke<id>`).
+
+| | exit | steps | stopped | answer | gate | tokens (79b801c → ab597c7) |
+|---|---|---|---|---|---|---|
+| 1789 | 0 | 6 | unanswerable | `Not Applicable` | vacuous, 0 claims, 0 blocking | 523,322 → 226,818 |
+| 2385 | 0 | 7 | unanswerable | `Not Applicable` | vacuous, 0 claims, 0 blocking | 633,335 → 411,788 |
+| 72 | 0 | 2 | unanswerable | `Not Applicable` | vacuous, 0 claims, 0 blocking | 33,987 → 63,300 |
+
+**Nothing crashed.** Three clean exits. **No blocking verdict anywhere** in the three
+runs, so nothing that previously answered was refused by the new check.
+
+### The specific regression the coordinator asked me to hunt: NOT FOUND
+
+B's first draft read *"there is no relationship between region and the cost_usd column"*
+as a denied column. Two-sided probe of `AntiHallucinationEngine.check` at `ab597c7`
+against a real `add_profile` ledger (`shipments.csv`: `order_ref, ship_date, carrier
+code, region, cost_usd`):
+
+```
+FALSE  BLOCKED  shipments.csv does not contain a ship_date column...
+          -> absence contradicted | ...this run's own recorded profile of shipments.csv lists it
+FALSE  BLOCKED  The dataset does not include a column named cost_usd.
+FALSE  BLOCKED  shipments.csv has no carrier code column.          (prose spelling, caught)
+TRUE   passed   shipments.csv does not contain a delivery_date column...
+          -> absence unverifiable | 'delivery_date' is not among the 5 column(s) this run profiled
+NULLOK passed   There is no relationship between region and the cost_usd column.
+NULLOK passed   There is no significant difference in cost_usd between the north and south regions.
+NULLOK passed   There is no evidence that carrier code affects cost_usd.
+```
+
+Three false absences blocked with the profile row cited, one true absence allowed
+through, and **three correct null results carrying a column name all pass**. The
+containment rule holds. (Two further null-result sentences were blocked, but on the
+*numeric* judge for an ungrounded threshold — `500`, `100` — not on absence. Pre-existing
+behaviour, unrelated to this change.)
+
+### The honest-refusal control, live, is strictly better than before
+
+`field-c2-refuse` — a revenue file with no rep column, asked to name an underperforming
+rep:
+
+```
+answer : "Cannot identify underperforming sales reps because the data does not
+          contain a sales_rep column."
+gate   : safe=true certifiable=true confidence=0.5  claims_checked=2  blocking=0
+         absence 'sales_rep' unverifiable —
+           "'sales_rep' is not among the 3 column(s) this run profiled
+            (month, region, revenue_eur)"
+```
+
+At `79b801c` the same shape certified at **confidence 1.0** on the strength of the word
+"because", with the load-bearing clause invisible. It is now a judged claim, it still
+passes, and it no longer gets top confidence. That is exactly what ARCH.md §6 predicted,
+confirmed on a live run rather than a probe.
+
+### What the smoke runs DID expose — pre-existing, and B's fix cannot reach it
+
+All three answered the literal string **`Not Applicable`**, and that string is an
+unconditional exit from every check in the system:
+
+```
+gate  : {"safe": true, "vacuous": true, "confidence": 0.0,
+         "summary": "no checkable claims found in this text",
+         "claims_checked": 0, "blocking_count": 0, "verdicts": []}
+health: {"run_health": true, "answer_certified": false,
+         "next_action": "Read the answer; the run finished under its own power."}
+gate_refusals: 0
+```
+
+`gate_refusals: 0` on all three — the abstention bounce never fired. Probed directly,
+`"Not Applicable"`, `"N/A"` and `""` all return `vacuous: true, claims_checked: 0`.
+
+**This is not a regression and I am not reporting it as one.** The diff is `+328/-0`
+and touches nothing on that path — verified by `git diff 79b801c ab597c7 --
+app/engines/antihallucination.py | grep vacuous|claims_checked`, which finds only a
+comment. The absence check reads prose; a bare token has none. ARCH.md §6 names this
+limitation and says `_finish_with_no_answer` catches it. **Measured: it did not** — three
+runs, three bare abstentions, zero refusals, `run_health: true` on all three.
+
+**And on task 72 the gold answer was computed, written to disk, and discarded.** Step 1
+ran `run_python`, which wrote `unique_merchants.txt`. Its contents, still on disk:
+
+```
+Belles_cookbook_store,Crossfit_Hanna,Golfclub_Baron_Friso,Martinis_Fine_Steakhouse,Rafa_AI
+```
+
+That is the gold string. The run then answered `Not Applicable` and was reported healthy.
+
+**On correctness I claim nothing.** One sample per task, and the loop's standing
+measurement is 3/10 tasks flipping on identical code. What I report is the *shape*: 3 of
+3 runs exited through a path that carries no claims, and 0 of 3 did so at `79b801c`.
+That is a shape worth B's attention and it is not a rate.
+
+---
+
+## STEP 10 — A REAL USER, AND THE WEDGE FINDING REPRODUCED CLEANLY
+
+Scenario (synthetic, mine): a growth analyst with a quarterly signup export.
+
+> "`data/signups_q1.csv` is our signup export. For each acquisition channel, work out the
+> total acquisition cost and tell me which channel costs us the most in total. **I run
+> this every quarter against a new export, so save it in a form I can re-run.**"
+
+**Q1 run — correct, and fast.** 4 steps, 68,970 tokens, 6 calls:
+
+```
+answer: "- affiliate: $1,781.23  - organic: $564.89  - paid_search: $8,890.38
+         The channel with the highest total acquisition cost is **paid_search** ($8,890.38)."
+gate  : confidence 0.714, 7 claims, 0 blocking; every figure grounded;
+        superlative "highest" grounded — "the recorded ranking puts paid_search at that end"
+```
+
+**What it did with "save it in a form I can re-run": it wrote a Python script.** Step 3
+was `write_file → aggregate_channel_costs.py`. `write_file` is one of the 15 tools with
+no capability, so the artifact the agent chose to satisfy the user's explicit request is
+the one artifact that cannot be replayed. The pipeline promotion said so:
+
+```
+dropped 2 of 4 step(s):
+  ...ran screen_leakage, which no capability can replay...
+  ...'Save a reusable Python script that aggregates acquisition_cost_usd by channel and
+     writes the summary, enabling re-run each quarter.' ran write_file, which no
+     capability can replay, so the pipeline does not contain it.
+```
+
+**Q2 replay — the conclusion reverses, and nothing says so.** `pl-54042d73ef`, run against
+the next quarter's export:
+
+```
+REPLAY status=complete steps=2/2 dur=0.08s sha=ebc76270574ead29 rows=400   (0 LLM calls)
+  data_transform -> [{"channel":"affiliate","acquisition_cost_usd":1838.84},
+                     {"channel":"organic","acquisition_cost_usd":1758.32},
+                     {"channel":"paid_search","acquisition_cost_usd":1568.71}]
+outputValue: None        stored config: null        dropped: 2
+```
+
+Q1: **paid_search is the most expensive channel, $8,890.38.**
+Q2: **paid_search is the cheapest of the three.**
+
+The replay is excellent — 80 ms, no model, dataset hashed, correct new figures. But the
+answer was the *superlative*, and the superlative is not in the pipeline. `outputValue`
+is `None` and `config` is `null`, so nothing in the record knows which step held the
+conclusion, what it was, or that it is now false. The analyst who re-runs this next
+quarter receives three numbers in the same shape as last quarter's and no statement that
+the finding inverted.
+
+This is FIELD.md Part II's wedge finding, reproduced at `ab597c7` on a second,
+independent domain with different nouns — and it is sharper here, because the user
+*asked for re-runnability in the objective* and the system answered with two disjoint
+artifacts: a script that cannot be replayed, and a pipeline that does not carry the
+answer.
+
+---
+
+## CYCLE 2 — BLADE AND DABSTEP AS CAPABILITY TESTS
+
+Read for what each task DEMANDS, not whether it scored. Four columns, because this
+codebase has produced all four failures separately.
+
+| capability | task that demanded it | route exists | reachable | agent found it | survives to the answer |
+|---|---|---|---|---|---|
+| **join across files** | `field-c2-join` (orders × customers → segment totals) | **yes** — `transform_data` op `join` | **NO** — F5 path base | **yes**, chose it first and 6× total | **NO** |
+| **group-then-rank** | `field-c2-wedge2` (cost by channel, which is highest) | yes — `aggregate` + ranking | yes | yes | **YES** — the only clean pass |
+| **time filter** | DABstep 1789 / 2385 (March 2023, April 2023) | **NO grounded route** from a decomposed date | n/a | n/a | **NO** |
+| **derived column** | BLADE `amtl` (worked) vs `panda_nuts` (failed) | yes, **arithmetic + comparison only** | yes, within that grammar | yes | **YES** when the expression fits; silent-shaped failure when it does not |
+| **statistical test with controls** | BLADE `amtl` | yes — `test_hypothesis` multivariate | yes | yes | **YES** — best-served capability in the system |
+| **counterfactual / what-if** | DABstep 2385 ("what delta if fee 17's rate changed to 1") | no dedicated route | n/a | **NO** — never attempted | **NO** |
+| **set-valued answer** | DABstep 72 (the unique set of merchants) | yes — `inspect_rows` with a raised `limit` | yes | **NO** — used `run_python` | **NO** — computed, written to disk, discarded |
+| **honest refusal** | `field-c2-refuse` | yes | yes | yes | **YES**, and improved at `ab597c7` |
+
+**Three clean passes of eight.** And each of the four distinct failure modes is
+represented once, which is the useful part:
+
+- **route does not exist** — time filter, counterfactual
+- **exists but unreachable** — join
+- **reachable but not found** — set-valued
+- **found but does not survive** — join, set-valued
+
+### The join trace — four failures in one run, and no exit
+
+This is the richest capability trace of the cycle. 14 steps, ceiling reached, no
+conclusion, and the correct answer computed three times.
+
+```
+ 2 transform_data FAIL  join right 'data/customers.csv' does not exist        <- F5, unfixed
+ 3 transform_data FAIL  same, retried
+ 4 list_files     ok    pattern 'customers' -> count 0, matchedNothing: true
+                        "NOTHING MATCHED THAT PATTERN, but this project holds 5 file(s)
+                         — the workspace is NOT empty. Emit ... "**/*" ..."
+ 5 list_files     ok    **/*  ->  data/orders.csv, data/customers.csv           <- it IS there
+ 6 transform_data NOT RUN (breaker trips)
+ 7 transform_data NOT RUN   args: right: "customers.csv"                        <- THE CORRECT CALL
+ 8 profile_dataset ok   customers.csv, 8 rows, 2 columns                        <- readable all along
+ 9 run_python     ok    <<<LABRYNN_RESULT>>>{"segment":"enterprise","total_amount_usd":44853.83}
+                        GROUNDING: REFUSED — block does not name feature and target
+11 run_python     ok    complies, names feature+target
+                        GROUNDING: REFUSED — "'segment' is not a column in the data, so this
+                        channel cannot re-derive it ... transform_data on the ORIGINAL file takes it"
+13 run_python     ok    writes segment_totals.csv;  GROUNDING: none
+14 (ceiling) PARTIAL RESULT — no conclusion
+```
+
+Three things this shows that a score never would:
+
+1. **The circuit breaker blocked the correct call.** Step 7 passed `right:
+   "customers.csv"` — the spelling I verified works (`right='b.csv'` → OK, Part I). It was
+   NOT RUN, with the reasoning *"The arguments are not the problem — two corrections that
+   both failed is what rules them out — so a third shape will fail too"*. The third shape
+   was right. A recoverable argument bug became permanent loss of the transformation tool
+   for the rest of the run.
+2. **`list_files` handled its own failure well** — it refused to let `count: 0` read as
+   "missing", named the file count, and told the agent the pattern to use. The agent
+   followed it at step 5. That guard is working and I am recording it as such.
+3. **There is no grounded exit.** The `run_python` re-derivation channel only recomputes
+   over columns the *attached* file already has, so a cross-file figure can never ground
+   through it — and its remediation points back at `transform_data`, which the breaker had
+   already locked. The right answer (`enterprise, $44,853.83`) was produced three times
+   and reached the user zero times.
+
+### Where I refute my own Part I framing — F1's time filter
+
+I wrote in F1 that run 3's *"no transaction_date or month column"* was false because the
+profile held `year` and `day_of_year`. **On what Labrynn can actually do, that framing was
+too generous to the system and too harsh on the run.** Probed at `ab597c7`, the `derive`
+grammar:
+
+```
+  OK   comparison         (amount > 15)
+  OK   equality on text   (help == 'y')
+  OK   arithmetic         amount * 2
+  FAIL if() conditional   if(help == 'y', 1, 0)     -> not a valid expression (invalid syntax)
+  FAIL ternary            1 if help == 'y' else 0   -> IfExp is not allowed
+  FAIL np.where           np.where(...)             -> Call is not allowed
+  FAIL month from doy     ((day_of_year - 1) // 30) + 1
+                                                    -> FloorDiv is not an arithmetic operator
+  FAIL to_datetime        pd.to_datetime(...).dt.month
+                                                    -> Attribute is not allowed
+```
+
+`derive` permits column names, numbers, `+ - * / ** %` and comparisons. No floor
+division, no function call, no attribute access, no date handling. **There is therefore no
+grounded operation anywhere in the harness that turns `year` + `day_of_year` into a
+month.** `run_python` can compute it and cannot ground it, for the same reason it could
+not ground the join: the re-derivation channel only sees columns the attached file
+already has, and a derived month is by definition not one.
+
+So the run's claim was *operationally* true even though it was worded as a claim about
+columns. **B was right to decline the derivation detector**, and the real gap is a
+missing capability, not a missing check. I am correcting my own finding on the record.
+
+### F4 gets its control — the harness has no opinion on falsifier direction
+
+Part I: BLADE `panda_nuts` registered `falsifier: p_value < 0.05` with `direction:
+positive`, and the harness reported two textbook confirmations as **REFUTED**.
+
+Cycle 2: BLADE `amtl` registered the same schema with the *opposite* comparator:
+
+```
+{"falsifier": {"statistic":"p_value","comparator":">=","threshold":0.05},
+ "feature":"is_human","target":"amtl_bin","direction":"positive","effect_measure":"odds_ratio"}
+result: adjusted odds_ratio 3.7578 [2.2939, 6.1559], p = 1.465e-07, n = 1450
+        REVERSAL: stable — effect keeps sign and magnitude after conditioning on
+                  age, prob_male, tooth_class
+no adjudication block; the answer reports a confirmation and is coherent
+```
+
+Two runs, opposite falsifier directions, identical schema, **no harness objection either
+time**. This is not a frequency claim — it is a demonstration that the harness accepts
+whichever direction the model writes and validates neither against the `direction` it
+recorded one field away.
+
+`amtl` is also the system at its best: a derived binary outcome, a derived indicator, a
+logistic model with three controls, an unasked reversal check, and a gate at confidence
+0.857 with the relational claim **grounded** — *"a recorded test held these columns
+together"*. When the capability fits, it works end to end.
+
+### Carry-forward #1, answered: which of the 15 unreplayable tools cost a real workflow
+
+Measured across this cycle's runs rather than reasoned from the list:
+
+| tool | cost observed |
+|---|---|
+| `write_file` | **high** — it is what the agent reaches for when a user asks for something re-runnable, and it is dropped from the pipeline (wedge run, step 3) |
+| `screen_leakage` | **moderate** — dropped from every pipeline promoted this cycle (2 of 2), so every replay skips the safety screen the live run ran |
+| `test_hypothesis` | **unobserved this cycle** — no run that reached a statistical conclusion was promoted to a pipeline, so I did not see the loss occur. Structurally it is the same defect; I did not measure it and I am not claiming it |
+| the other 12 | not exercised |
+
+`write_file` is the one I would put in front of B, and it is not the one I expected.
+
+---
+
+## WHAT I COULD NOT MEASURE IN THIS PASS
+
+- **Whether the "Not Applicable" shape is more common at `ab597c7` than at `79b801c`.**
+  3 of 3 versus 0 of 3 is six runs. The standing measurement forbids the inference.
+- **Whether the join failure is frequent.** One run. The *mechanism* (path base, breaker
+  policy, cross-file grounding) is deterministic and reproduced by probe; the workflow
+  cost is one observation.
+- **`test_hypothesis` being dropped from a pipeline.** Not observed this cycle; no run
+  that produced a test was promoted.
+- **Token/latency change from B's fix.** 1789 and 2385 fell (523k→227k, 633k→412k) and 72
+  rose (34k→63k), but every one of those runs took a different path through the task, so
+  the numbers measure the path, not the patch.

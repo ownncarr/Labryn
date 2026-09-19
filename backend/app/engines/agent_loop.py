@@ -5767,6 +5767,20 @@ class AgentLoop:
             result.answer = refused_answer
             result.gate = refused_gate.to_dict()
 
+        # THE ONE PLACE EVERY DOOR ROUTES THROUGH. `finish`, `unanswerable`, the
+        # step ceiling, the token budget and a provider dropping out all arrive
+        # here, and the three measured instances of this defect came out of
+        # three different ones — so a hook on the abstention branch would have
+        # covered one of them. AFTER the gate is set, never before: the gate
+        # judges the model's claims, and a harness block is not one.
+        try:
+            unreported = self._unreported_output(result)
+        except Exception:  # pragma: no cover - never worth the run
+            logger.debug("could not report the run's unread output", exc_info=True)
+            unreported = ""
+        if unreported:
+            result.answer = (result.answer or "") + "\n\n---\n" + unreported
+
         result.usage = LEDGER.totals(self.scope).as_dict()
         if result.stopped_detail:
             # The API reads `usage["note"]` for its error frame's `detail`. The
@@ -8132,6 +8146,86 @@ class AgentLoop:
             if unread:
                 out.append((s_, unread))
         return out
+
+    #: How much of an unreported artifact travels back with the run. A ceiling,
+    #: not an allow-list: the previous round's suffix gate refused a correct
+    #: answer for being a `.txt`, and a rule that reads the NAME of a file to
+    #: decide whether its contents matter is that mistake restated. What is
+    #: quoted is decided by whether the bytes are text and how many there are.
+    _ARTIFACT_QUOTE_BYTES = 2000
+
+    @staticmethod
+    def _quote_artifact(path: "pathlib.Path") -> str:
+        """One produced file, rendered for a reader, whatever it turns out to be.
+
+        Three outcomes and none of them raises: the workspace is the user's own
+        directory, a file can be gone or locked by the time the run ends, and
+        the last thing a failed run should do is fail differently.
+        """
+        name = getattr(path, "name", str(path))
+        try:
+            raw = path.read_bytes()
+        except Exception:
+            return f"  {name} — this run wrote it, and it could not be read back"
+        head = raw[:AgentLoop._ARTIFACT_QUOTE_BYTES]
+        try:
+            text = head.decode("utf-8")
+        except UnicodeDecodeError:
+            return f"  {name} — {len(raw)} bytes, not text, so it is not quoted here"
+        if not text.strip():
+            return f"  {name} — {len(raw)} bytes, empty"
+        more = " (truncated)" if len(raw) > len(head) else ""
+        return f"  {name}{more}:\n" + "\n".join(
+            "    " + line for line in text.splitlines()[:40])
+
+    def _unreported_output(self, result: "LoopResult") -> str:
+        """What this run produced and never said, written by the harness.
+
+        THE DEFECT, MEASURED at the working tree. A run computed the answer,
+        wrote it to a file and finished with a non-answer.
+        `_abstained_on_a_measurement` fired exactly as designed, named the file,
+        and spent the run's one abstention bounce asking the model to read it
+        back. The model repeated the non-answer, and the run shipped it — with
+        the answer sitting in the workspace, unread and unmentioned.
+
+        SO THE ASK IS NOT THE FIX, BECAUSE THE ASK IS THE WHOLE MECHANISM. Every
+        remedy in this file is a refusal routed back through the model on a
+        one-shot budget, and two of the three observed instances ended at a STEP
+        CEILING, where there is no turn left to ask in and the artifact is lost
+        with the process. A result the run produced is not the model's to
+        withhold; delivering it is the harness's job, exactly as `usage` is.
+
+        IT IS NOT A GATE AND CANNOT BECOME ONE. It blocks nothing, certifies
+        nothing, changes no stop reason and reaches no run that REPORTED an
+        answer — which is what keeps it off the logs, plots and scratch files
+        that every successful run leaves behind. It appends, after the model's
+        words, through the same `"\\n\\n---\\n"` seam the adjudication block uses
+        and that `run_health._model_part` already skips, so certification and
+        health read the model's own text exactly as before.
+        """
+        from app.run_health import reported_an_answer
+
+        held = self._unread_output(result.steps)
+        if not held or reported_an_answer(result.answer):
+            return ""
+        try:
+            root = wt.project_root(self.project_id, create=False)
+        except Exception:  # pragma: no cover - never worth the run
+            return ""
+        names = [root / f for _, files in held for f in files]
+        # NEWEST THREE, the same bound `_abstained_on_a_measurement` puts on the
+        # same list. `result.answer` is a field a UI renders whole, and a run
+        # that wrote forty scratch files would otherwise deliver forty of them.
+        rest = len(names) - 3
+        quoted = [self._quote_artifact(p) for p in names[-3:]]
+        if rest > 0:
+            quoted.append(f"  and {rest} more file(s) this run wrote and never read back")
+        return (
+            "THIS RUN PRODUCED OUTPUT IT NEVER REPORTED. The harness is showing "
+            "it because the run ended without an answer; it has not been checked "
+            "and nothing here is a finding.\n"
+            + "\n".join(quoted)
+        )
 
     def _abstained_on_a_measurement(self, steps: list[Step], answer: str) -> str:
         """Refuse ONCE: "I could not determine" from a run that determined it.

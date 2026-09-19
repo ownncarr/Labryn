@@ -297,3 +297,278 @@ Also deliberately untouched:
 standing measurement — 3/10 tasks flip between runs on identical code — a re-run
 can show this crashed, never that it helped. The admissible evidence is the
 invariant and the two-sided mutation table above.
+
+
+---
+---
+
+# ROUND 2 — the work succeeded and the delivery failed
+
+**Input: FIELD.md PART III. Code under test: `ab597c7` / working tree. Every
+measurement below names the code it ran.**
+
+## 0. WHAT I MEASURED BEFORE DECIDING ANYTHING
+
+The coordinator's brief said the bare string `Not Applicable` is "an
+unconditional exit from every check" and that my §6 prediction about
+`_finish_with_no_answer` was refuted. Both halves needed checking against the
+code rather than relayed, so I drove the shape through the real loop
+(`run_python` writes a file, the model then finishes `Not Applicable` /
+`unanswerable`, synthetic 4-row CSV, working tree):
+
+```
+step 0 run_python ok=True produced=['shops.txt'] grounding=None
+ledger.has_grounding        : False
+_unread_output              : [(0, ['shops.txt'])]
+_finish_with_no_answer(...) : ''          <- stands down, has_grounding is False
+_abstained_on_a_measurement : 'REFUSED. You computed something and then reported
+                               no answer. This run is holding its own result:
+                               - step 0 (run_python) wrote shops.txt and nothing
+                                 has read it back ...'
+-> _abstention_bounced: True
+-> final answer: 'Not Applicable'   stopped: ungrounded   status: failed
+```
+
+**So the gate is not missing and it is not blind. It fires, correctly, naming
+the file.** The coordinator's premise is half right: `_finish_with_no_answer`
+does stand down (its `has_grounding` guard — a script's stdout is not
+grounding, by design), but its sibling catches exactly this shape and says so.
+
+**What actually happens is worse than a blind gate.** The harness diagnosed the
+failure precisely, spent its one bounce asking the model to fix it, the model
+did not, and the run shipped `Not Applicable` — with `shops.txt` containing the
+answer still sitting in the workspace, unread, unmentioned, and unreachable by
+anyone reading the result.
+
+That reframes all four instances the coordinator listed. It is not that nothing
+noticed. **It is that the harness's only lever is asking the model again**, and
+when the ask fails — or when the run ends for a reason that is not the model's
+choice at all, like the step ceiling that ended the cross-file join — the result
+the run computed is discarded in silence.
+
+## 1. THE INVARIANT
+
+> **A result the run produced belongs to the user, not to the model's
+> willingness to mention it. A run that ends without reporting an answer while
+> holding output it wrote and never read back must deliver that output itself.
+> The run may fail; it may not silently discard what it computed.**
+
+## 2. GATE 3 — THE THREE QUESTIONS, ANSWERED BEFORE THE CODE
+
+**1. Delete both benchmarks from the world. Would a real user have filed this?**
+
+Yes, and here is the sentence, containing no benchmark noun:
+
+> *"I asked which of our sensors are drifting. It worked for four minutes, wrote
+> `drifting_sensors.txt` into my project folder, and then told me it couldn't
+> answer the question. The file has the answer in it."*
+
+The workflow is any task whose answer is a LIST or a LOOKUP rather than a
+statistic — which is most of what people actually ask a data tool. The list goes
+to a file because that is what a script does with a list, and the file is where
+it stays. A's own synthetic cross-file join is the second instance and touches
+no benchmark either: `enterprise, $44,853.83` was computed three times, written
+to `segment_totals.csv`, and delivered zero times when the run hit its ceiling.
+
+**2. What does this still REFUSE?**
+
+Everything it refused before, unchanged — because this is not a gate. It cannot
+block, cannot certify, cannot change a stop reason, cannot turn an abstention
+into a claim. It appends a harness-written, clearly-labelled block after the
+model's words, through the `"\n\n---\n"` seam `run_health._model_part` already
+knows to ignore, which is how the adjudication and measure-clash blocks already
+travel. Concretely:
+
+* A true "I cannot" that produced nothing is **byte-identical**. That is the
+  honest-refusal control, in both test domains.
+* A true "I cannot" that wrote a scratch file gets an appendix that says an
+  artifact went unreported. It is still `unanswerable`, still uncertified, still
+  not `finished`. Nothing was relaxed.
+* A run that ANSWERED never triggers it at all — which is what keeps this away
+  from the "a file was written and not read" rule the coordinator warned about.
+  Logs, plots and scratch files are attached only on a run that already failed
+  to report anything, where an extra paragraph is not a cost worth protecting.
+
+**3. Would this exist if the model were better?**
+
+Yes. Two of the four instances end for reasons the model does not control: the
+cross-file join died at the **step ceiling** holding the figure, and the
+circuit breaker had already locked the tool the harness was pointing it at.
+A perfect model cannot deliver an artifact from a run that has ended. Delivering
+what the run created is the harness's job in the same way `LoopResult.usage` is;
+it is not a wording the model could have got right.
+
+## 3. THE FREQUENCY CHECK — stated before building, because it outranks the gates
+
+Three instances of the shape I am fixing (a fourth, the pipeline superlative, is
+a different defect — §6). Three tasks, two benchmarks plus one synthetic user
+task, three different exit doors. **That is above the noise floor for a SHAPE
+and nowhere near enough for a RATE, and I am not claiming one.**
+
+So the action is scoped to be **safe at any frequency**: it never blocks, never
+certifies, never changes a door, never touches a run that reported an answer. If
+the shape turns out rarer than it looks, the entire cost is an unread paragraph
+on runs that had already failed. That asymmetry is the reason this is buildable
+on three observations when a capability would not be.
+
+## 4. THE ACTION, AND WHAT WAS REJECTED
+
+**CHOSEN — `move logic from prompt to harness`.** `AgentLoop.run()` delivers the
+run's unreported produced output itself, on the way out, in the one place every
+exit door routes through.
+
+* `run_health.reported_an_answer(answer)` — the single definition of "came back
+  with something, as opposed to a way of saying no". It composes the three
+  ingredients that module already owns (`_model_part`, `_is_abstention`,
+  `HARNESS_NON_ANSWERS`); a second copy of them in `agent_loop` is how this pair
+  drifts.
+* `AgentLoop._quote_artifact(path)` — one produced file rendered for a reader.
+  Text is quoted, non-text is reported by size and not pasted, long files are
+  cut at a byte ceiling, and a file that has vanished returns a sentence rather
+  than raising out of a run's last step.
+* `AgentLoop._unreported_output(result)` — nothing when the run reported an
+  answer, nothing when it holds no unread output, otherwise a labelled block.
+* The hook, after the gate and before the return, wrapped so it can never be the
+  thing that breaks a run.
+
+**Rejected alternatives:**
+
+| Option | Why not |
+|---|---|
+| **Make `Not Applicable` blocking** | The coordinator's trap 1, and it is a real trap: a true "I cannot" is a legitimate conclusion, and this project has a standing measurement of what happens when the harness argues a model out of one. This action blocks nothing. |
+| **Put the file's CONTENTS into `_abstained_on_a_measurement`'s refusal** | The obvious move, and it is still advice — a better-worded ask, routed through a model with one bounce left. Measured: the existing ask already names the file and the run still shipped the non-answer. It also cannot fire at all on a ceiling exit, which is two of the three instances. |
+| **A general "a file was written and never read" rule** | The coordinator's trap 2 — it fires on every log, plot and scratch file. Scoping it to *runs that ended without reporting* removes the whole class: a successful run is never touched. |
+| **An allow-list of file types worth surfacing** | The last round's suffix gate, which refused a correct answer for being a `.txt`. Decided by content and size instead. The second domain proves this is not decoration: the suffix mutant is invisible to the retail domain's `.txt` and killed by the ward domain's `.md`. |
+| **Make `run_health` False for a run that discarded its own output** | Correct, and not mine to take quietly: `assess` documents its health rules as decisions with prerequisites and an inbox. It also becomes partly moot — the answer is no longer a bare non-answer. Left alone, and named in §6. |
+| **Carry the conclusion into the saved pipeline (the wedge)** | A different defect in a different record; see §6. |
+
+## 5. THE TWO-DOMAIN PROOF
+
+`backend/tests/test_a_result_the_run_produced_is_not_the_models_to_withhold.py`
+— 12 tests. **Gate 2: every behavioural test runs twice over vocabularies that
+share no nouns.**
+
+| | domain A | domain B |
+|---|---|---|
+| subject | a retail takings export | a hospital equipment register |
+| columns | `shop`, `takings` | `device`, `hours_since_service` |
+| operation | the distinct entries | the entries appearing more than once |
+| artifact | `shop_list.txt` | `repeat_devices.md` |
+
+Mutation results (`pytest -q -p no:randomly`, 12 tests), each applied to
+`app/engines/agent_loop.py` at the working tree and reverted after:
+
+| Mutant | Result |
+|---|---|
+| 1. attach on every run holding an unread file | **killed, both domains** — `test_a_run_that_answered_is_never_appended_to` |
+| 2. attach only when the model chose to abstain | **killed, 3 tests** — the ceiling exit, where no model was asked |
+| 3. attaching promotes the run to `finished` | **killed, 4 tests, both domains** — `test_the_attachment_does_not_promote_the_run` |
+| 4. decide what to quote from the file's suffix | **killed, 3 tests** — and see below |
+| 5. the attachment replaces the model's words instead of following them | **killed, both domains** |
+
+**Mutant 4 is the one that justifies the whole second-domain rule.** An
+allow-list of `.txt` and `.csv` passes every retail test in the file. It is
+killed by the ward domain, whose artifact is a `.md`, and by the content test's
+extensionless file. **Pass on one domain and fail on the other is exactly the
+signature the gate exists to catch, and it appeared on the first mutant that
+could produce it.**
+
+The controls are the other half and they run in both domains too: a run that
+ANSWERED is never appended to, and an honest refusal from a run that computed
+nothing comes back byte-identical with its stop reason intact.
+
+## 6. WHAT I DID NOT FIX
+
+- **The pipeline superlative (the coordinator's instance 3) is a different
+  defect and I did not touch it.** That run *answered*, correctly. What failed
+  is the saved record: the pipeline carries the transform and not the
+  conclusion, so a replay six months later returns three numbers in the shape of
+  last quarter's and no statement that the finding inverted. It needs the
+  pipeline to carry an answer and the replay to compare one — a contract change
+  in a different engine, with its own two-sidedness to get right (a recomputed
+  figure that MOVED is not the same as a conclusion that INVERTED). Bundling it
+  here would have been two shallow actions instead of one.
+- **`run_health` still reports `True` for some runs that discarded their own
+  output.** `assess` treats its health rules as decisions with prerequisites,
+  recorded in an inbox rather than taken in passing, and I am not taking one in
+  passing. What changed is that such a run's answer now carries the artifact, so
+  the reader is no longer told nothing.
+- **F9 still stands** — `blocks: true` is still a label at the finish gate.
+  Untouched for the second round running, and still the largest verification
+  defect on FIELD.md's list.
+- **The circuit breaker that blocked the correct call** (join trace, step 7)
+  is real and is not this defect. It is a recovery-policy finding.
+- **A refusal written as a SENTENCE is treated as a report, and gets no
+  attachment.** `reported_an_answer` reads the model's own words: a bare
+  `Not Applicable`, an empty answer or one of the harness's own non-answers is
+  "said nothing"; *"the data cannot answer this because ..."* is a finding and
+  is left alone. So a run that computed something, wrote it to a file, and then
+  wrote a prose refusal over the top is NOT reached. That is deliberate rather
+  than overlooked: the line is **the run said nothing**, not **the run said
+  something I disagree with**, and crossing it is how a harness argues a model
+  out of an honest refusal — the failure this project has already measured the
+  cost of. Verified, 11 phrasings, `run_health.reported_an_answer` at the
+  working tree: 0 mismatches against the classification written before running it.
+- **Nothing here improves a wrong answer into a right one.** The attachment is
+  labelled as unchecked output and is deliberately not gated, not certified and
+  not counted as evidence: it is the run's own artifact, shown to a user the
+  harness would otherwise have sent away empty-handed.
+
+## 7. THE DIFF, AND WHAT IT RUNS
+
+```
+ app/engines/agent_loop.py  |  94 ++++++++++   (one constant, two methods, one hook)
+ app/run_health.py          |  22 ++++++      (one predicate, beside the two it composes)
+ tests/test_a_result_...py  | 312 +++++++++   (new, 13 tests, two domains)
+```
+**116 added lines in `app/`, of which 52 are executable.** Nothing deleted, no
+existing behaviour rewritten, no existing gate touched.
+
+What a user now receives from the run that used to send them away empty-handed,
+in both domains (real loop, working tree):
+
+```
+stopped: ungrounded   status: failed   certifiable: False
+Not Applicable
+
+---
+THIS RUN PRODUCED OUTPUT IT NEVER REPORTED. The harness is showing it because
+the run ended without an answer; it has not been checked and nothing here is a
+finding.
+  shop_list.txt:
+    bright side, kettle lane, pier six
+```
+
+```
+stopped: unanswerable   status: complete   certifiable: False
+Not Applicable
+
+---
+THIS RUN PRODUCED OUTPUT IT NEVER REPORTED. ...
+  repeat_devices.md:
+    pump 4
+```
+
+The second one also shows what §6 admits: `status: complete` on a run that
+answered nothing is the pre-existing health contract, and it is still wrong. It
+is now wrong beside the answer rather than instead of it.
+
+## 8. REGRESSION
+
+`pytest -q -p no:randomly` at the final working tree, over **every test file
+that touches `AgentLoop`, `run_health` or `LoopResult`** — 1 278 tests, found by
+grep, not by hand:
+
+```
+1,265 passed, 3 failed, 5 xfailed in 5m25s
+```
+
+The three failures are the **same pre-existing ones round 1 verified by
+`git stash`** at `79b801c`:
+`test_integration_wiring::test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch`,
+`test_integration_wiring::test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second`
+(both of which ARE F9 standing in the suite) and
+`test_prompt_compression::test_every_schema_property_survives_compression`.
+**Zero new failures.** `run_health.demo()` — that module's own runnable
+self-check, every case of which is one its contract previously got wrong —
+passes. The benchmark-vocabulary tripwire passes.
