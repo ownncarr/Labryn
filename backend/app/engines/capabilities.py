@@ -655,6 +655,20 @@ UNPROMOTABLE_TOOLS: dict[str, str] = {
         "dict, where it is stored with the pipeline and read back beside the verdict -- "
         "and that is `from_agent_steps`' and `agent_loop`'s to write, not this module's."
     ),
+    "artifact": (
+        "DEFERRED WITH THE CONDITION NAMED, which is the honest word for it -- three of "
+        "the four things it does would make sound pipeline steps and one would not. "
+        "Listing a file's version history is exploration by the `read_file` argument: "
+        "prose for a model to read, and at replay there is no model reading anything. "
+        "RESTORING is the one worth arguing about, and the argument fails today for a "
+        "reason outside this module: a restore writes bytes into the workspace and its "
+        "whole value is that a later step may cite them, but `artifact` grounds nothing "
+        "-- there is no `EvidenceKind` for a registry attestation, so a promoted restore "
+        "would put a file into a scheduled pipeline that no verdict in that pipeline may "
+        "rest on. WHAT WOULD CHANGE THIS: an evidence kind for content the registry "
+        "attests, which lives in `antihallucination.py` and is not this round's to mint. "
+        "Add it and the restore half should be promoted; the listing half should not."
+    ),
     # -- tools that act on the machinery itself ------------------------
     "design_pipeline": (
         "A pipeline step that edits pipelines. A scheduled run would mutate the design it "

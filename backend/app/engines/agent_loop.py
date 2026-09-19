@@ -1522,6 +1522,16 @@ ACTION_SCHEMA: dict[str, Any] = {
                 "record_hypothesis", "test_hypothesis", "test_precedence",
                 "screen_leakage", "map_relationships", "inspect_rows",
                 "query_graph",
+                # THE RUN GRAPH, READ. It is written on every single run and
+                # was read by nothing: `describe`, `versions_of`, `attest` and
+                # `restore` were four correct, tested functions with no tool
+                # and no HTTP route. MEASURED: a run told an overwrite was
+                # coming wrote its OWN backup copy in `run_python` at step 0
+                # and restored from that, while the registry held both versions
+                # byte-exact the whole time. `query_graph` is the near-miss and
+                # not the same thing -- it reads the per-run dependency and
+                # knowledge graphs, which are a different graph.
+                "artifact",
                 "transform_data", "train_model",
                 "fetch_source", "open_page", "read_document", "fetch_api",
                 # `read_page` was in this list TWICE. A JSON-Schema enum with a
@@ -1817,9 +1827,26 @@ ACTION_SCHEMA: dict[str, Any] = {
         # provider as unreachable. A JSON-Schema array without `items` is legal
         # and useless; here it is fatal.
         "ops": _ops_schema(),
+        # SHARED WITH `artifact`, deliberately, rather than a second property
+        # spelled `dest`. It is the same argument -- where the result lands --
+        # and `path` already has fourteen owners for the same reason. A new
+        # property is a new description in the wire schema on every call that
+        # can reach either tool; a second owner is free.
         "output_path": {
             "type": "string",
-            "description": "For transform_data: relative file name for the transformed result.",
+            # SHORT, and deliberately shorter than it was. This property has
+            # two owners now, so the discriminated union repeats it on two
+            # branches and every word is paid twice; the per-tool meaning is
+            # in each tool's own catalogue line, which is where the model is
+            # already reading it.
+            "description": "Relative file name for the result. Omit on artifact to restore in place.",
+        },
+        # ONLY `artifact` TAKES THIS, which is what keeps `_tool_from_args`
+        # able to read an action that names no tool: no other tool's argument
+        # set contains it.
+        "version": {
+            "type": "string",
+            "description": "artifact: a sha256 from the listing. Omit it to list instead of restore.",
         },
         "feature": {"type": "string", "description": "Feature column under test."},
         "controls": {
@@ -2404,6 +2431,24 @@ SYSTEM_RULES = [
     "why=\"a sentence\": the chain from what the user asked to that claim. No arguments: "
     "what is still open. CHECK IT BEFORE map_relationships — the pair may already be "
     "measured. Context, not evidence: re-measure anything you will report.",
+    # ITS OWN LIST ELEMENT, like every other tool here: `_tool_catalogue`
+    # splits SYSTEM_RULES by element and adjacent string literals concatenate,
+    # so a block written into the one above it is swallowed and the tool
+    # vanishes from the catalogue the compressed prompt is built from. That has
+    # already happened once, to `map_relationships`, which is the next element.
+    # SHORT ON PURPOSE, and the trim is a measurement rather than a style
+    # choice: the alpha preamble had 241 tokens of headroom under
+    # ALPHA_RUN_CEILING before this tool existed, and a full specification is
+    # paid on every dataset turn of every run. What stays is WHEN to reach for
+    # it and the anti-pattern it exists to stop; the argument semantics are in
+    # the wire schema, which the same call already carries, and the rest is in
+    # `run_graph.py` where a reader who needs it will be.
+    "  artifact(path, version, output_path) — WHAT THIS FILE USED TO BE, AND HOW TO GET IT "
+    "BACK. `path` alone lists every content that path has held, oldest first, each with "
+    "its sha256, the step that wrote it, and whether the bytes there now are ones a run "
+    "recorded. Add `version` to write those bytes back. NEVER COPY A FILE BEFORE "
+    "OVERWRITING IT: every version is already kept, so the earlier one is one call away. "
+    "Grounds nothing — a hash is provenance, not a measurement.",
     "  map_relationships(path)       — MAP THE FILE: what moves with what, which of those "
     "survive a third column being held fixed, and which VANISH when it is. THE SECOND STEP "
     "AFTER profile_dataset whenever the question is open — 'what is in here', 'what should "
@@ -2585,6 +2630,17 @@ _DATASET_REACHABLE = frozenset({
     # out would compress its specification to a headline on exactly the turns
     # it applies. That is the defect this set's own docstring describes.
     "query_graph",
+    # ROWS ARE NOT ITS PRECONDITION EITHER -- it reads the run graph, which
+    # SQLite holds across runs -- but a dataset is the measured proxy for "this
+    # project has files under it", which is the state in which a version
+    # history can be non-empty. No affordance names it and none should: the
+    # affordance block reports what is TRUE of the workspace now, and "an
+    # earlier version of something may be wanted" is a property of the next
+    # turn, not of the last one. Leaving it out of every set is the `read_page`
+    # state -- in the enum, compressed to a headline on every turn of every
+    # run -- which the audit reports as "in no reachable set" and which this
+    # codebase has now paid for three times.
+    "artifact",
     # `transform_data` WAS MISSING, and the cost was measured.
     #
     # No `Offer` in `affordances` has ever named it, and it was not here
@@ -3445,6 +3501,11 @@ REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     "rank_signals": ("path", "target"),
     "screen_leakage": ("path", "target"),
     "map_relationships": ("path",),
+    # `path` ONLY. `version` and `output_path` are what separate a restore from
+    # a listing, so requiring either would forbid the listing -- which is the
+    # call that has to come first, because it is where the version ids the
+    # restore takes are printed.
+    "artifact": ("path",),
     "inspect_rows": ("path",),
     "test_hypothesis": ("path", "feature", "target"),
     "test_precedence": ("path", "feature", "target"),
@@ -12271,6 +12332,157 @@ class AgentLoop:
                 return (
                     _obs(out)[:MAX_OBSERVATION_CHARS]
                     + _contradiction,
+                    True, None,
+                )
+
+            if tool == "artifact":
+                # THE RUN GRAPH, READ. `run_graph` is written on every single
+                # run by `record_request` / `record_agent_step` /
+                # `record_result` and, until this branch, read by nothing:
+                # `describe`, `versions_of`, `attest` and `restore` were four
+                # correct functions with no tool and no route. MEASURED: asked
+                # to restore an earlier version of a file it was about to
+                # overwrite, a run wrote its own backup copy in `run_python` at
+                # step 0 and recovered from that. The registry held both
+                # versions, byte-exact, including one that existed nowhere on
+                # disk.
+                #
+                # ONE TOOL, AND THE ARGUMENTS ARE THE MODE. Four functions were
+                # asked for; a `mode` enum would have been a fifth thing to get
+                # right and ~150 tokens of prompt on every call of every run.
+                # `describe` already returns every version AND the current
+                # attestation, so listing subsumes three of them, and the
+                # fourth is "you also named a version".
+                from app.engines import run_graph as _rg
+
+                path = str(action.get("path") or "").strip()
+                if not path:
+                    return (
+                        "artifact needs 'path' — the workspace-relative file whose "
+                        "history you want. Call it with `path` alone first: the "
+                        "version ids a restore takes are printed by that listing.",
+                        False, "InvalidArguments",
+                    )
+                # CONSTRAINED HERE, BECAUSE THE ENGINE DOES NOT.
+                # `run_graph._resolve` takes an absolute path as given and
+                # joins a relative one without checking containment -- fine
+                # for an in-process caller, and a content-hash oracle for
+                # anything on the disk the moment a caller can choose the
+                # string. Every other path-taking branch in this dispatch goes
+                # through `resolve_in_project`; so does this one.
+                try:
+                    wt.resolve_in_project(pid, path)
+                except Exception as e:
+                    return str(e), False, "InvalidArguments"
+                record = _rg.describe(pid, path)
+                versions = record.get("versions") or []
+                wanted = str(action.get("version") or "").strip()
+
+                if not wanted:
+                    # AN EMPTY HISTORY IS AN ANSWER, NOT A FAILURE, and the
+                    # distinction it has to preserve is the one the registry
+                    # exists for: `current.verdict` separates "nothing is on
+                    # disk" from "a real file nobody ever recorded". Returning
+                    # ok=False here would teach the run to stop asking.
+                    note = "" if versions else (
+                        "\n\nNo run has recorded this path. `current.verdict` says "
+                        "whether a file is sitting there at all: `untracked` means "
+                        "one is and nothing watched it being written."
+                    )
+                    return _obs(record)[:MAX_OBSERVATION_CHARS] + note, True, None
+
+                # A PREFIX, BECAUSE THE LISTING PRINTS ONE. `sha256_file`
+                # truncates to 16 hex characters and the node id carries the
+                # first 12, so a model copying what it was shown is copying a
+                # prefix. Matching on it is the difference between a working
+                # tool and one that fails on its own output.
+                matches = [
+                    v for v in versions
+                    if wanted in (v.get("nodeId"), v.get("sha256"))
+                    or (v.get("sha256") and str(v["sha256"]).startswith(wanted))
+                ]
+                if not matches:
+                    known = ", ".join(
+                        f"{v.get('sha256')} ({v.get('bytes')} bytes)" for v in versions
+                    ) or "none — no run has recorded this path"
+                    return (
+                        f"No recorded version of {path!r} matches {wanted!r}. "
+                        f"Recorded: {known}.",
+                        False, "InvalidArguments",
+                    )
+                if len(matches) > 1:
+                    # REFUSED, NOT RESOLVED TO THE NEWEST. Picking one is a
+                    # guess about which the caller meant, and a wrong guess
+                    # here writes the wrong bytes over a file.
+                    return (
+                        f"{wanted!r} matches {len(matches)} recorded versions of "
+                        f"{path!r}: {', '.join(str(v.get('sha256')) for v in matches)}. "
+                        "Give more of the hash.",
+                        False, "InvalidArguments",
+                    )
+                target = matches[0]
+
+                dest_rel = str(action.get("output_path") or "").strip() or path
+                try:
+                    full = wt.resolve_in_project(pid, dest_rel)
+                    here = wt.resolve_in_project(pid, path)
+                except Exception as e:
+                    return str(e), False, "InvalidArguments"
+                # RESOLVED, NOT COMPARED AS STRINGS. `./derived/x.csv` and
+                # `derived/x.csv` are the same file and only one of them looks
+                # like `path`, so a string compare lets an in-place overwrite
+                # in through the side the guard below is not watching.
+                if full == here:
+                    # IN PLACE IS ONLY SAFE WHILE WHAT IT REPLACES CAN ITSELF
+                    # COME BACK. "Restore the earlier version" means at that
+                    # path, so in-place is the default -- but the bytes there
+                    # now are recoverable only if a run recorded them, and
+                    # `modified` and `untracked` are exactly the two verdicts
+                    # that say nobody did. An undo that is itself destructive
+                    # is not an undo. It redirects rather than blocks: naming
+                    # `output_path` is the way through, so nothing is lost.
+                    current = record.get("current") or {}
+                    if (current.get("verdict") != _rg.MISSING
+                            and not current.get("recoverable")):
+                        return (
+                            f"REFUSED: the bytes at {path!r} right now are "
+                            f"{current.get('verdict')} — no run recorded them, so "
+                            "overwriting them destroys content nothing can give back. "
+                            "Restore somewhere else with output_path, compare, and "
+                            "move it yourself if that is what you want.",
+                            False, "InvalidArguments",
+                        )
+                try:
+                    out = _rg.restore(pid, str(target["nodeId"]), full)
+                except FileNotFoundError as e:
+                    # "It is gone" and "I never had it" are different apologies
+                    # and `restore` already writes the right one.
+                    return str(e), False, "ExecutionFailed"
+
+                # REPORTED FOR PROMOTION, the same as `fetch_source`: this step
+                # wrote a file and its name is not derivable from `path` alone.
+                self._step_produced.append(dest_rel)
+                # A RESTORE DOES NOT LAUNDER AUTHORSHIP. `artifact` is in
+                # neither `_MODEL_AUTHORING_TOOLS` nor `_ACQUIRING_TOOLS`, so
+                # `_record_authorship` would record nothing about the file it
+                # just wrote — and restoring a script's own output under a
+                # fresh name would hand the run model-authored bytes that
+                # `_authored_by_the_model` no longer recognises. The registry
+                # knows which tool wrote the version, so the authorship travels
+                # with the bytes.
+                if str(target.get("createdByTool") or "") in _MODEL_AUTHORING_TOOLS:
+                    self._model_written.add(str(out.resolve()))
+                return (
+                    f"RESTORED {target.get('sha256')} ({target.get('bytes')} bytes) "
+                    f"to {dest_rel!r}"
+                    + (f", written by {target['createdByTool']} in step "
+                       f"{target.get('createdByStep')}"
+                       if target.get("createdByTool") else
+                       " — a file this project was handed, with no recorded creator")
+                    + ".\n" + _obs({k: target[k] for k in
+                                    ("nodeId", "sha256", "bytes", "type", "typeBasis",
+                                     "derivedFrom", "runId")
+                                    if k in target})[:MAX_OBSERVATION_CHARS],
                     True, None,
                 )
 

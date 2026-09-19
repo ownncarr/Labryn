@@ -878,6 +878,13 @@ def test_reachability_and_the_affordance_module_do_not_decide_the_same_tool_twic
         # "nothing has been measured yet" is itself a useful reply, so the tool
         # is worth offering before anything exists to find.
         "query_graph",
+        # Reads the run graph, which SQLite holds ACROSS runs, so a dataset is
+        # a proxy rather than a precondition: it is the measured stand-in for
+        # "this project has files under it". `affordances` has no Offer for it
+        # and should not -- the block reports what is true of the workspace
+        # NOW, and "an earlier version of something may be wanted" is a
+        # property of the next turn, not of the last one.
+        "artifact",
     }
     assert agent_loop._DATASET_REACHABLE - offered == decided_only_in_the_loop, (
         "agent_loop's dataset list gained or lost a tool affordances says nothing "

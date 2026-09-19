@@ -99,6 +99,46 @@ EXEMPT = UNPROMOTABLE_TOOLS
 #: because declaring them on all seventeen would say nothing.
 UNIVERSAL_FAILURES = {ErrorClass.RETRYABLE_MODIFIED, ErrorClass.CAPABILITY_UNAVAILABLE}
 
+#: ENGINES WHOSE READ SIDE THE PRODUCT MUST BE ABLE TO REACH, mapped to the
+#: prefixes that mark their WRITE side.
+#:
+#: THE MEASURED FINDING, in Agent A's words: *"the run graph is written on
+#: every run and read by nothing."* `agent_loop` calls `record_request`,
+#: `record_agent_step` and `record_result` on every single run, and called
+#: none of `describe`, `versions_of`, `attest`, `restore`, `why`,
+#: `trace_answer` or `cost_by_month` — seven finished, tested functions with
+#: no tool and no route. The engine passed every test it had while the product
+#: could not ask it anything, which is why none of the four questions above
+#: caught it: they are asked per CAPABILITY, and an engine with no capability
+#: has no row.
+#:
+#: The invariant, stated without this module's nouns: **a store written by
+#: every run must have a reader reachable from outside the process that writes
+#: it.** One entry today because `run_graph` is the only such store; a second
+#: is one line, and the ceiling is that nothing here discovers the next one.
+ENGINE_READ_APIS = {"run_graph": ("record_",)}
+
+#: The same shape as `UNPROMOTABLE_TOOLS`: a read function deliberately left
+#: without a doorway of its own, and the argument for it. A refusal is not a
+#: subtraction — the full list is still printed — but it must be written down,
+#: or "we forgot" and "we decided" become the same number.
+UNEXPOSED_READS = {
+    "run_graph.classify": (
+        "It answers about a NAME, not about a project's record: given a relative path "
+        "and whether a step derived it, which of the eight artifact types this is. The "
+        "registry applies it on write and the answer is already on every node it "
+        "returns, so there is nothing a user could ask it that a version listing does "
+        "not already carry."
+    ),
+    "run_graph.versions_of": (
+        "SUBSUMED BY `describe`, which is the doorway, and deliberately rather than by "
+        "oversight. `describe` returns exactly these rows with their whole record -- "
+        "creator, sources, supersession, recoverability -- plus the current "
+        "attestation. A second endpoint serving the same rows in a thinner shape is the "
+        "copy that drifts, and this codebase has the receipt for it."
+    ),
+}
+
 _ERROR_CLASS_OF = {
     "InvalidArguments": ErrorClass.RETRYABLE_MODIFIED,
     "EnvironmentUnavailable": ErrorClass.CAPABILITY_UNAVAILABLE,
@@ -156,6 +196,83 @@ def _affordance_tools() -> set[str]:
             for element in getattr(node.value, "elts", []):
                 if isinstance(element, ast.Constant) and isinstance(element.value, str):
                     out.add(element.value)
+    return out
+
+
+def _doorway_sources() -> list[str]:
+    """The two doorways, as parseable Python.
+
+    The agent's `_dispatch` and every HTTP router under `app/api/`. Those are
+    the only two ways anything outside the writing process can reach an
+    engine; a caller inside `app/engines/` is the machinery talking to itself.
+    """
+    import textwrap
+
+    out = [textwrap.dedent(inspect.getsource(agent_loop.AgentLoop._dispatch))]
+    out += [m.read_text(encoding="utf-8") for m in sorted((APP / "api").glob("*.py"))]
+    return out
+
+
+def _called_in_doorways(module_name: str) -> set[str]:
+    """Which of `module_name`'s functions a doorway actually CALLS.
+
+    STRUCTURAL, NOT A GREP, and the first draft of this was a grep and was
+    wrong in the dangerous direction: `\\bdescribe\\s*\\(` matched
+    `credentials.describe(`, `cfg.describe(` and four others, so the run
+    graph's `describe` was reported reachable at a commit where nothing could
+    reach it. A guard that under-reports a gap is worse than no guard, because
+    it is a green light over the exact hole.
+
+    So the module's own import aliases are resolved per file and only calls
+    THROUGH one of them count — `rg.describe(...)` yes, `cfg.describe(...)`
+    no. Comments and docstrings cannot contribute at all, which is the other
+    half of what `test_a_grep_for_a_tool_name_is_not_a_declaration` is about.
+    """
+    dotted = f"app.engines.{module_name}"
+    found: set[str] = set()
+    for source in _doorway_sources():
+        tree = ast.parse(source)
+        aliases: set[str] = set()
+        direct: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == dotted:
+                        aliases.add(a.asname or a.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom):
+                if node.module == "app.engines":
+                    aliases |= {a.asname or a.name for a in node.names
+                                if a.name == module_name}
+                elif node.module == dotted:
+                    # `from app.engines.run_graph import restore` -- a bare
+                    # name call, which is still a doorway.
+                    direct |= {a.asname or a.name for a in node.names}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) \
+                    and fn.value.id in aliases:
+                found.add(fn.attr)
+            elif isinstance(fn, ast.Name) and fn.id in direct:
+                found.add(fn.id)
+    return found
+
+
+def _unreachable_reads() -> list[str]:
+    """Public read functions of a run-written engine that no doorway calls."""
+    out: list[str] = []
+    for module_name, write_prefixes in ENGINE_READ_APIS.items():
+        reached = _called_in_doorways(module_name)
+        source = (APP / "engines" / f"{module_name}.py").read_text(encoding="utf-8")
+        for node in ast.parse(source).body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            name = node.name
+            if name.startswith("_") or name.startswith(write_prefixes):
+                continue
+            if name not in reached:
+                out.append(f"{module_name}.{name}")
     return out
 
 
@@ -364,6 +481,17 @@ def audit() -> Report:
         t for t in set(tools) - CONTROL
         if not any(t in owners for owners in PROPERTY_OWNERS.values()))
 
+    # -- the doorway gap: an engine written by every run and read by nothing --
+    unreachable_reads = _unreachable_reads()
+    report.gaps["engine read functions with no doorway"] = sorted(unreachable_reads)
+    report.gaps["... of those, DECLARED READ EXEMPTIONS (argued and refused)"] = sorted(
+        f"{fn}: {UNEXPOSED_READS[fn].split('.')[0]}."
+        for fn in unreachable_reads if fn in UNEXPOSED_READS)
+    report.gaps["... of those, READS STILL OWED"] = sorted(
+        fn for fn in unreachable_reads if fn not in UNEXPOSED_READS)
+    report.gaps["read exemptions naming a function that no longer exists"] = sorted(
+        set(UNEXPOSED_READS) - set(unreachable_reads))
+
     disagree = []
     for tool, kind in _GROUNDING_TOOLS.items():
         cap = by_tool.get(tool)
@@ -430,6 +558,81 @@ def test_no_exemption_is_an_empty_gesture():
     held to the same bar, because "it is not replayable" is not a reason."""
     thin = sorted(t for t, why in UNPROMOTABLE_TOOLS.items() if len(why.split()) < 20)
     assert not thin, f"exemptions with no argument behind them: {thin}"
+    thin_reads = sorted(f for f, why in UNEXPOSED_READS.items() if len(why.split()) < 20)
+    assert not thin_reads, f"read exemptions with no argument behind them: {thin_reads}"
+
+
+# ======================================================================
+# 1b. THE QUESTION THE FOUR COULD NOT ASK — an engine with no capability has
+#     no row, so nothing above could see the run graph at all
+# ======================================================================
+def test_every_read_side_of_a_run_written_engine_has_a_doorway():
+    """An engine nothing can ASK is not a capability, it is internal machinery.
+
+    MEASURED, and it is the sharpest case this codebase has produced: the run
+    graph is written by `record_request` / `record_agent_step` /
+    `record_result` on EVERY run, and its seven read functions had no tool and
+    no HTTP route. A field task asked for an earlier version of an overwritten
+    file; `versions_of` held both versions, `restore` produced them byte-exact
+    including one that existed nowhere on disk, `describe` gave the full
+    lineage — and the run solved it by writing its own backup copy in a script
+    at step 0, because there was nothing to call. The engine passed. The
+    product could not reach a line of it.
+
+    THE FOUR QUESTIONS ABOVE STRUCTURALLY CANNOT SEE THIS. They are asked per
+    capability, and an engine with no capability has no row — so the audit was
+    green over the exact gap the field run fell into. This is the question it
+    was missing, and it is asked of the CODE, not of the registry.
+
+    A mention is not a call, and neither is a same-named method on something
+    else: the scan resolves the module's import aliases per file and counts
+    only calls through one of them. See `_called_in_doorways`, whose first
+    draft was a grep and reported `describe` reachable because
+    `credentials.describe(` exists.
+    """
+    owed = audit().gaps["... of those, READS STILL OWED"]
+    assert not owed, (
+        f"{len(owed)} public read function(s) of an engine every run writes are "
+        f"reachable from no agent tool and no HTTP route, and nobody has said "
+        f"why: {owed}. Either give it a doorway or add it to UNEXPOSED_READS "
+        f"with the argument for leaving it internal.")
+
+
+def test_every_read_exemption_still_names_a_function_that_exists():
+    """The other side of it. A refusal that outlives its function is an excuse
+    in a file nobody reads, and it makes the count above look better than it
+    is — including when the function was given a doorway and the exemption was
+    left behind claiming it was refused one."""
+    stale = audit().gaps["read exemptions naming a function that no longer exists"]
+    assert not stale, (
+        f"UNEXPOSED_READS exempts {stale}, which is either gone or now reachable. "
+        f"Delete the exemption with the reason it was written for.")
+
+
+def test_the_doorway_scan_is_not_silently_empty():
+    """NON-VACUITY, and it is load-bearing twice over: a scan that found no
+    read functions, or a surface that found no doorways, would report a clean
+    audit over a system with no doors at all."""
+    sources = _doorway_sources()
+    assert len(sources) > 10, "the doorway scan found almost no routers"
+    assert sum(len(s) for s in sources) > 20_000, "the doorway scan read almost nothing"
+    reached = _called_in_doorways("run_graph")
+    assert "describe" in reached and "restore" in reached, (
+        "the artifact doorway is not being seen as a caller")
+    # AND THE ALIAS RESOLUTION IS DOING WORK. `describe` is a method name on
+    # at least four other objects inside the same sources; a scan that counted
+    # those would report every read reachable and assert nothing.
+    assert "for_context" not in reached, (
+        "the scan is matching names across modules again")
+    scanned = [
+        node.name
+        for node in ast.parse(
+            (APP / "engines" / "run_graph.py").read_text(encoding="utf-8")).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+    ]
+    assert len(scanned) >= 10, f"the read-API scan found {len(scanned)} functions"
+    assert "record_result" in scanned, "the write side is not being seen either"
 
 
 def test_every_tool_that_grounds_an_answer_can_be_replayed():

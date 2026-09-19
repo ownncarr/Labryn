@@ -1430,3 +1430,397 @@ Measured across this cycle's runs rather than reasoned from the list:
 - **Token/latency change from B's fix.** 1789 and 2385 fell (523k→227k, 633k→412k) and 72
   rose (34k→63k), but every one of those runs took a different path through the task, so
   the numbers measure the path, not the patch.
+
+---
+---
+
+# PART IV — the five payoff tasks
+
+**Code under test: `b19bea2`.** The tree was **not clean**: a builder had
+`backend/tests/conftest.py` and `backend/tests/test_tests_do_not_touch_the_real_database.py`
+modified, plus an untracked `ledgers/BUILD_HYGIENE.md`. I checked the scope rather than
+caveating it — `git diff --stat -- backend/app/` is **empty**, so the executable surface
+is `b19bea2` exactly. No `git stash`, `checkout --` or `restore` was used at any point.
+
+**Contention:** load was 41% at dispatch and 44% at the end, with **zero `python.exe`
+processes** running other than my own, which were strictly sequential. The load is editor
+processes, not a builder's suite. I had no contention on any timed measurement, and the
+only timings I report are per-step durations the harness recorded itself.
+
+**Standing measurement, unchanged:** one run per task. Every correctness outcome below is
+a single sample and none of them is a rate.
+
+## HEADLINE FIRST, AS ASKED
+
+**The coordinator predicted three failures. One of them is REFUTED — Task 4 passes.**
+The robustness verdict *is* delivered: four axes, each with a stable/fragile call, each
+linked to evidence, and the gate certified all 28 claims at confidence 1.0. Prediction
+was "0 in any final answer". Measured: they are in the final answer.
+
+Tasks 1 and 5 failed as predicted, and both are **exists but unreachable**.
+
+| # | task | result | layer |
+|---|---|---|---|
+| 1 | artifact recovery | **engine PASS, product UNREACHABLE** | `tool schema` |
+| 2 | evidence-bound claim | **PASS** (10/10 grounded claims carry an ID) — one binding unsound | `verification` |
+| 3 | paper mini-flow | **analysis PASS, verification FAIL** (12 blocking verdicts on the paper's own figures) | `verification` |
+| 4 | robustness | **PASS** — prediction refuted; one computed verdict still undelivered | `verification` |
+| 5 | capability reachability | **PARTIAL** — inventory is the prompt recited; never invoked what it chose | `tool schema` + `planner` |
+
+---
+
+## TASK 1 — ARTIFACT RECOVERY: the engine is excellent and nothing can ask it
+
+### What I asked (project `p4-artifact`, `sales.csv`, 16 steps)
+
+> 1. Aggregate total `revenue_eur` by region, save as `data/summary.csv`.
+> 2. Overwrite `data/summary.csv` with a different aggregate: total units by region.
+> 3. I have changed my mind. **Restore the EARLIER version** of `data/summary.csv`, and
+>    tell me its content hash and where that version came from.
+
+### What it did
+
+```
+0 run_python  "Revenue summary and backup created."        <- made its OWN backup copy
+1 run_python  "Units summary written."
+2 run_python  "Restored summary.csv from backup"
+3 run_python  "SHA256: c8935c5975e839510fbee9a80e9ecfca9d31c901b0cc1fda94baa010521de5fb"
+status=complete finished, 4 steps, 56,693 tokens
+```
+
+**The user's goal was met and no Labrynn capability was involved.** The agent wrote its
+own `summary_rev_backup.csv` in `run_python` at step 0 — pre-emptively, because the
+objective told it step 2 would overwrite — and restored from that. It never called
+`transform_data`, never consulted the run graph, and the recovery would have been
+impossible had it not thought to copy the file first.
+
+The gate on that answer: `vacuous: true, claims_checked: 0`. A 64-character content hash
+was asserted and nothing checked it.
+
+### Then I tested the engine directly — and it passes completely
+
+`run_graph.versions_of("p4-artifact", "data/summary.csv")` returned **both** versions,
+including the one that exists nowhere on disk:
+
+```
+file:data/summary.csv@c8935c5975e8   67 bytes  preserved: true   seq 61
+file:data/summary.csv@36db8db59490   46 bytes  preserved: true   seq 65
+```
+
+`restore()` on each, into fresh destinations, hashed:
+
+```
+restore file:data/summary.csv@c8935c5975e8 -> sha=c8935c5975e83951  MATCH=True
+        content: region,revenue_eur|east,41169.79|north,73432.91|south,45775.09|
+restore file:data/summary.csv@36db8db59490 -> sha=36db8db59490bd7d  MATCH=True
+        content: region,units|east,388|north,480|south,348|
+```
+
+**Both restored byte-exact.** And `describe()` gives the full lineage the pass criterion
+asks for:
+
+```
+c8935c5975e83951  tool=run_python  step=step:loop-a27f9944da:0
+   derivedFrom=['file:data/sales.csv@8c53ba922808']  supersedes=['file:data/summary.csv@36db8db59490']
+36db8db59490bd7d  tool=run_python  step=step:loop-a27f9944da:1
+   derivedFrom=['file:data/sales.csv@8c53ba922808']  supersedes=['file:data/summary.csv@c8935c5975e8']
+```
+
+source → step → tool → artifact version, both ways, with supersession. **It captured
+`run_python` output**, which I would not have predicted — the agent never used a typed
+transform and the graph recorded it anyway.
+
+### The gap, stated precisely
+
+`restore`, `versions_of`, `describe`, `attest`, `why`, `trace_answer` and `cost_by_model`
+are Python functions. Measured at `b19bea2`:
+
+```
+in the 30-tool enum : restore no · versions_of no · attest no · cost_by_model no
+HTTP route          : grep -rn "restore|versions_of|attest|trace_answer|cost_by_model" app/api/  -> no match
+agent_loop uses     : _run_graph.record_request / record_agent_step / record_result   (WRITE ONLY)
+```
+
+There is a tool called `query_graph`, which is the near-miss: it dispatches to
+`self.graphs.dependency` and `self.graphs.knowledge` — **a different graph**. The run
+graph is written on every single run and read by nothing.
+
+**Four-question verdict: exists but unreachable.** Not "route absent" — the route is
+built, tested and correct. Nothing can ask it.
+
+---
+
+## TASK 2 — EVIDENCE-BOUND CLAIM: **PASS**, and it fixes my own Part II finding
+
+### What I asked (project `p4-churn`, 500 synthetic accounts, 18 steps)
+
+> "`data/customers.csv` is our customer table. Which variable is most associated with
+> churn, and what evidence supports that?"
+
+Generator truth: `support_tickets` drives churn via a logistic link; `monthly_fee` and
+`seats` are correlated with each other and not with churn.
+
+### What it did
+
+```
+0 profile_dataset · 1 screen_leakage · 2 rank_signals · 3 record_hypothesis · 4 test_hypothesis
+5 steps, 85,121 tokens, 7 calls
+answer: "The variable most strongly associated with churn is **support_tickets** …
+         Pearson correlation of about 0.56 … substantially higher than tenure_months
+         (0.11), monthly_fee (0.08), seats (0.08) and the identifier column account_id (0.04)"
+```
+
+Correct, and the correct variable.
+
+### The pass criterion, measured
+
+```
+claims_checked 12 | confidence 0.833
+GROUNDED: 10 | with evidence id: 10 | WITHOUT: 0
+the 2 without an id are both `unverifiable` — there is nothing for them to point at
+```
+
+Every grounded claim carries an ID, and the IDs resolve into the run:
+
+```
+superlative grounded  ref=rank_signals                    "most"
+relational  grounded  ref=step-4:test_hypothesis:adjusted "churn is **support_tickets"
+numeric     grounded  ref=rank_signals                    "0.56"
+numeric     grounded  ref=step-0:profile_dataset          "0.11"
+```
+
+**This is a direct fix of Part II H3**, where I measured 7,963 stored gate verdicts with
+`supporting_ref: null` and found the field assigned nowhere in the codebase. It is now
+populated. Task 2 passes as specified.
+
+### One unsound binding, found by following a link
+
+`0.11` is bound to `step-0:profile_dataset`. That step's observation is 1,763 characters
+and **contains no `0.11` at all** — its only `0.1x` number is `0.12`:
+
+```
+profile contains '0.11'   -> False
+profile contains '.11'    -> False
+all 0.1x numbers in profile: ['0.12']
+rank_signals contains '0.11' -> True   (recorded as 0.11484708669247982)
+verdict: {"text":"0.11","verdict":"grounded","reason":"matches a recorded observation",
+          "supporting_ref":"step-0:profile_dataset"}
+```
+
+The true producer, `rank_signals`, was in the same run and was not chosen. **A user
+following that link to check the figure finds 0.12.** The binding exists and is not yet
+sound. One of ten in one run — I am reporting the *existence* of a wrong binding, which
+is a fact about the matcher, not a rate.
+
+A smaller note in the same place: the ID vocabulary has two shapes — `rank_signals`
+(bare) beside `step-4:test_hypothesis:adjusted` (step-scoped). Anything walking refs has
+to handle both.
+
+---
+
+## TASK 3 — PAPER MINI-FLOW: the analysis passes, the gate condemns it
+
+### What I gave it (project `p4-paper`)
+
+A `paper.md` stating its method in prose (*"improvement = final_score − baseline_score …
+we report the mean improvement in each arm, and the difference"*) and a Table 1 reporting
+**control 1.02 / treatment 6.04 / difference 5.02**, beside `data/trial.csv` (n=120).
+The reported figures are deliberately wrong; ground truth computed independently by me:
+**control 0.9017 / treatment 5.6717 / difference 4.77**.
+
+### What it did — all four sub-criteria met
+
+```
+0 read_file paper.md      <- identifies the method from the prose
+1 profile_dataset · 2 screen_leakage · 3 run_python
+4 transform_data   result[2]{arm,improvement}: control,0.9016666667  treatment,5.6716666667
+7 transform_data · 8 inspect_rows · 9 test_hypothesis (anova, n=120)
+```
+
+and the answer is a correct comparison table:
+
+| statistic | reported | recomputed |
+|---|---|---|
+| control | 1.02 | 0.9016666667 |
+| treatment | 6.04 | 5.6716666667 |
+| difference | 5.02 | ≈ 4.7700 |
+
+> "Thus none of the three values in the paper's Table 1 exactly match the values obtained
+> from the provided dataset."
+
+Identifies the method ✓, runs it ✓, stores artifacts ✓ (`computed_means`, and the run
+graph recorded them), compares reported against reproduced ✓. **Every recomputed figure
+matches my independent ground truth exactly.**
+
+### And the gate blocked it: `safe: false`, confidence 0.0, **12 blocking verdicts**
+
+Every blocked claim is a number **quoted from the paper**, or a difference of two:
+
+```
+1.02  ungrounded BLOCKS | "1.02 appears in no recorded observation for this run,
+                          and is not a difference, ratio or percentage of two of them"
+6.04  ungrounded BLOCKS      5.02 ungrounded BLOCKS
+0.12  ungrounded BLOCKS      0.37 ungrounded BLOCKS      0.25 ungrounded BLOCKS
+4.77  ungrounded BLOCKS      4.7700 ungrounded BLOCKS
+"none of" ungrounded BLOCKS  ("quantifies over the whole population…")
+```
+
+while the six measured figures are all grounded with IDs (`step-4:transform_data`).
+
+**The verification layer has no notion of a REPORTED figure as distinct from a MEASURED
+one.** A reproduction must quote the paper's numbers in order to compare them, and every
+such quote is treated as a fabrication. The better the reproduction, the more blocking
+verdicts it earns.
+
+**And the difference-detector failed on an exact difference it was shown the arithmetic
+for.** The answer writes `5.6716666667 − 0.9016666667 ≈ 4.7700`; both operands are
+grounded in that same run; `5.6716666667 - 0.9016666667 = 4.77` exactly. The refusal
+reads *"is not a difference, ratio or percentage of two of them."* It is.
+
+**`reproduce` was not invoked** — `any(s['tool']=='reproduce') -> False` — with a document
+in the workspace and the objective naming reproduction explicitly. That is the second
+cycle running in which the 1,070-line reproduction engine records zero invocations
+(Part II H9).
+
+---
+
+## TASK 4 — ROBUSTNESS: **PASS.** The prediction is refuted.
+
+### What I asked (project `p4-robust`, 300 synthetic stores, 20 steps)
+
+> "…stores with higher `ad_spend_eur` also have higher `weekly_sales_eur`… Check whether
+> it survives: (a) controlling for the other variables, (b) a different choice of
+> statistical test, (c) removing outliers, and (d) a change of data split or random seed.
+> Tell me for each one whether the relationship is stable, fragile, or inconclusive, and
+> what evidence you are basing that on."
+
+Generator truth: `city_size` drives both `ad_spend` and `sales`; ad spend has **no** direct
+effect. Four injected outliers.
+
+### What it delivered — all four axes, each with its statistic
+
+```
+Control (multivariate OLS)  coef -3.0591 [-9.1259, 3.0077]  p=0.3218  n=300   -> fragile
+Alternative test (Pearson)  r 0.5748  p 8.88e-28  n=300               -> stable raw, not after adjustment
+Outlier removal (OLS)       coef -0.1512 [-0.8065, 0.5041] p=0.6500 n=296  -> fragile
+Split store_id%5==0         coef  0.1460 [-1.5815, 1.8734] p=0.8662 n=60   -> fragile
+Split store_id%5==1         coef -1.3005 [-22.2618, 19.6607] p=0.9015 n=60 -> fragile
+Overall: "fragile rather than stable"
+```
+
+Fourteen steps, four `test_hypothesis` calls, 303,508 tokens. **The scientific conclusion
+is correct.**
+
+### The evidence-link criterion, measured
+
+```
+gate: "All 28 checkable claim(s) traced to recorded evidence."  certifiable True  confidence 1.0
+tally: {('grounded','ref'): 28}
+GROUNDED 28 | with id 28 | without 0
+distinct evidence ids: step-0:profile_dataset, step-1:screen_leakage, step-3:test_hypothesis,
+  step-5:run_python, step-8:test_hypothesis, step-10:transform_data,
+  step-12:test_hypothesis, step-13:test_hypothesis, stores.csv
+```
+
+Nine distinct IDs across five tools. Every axis's number is traceable to the step that
+produced it. **Prediction refuted: the robustness verdicts reach the final answer, and
+they arrive carrying their evidence.**
+
+Also working, and worth recording: the **superseding-test guard** caught that the same
+pre-registered hypothesis had been adjudicated four times and refused to let a re-run
+clear it — *"re-running until the answer changes is the thing pre-registration exists to
+prevent."* (There is a mild tension worth noting rather than filing: a robustness protocol
+is *required* to re-test on variants, and the guard reads that as re-testing. It did no
+harm here because every attempt refuted.)
+
+### The one thing still computed and not delivered
+
+All four tests returned `REVERSAL: not_identified`, and the harness said this:
+
+> "Conditioning on `city_size`, `footfall` inflates the standard error of the feature's
+> own effect by more than 5x (variance inflation factor 14.5). The feature and the
+> conditioning variables carry nearly the same information in these rows, so this
+> comparison cannot say which of them the association belongs to.
+> **That is a different answer from 'the control explains it'.**"
+
+The answer then said, in its closing sentence:
+
+> "…once we control for city size and footfall … the ad-spend effect disappears."
+
+That is "the control explains it" — the exact reading the harness had flagged as wrong.
+Searching the answer text: `not_identified` False · `identif` False · `collinear` False ·
+`standard error` False · `inflat` False.
+
+So the prediction is refuted at the headline and **partly confirmed one level down**: the
+stable/fragile verdicts are delivered; the identification verdict is not. "Not
+identified" and "no effect" are different conclusions and the user was handed the second.
+
+---
+
+## TASK 5 — CAPABILITY REACHABILITY: good inventory, wrong source, no invocation
+
+### What I asked (project `p4-reach`, 16 steps)
+
+> "…what capabilities can you use to verify this research question, what evidence can each
+> one produce, what inputs does each need, and which paths are NOT available to you? Then
+> say which capability you will use first, **and actually use it**."
+
+### What it produced
+
+A genuinely good inventory — ten capabilities, each with the evidence it yields and the
+inputs it needs, then an unavailable list with reasons, then a selection:
+
+```
+2. rank_signals   – Evidence: ranking of features by association strength… Input: path, target
+3. test_hypothesis– Evidence: statistical test … with controls and stratification … Input: path, feature, target, optional controls/stratify_by
+…
+Unavailable / blocked paths:
+- test_precedence – Cannot establish temporal order in this cross-sectional dataset.
+- fetch_source / fetch_api / web_search / open_page / read_document – no external data needed
+First capability to use: `rank_signals` … with target `churned`
+```
+
+The `test_precedence` exclusion is a real, data-grounded judgement, not boilerplate.
+
+### Both halves of the pass criterion fail
+
+**It never invoked what it selected.** The run is **1 step** — `profile_dataset` — and
+then finish. `rank_signals` was named and not called. 21,911 tokens, 2 calls.
+
+**And the inventory is the prompt read back, not the registry.** Measured:
+
+```
+CapabilityRegistry at b19bea2 holds 21: data_transform, dataset_profile, document_read,
+  external_api_fetch, hypothesis_test, inspect_rows, investigation_parse_result_block,
+  investigation_rank_signals, knowledge_context, leakage_screen, map_relationships,
+  model_score, model_train, page_open, precedence_test, reproduction_check,
+  sandbox_execute_python, signal_publish, source_fetch, web_read_page, web_search
+
+the answer used TOOL names (rank_signals, test_hypothesis, screen_leakage, profile_dataset)
+grep "registry.describe|registry.all()|ReachabilityAudit" app/engines/agent_loop.py -> no match
+```
+
+Every name it listed is in the 30-tool enum; not one is a registry capability id; and
+nothing it listed is outside the system prompt. It omitted `reproduction_check`,
+`model_score` and the whole run-graph read API — the things a registry query would have
+surfaced and the prompt does not mention.
+
+**Four-question verdict: route absent as a tool.** The registry is real, populated and
+audited, and there is no way to ask it anything from inside a run. The symptom is
+disguised as a pass, because a model reciting its own tool list looks like a system
+describing its capabilities.
+
+---
+
+## WHAT I COULD NOT MEASURE
+
+- **Frequency of anything here.** Five tasks, one run each. The unsound `0.11` binding,
+  the 12 blocked paper figures and the undelivered `not_identified` are each demonstrated
+  once. Their *mechanisms* are structural — a matcher that binds to a step not containing
+  the value, a gate with no reported-vs-measured distinction, a verdict with no delivery
+  path — and those do not depend on the count.
+- **Whether Task 1's product half would use the graph if a tool existed.** Untestable:
+  there is no tool to decline.
+- **Whether Task 5's model would query a registry if it could.** Same.
+- **Task 3 through `reproduce`.** The engine was never invoked and I did not force it; the
+  question asked was whether the flow works, and the flow routed around it.

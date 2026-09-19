@@ -26,6 +26,8 @@ from app.api.graph_instruct import router as graph_instruct_router
 from app.api.knowledge import router as knowledge_router
 from app.api.labels import router as labels_router
 from app.api.usage import router as usage_router
+from app.api.artifacts import router as artifacts_router
+from app.api.capabilities import router as capabilities_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -85,6 +87,20 @@ api_router.include_router(knowledge_router)
 # detectors on. Every response carries the denominator and the sampling method,
 # because 50 labels on 60,000 rows must never read as a finished evaluation set.
 api_router.include_router(labels_router)
+
+# WHERE A TABLE CAME FROM, AND HOW TO GET A VERSION BACK. `run_graph` is
+# written on every run and was read by nothing outside the writing process:
+# `describe`, `versions_of`, `attest`, `restore`, `why`, `trace_answer` and
+# `cost_by_model` were seven finished functions with no route at all. The
+# reviewer who opens a derived table four months later is not in a run and had
+# nowhere to ask.
+api_router.include_router(artifacts_router)
+
+# WHAT LABRYNN CAN DO, from the registry rather than from a prompt. The
+# `CapabilityRegistry` had no HTTP surface, so the only party that could
+# describe the system was the model reading back its own tool list — which
+# looks like a system describing itself and is not one.
+api_router.include_router(capabilities_router)
 
 #: The choke point. Must stay last in this module.
 GUARDED_ROUTES = harden(api_router)
