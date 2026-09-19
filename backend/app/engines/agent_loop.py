@@ -4947,6 +4947,7 @@ class AgentLoop:
                 abstention = [r for r in (
                     self._finish_with_no_answer(action, answer),
                     self._abstained_on_a_measurement(result.steps, answer),
+                    self._abstained_against_the_profile(answer),
                 ) if r]
                 refusals = abstention + [r for r in (
                     self._adjudication_refusal(blocking) if blocking else "",
@@ -8043,6 +8044,48 @@ class AgentLoop:
                "Whatever you concluded did not survive into the `answer` field "
                "-- most often because the reply ran out of room mid-object. "
                "State the result in `answer`, briefly, and finish again.\n\n")
+        )
+
+    def _abstained_against_the_profile(self, answer: str) -> str:
+        """The answer says the data does not carry X. The profile says it does.
+
+        THE THIRD GATE ON A NON-ANSWER, and the one the other two cannot reach.
+        `_finish_with_no_answer` makes an abstention NAME the field it looked
+        for; `_abstained_on_a_measurement` catches an abstention over a
+        completed test. Neither asks whether the named field is actually
+        missing — so an abstention that names a column the run PROFILED AT STEP
+        ZERO satisfied both, and was delivered with the gate's highest
+        confidence.
+
+        MEASURED at 79b801c over 10 traced runs: two abstentions denied a field
+        the run's own record settles, and the honest refusal in the same batch
+        returned the identical verdict shape. A true "I cannot" and a false one
+        were the same string to this harness.
+
+        IT IS NOT A LONGER PROMPT. The refusal carries the PROFILE ROW, which
+        the model cannot get wrong and cannot argue with — not advice to go and
+        check. And it fires ONLY on `Verdict.CONTRADICTED`, so an honest
+        refusal, whose absence claim comes back UNVERIFIABLE, is never argued
+        with: `_gate_refusal` is right that an abstention the harness talks a
+        model out of becomes a confident guess.
+        """
+        if not answer.strip():
+            return ""
+        refuted = [
+            v for v in AntiHallucinationEngine.check(answer, self.ledger).verdicts
+            if v.claim.kind is ClaimKind.ABSENCE and v.blocks
+        ]
+        if not refuted:
+            return ""
+        rows = "\n".join(f"  - {v.reason}" for v in refuted[:3])
+        return (
+            "REFUSED. You reported that the data does not carry something, and "
+            "this run's own recorded profile says it does.\n\n"
+            f"{rows}\n\n"
+            "A column you were told about is not a column that is missing. Use "
+            "it and answer the question, or — if it cannot answer the question "
+            "for a reason other than not existing — say what that reason is. "
+            "Finish again.\n\n"
         )
 
     #: Verdicts that SETTLED the claim. Every one of these is a result, and two

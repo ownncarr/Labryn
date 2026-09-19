@@ -534,6 +534,33 @@ class EvidenceLedger:
                     out.append(str(c))
         return out
 
+    def columns_by_file(self) -> dict[str, list[str]]:
+        """Columns grouped by the source that recorded them.
+
+        `known_columns` merges every profile into one universe, which is the
+        right shape for "does this name exist anywhere" and the wrong shape for
+        "does THIS FILE have it" — and an absence claim is always about a named
+        file. Keeping the grouping also lets a verdict say WHERE the column the
+        answer denied actually is, which is the only part of the refutation a
+        model can act on.
+        """
+        out: dict[str, list[str]] = {}
+        for e in self._items:
+            columns = [str(c) for c in (e.meta.get("columns") or []) if c]
+            if columns:
+                out.setdefault(str(e.ref_id or "the profiled dataset"), []).extend(columns)
+        if self._vocabulary:
+            out.setdefault("a file this run read", []).extend(self._vocabulary)
+        return out
+
+    def profiled_files(self) -> set[str]:
+        """The files this run actually took a profile of, by base name."""
+        return {
+            str(e.ref_id).replace("\\", "/").rsplit("/", 1)[-1].lower()
+            for e in self._items
+            if e.kind is EvidenceKind.DATASET_PROFILE and e.ref_id
+        }
+
     def known_values(self) -> dict[str, set[str]]:
         """Observed level values per column — the other half of the entity universe."""
         out: dict[str, set[str]] = {}
@@ -599,6 +626,16 @@ class ClaimKind(str, Enum):
     #: that settles them, and that is checkable without any vocabulary.
     ASSERTION = "assertion"
     ENTITY = "entity"
+    #: A NEGATIVE existence claim: "the data does not contain a <field>".
+    #:
+    #: ENTITY is its mirror image and cannot stand in for it. ENTITY asks
+    #: "does this name exist?" and refutes the sentence when it does not --
+    #: which, inside an absence clause, is the sentence AGREEING with it. The
+    #: polarity was never read, so a false "I cannot" and a true one produced
+    #: the same verdict shape, and the load-bearing clause of every refusal was
+    #: judged by the words around it ("because", a year) instead of by the
+    #: profile the run was holding.
+    ABSENCE = "absence"
     SUPERLATIVE = "superlative"
     CAUSAL = "causal"
     UNIVERSAL = "universal"
@@ -1422,6 +1459,149 @@ _TIME_ANCHOR_RE = re.compile(
 _IDENT_RE = re.compile(
     r"([`'\"])([A-Za-z_](?:[A-Za-z0-9_ ]{0,46}[A-Za-z0-9_])?)\1"
 )
+
+
+# ===========================================================================
+# NEGATIVE EXISTENCE — "the data does not contain a <field>"
+# ===========================================================================
+#
+# Read the ClaimKind.ABSENCE note first. What follows is deliberately NOT a
+# semantic matcher: it reads the prose forms of "this is not here", finds the
+# FIELD the clause is about, and hands the name to a judge that compares it to
+# the profile. Nothing here knows what a field MEANS, and nothing here decides
+# whether a missing name could have been derived from the names that are
+# present — that is a different claim, and this repository has already measured
+# its class and declined to build a detector for it.
+_ABSENCE_TRIGGER_RE = re.compile(
+    r"\b(?:"
+    r"(?:does|do|did|is|are|was|were)\s+not\s+(?:appear\s+to\s+)?"
+    r"(?:contain|have|include|carry|record|hold|provide|expose|track)"
+    r"|there\s+(?:is|are|was|were)\s+no\b"
+    r"|(?:lacks|lack|lacked|lacking)\b"
+    r"|(?:has|have|had)\s+no\b"
+    r"|(?:is|are|was|were)\s+(?:not\s+present|not\s+available|missing|absent)\b"
+    # LAST, so the fuller forms above win the position. A bare "no" is a broad
+    # trigger and is safe only because the containment rule below throws away
+    # everything that is not a determiner and then a run of names: "no
+    # customer_id field is present" keeps its name, "no significant difference
+    # in the cost column" keeps nothing.
+    r"|no\b"
+    r")",
+    re.I,
+)
+
+#: The clause has to be ABOUT A FIELD. Without this, "there is no evidence that
+#: region drives cost" is an absence trigger followed by two real column names,
+#: and the gate would refute a correct sentence with the user's own schema.
+_FIELD_NOUN_RE = re.compile(r"\b(?:column|field|variable)s?\b", re.I)
+
+_FILENAME_RE = re.compile(
+    r"\b[\w./\\-]+\.(?:csv|tsv|json|jsonl|parquet|xlsx|xls|txt|md)\b", re.I
+)
+
+#: The ONLY words allowed between the negation and the run of names. Stripping
+#: every stopword instead would eat the prose and then find a clean tail —
+#: "there is no significant association between X and Y" reduces to "X and Y",
+#: which is a field list that was never written.
+_ABSENCE_DETERMINERS = frozenset({
+    "a", "an", "the", "any", "no", "such", "single", "explicit", "separate",
+    "dedicated", "distinct", "actual", "real", "specific", "valid", "proper",
+    "direct", "usable", "its", "their", "our", "my", "your", "this", "that",
+    "these", "those", "other", "second", "underlying",
+})
+
+#: Coordination INSIDE a field list — "a start_date or month column". These
+#: interrupt the run of names without ending it; every other stopword does end
+#: it. That is the whole of the containment rule, and it is what keeps
+#: "there is no relationship between region and the cost column" out: the words
+#: between the negation and the field noun are prose, not a list of names.
+_ABSENCE_SEPARATORS = frozenset({"or", "and"})
+
+#: Words that carry the negation or the grammar, never the field's name. A
+#: token dropped here costs at most a missed detection; a token KEPT here
+#: becomes half of a phantom field name, so the list errs long. The determiners
+#: and separators above are part of it by construction rather than by a second
+#: copy — two overlapping word lists is the drift this codebase keeps paying
+#: for.
+_ABSENCE_STOPWORDS = _ABSENCE_DETERMINERS | _ABSENCE_SEPARATORS | frozenset({
+    "not", "there", "is", "are", "was", "were", "does", "do", "did", "has",
+    "have", "had", "contain", "contains", "include", "includes", "including",
+    "carry", "carries", "record", "records", "hold", "holds", "provide",
+    "provides", "expose", "exposes", "track", "tracks", "lacks", "lack",
+    "lacked", "lacking", "appear", "seem", "it", "to", "of", "in", "on",
+    "for", "with", "from", "by", "but", "as", "at", "file", "files", "data",
+    "dataset", "datasets", "export", "table", "tables", "present",
+    "available", "missing", "absent", "given", "provided", "attached", "so",
+    "because", "which", "what", "we", "i", "between", "against", "across",
+    "within", "per", "each", "every", "both", "relationship", "association",
+    "correlation", "difference", "effect", "evidence", "significant",
+    "significance", "trend", "pattern", "value", "values", "row", "rows",
+    "level", "levels", "than", "then",
+})
+
+def _absence_clause(text: str, start: int) -> tuple[int, int]:
+    """The span the absence claim is made in: trigger to end of its clause.
+
+    Stopping at the clause rather than the sentence keeps the consequence out
+    of it — "... does not contain X, SO the monthly figure cannot be produced"
+    — because the consequence is ordinary prose and every noun in it would
+    become a candidate field.
+    """
+    end = len(text)
+    for m in re.finditer(r"[.;:]\s|,\s+(?:so|and|which|because)\b|$", text[start:]):
+        end = start + m.start()
+        break
+    return start, max(end, start)
+
+
+def _absence_candidates(clause: str, after: int) -> list[tuple[str, int]]:
+    """The field names an absence clause is about, with their offsets in it.
+
+    CONTAINMENT IS THE WHOLE DESIGN. Candidates are read ONLY from the words
+    between the negation and the field noun it governs, and that stretch has to
+    be a determiner followed by a run of names. Anything else in it is prose,
+    and the clause is not about a field at all.
+
+    Without that rule "there is no relationship between region and the cost
+    column" yields `region` and `cost` — two of the user's real columns — and
+    the gate BLOCKS a correct sentence for denying columns it never denied.
+    Measured on the working tree before this rule existed. A gate that cries
+    wolf on true statements trains the reader to ignore it, which is the one
+    failure mode worse than the one being fixed.
+    """
+    noun = _FIELD_NOUN_RE.search(clause, after)
+    span = clause[after:noun.start()] if noun else clause[after:]
+    words = [w for w in re.findall(r"[`'\"]?([A-Za-z_][A-Za-z0-9_]*)[`'\"]?", span)]
+    while words and words[0].lower() in _ABSENCE_DETERMINERS:
+        words.pop(0)
+    found: list[tuple[str, int]] = []
+    # A clean run of at most four tokens, coordination aside. One stray prose
+    # word and the clause is not a field list.
+    if words and len(words) <= 4 and not any(
+        w.lower() in _ABSENCE_STOPWORDS and w.lower() not in _ABSENCE_SEPARATORS
+        for w in words
+    ):
+        for phrase in re.split(r"\bor\b|\band\b", " ".join(words), flags=re.I):
+            tokens = phrase.split()
+            if tokens:
+                name = " ".join(tokens[:3])
+                found.append((name, max(clause.lower().find(name.lower(), after), after)))
+    if noun:
+        tail = re.match(
+            r"\s*(?:named|called|labelled|labeled)\s+[`'\"]?([A-Za-z_][A-Za-z0-9_ ]*?)[`'\"]?\s*(?:[.,]|$)",
+            clause[noun.end():],
+        )
+        if tail:
+            found.append((tail.group(1).strip(), noun.end()))
+    out: list[tuple[str, int]] = []
+    seen: set[str] = set()
+    for name, offset in found:
+        key = name.strip().lower()
+        if key and key not in seen:
+            seen.add(key)
+            out.append((name.strip(), offset))
+    return out
+
 
 #: Harness vocabulary — tool names, file extensions and statistic names. An agent
 #: naturally writes these in backticks ("Based on `rank_signals`..."), and
@@ -2290,7 +2470,33 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
             continue
         claims.append(Claim(ClaimKind.NUMERIC, token, (start, end), f"figure {token}", text))
 
+    # ABSENCE FIRST, because it owns the spans it covers. An identifier inside
+    # "does not contain `x`" is not a claim that `x` exists — judging it as one
+    # refutes the sentence by restating it, which is how a TRUE refusal used to
+    # be reported CONTRADICTED and a false one certified.
+    absence_spans: list[tuple[int, int]] = []
+    for m in _ABSENCE_TRIGGER_RE.finditer(text):
+        span = _absence_clause(text, m.start())
+        clause = text[span[0]:span[1]]
+        candidates = _absence_candidates(clause, m.end() - span[0])
+        if not candidates:
+            continue
+        absence_spans.append(span)
+        # The detail runs from the START OF THE SENTENCE, not of the clause: the
+        # judge needs the FILE the claim is about, and English puts it before
+        # the verb — "<file> does not contain <field>". A bare field name has
+        # lost the only thing that says which profile settles it.
+        stop = text.rfind(". ", 0, span[0])
+        detail = text[(stop + 2) if stop >= 0 else 0:span[1]]
+        for name, offset in candidates:
+            at = span[0] + offset
+            claims.append(Claim(
+                ClaimKind.ABSENCE, name, (at, at + len(name)), detail, text,
+            ))
+
     for m in _IDENT_RE.finditer(text):
+        if any(a <= m.start(2) < b for a, b in absence_spans):
+            continue
         claims.append(Claim(ClaimKind.ENTITY, m.group(2), m.span(2), f"identifier {m.group(2)!r}", text))
 
     for regex, kind in (
@@ -2627,6 +2833,7 @@ class AntiHallucinationEngine:
         handler = {
             ClaimKind.NUMERIC: cls._judge_numeric,
             ClaimKind.ENTITY: cls._judge_entity,
+            ClaimKind.ABSENCE: cls._judge_absence,
             ClaimKind.CAUSAL: cls._judge_causal,
             ClaimKind.SUPERLATIVE: cls._judge_superlative,
             ClaimKind.UNIVERSAL: cls._judge_universal,
@@ -2724,6 +2931,84 @@ class AntiHallucinationEngine:
             claim, Verdict.UNGROUNDED,
             f"{claim.text} appears in no recorded observation for this run, and is not a "
             "difference, ratio or percentage of two of them",
+        )
+
+    @staticmethod
+    def _judge_absence(claim: Claim, ledger: EvidenceLedger) -> ClaimVerdict:
+        """"The data does not carry X" — checked against the run's own profile.
+
+        THREE OUTCOMES, AND NONE OF THEM IS GROUNDED. A profile records what IS
+        there. It can REFUTE an absence and it can never ESTABLISH one, because
+        the name is the writer's own choice: any string nobody has is missing
+        from every profile, so a GROUNDED verdict here would be vacuously
+        satisfiable and would let an answer manufacture certification for any
+        refusal it cared to write. That is the exact defect being fixed —
+        "cannot be answered" was the one claim this engine accepted with no
+        evidence behind it, and it was the claim that ends the conversation.
+
+          * the profile HAS it        -> CONTRADICTED, blocking. The run is
+            holding the refutation of its own answer.
+          * the claim names a file no profile was taken of, or the run
+            profiled nothing at all -> UNVERIFIABLE and UNRESOLVED. An absence
+            nobody looked for may not certify; "not in the file I read" is not
+            a fact about the file I did not read.
+          * profiled, and the name is genuinely not among the columns ->
+            UNVERIFIABLE, not blocking, not unresolved. THE HONEST REFUSAL, and
+            it pays nothing: it does not block, and the grounded sentences
+            beside it still certify the text.
+
+        WHAT IT DELIBERATELY DOES NOT DO. It does not consult observed LEVELS —
+        a value of a column is not a column, and refuting "there is no <level>
+        column" with the level would be a false positive on a true sentence. It
+        does not accept a sub-token alias (`tier` for `plan_tier`) as the same
+        name, because blocking is the expensive direction. And it says nothing
+        about whether a missing name could have been DERIVED from the names
+        that are present; that is semantics, and no comparison of names to
+        names can reach it.
+        """
+        name = claim.text.strip().lower()
+        by_file = ledger.columns_by_file()
+        for source, columns in by_file.items():
+            if name in {str(c).strip().lower() for c in columns}:
+                return ClaimVerdict(
+                    claim, Verdict.CONTRADICTED,
+                    f"this answer reports that {claim.text!r} is not in the data, and this "
+                    f"run's own recorded profile of {source} lists it",
+                )
+            for form, column in column_surface_forms(columns):
+                if name == form.lower() and not _is_derived_alias(form, column):
+                    return ClaimVerdict(
+                        claim, Verdict.CONTRADICTED,
+                        f"this answer reports that {claim.text!r} is not in the data, and this "
+                        f"run's own recorded profile of {source} lists it as {column!r}",
+                    )
+        profiled = ledger.profiled_files()
+        if not profiled:
+            return ClaimVerdict(
+                claim, Verdict.UNVERIFIABLE,
+                f"nothing establishes that {claim.text!r} is absent: this run recorded no "
+                "dataset profile, so it never looked",
+                unresolved=True,
+            )
+        # The LAST filename in the sentence: the clause sits at its end, so the
+        # nearest name before it is the one the claim is about.
+        mentioned = list(_FILENAME_RE.finditer(claim.detail or ""))
+        named = mentioned[-1] if mentioned else None
+        if named:
+            target = named.group().replace("\\", "/").rsplit("/", 1)[-1].lower()
+            if target not in profiled:
+                return ClaimVerdict(
+                    claim, Verdict.UNVERIFIABLE,
+                    f"this answer reports that {named.group()} does not carry {claim.text!r}, "
+                    f"and this run recorded no profile of {named.group()} — the absence is "
+                    "asserted about a file that was never read into a profile",
+                    unresolved=True,
+                )
+        seen = sorted({str(c) for cols in by_file.values() for c in cols})
+        return ClaimVerdict(
+            claim, Verdict.UNVERIFIABLE,
+            f"{claim.text!r} is not among the {len(seen)} column(s) this run profiled "
+            f"({', '.join(seen[:12])}) — which refutes no absence, it only fails to find one",
         )
 
     @staticmethod
