@@ -49,6 +49,7 @@ from functools import lru_cache
 from typing import Any, Optional
 
 from app.engines import credentials
+from app.engines import replay as _replay
 from app.engines import run_graph as _run_graph
 from app import store
 from app.engines.capabilities import (
@@ -1902,6 +1903,14 @@ class PipelineEngine:
                 results.append({
                     "index": i, "capability": step.capability, "label": step.label,
                     "ok": True, "output": _summarise(output),
+                    # WHAT THIS STEP STATED, not what it printed. Computed from
+                    # the RAW output on purpose: `_summarise` clips at 2000
+                    # chars and a result table is the first thing over that
+                    # line, so a conclusion read off the stored record would go
+                    # missing exactly when the output is big enough to matter.
+                    # This is the record the next run diffs against; without it
+                    # a replay carries the procedure and drops the finding.
+                    "findings": _findings(output),
                     "durationSec": round(time.perf_counter() - t0, 3),
                 })
                 # INTO THE SAME GRAPH THE AGENT PATH WRITES. This record was
@@ -1999,6 +2008,13 @@ class PipelineEngine:
                 ),
             }
         summary["mode"] = cfg.mode
+        # WHETHER THE ANSWER IS STILL THE ANSWER. The replay was already fast,
+        # deterministic and model-free, and it reported three correct new
+        # figures in last quarter's shape while the finding they supported had
+        # inverted. This is the sentence that was missing; it costs no model
+        # call, and it is computed before the run is filed so the stored record
+        # carries it too.
+        summary["conclusion"] = _conclusion(pipeline_id, summary)
         if unregistered:
             summary["modelsNotRegistered"] = unregistered
             summary["modelsNotRegisteredReason"] = (
@@ -2438,6 +2454,64 @@ def _extract_output(output: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 candidate = candidate[:500]
             out[field_name] = candidate
     return out
+
+
+def _findings(output: Any) -> dict[str, Any]:
+    """`replay.findings`, and it NEVER raises.
+
+    A conclusion diff is commentary on a run, never a gate on one. An analysis
+    that finished must not be lost to a crash in the code that describes it --
+    this file has already paid for that once, where the call recording a
+    failure raised `UnboundLocalError` over the failure it was recording.
+    """
+    try:
+        return _replay.findings(output)
+    except Exception:  # pragma: no cover - defensive
+        logger.warning("findings could not be derived for a step output", exc_info=True)
+        return {}
+
+
+def _conclusion(pipeline_id: str, summary: dict[str, Any]) -> dict[str, Any]:
+    """Compare this run with the last run OF THE SAME VERSION. No LLM.
+
+    SAME VERSION is the load-bearing word. Two versions are two procedures, and
+    diffing their outputs would report an edit to the pipeline as a change in
+    the data -- the one confusion this whole object exists to prevent, made by
+    the object itself.
+
+    A first run has nothing to compare against and says so. `unknown` here is
+    not a degraded `unchanged`: "I have no earlier run" and "the finding held"
+    are different facts and collapsing them is how a replay comes to look
+    reassuring by default.
+    """
+    # ponytail: reads up to 20 whole run payloads to find the one comparable
+    # baseline, because `pipeline_runs` is the projection that exists. Upgrade
+    # path if this shows up in a profile: a query returning `runId`, `version`
+    # and `results[*].findings` only. Runs saved before this feature carry no
+    # findings and are skipped, so an old pipeline reads all 20 and compares
+    # nothing until its second run under this code -- correct, and the one
+    # case where the read is wasted.
+    try:
+        previous = [
+            r for r in store.pipeline_runs(pipeline_id, limit=20)
+            if r.get("runId") != summary.get("runId")
+            and r.get("version") == summary.get("version")
+            and any((s or {}).get("findings") for s in (r.get("results") or []))
+        ]
+    except Exception:  # pragma: no cover - defensive
+        logger.warning("previous runs could not be read for a conclusion diff", exc_info=True)
+        return {"verdict": "unknown", "note": "The earlier runs of this pipeline could not "
+                                              "be read, so no comparison was made."}
+    if not previous:
+        return {"verdict": "unknown", "stages": [], "inverted": [], "moved": [], "unknown": [],
+                "note": ("First run of this version of the pipeline, so there is nothing to "
+                         "compare it with. The next run will say whether the conclusion held.")}
+    try:
+        return _replay.conclusion_diff(previous[0], summary)
+    except Exception:  # pragma: no cover - defensive
+        logger.warning("conclusion diff failed", exc_info=True)
+        return {"verdict": "unknown",
+                "note": "The comparison with the previous run could not be computed."}
 
 
 def _summarise(output: Any, limit: int = 2000) -> Any:

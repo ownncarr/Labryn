@@ -717,3 +717,335 @@ class Replayer:
                           ignore_errors=True)
         except Exception:  # pragma: no cover - nothing to clean
             pass
+
+
+# ======================================================================
+# WHAT CHANGED, AND WHETHER THE CONCLUSION STILL HOLDS
+# ======================================================================
+# THE MEASURED GAP. A replay carries the PROCEDURE and drops the FINDING.
+# Reproduced twice, on two unrelated domains:
+#
+#   quarter 1 : "the channel with the highest total acquisition cost is
+#                paid_search ($8,890.38)"
+#   quarter 2 : same pipeline, next export, 2/2 steps, 0.08s, ZERO model calls,
+#               three correct new figures -- and paid_search is now the
+#               CHEAPEST of the three. Nothing in the record says so.
+#
+# The pipeline holds an `output_spec`/`outputValue` pair that looks like the
+# slot for this and is not: `output_spec` belongs to STANDING SIGNALS, is
+# supplied only by `signals.refresh`, and names ONE KEY of ONE STEP. Even fully
+# wired it would have carried `8890.38` and still not carried "paid_search is
+# the largest", which is the sentence that inverted. The gap is not a dropped
+# value; it is a missing KIND of value.
+#
+# THE ONE DISTINCTION THIS MAKES, and it is the whole design:
+#
+#   a figure that MOVED     630,900 -> 120,500 is DATA CHANGING. Expected.
+#                           Not a defect. Reporting it loudly is how a diff
+#                           gets muted and then deleted.
+#   a conclusion INVERTED   north outranked south and now south outranks
+#                           north. The FINDING changed.
+#
+# and it is drawn WITHOUT KNOWING WHAT THE QUESTION WAS, because nothing in a
+# saved pipeline records the question. The trick is that the distinction is
+# carried by the TYPE OF THE FACT rather than by any understanding of it:
+#
+#   a MAGNITUDE fact (a number)  changing is `moved`
+#   an ORDINAL fact (a string: an argmax, a ranking, a sign, a boolean)
+#                                changing is `inverted`
+#
+# Ordinal facts are what a superlative, a comparison or a direction is made of,
+# so a finding phrased over them cannot change without one of them changing.
+# Deriving them needs no model, no question and no configuration -- only the
+# step's own output -- which is why a replay still costs zero LLM calls.
+#
+# WHAT IS DELIBERATELY NOT AN ORDINAL FACT: a bare string. Paths, hashes, ids
+# and timestamps change on every run, and admitting them would fire `inverted`
+# on every replay in the system inside a week. LOOP.md's Gate 1 states the
+# consequence: a guard that cries wolf is deleted by the next person it annoys.
+# The price is named in BUILD_REPLAY.md Part 5 and is real.
+#
+# AND WHEN THERE IS NOTHING ORDINAL, THE ANSWER IS `unknown`. Not `unchanged`,
+# which would be a lie, and not `moved`, which answers a different question. A
+# replay that cannot tell whether the conclusion held says so.
+
+#: Rows beyond this get argmax/argmin/sign facts but no per-label values and no
+#: ranking. A ranking flip at position 340 of 400 is not the finding, and
+#: carrying 400 labels into every stored run record is a payload problem.
+MAX_LABELS = 20
+
+#: Ceiling on facts per step, so a wide output cannot bloat the run row.
+MAX_FACTS = 80
+
+#: Where a table hides. A capability returns its rows under one of these, or IS
+#: the list. The same convention `_result_preview` writes and `_extract_output`
+#: reads -- not a new one.
+_ROW_KEYS = ("result", "rows", "records", "data", "preview")
+
+#: THE ENVELOPE, as opposed to the measurement. Every capability wraps its
+#: result in accounting -- how many rows went in, whether the write landed, how
+#: long it took -- and none of it is a finding. This is Labrynn's OWN vocabulary,
+#: checkable against the capabilities that emit it, not a guess about any
+#: dataset: `transform_dataset` writes the four counters, `_result_preview`
+#: writes `truncated`, the sandbox writes `success`/`exitCode`.
+#:
+#: It has to cover BOOLEANS and not only numbers. `persisted: true` on both
+#: sides of a diff is an unchanged ordinal fact, and an unchanged ordinal fact
+#: is what this object reads as "there was a conclusion here and it held". A
+#: step that only reported its own paperwork would then certify a finding it
+#: never made.
+#:
+#: Row counts are not lost by this: a table states its own `rowCount`, and the
+#: run summary already carries `datasetRowCount` and `datasetSha256` for the
+#: input. What is dropped here is the accounting, twice recorded.
+_ENVELOPE = frozenset({
+    "rowsIn", "rowsOut", "columnsIn", "columnsOut", "rowCount", "index",
+    "persisted", "success", "truncated", "available", "ok", "version",
+    "exitCode", "returncode",
+})
+_ENVELOPE_SUFFIX = ("Sec", "At")
+
+
+def _is_num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _table(output: Any) -> Optional[list]:
+    """The rows, if this output has rows."""
+    if isinstance(output, list) and output and all(isinstance(r, dict) for r in output):
+        return output
+    if isinstance(output, dict):
+        for key in _ROW_KEYS:
+            v = output.get(key)
+            if isinstance(v, list) and v and all(isinstance(r, dict) for r in v):
+                return v
+    return None
+
+
+def _label_column(rows: list) -> Optional[str]:
+    """The column that NAMES each row.
+
+    The first column whose values are all non-empty strings and all distinct. A
+    repeated value cannot name a row and a number is a measurement, so both are
+    refused rather than guessed at.
+    """
+    for col in rows[0]:
+        vals = [r.get(col) for r in rows]
+        if all(isinstance(v, str) and v.strip() for v in vals) and len(set(vals)) == len(vals):
+            return col
+    return None
+
+
+def _table_facts(rows: list, out: dict) -> None:
+    label_col = _label_column(rows)
+    out["rowCount"] = float(len(rows))
+    if label_col is None:
+        return
+    small = len(rows) <= MAX_LABELS
+    for col in rows[0]:
+        if col == label_col:
+            continue
+        pairs = [(str(r.get(label_col)), r.get(col)) for r in rows]
+        if not all(_is_num(v) for _, v in pairs):
+            continue
+        vals = [float(v) for _, v in pairs]
+        top, bottom = max(vals), min(vals)
+        # ALL labels at the extreme, not the first one. A tie broken silently by
+        # row order is a conclusion that flips when the input is re-sorted.
+        out["max:" + col] = "|".join(sorted(l for l, v in pairs if float(v) == top))
+        out["min:" + col] = "|".join(sorted(l for l, v in pairs if float(v) == bottom))
+        out["negative:" + col] = "|".join(sorted(l for l, v in pairs if float(v) < 0))
+        if small:
+            # Ties ordered by label, so the ranking is a function of the data
+            # and not of the row order it happened to arrive in.
+            ranked = sorted(pairs, key=lambda p: (-float(p[1]), p[0]))
+            out["order:" + col] = "|".join(l for l, _ in ranked)
+            for lab, v in pairs:
+                out[col + "@" + lab] = float(v)
+
+
+def _scalar_facts(output: dict, out: dict) -> None:
+    for key, v in output.items():
+        if key in _ENVELOPE or key.endswith(_ENVELOPE_SUFFIX):
+            continue
+        if isinstance(v, bool):
+            out[key] = "true" if v else "false"
+        elif _is_num(v):
+            out[key] = float(v)
+            out["sign:" + key] = "+" if v > 0 else ("-" if v < 0 else "0")
+
+
+def findings(output: Any) -> dict:
+    """The comparable facts a step's output states, as a flat `{name: value}`.
+
+    A `str` value is an ORDINAL fact and its change is an inverted conclusion.
+    A number is a MAGNITUDE fact and its change is data moving. That is the
+    entire type system, and it is what lets the diff be decided without a model.
+
+    Reads the RAW output, before any truncation: `_summarise` clips a step
+    record at 2000 chars, which is exactly where a wide result's rows go.
+    """
+    out: dict = {}
+    rows = _table(output)
+    if rows is not None:
+        _table_facts(rows, out)
+    if isinstance(output, dict):
+        _scalar_facts(output, out)
+        # The codebase's existing named-output convention. A script that prints
+        # its answer in a result block has stated a measurement, and reading it
+        # here is the difference between diffing the analysis and diffing the
+        # path it wrote to.
+        stdout = output.get("stdout")
+        if isinstance(stdout, str) and stdout:
+            try:
+                from app.engines.investigation import InvestigationEngine
+
+                parsed = InvestigationEngine.parse_result_block(stdout)
+            except Exception:  # pragma: no cover - parser is best-effort here
+                parsed = None
+            if isinstance(parsed, dict):
+                inner = _table(parsed)
+                if inner is not None:
+                    _table_facts(inner, out)
+                _scalar_facts(parsed, out)
+    if len(out) <= MAX_FACTS:
+        return out
+    # Ordinal facts first: they are the ones that decide a verdict, and losing
+    # one to a width ceiling would turn an inversion into silence.
+    ordered = sorted(out.items(), key=lambda kv: (_is_num(kv[1]), kv[0]))
+    return dict(ordered[:MAX_FACTS])
+
+
+def _common_order(before: str, after: str) -> tuple:
+    """Both rankings, restricted to the labels present in BOTH.
+
+    A new group appearing in this quarter's export is not a reordering of last
+    quarter's, and calling it one would fire `inverted` every time the data
+    gained a row. The membership change is reported separately, as `unknown`.
+    """
+    b = before.split("|") if before else []
+    a = after.split("|") if after else []
+    shared = set(b) & set(a)
+    if len(shared) < 2:
+        return "", ""
+    return "|".join(x for x in b if x in shared), "|".join(x for x in a if x in shared)
+
+
+def diff_findings(before: dict, after: dict) -> dict:
+    """Compare two fact sets. NO MODEL, no question, no configuration.
+
+    `verdict` is one of `inverted` / `moved` / `unchanged` / `unknown`, and
+    `unknown` is a real answer rather than a failure: it is what comes back when
+    the two runs share no ordinal fact, so nothing in the record can say whether
+    the finding held.
+    """
+    inverted: list = []
+    moved: list = []
+    unknown: list = []
+    compared_ordinal = 0
+    for name in sorted(set(before) | set(after)):
+        if name not in before or name not in after:
+            side = "this run only" if name in after else "the earlier run only"
+            unknown.append(name + " was recorded on " + side
+                           + ", so the two runs cannot be compared on it")
+            continue
+        b, a = before[name], after[name]
+        if isinstance(b, str) != isinstance(a, str):
+            unknown.append(name + " changed kind between the runs, so it cannot be compared")
+            continue
+        if isinstance(b, str):
+            bb, aa = (_common_order(b, a) if name.startswith("order:") else (b, a))
+            if not bb and not aa:
+                continue
+            # A SIGN THAT DID NOT CHANGE IS NOT EVIDENCE THAT A FINDING HELD,
+            # and this very nearly shipped as the bug it exists to prevent.
+            # Every capability envelope carries counters -- `rowsIn`,
+            # `columnsOut` -- whose sign is `+` forever. Counting those as
+            # ordinal facts turned a step with NO conclusion in it into a
+            # confident "the figures moved and the conclusion held", which is
+            # the exact false reassurance this object was built to kill.
+            #
+            # So a sign still RAISES an inversion when it flips -- a direction
+            # reversing is a finding reversing -- but it never carries the
+            # claim that there was anything to hold. A ranking does; a sign
+            # that is positive because quantities usually are does not.
+            if not name.startswith("sign:"):
+                compared_ordinal += 1
+            if bb != aa:
+                inverted.append({"fact": name, "before": bb, "after": aa})
+        elif b != a:
+            moved.append({"fact": name, "before": b, "after": a, "delta": a - b})
+    if inverted:
+        verdict = "inverted"
+    elif compared_ordinal == 0:
+        verdict = "unknown"
+    elif moved:
+        verdict = "moved"
+    else:
+        verdict = "unchanged"
+    return {"verdict": verdict, "inverted": inverted, "moved": moved,
+            "unknown": unknown, "ordinalFactsCompared": compared_ordinal}
+
+
+def _sentence(diff: dict, step_label: str, prev_run: str) -> str:
+    """One line, templated from the diff. What the analyst actually reads."""
+    where = ("step " + repr(step_label)) if step_label else "the final step"
+    if diff["verdict"] == "inverted":
+        f = diff["inverted"][0]
+        more = (" (and %d more)" % (len(diff["inverted"]) - 1)) if len(diff["inverted"]) > 1 else ""
+        return ("THE CONCLUSION CHANGED since run " + prev_run + ". At " + where + ", "
+                + f["fact"] + " went from " + repr(f["before"]) + " to " + repr(f["after"])
+                + more + ". Re-read the answer before reusing it.")
+    if diff["verdict"] == "moved":
+        return ("The figures moved and the conclusion held: %d value(s) changed at %s, and "
+                "every ranking, argmax and sign is the same as run %s."
+                % (len(diff["moved"]), where, prev_run))
+    if diff["verdict"] == "unchanged":
+        return "Identical to run " + prev_run + " at " + where + "."
+    reason = diff["unknown"][0] if diff["unknown"] else (
+        where + " states no ranking, sign or boolean, so this run holds nothing that could "
+        "record a conclusion")
+    return ("CANNOT SAY whether the conclusion held, compared with run %s: %s. "
+            "%d value(s) moved." % (prev_run, reason, len(diff["moved"])))
+
+
+def conclusion_diff(previous: dict, current: dict) -> dict:
+    """Compare two pipeline run summaries. The answer step decides the verdict.
+
+    THE ANSWER STEP, chosen without being told: the LAST step that succeeded and
+    stated any fact. A pipeline ends at its conclusion -- exploration is dropped
+    at promotion and what survives runs in order -- so the last fact-bearing
+    step is the one the answer was read off.
+
+    Every step is diffed regardless, and `stages` carries the per-stage verdict,
+    because "the conclusion changed" is only actionable next to "and it changed
+    at this stage".
+    """
+    prev_steps = {int(r.get("index", i)): r for i, r in enumerate(previous.get("results") or [])}
+    curr_steps = {int(r.get("index", i)): r for i, r in enumerate(current.get("results") or [])}
+    stages: list = []
+    for i in sorted(set(prev_steps) & set(curr_steps)):
+        b = prev_steps[i].get("findings") or {}
+        a = curr_steps[i].get("findings") or {}
+        if not b and not a:
+            continue
+        d = diff_findings(b, a)
+        stages.append({"index": i, "label": curr_steps[i].get("label") or "",
+                       "capability": curr_steps[i].get("capability") or "",
+                       "verdict": d["verdict"], "inverted": d["inverted"],
+                       "moved": d["moved"], "unknown": d["unknown"]})
+    prev_run = str(previous.get("runId") or "the earlier run")
+    if not stages:
+        return {"verdict": "unknown", "comparedTo": prev_run, "stages": [],
+                "inverted": [], "moved": [], "unknown": [],
+                "note": ("CANNOT SAY whether the conclusion held, compared with run "
+                         + prev_run + ": no step of either run stated a comparable fact.")}
+    answer = stages[-1]
+    diff = {k: answer[k] for k in ("verdict", "inverted", "moved", "unknown")}
+    out = dict(diff)
+    out["comparedTo"] = prev_run
+    out["answerStep"] = {"index": answer["index"], "label": answer["label"],
+                         "capability": answer["capability"]}
+    out["stages"] = [{k: s[k] for k in ("index", "label", "verdict")} for s in stages]
+    out["note"] = _sentence(diff, answer["label"], prev_run)
+    return out
