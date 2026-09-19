@@ -774,6 +774,63 @@ def _unattested(project_id: str, run_id: str) -> list[dict[str, Any]]:
     return out
 
 
+#: An abandonment reason that is the RUN's to answer for, rather than the
+#: workspace's or a failure's. Named once so the query and its readers cannot
+#: drift apart on which of the three verdicts is the accusation.
+UNEXPLAINED = "unexplained"
+
+
+def _obligations(result: Any) -> list[dict[str, Any]]:
+    """The run's unsatisfied plan steps, as the loop already classified them.
+
+    READ, not re-derived. `AgentLoop.divergence_report` owns the judgement and
+    has the two facts it needs -- which planned steps were ticked off, and
+    which tools were ever reachable -- neither of which survives into this
+    module. A second opinion here would be the defect pattern this codebase
+    keeps paying for, and it would disagree first on the failure path.
+    """
+    out = []
+    for d in list(getattr(result, "divergence", None) or [])[:40]:
+        if not isinstance(d, Mapping) or d.get("kind") != "abandoned":
+            continue
+        out.append({
+            "planStep": d.get("planStep"),
+            "action": d.get("action"),
+            # Absent rather than guessed. A record written by an older loop has
+            # no reason, and defaulting it to `unexplained` would manufacture
+            # an accusation out of a missing field.
+            "reason": d.get("reason"),
+            "purpose": str(d.get("purpose") or "")[:400],
+            "detail": str(d.get("detail") or "")[:400],
+        })
+    return out
+
+
+def obligations(project_id: str, run_id: str, *,
+                unexplained_only: bool = False) -> list[dict[str, Any]]:
+    """What this run selected and did not use, and why not.
+
+    The query half of the attribute above. `unexplained_only` narrows it to the
+    abandonments the run itself has to answer for -- a capability that was
+    offered, never called and never failed. The other two reasons are the
+    harness reporting its own limits and are NOT filtered out by default,
+    because "the workspace never offered it" is the more useful answer to
+    "why is this missing" and hiding it is how a report starts reading like an
+    accusation.
+    """
+    try:
+        g = store.load_run_graph(project_id, run_id)
+    except Exception:  # pragma: no cover - defensive
+        return []
+    for node in g.nodes:
+        if node.id != f"output:{run_id}":
+            continue
+        rows = list((node.attrs or {}).get("obligations") or [])
+        return [r for r in rows
+                if not unexplained_only or r.get("reason") == UNEXPLAINED]
+    return []
+
+
 @_safe
 def record_result(run_id: str, project_id: str, result: Any,
                   objective: str = "") -> None:
@@ -816,6 +873,26 @@ def record_result(run_id: str, project_id: str, result: Any,
             # avoid. What changes is that "the output was overwritten while the
             # run was still reasoning about it" stops being invisible.
             "unattested": _unattested(project_id, run_id),
+            # WHAT THE RUN SAID IT WOULD MEASURE AND DID NOT, with the
+            # harness's own reason for each. An ATTRIBUTE and not an edge, and
+            # the choice is the point:
+            #
+            # `blocked_by` means "what stopped it", and an abandoned plan step
+            # did not stop this answer -- the answer was written anyway, on
+            # less. Drawing that arrow would put a claim in the most
+            # persuasive artifact this product renders that no step observed.
+            # An obligation nobody discharged is the ABSENCE of an edge; the
+            # rows above already carry every edge that DID happen, and the
+            # satisfied plan steps are exactly the tool_calls the output is
+            # `produced_by`. So there is nothing here to draw, and 12 node
+            # kinds and 7 edge kinds stay 12 and 7.
+            #
+            # It lands on the OUTPUT node rather than on `plan:<run>` because
+            # `store.save_run_graph` writes node attrs ONCE, by the first
+            # observation -- the plan node was written by `record_request` and
+            # an update there would be silently dropped. This node is created
+            # here, so this is the first observation of it.
+            "obligations": _obligations(result),
         }))
     g.add_edge_quietly(Edge(source=node.id, target=request.id, kind=PRODUCED_BY,
                             basis=basis, directed=True))

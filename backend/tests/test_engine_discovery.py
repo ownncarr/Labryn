@@ -130,6 +130,17 @@ UNEXPOSED_READS = {
         "returns, so there is nothing a user could ask it that a version listing does "
         "not already carry."
     ),
+    "run_graph.obligations": (
+        "SUBSUMED BY THE PRODUCER, which already has two doorways. The rows it serves "
+        "are the `abandoned` entries of `LoopResult.divergence`, and that list is "
+        "returned by `api/workflows` on every run response and by `api/projects` on "
+        "every filed plan. The graph copy is the DURABLE record, not a second delivery "
+        "channel: it exists so the obligation survives the process, and this accessor "
+        "is the typed read of it. A third endpoint serving one fact is the copy that "
+        "drifts, which is the same argument `versions_of` is exempted on. A route in "
+        "`_dispatch` was priced and declined separately -- 36 tokens of headroom under "
+        "ALPHA_RUN_CEILING, and the question is a reviewer's, not a turn's."
+    ),
     "run_graph.versions_of": (
         "SUBSUMED BY `describe`, which is the doorway, and deliberately rather than by "
         "oversight. `describe` returns exactly these rows with their whole record -- "

@@ -4593,6 +4593,15 @@ class AgentLoop:
         # single tool, which is the strongest form of pre-registration available.
         self.plan = plan
         self.plan_steps: list[dict[str, Any]] = []
+        # EVERY TOOL THIS RUN WAS EVER OFFERED, unioned across turns.
+        #
+        # `_reachable_this_turn` is the set the CURRENT prompt and wire schema
+        # were built from, and it is overwritten every turn. Whether a planned
+        # capability was ever available is a question about the whole run, and
+        # asking it of the last turn's set would call a tool unreachable
+        # because the workspace changed after it was offered. One `|=` per
+        # turn; see `divergence_report`, which is the only reader.
+        self._ever_reachable: set[str] = set()
         self._adopt_plan(plan)
 
     def _plan_for(self, objective: str) -> Any:
@@ -9239,6 +9248,67 @@ class AgentLoop:
             )
         return "\n".join(lines)
 
+    def _abandonment_reason(self, ps: dict[str, Any],
+                            steps: list[Step]) -> dict[str, str]:
+        """WHY a planned capability did not run, from facts, not from prose.
+
+        Three outcomes, and only one of them is an accusation:
+
+        ``unreachable``  the harness never offered this tool on any turn of
+                         this run, so the model had no route to it. Reporting
+                         that as an abandonment blames the run for a
+                         workspace limitation.
+        ``attempted``    a step called it and the call failed. The obligation
+                         is discharged as a refusal with a cause -- the error
+                         class -- and the run is not hiding anything.
+        ``unexplained``  it was offered, it was never called, nothing failed.
+                         This is the one the user's rule is about.
+
+        NOT INFERRED FROM TEXT. No answer, no `thought` and no observation is
+        read here. Measured on the trace that motivated this: scanning the
+        run's own answer for members of the tool enum returns 18 names where
+        one capability was selected, and 8 of the 18 appear only under a
+        heading the run wrote as "Unavailable / blocked paths" -- so a
+        text-derived obligation accuses a run of abandoning precisely the
+        capabilities it correctly declined. See BUILD_OBLIGATION.md Part II.
+        """
+        action = ps["action"]
+        n = ps["index"] + 1
+        # `_ever_reachable` is empty only when no turn built a prompt (a run
+        # that never called the model). Unknown is not unreachable, so the
+        # emptiness case falls through to the ordinary verdicts.
+        if self._ever_reachable and action not in self._ever_reachable:
+            return {
+                "reason": "unreachable",
+                "detail": (
+                    f"Planned step {n} ({action}) never ran because this workspace "
+                    f"never offered '{action}' on any turn. The plan proposed a route "
+                    f"the harness could not open, so this is a limitation of the run's "
+                    f"inputs and not something the run skipped."
+                ),
+            }
+        failures = [s for s in steps if s.tool == action and not s.ok]
+        if failures:
+            classes = sorted({s.error_class or "error" for s in failures})
+            return {
+                "reason": "attempted",
+                "detail": (
+                    f"Planned step {n} ({action}) was attempted {len(failures)} time(s) "
+                    f"and did not complete ({', '.join(classes)}). The conclusions rest "
+                    f"on less than the plan proposed, with a cause on the record."
+                ),
+            }
+        return {
+            "reason": "unexplained",
+            # Byte-identical to the sentence this report has always produced:
+            # the reader of an unexplained abandonment learns nothing new, and
+            # everything downstream that matched on it keeps matching.
+            "detail": (
+                f"Planned step {n} ({action}) was never executed. "
+                "The conclusions therefore rest on less than the plan proposed."
+            ),
+        }
+
     def divergence_report(self, steps: list[Step]) -> list[dict[str, Any]]:
         """Where execution departed from the plan.
 
@@ -9254,10 +9324,7 @@ class AgentLoop:
                 "planStep": ps["index"] + 1,
                 "action": ps["action"],
                 "purpose": ps["purpose"],
-                "detail": (
-                    f"Planned step {ps['index'] + 1} ({ps['action']}) was never executed. "
-                    "The conclusions therefore rest on less than the plan proposed."
-                ),
+                **self._abandonment_reason(ps, steps),
             }
             for ps in self.plan_steps
             if ps["executed_at_step"] is None
@@ -9272,6 +9339,9 @@ class AgentLoop:
                     "planStep": None,
                     "action": tool,
                     "purpose": "",
+                    # Every entry carries `reason`, so a consumer reads one key
+                    # rather than branching on `kind` to know whether it may.
+                    "reason": "unplanned",
                     "detail": (
                         f"'{tool}' produced evidence but appears in no plan step, so its "
                         "results were not pre-registered."
@@ -9999,6 +10069,7 @@ class AgentLoop:
         # arguments. Recomputing it at the failure site would be a second
         # judgement about one fact, and the two would eventually disagree.
         self._reachable_this_turn = frozenset(reachable)
+        self._ever_reachable |= set(reachable)
         prompt = PromptPlan(stable=compressed_rules(reachable), volatile=volatile)
         schema = compressed_action_schema(reachable)
 
