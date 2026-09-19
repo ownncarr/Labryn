@@ -619,3 +619,102 @@ and it is not implied by the original: **the code a measurement runs must not
 change while the measurement is running.** A 22-minute suite is 22 minutes of
 frozen tree, and treating it as background work I could edit around produced a
 ten-failure phantom that looked exactly like a real regression.
+
+---
+
+# BUILDER-R3 — GATE 3, ANSWERED BEFORE THE CODE
+
+Two items: the **identification verdict** (item 6) and **reproduction routing**
+(item 4). Committed ahead of any change to `multivariate.py`, `adjudicate.py`
+or `affordances.py` so the ordering is in `git log` rather than asserted.
+
+## ITEM 6 — THE IDENTIFICATION VERDICT
+
+### 1. Delete both benchmarks from the world. Would a real user have filed this?
+
+Yes, and it is the worst bug in the list, because the answer is wrong in the
+direction of confidence.
+
+**The user:** anyone who holds two measurements that move together and asks a
+tool which of them the outcome follows. **The workflow:** they add the obvious
+control, the effect stops being significant, and they are told the control
+explains it. When the feature and the control carry nearly the same information
+in those rows, that conclusion is not available from that comparison: the
+standard error exploded, and a wide interval around zero is not a measurement
+of zero. The harness already knows the difference and computes it. The user is
+handed the other reading.
+
+The sentence needs no benchmark noun: *"it told me my spend has no effect once
+I control for size, and the two are collinear, so it cannot possibly know
+that."* The two claims are opposites — "we cannot separate these" versus "this
+one does nothing" — and the second one closes a budget line.
+
+### 2. What does this still REFUSE?
+
+- It still refuses to say `not_identified` off anything but numbers the harness
+  re-computed: the verdict is `check_sign_reversal`'s, unchanged, and it fires
+  only when the crude effect was significant, every conditioned estimate covers
+  the null, AND the variance inflation crosses the threshold. A merely
+  non-significant adjusted estimate is still `confounded`, which still says the
+  control explains it.
+- The new adjudication verdict still refuses to be a confirmation OR a
+  refutation: `ASSUMPTION_VIOLATED` blocks, and blocking is durable. A re-run
+  on a filtered subset cannot clear it.
+- The answer-scan still refuses to fire on a sentence that does not name the
+  feature or the target. A general "no effect" anywhere in the answer — the
+  phrase appears in the harness's own adjudication boilerplate — is not enough;
+  the sentence must be about this pair.
+- **It does not refuse the answer.** It appends. A run may still report a null
+  and be finished; what it may no longer do is report one without the harness's
+  contradiction printed beside it.
+
+### 3. Would this exist if the model were better?
+
+**Yes — harness.** A better model asked "does the control explain it?" would
+still have to compare the standard errors to know that the question has no
+answer in these rows, and that comparison is arithmetic. The failing shape is
+already measured six times as "ask the model to word it better", and the
+charter's reject condition names it: depends on one LLM behaving nicely. The
+conversion from a computed verdict to the words a reader sees must be done by
+the harness or it is not done.
+
+## ITEM 4 — REPRODUCTION ROUTING
+
+### 1. Delete both benchmarks from the world. Would a real user have filed this?
+
+Yes. **The user:** someone who drops a short report and its data into a
+workspace and says *"check these numbers against the data."* **The workflow:**
+the tool reads the report, recomputes, and writes a prose comparison — which is
+an adjudication performed by the model, in sentences, with no verdict, no
+tolerance and nothing a reader can re-run. The protocol that does it properly
+exists and is never offered, because the affordance that names it requires the
+report to be a PDF. A report in plain text is a report.
+
+No benchmark noun is needed: *"I gave it a write-up and a CSV and it eyeballed
+the comparison instead of checking it."*
+
+### 2. What does this still REFUSE?
+
+- It refuses to name the protocol in a workspace that holds only ordinary
+  prose. **Measured, and it changed the design:** `candidate_report` returns
+  figures for **4 of 4** README files tested, so "the document has numbers in
+  it" is not a trigger — it is the cry-wolf shape the vocabulary gate's own
+  charter warns about. The content trigger is a figure sitting under a **Table
+  or Figure label**: 423 markdown documents on this disk, **4** have one, and
+  three of those are this project's own ledgers.
+- It refuses the user's literal token list. **Measured over 273 recorded
+  objectives:** `table` alone fires on 6, and 5 of the 6 are ordinary analysis
+  ("profile the attached table", "our customer table", "build me the regional
+  rate table"). `reproduc*` as a stem fires on "so the work is reproducible and
+  auditable", which is a logging request. Routing on those nouns is a guard
+  that cries wolf, and a guard that cries wolf gets deleted.
+- It removes nothing. The rule is **fail-open**: it adds `reproduce` to the
+  reachable set, never subtracts. A user whose phrasing misses the pattern
+  keeps every tool they had — which is the defect `_objective_asks_for_
+  relationship_map` was flagged SUSPECT for.
+
+### 3. Would this exist if the model were better?
+
+**Yes — harness.** A better model cannot call a tool whose specification was
+compressed out of its schema because nothing established it was reachable. The
+route is decided before the model is asked anything.
