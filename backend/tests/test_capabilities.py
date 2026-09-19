@@ -532,7 +532,11 @@ def test_every_live_schema_binds_to_its_handler():
     `test_a_parameter_with_no_docs_entry_raises` is what makes it impossible.
     """
     caps_ = get_registry().list()
-    assert len(caps_) == 17, "update this count deliberately when a capability is added"
+    # 17 -> 21: the four grounding tools promoted in milestone 2
+    # (hypothesis_test, leakage_screen, precedence_test, page_open). The other
+    # nine tools with no capability were argued and refused, and the reasons
+    # are `capabilities.UNPROMOTABLE_TOOLS`.
+    assert len(caps_) == 21, "update this count deliberately when a capability is added"
     for cap in caps_:
         sig = inspect.signature(cap.fn)
         props = cap.input_schema["properties"]

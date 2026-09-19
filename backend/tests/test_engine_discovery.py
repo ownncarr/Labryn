@@ -74,7 +74,7 @@ from app.engines.agent_loop import (
 )
 from app.engines import affordances
 from app.engines.antihallucination import ClaimKind, EvidenceKind
-from app.engines.capabilities import ErrorClass, get_registry
+from app.engines.capabilities import UNPROMOTABLE_TOOLS, ErrorClass, get_registry
 
 APP = pathlib.Path(agent_loop.__file__).resolve().parents[1]
 
@@ -82,6 +82,16 @@ APP = pathlib.Path(agent_loop.__file__).resolve().parents[1]
 #: and they are the one part of the tool surface a capability would be wrong
 #: to own. Same exemption `test_reachability` grants, and for the same reason.
 CONTROL = {"finish", "summarise"}
+
+#: DECLARED, REASONED EXEMPTIONS from the promotion gap — the nine of the
+#: thirteen that were argued and REFUSED, each with the reason written beside
+#: the registry in `capabilities.UNPROMOTABLE_TOOLS`.
+#:
+#: IMPORTED, NOT RESTATED. A second copy of this list in the test file is the
+#: defect this whole audit exists to close: two tables about one fact
+#: eventually disagree and nothing notices. The refusal lives next to the
+#: registry it is a refusal about, and the audit reads it from there.
+EXEMPT = UNPROMOTABLE_TOOLS
 
 #: Error classes the REGISTRY raises for every capability, before the function
 #: is entered: bad arguments are checked by `_check_arguments` and unmet
@@ -328,6 +338,18 @@ def audit() -> Report:
     # -- the cross-table disagreements the registry cannot yet own ----
     unmapped = sorted(set(tools) - set(by_tool) - CONTROL)
     report.gaps["schema tools with no capability"] = unmapped
+    # THE COUNT IS NOT ALLOWED TO SHRINK BY FORGETTING. The line above stays
+    # the whole truth; these two split it into the part still owed and the
+    # part that was argued and refused, so a refusal is visible in the report
+    # rather than subtracted out of it.
+    report.gaps["... of those, DECLARED EXEMPTIONS (argued and refused)"] = sorted(
+        f"{t}: {EXEMPT[t].split('.')[0]}." for t in unmapped if t in EXEMPT)
+    report.gaps["... of those, STILL OWED"] = sorted(
+        t for t in unmapped if t not in EXEMPT)
+    # An exemption for a tool that no longer exists is not an exemption, it is
+    # a stale excuse nobody is reading. Names a live tool or it is a gap.
+    report.gaps["exemptions naming a tool the model is not offered"] = sorted(
+        set(EXEMPT) - set(tools))
     report.gaps["grounding tools with no capability"] = sorted(
         t for t in _GROUNDING_TOOLS if t not in by_tool)
     report.gaps["tools in no reachable set"] = sorted(set(tools) - offered - CONTROL)
@@ -374,14 +396,40 @@ def test_every_tool_the_model_is_offered_has_a_capability_behind_it():
     that produced the finding is dropped from the reusable version of the
     analysis — silently, and precisely when a user asked for re-runnability.
 
-    RED WHEN WRITTEN. The remedy is PROMOTION, not construction: the work each
-    of these tools does already exists and runs. What is missing is the
-    declaration that makes it a capability.
+    RED WHEN WRITTEN, GREEN NOW, and the way it went green is the point. Four
+    of the thirteen GROUND an answer and were promoted; the other nine were
+    argued one at a time and REFUSED, with the reason stored beside the
+    registry in `capabilities.UNPROMOTABLE_TOOLS`.
+
+    A REFUSAL IS NOT A SUBTRACTION. The full thirteen still appear in the
+    printed report; this assertion is over the part nobody has ruled on. Add a
+    tool with no capability and no written reason and this goes red again --
+    which is what "13 promotions are 13 decisions" has to mean to survive.
     """
-    gaps = audit().gaps["schema tools with no capability"]
+    gaps = audit().gaps["... of those, STILL OWED"]
     assert not gaps, (
-        f"{len(gaps)} of the offered tools have no capability, so no pipeline "
-        f"can contain them: {gaps}")
+        f"{len(gaps)} of the offered tools have no capability and no declared "
+        f"exemption, so no pipeline can contain them and nobody has said why: "
+        f"{gaps}. Either register a capability or add the tool to "
+        f"capabilities.UNPROMOTABLE_TOOLS with the argument for refusing it.")
+
+
+def test_every_declared_exemption_still_names_a_tool_that_exists():
+    """The other side of the exemption list, and the reason it is safe to have
+    one. A refusal that outlives its tool is an excuse in a file nobody reads,
+    and it makes the count above look better than it is."""
+    stale = audit().gaps["exemptions naming a tool the model is not offered"]
+    assert not stale, (
+        f"UNPROMOTABLE_TOOLS exempts {stale}, which the model is no longer "
+        f"offered. Delete the exemption with the tool.")
+
+
+def test_no_exemption_is_an_empty_gesture():
+    """A reason is the whole mechanism. `avoid_when` is already required to
+    ROUTE somewhere rather than to say 'when inappropriate'; an exemption is
+    held to the same bar, because "it is not replayable" is not a reason."""
+    thin = sorted(t for t, why in UNPROMOTABLE_TOOLS.items() if len(why.split()) < 20)
+    assert not thin, f"exemptions with no argument behind them: {thin}"
 
 
 def test_every_tool_that_grounds_an_answer_can_be_replayed():

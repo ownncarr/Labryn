@@ -105,6 +105,15 @@ KIND_CAPABILITIES: dict[str, frozenset[str]] = {
         "knowledge_context",
     }),
     KIND_SHAPE: frozenset({"data_transform"}),
+    # THESE THREE ARE AGENT TOOL NAMES STANDING IN FOR CAPABILITIES THAT NOW
+    # EXIST, and the placeholder is left DELIBERATELY. Milestone 2 registered
+    # `leakage_screen`, `hypothesis_test` and `precedence_test`, so the
+    # PLANNED_REASONS sentences below ("not registered as a replayable
+    # capability yet") are no longer true. Correcting the names here makes a
+    # `relate` node runnable, which is a product decision with its own tests
+    # asserting the opposite (`test_a_relate_or_signal_node_still_blocks_a_run`,
+    # `test_an_unrunnable_capability_is_refused_at_design_time`). It belongs to
+    # whoever owns the design surface. Reported in `ledgers/BUILD_PROMOTE.md`.
     KIND_MEASURE: frozenset({
         "dataset_profile", "investigation_rank_signals", "screen_leakage",
         "test_hypothesis",
@@ -162,6 +171,14 @@ def _planned_capabilities() -> frozenset[str]:
 #: `test_node_kinds_match_the_runtime`'s stale-entry half exists to catch, and
 #: why removing the entry belongs in the same change as registering the
 #: capability rather than in a follow-up.
+#:
+#: FOUR OF THESE ARE NOW FALSE and are left in place on purpose; see the note
+#: on `KIND_MEASURE` above. Milestone 2 registered replayable capabilities for
+#: opening a page, hypothesis testing, precedence testing and leakage
+#: screening -- under the ids `page_open`, `hypothesis_test`,
+#: `precedence_test` and `leakage_screen`, which are not the placeholder names
+#: below. Retiring them is a product change to the design surface, not part of
+#: the promotion.
 PLANNED_REASONS: dict[str, str] = {
     "acquire_fetch_source": "downloading inside a replay is not wired as a capability yet",
     "acquire_open_page": "reading a page inside a replay is not wired as a capability yet",

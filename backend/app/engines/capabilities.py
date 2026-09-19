@@ -568,6 +568,110 @@ class Replay:
     reason: str = ""
 
 
+#: THE REFUSALS, AS DATA, NEXT TO THE REGISTRY THEY ARE A REFUSAL ABOUT.
+#:
+#: Thirteen agent tools had no capability, which meant a pipeline could not
+#: contain them. Four of those thirteen GROUNDED an answer and are now
+#: registered above. These nine are the other half, and they are a decision
+#: rather than a backlog: a tool is not promoted because it exists, and
+#: unattended repeat execution is a thing somebody signs for.
+#:
+#: WHY A DICT AND NOT A COMMENT. `tests/test_engine_discovery.py` asserts the
+#: promotion gap against THIS, so a refusal cannot be an omission and an
+#: omission cannot be mistaken for a refusal. The same test fails when a name
+#: here is no longer in the action schema, so an exemption cannot outlive the
+#: tool it exempts and quietly become an excuse.
+#:
+#: `finish` and `summarise` are NOT here. They are loop control -- they end a
+#: turn and do no work -- and the audit exempts them separately, as
+#: `test_reachability` already did.
+UNPROMOTABLE_TOOLS: dict[str, str] = {
+    # -- content the MODEL wrote ---------------------------------------
+    "write_file": (
+        "MEASURED HIGHEST-COST REFUSAL, and still a refusal. `write_file` is what the "
+        "agent reaches for when a user asks for something re-runnable, so it is the "
+        "tool most often dropped from the pipeline a user asked for. It is refused on "
+        "three counts, any one of which is enough. (1) It is in "
+        "`agent_loop._MODEL_AUTHORING_TOOLS`: the live run marks what it writes "
+        "`model_written` and `_authored_by_the_model` refuses that file as evidence. A "
+        "pipeline carries no authorship set, so promoting it would launder, on a "
+        "schedule, bytes the live run itself refuses. (2) Its `content` is a FROZEN "
+        "LITERAL. A stored step binds only the dataset path, so the content cannot vary "
+        "with next quarter's data: a scheduled run re-emits last quarter's figures under "
+        "a fresh timestamp, and a later step that reads the file reads an invented "
+        "number as if it were measured. That circularity is the whole objection. (3) It "
+        "would not even work: `pipeline_engine._write_targets` reads `*output_path` "
+        "arguments, so a promoted `write_file` would not register as a producer and "
+        "every downstream reader would be dropped as stale. WHAT WOULD CHANGE THIS: not "
+        "a capability. The field case was a user asking for re-runnability, and the "
+        "pipeline IS that artifact -- what it lacked was the CONCLUSION, which is the "
+        "`outputValue`/`config` gap, not this tool."
+    ),
+    "edit_file": (
+        "Everything `write_file` is refused for, plus one it cannot argue its way out "
+        "of: an edit is `old_string` -> `new_string` against a file's current contents. "
+        "Replay it once and it applies; replay it twice and it either no-ops or fails, "
+        "because the text it is looking for is the text it already wrote. A step whose "
+        "outcome depends on how many times it has run before is not a pipeline step."
+    ),
+    # -- exploration: output for a reader who is not there --------------
+    "read_file": (
+        "Exploration. Its output is prose for the MODEL to read, and at replay there is "
+        "no model reading anything. A pipeline holding it would spend time producing a "
+        "page of text nobody consumes and report `complete` for having done so. What a "
+        "replay needs from a file is a MEASUREMENT, and `dataset_profile`, "
+        "`inspect_rows` and `data_transform` are the three that produce one."
+    ),
+    "list_files": (
+        "Exploration, and worse than most: its answer is a property of the workspace at "
+        "the moment it runs, so a scheduled listing is a different answer every time and "
+        "nothing downstream is allowed to depend on it. A pipeline step that reads a "
+        "file names that file; it does not go looking."
+    ),
+    "search_files": (
+        "Exploration. A regex sweep over the workspace exists to tell the model where to "
+        "look next, and at replay the decision it informs has already been made and "
+        "stored as the step that follows it. Promoting it would freeze the SWEEP and not "
+        "the finding, which is the wrong half."
+    ),
+    # -- state that does not survive the run ---------------------------
+    "query_graph": (
+        "There is nothing to promote. It reads the LIVE RUN's dependency and knowledge "
+        "graphs, which are built in memory as the run proceeds and do not exist outside "
+        "it. A replayed `query_graph` would interrogate an empty graph and report, "
+        "truthfully and uselessly, that the investigation left nothing open. This is not "
+        "a vetting decision; the state is per-run by construction."
+    ),
+    "record_hypothesis": (
+        "IT BELONGS IN `provenance`, NOT IN A STEP, and this is the refusal that costs "
+        "something. A pre-registration computes nothing, so as a capability it would be "
+        "a step that measures nothing and reports success -- but re-running a test "
+        "WITHOUT the hypothesis it was registered against turns a prediction into a "
+        "story, and `hypothesis_test` is now promoted, so pipelines will run tests with "
+        "no registration behind them. THE HOLE IS OPEN AND NAMED. The live loop holds a "
+        "test to its registration (`_registered_test_mismatch`); a replay cannot, "
+        "because the registration does not travel. The fix is to carry the registered "
+        "claim, falsifier, direction and effect measure in the pipeline's `provenance` "
+        "dict, where it is stored with the pipeline and read back beside the verdict -- "
+        "and that is `from_agent_steps`' and `agent_loop`'s to write, not this module's."
+    ),
+    # -- tools that act on the machinery itself ------------------------
+    "design_pipeline": (
+        "A pipeline step that edits pipelines. A scheduled run would mutate the design it "
+        "is running from, and the second run would not be the first one repeated. The "
+        "circularity is structural, not a matter of vetting."
+    ),
+    "delegate": (
+        "It runs subagents, which means it runs a MODEL -- and every registered "
+        "capability declares `requires.llm = False`, which is not a coincidence but the "
+        "moat this registry exists to state as data. A scheduled pipeline whose steps "
+        "call an LLM has unbounded cost and non-deterministic output, which is the exact "
+        "opposite of what `replayable` certifies. The work a delegation does is done by "
+        "the tools the subagent calls; promote those."
+    ),
+}
+
+
 @dataclass(frozen=True)
 class Capability:
     """One thing Labrynn can do, described as data rather than as a function name.
@@ -2608,6 +2712,230 @@ def _reproduction_check(
     }
 
 
+# ======================================================================
+# MILESTONE 2 — THE FOUR THAT GROUND, PROMOTED
+#
+# Each of these was a `tool ==` branch in `agent_loop` and nothing else, so a
+# pipeline promoted out of a run that used one dropped that step: measured,
+# `screen_leakage` was dropped from 2 of 2 pipelines promoted in one field
+# cycle, and `test_hypothesis` -- 380 calls in the corpus, the second most-used
+# tool there is -- from all of them. Their output is what a final answer is
+# ALLOWED TO CITE, so the replayed version of such an analysis was the version
+# without the measurement the conclusion rested on, reported `complete`.
+#
+# THESE ARE WRAPPERS AND NOTHING ELSE. Every number below is computed by
+# `verification_engine`, `multivariate`, `timeseries`, `leadlag`,
+# `dataset_nature` or `acquire` -- the same engines the live branch calls,
+# reached by the same routing rule. No analysis moved here; nothing new was
+# written. The live branches are untouched and keep running as they did.
+#
+# WHAT THEY DELIBERATELY DO NOT CARRY, because a replay is not a run:
+#   * the run's evidence LEDGER. `add_test`, the `time_points` stamp and the
+#     multiplicity correction are the live loop's, and a pipeline has no
+#     ledger to add to. The measurement replays; the bookkeeping does not.
+#   * the PRE-REGISTRATION check (`_registered_test_mismatch`). It reads the
+#     run's registered hypotheses, which a pipeline does not carry. See
+#     `UNPROMOTABLE_TOOLS['record_hypothesis']`.
+#   * the harness's unrequested ADJUSTED READING. `admissible_controls` is
+#     excluded by `derived_inputs(self._steps_so_far, ...)`, and a pipeline has
+#     no steps-so-far. Fitting that probe with half its exclusions would offer
+#     a control set that may be a mediator -- measured on a real file, three of
+#     four tests would have adjusted for the target's own numerator. Better
+#     absent than wrong.
+# ======================================================================
+def _hypothesis_test(
+    dataset_path: str,
+    feature: str,
+    target: str,
+    controls: Optional[list[str]] = None,
+    stratify_by: Optional[str] = None,
+) -> dict[str, Any]:
+    """Test one feature against one target, adjusted or temporal as the file demands.
+
+    THE ROUTE IS THE SAME RULE THE LIVE BRANCH USES, in the same order:
+    ordered rows go to `timeseries` (a level regression between two integrated
+    series is refused there, which is the only correct answer); `controls` or
+    `stratify_by` go to `multivariate`; everything else is the bivariate
+    pearson/anova pair with its assumption diagnostics.
+
+    That rule is deliberately NOT re-derived from first principles here -- it
+    is the same three engine calls in the same order, so the replayed test is
+    the test that ran. What the route decides on is `dataset_nature`, which
+    caches its verdict on the file's sha256: the live run and the replay ask
+    one detector, not two that can disagree about the same bytes.
+    """
+    import pandas as pd
+
+    from app.engines import dataset_nature, multivariate, timeseries
+    from app.engines.verification_engine import anova_diagnostics, pearson_diagnostics
+
+    controls = [str(c).strip() for c in (controls or []) if str(c).strip()]
+    stratify_by = (stratify_by or "").strip() or None
+    frame = pd.read_csv(dataset_path)
+    wanted = [feature, target, *controls] + ([stratify_by] if stratify_by else [])
+    absent = [c for c in wanted if c not in frame.columns]
+    if absent:
+        raise InvalidArguments(
+            f"{absent} is not a column of {dataset_path}",
+            capability_id="hypothesis_test",
+            remediation=f"Columns in this file: {list(frame.columns)}",
+        )
+
+    # ---- ordered rows: temporal, not cross-sectional ----------------
+    if not stratify_by:
+        order_by, _why = dataset_nature.describe(dataset_path).order_for(exclude=wanted)
+        if order_by:
+            out = timeseries.analyse(
+                frame, feature, target, controls=controls, order_by=order_by)
+            if out.get("status") == "error":
+                raise ExecutionFailed(
+                    "the temporal test could not be run: "
+                    + str(out.get("reason") or "no reason reported"),
+                    capability_id="hypothesis_test",
+                    remediation="Check the ordering column still orders these rows.",
+                )
+            return out
+
+    # ---- adjusted / stratified --------------------------------------
+    if controls or stratify_by:
+        out = multivariate.analyse(
+            frame, feature, target, controls=controls, stratify_by=stratify_by)
+        if out.get("status") != "ok":
+            raise ExecutionFailed(
+                "the adjusted model did not fit: "
+                + str(out.get("reason") or "no reason reported"),
+                capability_id="hypothesis_test",
+                remediation="Drop a control that is collinear with the feature, or omit "
+                            "controls and read the crude estimate.",
+            )
+        return out
+
+    # ---- bivariate ---------------------------------------------------
+    # `numeric` is decided on the share of NON-MISSING values that parse, which
+    # is the rule the live branch settled on: at a row-count denominator a
+    # genuine measurement with 30% missing fell to ANOVA over one group per
+    # distinct value -- a different question, silently answered.
+    y = pd.to_numeric(frame[target], errors="coerce")
+    x = pd.to_numeric(frame[feature], errors="coerce")
+    present = frame[feature].notna()
+    n_present = int(present.sum())
+    parsed = float(x[present].notna().mean()) if n_present else 0.0
+    if parsed >= 0.9:
+        pair = pd.concat([x, y], axis=1).dropna()
+        diagnostics = pearson_diagnostics(pair.iloc[:, 0], pair.iloc[:, 1])
+        p_value = diagnostics.get("pearson_p")
+        test = "pearson"
+    else:
+        pair = pd.concat([frame[feature], y], axis=1).dropna()
+        pair.columns = ["g", "y"]
+        groups = [g["y"].tolist() for _, g in pair.groupby("g") if len(g) >= 2]
+        diagnostics = anova_diagnostics(groups)
+        p_value = diagnostics.get("recommended_p")
+        test = "anova"
+    if p_value is None:
+        p_value = diagnostics.get("welch_p") or diagnostics.get("classic_p")
+    return {"status": "ok", "test": test, "feature": feature, "target": target,
+            "n": int(len(pair)), "p_value": p_value, "diagnostics": diagnostics}
+
+
+def _leakage_screen(dataset_path: str, target: str = "") -> dict[str, Any]:
+    """Quarantine columns that restate the target before anything is a finding.
+
+    READS THE FILE'S CACHED VERDICT FIRST, exactly as the live branch does: the
+    nature screen already ran against the profiler's own target candidate, and
+    a second read of the same bytes is a second chance for two answers to
+    differ. A DIFFERENT target is the one case that genuinely needs a fresh
+    screen.
+    """
+    import pandas as pd
+
+    from app.engines import dataset_nature
+    from app.engines.verification_engine import screen_leakage
+
+    nature = dataset_nature.describe(dataset_path)
+    if nature.leakage is not None and (not target or target == nature.target):
+        return dict(nature.leakage)
+    return screen_leakage(
+        _profile_dataset(dataset_path),
+        frame=pd.read_csv(dataset_path),
+        target=target or None,
+    )
+
+
+def _precedence_test(
+    dataset_path: str,
+    feature: str,
+    target: str,
+    controls: Optional[list[str]] = None,
+    order_by: Optional[str] = None,
+    max_lag: int = 12,
+) -> dict[str, Any]:
+    """Does `feature` move BEFORE `target`? Cross-correlation plus nested F tests.
+
+    REFUSES an unordered file rather than answering. Precedence is a statement
+    about order, and running it on rows in the order they happen to sit in a
+    file answers a question the data cannot pose -- which, on a schedule, is a
+    confident timing claim nobody will re-check.
+    """
+    import pandas as pd
+
+    from app.engines import dataset_nature, leadlag
+
+    controls = [str(c).strip() for c in (controls or []) if str(c).strip()]
+    order_by = (order_by or "").strip() or None
+    max_lag = max(1, int(max_lag))
+    frame = pd.read_csv(dataset_path)
+    wanted = [feature, target, *controls] + ([order_by] if order_by else [])
+    absent = [c for c in wanted if c not in frame.columns]
+    if absent:
+        raise InvalidArguments(
+            f"{absent} is not a column of {dataset_path}",
+            capability_id="precedence_test",
+            remediation=f"Columns in this file: {list(frame.columns)}",
+        )
+    if order_by is None:
+        # The run's ONE verdict about this file, not a second opinion.
+        order_by, _why = dataset_nature.describe(dataset_path).order_for(
+            exclude=[feature, target, *controls])
+    if order_by is None:
+        raise InvalidArguments(
+            f"no column in {dataset_path} orders these rows in time",
+            capability_id="precedence_test",
+            remediation="Pass order_by naming the time column, or use hypothesis_test -- "
+                        "'does X precede Y' is not a question this file can answer.",
+        )
+    return leadlag.analyse(
+        frame, feature, target, order_by=order_by, controls=controls, max_lag=max_lag)
+
+
+def _page_open(url: str, project_id: str) -> dict[str, Any]:
+    """Report what data is ON a page, and write out any table that is only HTML.
+
+    THE SIBLING ARGUMENT IS THE WHOLE JUSTIFICATION. `_ACQUIRING_TOOLS` holds
+    three names -- `fetch_source`, `read_document`, `open_page` -- and the
+    first two had capabilities while the third did not, so a pipeline could
+    re-acquire a file and re-read a document and could not re-open the page
+    that told it where either was. A reproduction pipeline that starts at a
+    landing page starts at a step it cannot hold.
+
+    RAISES rather than returning ok=False, for the reason `_source_fetch` does:
+    inside a pipeline a soft failure runs every downstream step against
+    whatever file the last run left on disk and reports success on it.
+    """
+    from app.engines import acquire
+
+    out = acquire.open_page(url, project_id)
+    if not out.get("ok"):
+        raise ExecutionFailed(
+            f"{url} could not be opened: {out.get('note') or 'no reason reported'}",
+            capability_id="page_open",
+            remediation="A page that was refused (403, robots, a challenge screen) is not "
+                        "a page with no data on it. Check the address, or fetch the file "
+                        "directly with source_fetch.",
+        )
+    return out
+
+
 def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     """Register the capabilities Labrynn actually has today.
 
@@ -3609,6 +3937,254 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
         idempotent=True,
         tier="L1",
     ))
+
+    # ------------------------------------------------------------------
+    # MILESTONE 2 — the four grounding tools, promoted.
+    #
+    # `replayable=True` is FOUR SEPARATE DECISIONS and each one is argued at
+    # its own `reason`/comment. Three read a file and write nothing; the
+    # fourth writes into the project's own data directory and is bounded by
+    # the same containment `fetch_source` is. None of them needs a model.
+    # ------------------------------------------------------------------
+    registry.register(Capability(
+        id="hypothesis_test",
+        evidence='statistical_test',
+        # NOT `superlative`: a test says whether two columns move together, it
+        # does not rank anything, and letting it licence "the largest" is how a
+        # p-value comes to support a sentence about an ordering nothing sorted.
+        grounds=('numeric', 'relational'),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.TERMINAL_PERMANENT),
+        replay=Replay(
+            tool='test_hypothesis',
+            arg_map={'path': 'dataset_path', 'feature': 'feature', 'target': 'target',
+                     'controls': 'controls', 'stratify_by': 'stratify_by'},
+            # VETTED FOR UNATTENDED REPEAT EXECUTION: it opens one file, writes
+            # nothing, holds no credential, and its cost is bounded by the
+            # file's own width -- next month's wider export costs more rows,
+            # not an unbounded run. This is the single highest-value entry in
+            # the promotion: 380 calls in the corpus and dropped from every
+            # pipeline until now.
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'dataset_path': 'data/plots.csv', 'feature': 'shade_hours',
+             'target': 'yield_kg'},
+            {'dataset_path': 'data/plots.csv', 'feature': 'shade_hours',
+             'target': 'yield_kg', 'controls': ['rainfall_mm']},
+        ),
+        use_when=(
+            'A stated relationship between two named columns has to be measured rather '
+            'than asserted, with the columns that could explain it held fixed.'
+        ),
+        avoid_when=(
+            'Never to find out WHICH columns matter — that is '
+            'investigation_rank_signals; this answers a question you already have.'
+        ),
+        name="Test a hypothesis",
+        summary="Measure one feature against one target: adjusted, stratified or temporal.",
+        description=(
+            "Routes to the test the file demands and says which it ran. Ordered rows go "
+            "to the temporal fit, which REFUSES a level regression between two integrated "
+            "series and reports the first-differences fit instead -- on 200 pairs of "
+            "independent random walks the naive test called 88% significant. `controls` "
+            "holds columns fixed; `stratify_by` re-estimates inside every level and "
+            "compares the signs, which is what makes a reversal a measured fact. With "
+            "neither, it is the bivariate pearson/anova pair with its assumption "
+            "diagnostics. Every figure is computed over the user's own rows. IT DOES NOT "
+            "CHOOSE CONTROLS FOR YOU here: the live loop offers an adjusted reading from "
+            "a screen that excludes columns derived earlier in the same run, and a "
+            "pipeline has no earlier run to read, so a replay reports the analysis it was "
+            "given and no second opinion."
+        ),
+        input_schema=schema_of(_hypothesis_test, {
+            "dataset_path": "Absolute path to the dataset file.",
+            "feature": "Column whose effect is under test.",
+            "target": "Column the effect is on.",
+            "controls": "Columns to hold fixed. Omit for the crude estimate.",
+            "stratify_by": "Re-estimate inside each level of this column and compare signs.",
+        }),
+        output_type="HypothesisTest",
+        fn=_hypothesis_test,
+        requires=Requires(dataset=True),
+        read_only=True, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    registry.register(Capability(
+        id="leakage_screen",
+        evidence='statistical_test',
+        # A quarantine verdict is a statement about how two columns stand to
+        # each other -- "this restates the target" -- and nothing else.
+        grounds=('relational',),
+        failures=(),
+        replay=Replay(
+            tool='screen_leakage',
+            arg_map={'path': 'dataset_path', 'target': 'target'},
+            # THE ONE THE FIELD RUN LOST. Measured: dropped from 2 of 2
+            # pipelines promoted in a cycle, so every replay skipped the
+            # leakage screen the live run ran and reported `complete`. Reads
+            # one file, writes nothing, and re-uses the cached verdict when the
+            # bytes have not changed.
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'dataset_path': 'data/plots.csv'},
+            {'dataset_path': 'data/plots.csv', 'target': 'yield_kg'},
+        ),
+        use_when=(
+            'Before any column is reported as a driver of the target, so a restatement of '
+            'the target cannot be the finding.'
+        ),
+        avoid_when=(
+            'Never as the ranking itself — it quarantines, it does not order; '
+            'investigation_rank_signals ranks what survives.'
+        ),
+        name="Screen for target leakage",
+        # WORDED AGAINST THE SHORTLISTER, and this is not cosmetic. `search`
+        # is token overlap weighted 2x on the summary, so a summary carrying
+        # common words ("the", "columns") outranks a capability whose NAME is
+        # the query. Measured: this line, first written as "Quarantine columns
+        # that restate ... the target", pushed `dataset_profile` out of the top
+        # three for "profile the dataset columns". A summary is an affordance,
+        # not a caption, and one capability's prose is allowed to make another
+        # unfindable.
+        summary="Quarantine any field that restates, encodes or post-dates a target.",
+        description=(
+            "An engine that ranks features by measured association surfaces a leaked "
+            "column every single time, and the result is the most dangerous output this "
+            "system can emit: a real, reproducible, spectacular, worthless number. This "
+            "flags constants, row identifiers, near-perfect restatements of the target "
+            "and name-pattern hints, each with its own severity -- quarantined columns "
+            "are SURFACED, never silently dropped, because the leak is usually the most "
+            "useful thing found. Re-uses the file's cached screen when the target is the "
+            "one already screened; a different target gets a fresh read."
+        ),
+        input_schema=schema_of(_leakage_screen, {
+            "dataset_path": "Absolute path to the dataset file.",
+            "target": "The outcome column. Omit to screen against the file's own "
+                      "target candidate.",
+        }),
+        output_type="LeakageScreen",
+        fn=_leakage_screen,
+        requires=Requires(dataset=True),
+        read_only=True, destructive=False, idempotent=True, tier="L1",
+    ))
+
+    registry.register(Capability(
+        id="precedence_test",
+        evidence='statistical_test',
+        # `temporal` is the one this adds that no other capability could: it is
+        # the only registered measurement whose subject is order in time.
+        grounds=('numeric', 'relational', 'temporal'),
+        failures=(ErrorClass.RETRYABLE_MODIFIED,),
+        replay=Replay(
+            tool='test_precedence',
+            arg_map={'path': 'dataset_path', 'feature': 'feature', 'target': 'target',
+                     'controls': 'controls', 'order_by': 'order_by', 'max_lag': 'max_lag'},
+            # Reads one file, writes nothing, and `max_lag` bounds the work
+            # explicitly -- a wider file next month cannot turn a scheduled run
+            # into an unbounded one.
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'dataset_path': 'data/uplinks.csv', 'feature': 'link_flaps',
+             'target': 'errors_per_hour'},
+            {'dataset_path': 'data/uplinks.csv', 'feature': 'link_flaps',
+             'target': 'errors_per_hour', 'order_by': 'sampled_at', 'max_lag': 6},
+        ),
+        use_when=(
+            'The question is about ORDER — whether one column moves before another, or '
+            'merely reflects it.'
+        ),
+        avoid_when=(
+            'Never on rows with no clock: it refuses rather than answering, and '
+            'hypothesis_test is the cross-sectional question.'
+        ),
+        name="Test precedence",
+        summary="Does one column move before another? Cross-correlation plus nested F tests.",
+        description=(
+            "Orders the rows, profiles the cross-correlation across lags and runs the "
+            "nested F tests, and reports a direction: PRECEDES, REFLECTS, SIMULTANEOUS or "
+            "ASSUMPTION_VIOLATED. REFLECTS is the reason this exists -- an engine that can "
+            "only report discoveries is a correlation printer with manners. It REFUSES a "
+            "file whose rows carry no clock rather than reading the order they happen to "
+            "sit in as time. Precedence is not causation and the output says so: it is "
+            "timing, and the experiment that would earn a causal claim is a separate "
+            "thing to state."
+        ),
+        input_schema=schema_of(_precedence_test, {
+            "dataset_path": "Absolute path to the dataset file.",
+            "feature": "Column that may move first.",
+            "target": "Column that may follow.",
+            "controls": "Columns to hold fixed in the nested fits.",
+            "order_by": "Time column ordering the rows. Omit to use the file's own clock.",
+            "max_lag": "How many lags to profile. Defaults to 12.",
+        }),
+        output_type="PrecedenceTest",
+        fn=_precedence_test,
+        requires=Requires(dataset=True),
+        read_only=True, destructive=False, idempotent=True, tier="L2",
+    ))
+
+    registry.register(Capability(
+        id="page_open",
+        evidence='external_source',
+        grounds=('numeric', 'entity'),
+        failures=(ErrorClass.TERMINAL_PERMANENT,),
+        replay=Replay(
+            tool='open_page',
+            arg_map={'url': 'url'},
+            # The one of the four that WRITES, so the vetting is the one that
+            # matters. It writes only into the project's own data directory,
+            # through the same containment `fetch_source` uses; it carries no
+            # credential, because there is no argument here that could hold
+            # one; and a table it writes is verified through the profiler
+            # before it is kept, so a schedule cannot accumulate HTML it
+            # mistook for rows. Same standing as `fetch_source`, which is
+            # already replayable and is its sibling in `_ACQUIRING_TOOLS`.
+            replayable=True,
+            reason='',
+        ),
+        examples=({'url': 'https://example.org/statistics', 'project_id': 'p1'},),
+        use_when=(
+            'The address is a PAGE rather than a file, and what is on it has to be '
+            'established before anything is downloaded.'
+        ),
+        avoid_when=(
+            'Never when the URL is already the file — source_fetch downloads and verifies '
+            'it in one step.'
+        ),
+        name="Open a page",
+        summary="Report what data is on a page, and write out a table that is only HTML.",
+        description=(
+            "Opens the page and reports the data on it as candidates -- each with its "
+            "url, title, why it looks like data, whether it is reachable, its size and "
+            "content type -- WITHOUT downloading anything. A table that exists only as "
+            "HTML is written into the project and verified through the profiler, and "
+            "comes back with the path it was written to; a candidate that failed "
+            "verification reports no path, because naming a path nothing is at is worse "
+            "than naming none. `note` is load-bearing: gated, robots-refused and errored "
+            "are three different facts and only one of them means there is no data here. "
+            "Concluding 'the page is empty' from an empty candidate list without reading "
+            "the note is how a 403 becomes a finding."
+        ),
+        input_schema=schema_of(_page_open, {
+            "url": "The exact URL of the page to open.",
+            "project_id": "Project whose data/ directory receives any table written "
+                          "out of the page. Supplied by the run.",
+        }),
+        output_type="OpenedPage",
+        fn=_page_open,
+        # `sandbox` for the writable-workspace half, exactly as `source_fetch`
+        # declares it, and NOT `dataset`: this runs before there is one.
+        requires=Requires(sandbox=True, network=True),
+        # Not idempotent: a page re-opened next month is meant to show next
+        # month's page, and claiming otherwise would licence caching it.
+        read_only=False, destructive=False, idempotent=False, tier="L2",
+    ))
+
 
     return registry
 
