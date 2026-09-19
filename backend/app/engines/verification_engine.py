@@ -394,7 +394,91 @@ def pearson_diagnostics(x: Iterable[Any], y: Iterable[Any], alpha: float = 0.05)
         })
 
     out["reportable"] = not any(v["severity"] == "blocking" for v in out["violations"])
+
+    # THE SAME VOCABULARY AS THE MULTIVARIATE PATH, from numbers already here.
+    #
+    # This function has computed outlier and alternate-estimator sensitivity
+    # since it was written, and it reported them in a PRIVATE vocabulary --
+    # `violations` with a `severity` string. The multivariate path reports the
+    # same kind of finding as a `reversal` verdict. Two tables about one fact
+    # is the defect this project keeps producing, so both now go through
+    # `sensitivity.judge` and are named with the same four words.
+    #
+    # No new statistics: `_bivariate_robustness` re-uses r, rho and the trims.
+    # It does not replace `violations`, which stay exactly as they were -- a
+    # caller reading them is not broken by this.
+    out["robustness"] = _bivariate_robustness(xv, yv, r, p, rho, p_rho, n, alpha)
     return out
+
+
+def _fisher_ci_width(r: float, n: int) -> Optional[float]:
+    """Width of the Fisher-z confidence interval for a correlation, on the r scale."""
+    if n < 4 or abs(r) >= 1.0:
+        return None
+    se = 1.0 / math.sqrt(n - 3)
+    z = math.atanh(r)
+    crit = float(stats.norm.ppf(0.975))
+    return float(math.tanh(z + crit * se) - math.tanh(z - crit * se))
+
+
+def _bivariate_robustness(xv, yv, r: float, p: float, rho: float, p_rho: float,
+                          n: int, alpha: float) -> dict[str, Any]:
+    """Outlier and alternate-estimator sensitivity for a correlation claim.
+
+    Deterministic throughout: the trims are quantile cuts on the data, and the
+    rank estimator is the same rows read a different way. Nothing is sampled
+    and no model is consulted.
+    """
+    from app.engines.sensitivity import Variant, judge
+
+    zx = np.abs((xv - xv.mean()) / (xv.std() or 1.0))
+    zy = np.abs((yv - yv.mean()) / (yv.std() or 1.0))
+    joint = np.maximum(zx, zy)
+
+    outlier_variants: list[Variant] = []
+    for pct in (0.01, 0.05):
+        keep = joint <= np.quantile(joint, 1.0 - pct)
+        m = int(keep.sum())
+        if m < 20 or np.std(xv[keep]) == 0 or np.std(yv[keep]) == 0:
+            outlier_variants.append(Variant(
+                f"drop_top_{pct:.0%}",
+                reason=f"{m} rows left after the trim is below the 20-row floor"))
+            continue
+        rt, pt = stats.pearsonr(xv[keep], yv[keep])
+        outlier_variants.append(Variant(f"drop_top_{pct:.0%}", float(rt), float(pt), m,
+                                        interval_width=_fisher_ci_width(float(rt), m)))
+
+    kw = {"estimate": r, "p_value": p, "interval_width": _fisher_ci_width(r, n),
+          "alpha": alpha}
+    axes = [
+        judge("outliers", variants=outlier_variants, **kw),
+        # ONE alternate estimator exists for this claim, so this axis can never
+        # be `stable` -- and that is the honest answer, not a gap. A single
+        # agreeing re-computation is not evidence of agreement; a single
+        # DISAGREEING one is decisive, and `judge` still returns `fragile` for
+        # it because flips are checked before the count.
+        judge("test", variants=[Variant("spearman_rank", rho, p_rho, n, comparable=False)],
+              **kw),
+    ]
+    tested = [a for a in axes if a.verdict != "not_applicable"]
+    verdict = ("fragile" if any(a.verdict == "fragile" for a in tested)
+               else "inconclusive" if any(a.verdict == "inconclusive" for a in tested)
+               else "stable")
+    return {
+        "status": "ok",
+        "verdict": verdict,
+        "confidence": "moderate" if verdict == "stable" else "low",
+        "primary": {"estimate": r, "p_value": p, "n": n,
+                    "interval_width": kw["interval_width"], "alpha": alpha},
+        "axes": [a.to_dict() for a in axes],
+        "failure_conditions": [f"{a.axis}: {f}" for a in axes for f in a.flipped],
+        "not_tested": [
+            {"axis": name,
+             "reason": "this axis needs a model fit with covariates; it is tested on "
+                       "the multivariate path, not on a two-column correlation"}
+            for name in ("controls", "cleaning", "split", "seed", "spec")],
+        "refits": 1 + sum(len(a.variants) for a in axes),
+    }
 
 
 def welch_anova(groups: Sequence[Sequence[float]]) -> dict[str, Any]:

@@ -1143,12 +1143,18 @@ def analyse(
     stratify_by: Optional[str] = None,
     *,
     alpha: float = 0.05,
+    robustness_axes: Optional[Sequence[str]] = None,
 ) -> dict[str, Any]:
     """The one call the harness should make. JSON-serialisable throughout.
 
     Returns ``{status, test, feature, target, controls, stratify_by, crude,
-    adjusted, stratified, reversal, statistic_name, statistic, p_value,
-    p_value_kind, ci, n}``.
+    adjusted, stratified, reversal, robustness, statistic_name, statistic,
+    p_value, p_value_kind, ci, n}``.
+
+    ``robustness`` is the seven-axis deterministic sensitivity suite
+    (`app.engines.sensitivity`), run unasked on every call under a measured row
+    cap. ``robustness_axes=()`` turns it off; a sequence of axis names runs
+    exactly those. It never raises and never changes the estimate.
 
     The flat ``statistic``/``p_value``/``ci`` fields carry the ADJUSTED estimate
     when controls were supplied and the crude one otherwise — so the figure a
@@ -1228,6 +1234,14 @@ def analyse(
             "adjusted": adjusted.to_dict(),
             "stratified": stratified,
             "reversal": reversal,
+            # No adjusted estimate exists, so there is nothing to perturb. Said
+            # explicitly rather than omitted: a missing key and a clean pass
+            # must not read the same to a caller.
+            "robustness": {
+                "status": "skipped", "verdict": "inconclusive",
+                "reason": "the adjusted fit was refused, so there is no estimate "
+                          "for the robustness suite to re-compute",
+            },
             "reason": refusal,
         }
 
@@ -1270,7 +1284,59 @@ def analyse(
     # above. A result that cannot be sized comes back `computable: false` with
     # the reason, so the finding survives either way.
     result["magnitude"] = magnitude.assess(result, alpha=alpha)
+
+    # THE ROBUSTNESS SUITE RUNS HERE, on the path that already runs.
+    #
+    # It is attached at the producer for the same reason `magnitude` is: there
+    # are several callers and the next one is one feature away, and a check
+    # that depends on being remembered is missing from exactly the report that
+    # needed it. The conditioning axis this function has always run
+    # (`check_sign_reversal`) is now one of seven, and `sensitivity` re-uses
+    # the crude fit as its `no_controls` variant so the two cannot disagree.
+    #
+    # NOTHING HERE ASKS A MODEL ANYTHING. Every verdict is a comparison between
+    # numbers `sensitivity` re-computed with this same estimator.
+    #
+    # THE ROW CAP IS MEASURED, not guessed. Working tree, four covariates:
+    # n=20,000 -> 2.2 s for the full default suite; n=50,000 -> 2.8 s;
+    # n=200,000 -> 14.3 s. The last is slower than a step should be for a check
+    # nobody asked for, so above the cap the suite is SKIPPED AND SAID TO HAVE
+    # BEEN SKIPPED, rather than silently thinned -- an axis that did not run
+    # and an axis that found nothing must never print the same way.
+    result["robustness"] = _robustness_for(
+        df_or_path, feature, target, controls, alpha, axes=robustness_axes)
     return result
+
+
+#: Above this many rows the default suite costs more wall time than a step
+#: should spend unasked. MEASURED, working tree; the numbers are in the comment
+#: at the call site and in `ledgers/BUILD_ROBUST.md`.
+ROBUSTNESS_ROW_CAP = 50_000
+
+
+def _robustness_for(source, feature, target, controls, alpha, axes) -> dict[str, Any]:
+    """Run the robustness suite, or say in the result why it did not."""
+    from app.engines import sensitivity
+
+    if axes is not None and not list(axes):
+        return {"status": "skipped", "verdict": sensitivity.INCONCLUSIVE,
+                "reason": "the caller requested no robustness axes"}
+    rows = len(source) if isinstance(source, pd.DataFrame) else None
+    if rows is not None and rows > ROBUSTNESS_ROW_CAP:
+        return {
+            "status": "skipped", "verdict": sensitivity.INCONCLUSIVE,
+            "reason": (
+                f"{rows:,} rows is over the {ROBUSTNESS_ROW_CAP:,}-row cap for the "
+                f"unasked robustness suite (measured at 14.3 s for 200,000 rows). "
+                f"No axis was tested; call sensitivity.robustness() directly to run it."),
+        }
+    try:
+        return sensitivity.robustness(source, feature, target, controls,
+                                      alpha=alpha, axes=axes)
+    except Exception as e:  # pragma: no cover - a failed suite must not fail the fit
+        logger.warning("robustness suite failed for %s -> %s", feature, target, exc_info=True)
+        return {"status": "error", "verdict": sensitivity.INCONCLUSIVE,
+                "reason": f"the robustness suite raised {type(e).__name__}: {e}"}
 
 
 # ======================================================================
