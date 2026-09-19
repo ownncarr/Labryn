@@ -53,68 +53,42 @@ from app import store
 from app.engines.capabilities import (
     CapabilityError,
     CapabilityRegistry,
+    get_registry as _registry,
     register_builtins,
 )
 
 logger = logging.getLogger("labrynn.pipeline")
 
-#: Capabilities a stored pipeline may invoke. An allowlist, not a denylist: a
-#: pipeline is replayed unattended, so a capability that was never vetted for
-#: repeat execution must not become reachable by appearing in the registry later.
-REPLAYABLE = frozenset({
-    "dataset_profile",
-    "investigation_rank_signals",
-    "investigation_parse_result_block",
-    # Vetted for unattended repeat execution in the sense that matters: it
-    # reads, writes nothing, carries no credential, and is capped in pairs and
-    # in conditioned fits, so next month's wider file cannot turn a scheduled
-    # run into an unbounded one — it reports what the cap excluded instead.
-    "map_relationships",
-    # Reads, writes nothing, and is row-capped, so a scheduled re-run
-    # against next month's wider file cannot become an unbounded one.
-    "inspect_rows",
-    "sandbox_execute_python",
-    "data_transform",
-    "model_train",
-    "model_score",
-    # A source node that reaches a platform, and a signal node that publishes
-    # the answer. Both are vetted for UNATTENDED repeat execution, which is what
-    # membership here means: the fetch takes one pasted URL and refuses a
-    # redirect rather than following one with the user's key attached, and the
-    # publish refuses a retracted signal rather than republishing over a
-    # withdrawal nobody re-authorised.
-    "external_api_fetch",
-    "signal_publish",
-    # THE ACQUISITION AND THE PAPER. A pipeline that cannot re-fetch its own
-    # source cannot reproduce anything: handed to someone else it reads a file
-    # that is not on their disk. Both vetted in the sense membership here means:
-    #
-    #   `source_fetch` has the same reach as `external_api_fetch` above and a
-    #   narrower one in practice -- one URL, through the same
-    #   `acquire._check_url` (https only, every resolved address publicly
-    #   routable), carrying no credential, and REFUSING anything that does not
-    #   parse into rows, so a login wall answering 200 cannot become a source.
-    #
-    #   `document_read` touches no network at all. It reads a file already in
-    #   the workspace and writes its text beside it, and is capped per page and
-    #   per document, so next year's 400-page edition cannot turn a scheduled
-    #   run into an unbounded one -- it reports what it stopped short of.
-    "source_fetch",
-    "document_read",
-    # Reads a file this pipeline just wrote and decides verdicts from it.
-    # No network, no credential, idempotent.
-    "reproduction_check",
-    # Searching and reading, unattended. Both are vetted for repeat execution
-    # in the sense that matters here: they write nothing, they carry no
-    # credential, every address goes through `acquire._check_url`, robots.txt
-    # is honoured, and a page that cannot be read RAISES with the reason rather
-    # than returning empty text a scheduled run would file as "nothing found".
-    # A monthly pipeline that re-reads a regulator's guidance page is the whole
-    # point: the guidance changes, and nobody notices by hand.
-    "web_search",
-    "web_read_page",
-    "knowledge_context",
-})
+# ======================================================================
+# FOUR TABLES THAT ARE NOW DERIVED, NOT KEPT
+# ======================================================================
+# Each of these was a hand-maintained literal here, describing a fact that the
+# capability itself already knew. Two tables about one fact eventually
+# disagree, and these did: `knowledge_context` declares `project_id` REQUIRED
+# in its own schema, is mapped as a promotable tool and is in the replay
+# allowlist — and was absent from `_NEEDS_PROJECT`, so the only thing a
+# promoted `knowledge_context` step could do at replay time was fail on a
+# missing required argument. Nothing was wrong with the capability; the copy
+# of the fact that lived here had simply never been updated.
+#
+# The declarations now live on `Capability` (`replay`, and the input schema),
+# next to the function, and these four names are views over them. Every
+# existing reader keeps working because the names and types are unchanged.
+#
+# THE VETTING RATIONALE MOVED WITH THE DATA. Each `replayable=True` in
+# `capabilities.register_builtins` carries the reason that capability is safe
+# to run unattended — bounded, credential-free, refusing rather than returning
+# empty. That argument belongs beside the function it is an argument about.
+#
+# `tests/test_engine_discovery.py` fails if any of these stops agreeing with
+# the registry, and — for the six tables that CANNOT yet be derived, because
+# they also describe the fifteen tools that have no capability — it reports
+# the disagreement rather than inventing a union nobody vetted.
+
+#: Capabilities a stored pipeline may invoke. Still an allowlist, not a
+#: denylist: `Replay.replayable` defaults to False, so a capability registered
+#: tomorrow is not schedulable tomorrow.
+REPLAYABLE: frozenset[str] = _registry().replayable_ids()
 
 #: Replayable capabilities whose output is TEXT and never a file.
 #:
@@ -2109,80 +2083,38 @@ class PipelineEngine:
         )
 
 
-# Agent tool -> replayable capability, with the argument rename each needs.
-# Tools absent here (write_file, edit_file, record_hypothesis, finish) are
-# exploration or bookkeeping, not steps worth replaying weekly.
-_TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = {
-    "run_python": ("sandbox_execute_python", {"code": "code"}),
-    "profile_dataset": ("dataset_profile", {"path": "file_path"}),
-    "rank_signals": ("investigation_rank_signals", {"path": "dataset_path", "target": "target"}),
-    # Not in `_NEEDS_PROJECT`: it writes no file, so there is no workspace to
-    # point it at, and passing a `project_id` its schema does not declare is
-    # what `registry.invoke` rejects at replay time.
-    "map_relationships": ("map_relationships", {"path": "dataset_path"}),
-    "inspect_rows": ("inspect_rows", {"path": "dataset_path"}),
-    # `output_root` is deliberately NOT here: it is runtime-owned
-    # (`RUNTIME_ARGS`) and supplied at replay by `_NEEDS_OUTPUT_ROOT`, the same
-    # way `project_id` is. Promoting it off the agent's step would freeze one
-    # machine's absolute workspace path into a stored pipeline.
-    "transform_data": ("data_transform", {"path": "dataset_path", "ops": "ops",
-                                          "output_path": "output_path"}),
-    "train_model": ("model_train", {"path": "dataset_path", "target": "target"}),
-    "fetch_api": ("external_api_fetch", {"url": "url"}),
-    # THE TWO STEPS A REPRODUCTION BEGINS WITH, and both were missing. A run
-    # that read a paper, worked out which dataset the authors used, fetched it
-    # and reproduced their figures promoted to a pipeline holding the analysis
-    # and neither the download nor the paper -- so on anyone else's machine its
-    # first analysis step reads a file that is not there. `fetch_api` and
-    # `read_page` were here and these were not, which made the omission look
-    # deliberate; it was that `fetch_source` and `read_document` called
-    # `acquire` and `extract` directly and had no capability to map to.
-    "fetch_source": ("source_fetch", {"url": "url"}),
-    # THE VERDICT ITSELF, so a replayed reproduction re-decides rather than
-    # replaying a recording. `claims` travels with the step (a property of
-    # the paper, unchanged between runs); `values_path` is RE-READ (a
-    # property of this replay). A step that submitted its numbers inline
-    # has no `values_path` and is refused at promotion.
-    "reproduce": ("reproduction_check",
-                  {"claims": "claims", "values_path": "values_path"}),
-    "read_document": ("document_read", {"path": "path"}),
-    "web_search": ("web_search", {"query": "query"}),
-    "read_page": ("web_read_page", {"url": "url"}),
-    "knowledge_context": ("knowledge_context", {}),
-    "publish_signal": ("signal_publish", {"slug": "slug", "value_key": "value_key",
-                                          "path": "dataset_path"}),
-}
+#: Agent tool -> (capability, the argument rename it needs). DERIVED from each
+#: capability's own `Replay.tool` / `Replay.arg_map`, so a tool cannot be
+#: promotable in one module and unknown in the other.
+#:
+#: A tool ABSENT here has no capability at all, which is the reachability gap
+#: this whole audit exists to measure: a pipeline promoted from a run that used
+#: one does not contain the step that produced the finding. That absence is
+#: reported by `tests/test_engine_discovery.py` with a count, not annotated
+#: here as though it were a design choice.
+_TOOL_TO_CAPABILITY: dict[str, tuple[str, dict[str, str]]] = _registry().tool_bindings()
 
 #: Capabilities whose work must happen inside the pipeline's own project, not
 #: the shared workspace root. The id is supplied by the runtime at replay time.
 #:
-#: `external_api_fetch` writes the response into `<project>/data`, and
-#: `signal_publish` may only name a signal THIS workspace declared — without
-#: the id, the second one would be a cross-workspace write.
-#: `web_search` and `web_read_page` are ABSENT and belong absent: they return
-#: text and write no file, so there is no workspace for them to be pointed at.
-#: Adding them would pass a `project_id` neither capability's schema declares,
-#: which `registry.invoke` rejects as an unknown argument — a pipeline that
-#: validated at design time and failed when the schedule fired.
-_NEEDS_PROJECT = frozenset({
-    "sandbox_execute_python", "model_train", "external_api_fetch", "signal_publish",
-    # Both write into the workspace -- the fetched file into `<project>/data`,
-    # the extracted text beside the source -- and both DECLARE `project_id` as
-    # required, so omitting it here would fail the invoke rather than write to
-    # the wrong place.
-    "source_fetch", "document_read",
-    # Writes the protocol into the workspace and reads the values file out
-    # of it; declares `project_id` as required.
-    "reproduction_check",
-})
+#: DERIVED from the input schema, which is the only party that can be right
+#: about it — both failure modes are the schema's verdict. Passing `project_id`
+#: to a capability that does not declare it is rejected by `invoke` as an
+#: unknown argument; withholding it from one that declares it REQUIRED fails
+#: the same call from the other side. `web_search` and `web_read_page` stay out
+#: for exactly the reason they always did, and now they stay out because they
+#: do not declare the argument rather than because somebody remembered.
+#:
+#: The hand-kept version of this set omitted `knowledge_context`, whose schema
+#: declares `project_id` required. Deriving it closes that as a side effect.
+_NEEDS_PROJECT: frozenset[str] = _registry().needs_project()
 
 #: Capabilities whose relative OUTPUT path resolves against the workspace root.
 #: The replay half of the live loop's `output_root=project_root(pid)`; see
-#: `RUNTIME_ARGS` for what its absence cost. Shaped like `_NEEDS_PROJECT` and
-#: kept separate from it because these take a DIRECTORY, not an id --
-#: `data_transform` declares no `project_id`, and `registry.invoke` rejects an
-#: argument a schema does not declare.
-_NEEDS_OUTPUT_ROOT = frozenset({"data_transform"})
+#: `RUNTIME_ARGS` for what its absence cost. Kept separate from `_NEEDS_PROJECT`
+#: because these take a DIRECTORY, not an id, and derived the same way: from the
+#: schema that declares the argument.
+_NEEDS_OUTPUT_ROOT: frozenset[str] = _registry().needs_output_root()
 
 def _resolve_dataset_args(args: dict[str, Any], project_id: str) -> dict[str, Any]:
     """Absolute-ise the path arguments a precondition will `exists()`-check.

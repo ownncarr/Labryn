@@ -110,20 +110,48 @@ def test_the_tool_enum_has_no_duplicates():
 # ----------------------------------------------------------------------
 # 2. CAPABILITIES — the registry behind the tools
 # ----------------------------------------------------------------------
-def test_every_registered_capability_is_named_somewhere_outside_the_registry():
+def test_every_registered_capability_has_a_route_that_reaches_it():
     """A capability registered and never invoked is a feature nobody can use
-    and everybody counts."""
+    and everybody counts.
+
+    THE TEXT SCAN THAT USED TO BE HERE BECAME WRONG THE DAY THE REGISTRY
+    BECAME THE SOURCE, and it is worth writing down which way round the error
+    went. It looked for the capability id quoted in some file other than
+    `capabilities.py`, and every id was — inside the hand-kept tables in
+    `pipeline_engine`. Deriving those tables from the registry deleted the
+    literals, and three capabilities that gained a route by that change read
+    as ORPHANED by this check. A scan for a copy of a fact fails exactly when
+    the copy is removed, which is the wrong direction for a guard to fail in.
+
+    So it asks about routes instead, and names all three the product has:
+
+      * an agent TOOL promotes into it (`Replay.tool`) — the model can call it;
+      * it is REPLAYABLE — a stored pipeline node can name it by id;
+      * some other module names it as a string — something calls it directly.
+
+    THE CEILING, and it is the reason `tests/test_engine_discovery.py` exists:
+    every capability today satisfies the second one, so this check cannot fail
+    on any capability that declares itself replayable. It pins the floor —
+    nothing registered is entirely unreachable — and the audit answers the
+    sharper question of whether the route is REACHED, EXECUTED and SURVIVES.
+    """
     sources = _sources()
+    registry = get_registry()
+    replayable = registry.replayable_ids()
     orphans = []
-    for cap in get_registry().list():
+    for cap in registry.list():
         cid = str(getattr(cap, "id", ""))
         if not cid:
             continue
-        named = any(
-            f'"{cid}"' in text or f"'{cid}'" in text
-            for path, text in sources.items() if path.name != "capabilities.py"
-        )
-        if not named:
+        routes = []
+        if getattr(cap.replay, "tool", ""):
+            routes.append(f"tool:{cap.replay.tool}")
+        if cid in replayable:
+            routes.append("pipeline")
+        if any(f'"{cid}"' in text or f"'{cid}'" in text
+               for path, text in sources.items() if path.name != "capabilities.py"):
+            routes.append("named")
+        if not routes:
             orphans.append(cid)
     assert not orphans, f"capabilities nothing reaches: {sorted(orphans)}"
 

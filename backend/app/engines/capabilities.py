@@ -536,6 +536,39 @@ def schema_of(
 
 
 @dataclass(frozen=True)
+class Replay:
+    """How a capability survives out of a live run and into a saved pipeline.
+
+    THIS IS THE FIELD THE PROMOTION GAP LIVES IN, and it is declared beside the
+    function rather than in `pipeline_engine` because the hand-kept version of
+    it was two tables (`_TOOL_TO_CAPABILITY`, `REPLAYABLE`) that could disagree
+    with each other and with the schema, and did: `knowledge_context` declares
+    `project_id` REQUIRED, is mapped as a replayable tool, and was absent from
+    the set that supplies `project_id` at replay time, so the step it promotes
+    could only fail with a missing required argument.
+
+    `replayable` DEFAULTS TO FALSE and that default is the allowlist. A
+    capability registered tomorrow is not schedulable tomorrow: unattended
+    repeat execution is a decision somebody makes, in writing, here.
+    """
+
+    #: Agent tool that promotes into this capability, "" when nothing does.
+    #: A tool named here and nowhere in the action schema is a dangling
+    #: promotion; the audit reports it.
+    tool: str = ""
+    #: agent argument name -> this capability's argument name. Empty is legal
+    #: (a capability whose only arguments are runtime-owned).
+    arg_map: dict[str, str] = field(default_factory=dict)
+    #: Vetted for UNATTENDED repeat execution: writes nothing it should not,
+    #: carries no credential it was not handed, and is bounded so next month's
+    #: wider file cannot turn a scheduled run into an unbounded one.
+    replayable: bool = False
+    #: Why not, when not. Required by the audit whenever `replayable` is False
+    #: and `tool` is set — "it is not replayable" is not a reason.
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class Capability:
     """One thing Labrynn can do, described as data rather than as a function name.
 
@@ -578,6 +611,53 @@ class Capability:
     #: declaring it here.
     persists: str = ""
 
+    # ------------------------------------------------------------------
+    # REACHABILITY DECLARATIONS — the seven the audit needs, as data.
+    #
+    # Every one of these was, until now, either prose in a system prompt or a
+    # hand-kept table in another module. Prose has lost six measured times in
+    # this codebase (a correct `match_rules` absent from the list the model
+    # reads; a `derive` schema that DENIED the date arithmetic it performs).
+    # A table in another module has lost as often, because two tables about
+    # one fact eventually disagree and nothing notices.
+    #
+    # These are declared here, next to the function, and
+    # `tests/test_engine_discovery.py` fails when any of them stops agreeing
+    # with the code, the schema, or the tables that still exist elsewhere.
+    # ------------------------------------------------------------------
+
+    #: (1) EVIDENCE PRODUCED — the `antihallucination.EvidenceKind` value this
+    #: capability puts on the record, or "" for one that leaves none.
+    #: "" is a real answer and the audit counts it: a capability that produces
+    #: no evidence cannot support any sentence in a final answer, which is a
+    #: fact about the product, not an oversight to be hidden by a default.
+    evidence: str = ""
+    #: (2) CLAIM TYPES IT CAN GROUND — `antihallucination.ClaimKind` values.
+    #: NOT derivable from `evidence`: the evidence kind says what was measured,
+    #: this says which sentences that measurement is allowed to support. The
+    #: gap between them is where a correlation becomes "X drives Y", so the two
+    #: are declared separately and the audit checks both against the live
+    #: vocabularies rather than against each other.
+    grounds: tuple[str, ...] = ()
+    #: (3) FAILURE CLASSES — the `ErrorClass` values a caller must be ready to
+    #: handle. Declared, then CHECKED against an AST scan of `fn`'s own source:
+    #: a capability that raises a class it does not declare fails the audit.
+    failures: tuple[ErrorClass, ...] = ()
+    #: (4) REPLAY REQUIREMENTS — see `Replay`.
+    replay: Replay = field(default_factory=Replay)
+    #: (5) EXAMPLES — argument dicts, not prose. Each is validated against this
+    #: capability's own `input_schema` by the audit, so an example cannot rot
+    #: into a call that no longer type-checks. Paths are placeholders; the
+    #: audit never executes them.
+    examples: tuple[dict[str, Any], ...] = ()
+    #: (6) WHEN TO USE — one sentence, the situation rather than the verb.
+    use_when: str = ""
+    #: (7) WHEN NOT TO USE — one sentence that NAMES THE ALTERNATIVE. The audit
+    #: requires it to contain a registered capability id or the word "never",
+    #: because "do not use this when it is inappropriate" reads like guidance
+    #: and routes nobody.
+    avoid_when: str = ""
+
     @property
     def requires_llm(self) -> bool:
         """Honest, single source of truth. Nothing else may claim otherwise."""
@@ -598,6 +678,19 @@ class Capability:
             "destructive": self.destructive,
             "idempotent": self.idempotent,
             "tier": self.tier,
+            "persists": self.persists,
+            "evidence": self.evidence,
+            "grounds": list(self.grounds),
+            "failures": [f.value for f in self.failures],
+            "replay": {
+                "tool": self.replay.tool,
+                "argMap": dict(self.replay.arg_map),
+                "replayable": self.replay.replayable,
+                "reason": self.replay.reason,
+            },
+            "examples": [dict(e) for e in self.examples],
+            "useWhen": self.use_when,
+            "avoidWhen": self.avoid_when,
         }
 
 
@@ -722,6 +815,59 @@ class CapabilityRegistry:
     def available(self, env: Optional[Environment] = None) -> list[Capability]:
         env = env or probe_environment()
         return [c for c in self.list() if env.unmet(c.requires) is None]
+
+    # -- derived tables: the registry as SOURCE, not as a peer -----------
+    #
+    # Four tables that used to be hand-kept in `pipeline_engine` are computed
+    # here from the declarations above. They are METHODS rather than module
+    # constants because a constant is a snapshot and a method cannot go stale:
+    # register a capability and every one of these answers moves with it.
+    #
+    # WHAT IS DELIBERATELY NOT DERIVED, and why, because a wrong derivation is
+    # worse than an honest table: the action-schema tool enum, the dispatch
+    # branches, `REQUIRED_ARGS`, the TOOLS prose block, `PROPERTY_OWNERS`,
+    # `_GROUNDING_TOOLS` and `_DATASET_REACHABLE` all describe the fifteen
+    # tools that have NO capability as well as the fifteen that do, so the
+    # registry cannot be their source until those fifteen are promoted.
+    # Deriving them now would silently drop half the tool surface. The audit
+    # reports the disagreement instead.
+    def tool_bindings(self) -> dict[str, tuple[str, dict[str, str]]]:
+        """agent tool -> (capability id, agent-arg -> capability-arg).
+
+        The promotion table. Replaces the hand-kept `_TOOL_TO_CAPABILITY`.
+        """
+        return {
+            c.replay.tool: (c.id, dict(c.replay.arg_map))
+            for c in self.list() if c.replay.tool
+        }
+
+    def replayable_ids(self) -> frozenset[str]:
+        """Capabilities vetted for UNATTENDED repeat execution.
+
+        Still an allowlist — `Replay.replayable` defaults to False, so a newly
+        registered capability does not become schedulable by existing.
+        """
+        return frozenset(c.id for c in self.list() if c.replay.replayable)
+
+    def needs_project(self) -> frozenset[str]:
+        """Capabilities the runtime must hand a `project_id`.
+
+        Derived from the schema that declares it, which is the only party that
+        can be right about it: passing `project_id` to a capability that does
+        not declare it is rejected by `invoke`, and withholding it from one
+        that declares it REQUIRED fails the same call from the other side.
+        """
+        return frozenset(
+            c.id for c in self.list()
+            if "project_id" in c.input_schema.get("properties", {})
+        )
+
+    def needs_output_root(self) -> frozenset[str]:
+        """Capabilities whose relative output path resolves against a root."""
+        return frozenset(
+            c.id for c in self.list()
+            if "output_root" in c.input_schema.get("properties", {})
+        )
 
     def moat_summary(self) -> dict[str, Any]:
         """How much of Labrynn works with no model configured — counted, not claimed."""
@@ -2483,6 +2629,24 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     from app.engines.resources import KIND_DATASET, KIND_MODEL
     registry.register(Capability(
         id="dataset_profile",
+        evidence='dataset_profile',
+        grounds=('numeric', 'entity', 'absence'),
+        failures=(),
+        replay=Replay(
+            tool='profile_dataset',
+            arg_map={'path': 'file_path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'file_path': 'data/readings.csv'},),
+        use_when=(
+            'Before anything else touches a file: it establishes which columns exist, which '
+            'is what every later absence and entity claim is checked against.'
+        ),
+        avoid_when=(
+            'Never for values — it reports types and counts, not rows; inspect_rows returns '
+            'the actual rows.'
+        ),
         name="Profile dataset",
         summary="Measure schema, types, null counts and target candidate of a data file.",
         description=(
@@ -2502,6 +2666,27 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="inspect_rows",
+        evidence='dataset_profile',
+        grounds=('numeric', 'entity', 'absence', 'superlative'),
+        failures=(),
+        replay=Replay(
+            tool='inspect_rows',
+            arg_map={'path': 'dataset_path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'dataset_path': 'data/readings.csv', 'limit': 20},
+            {'dataset_path': 'data/readings.csv', 'columns': ['site'], 'limit': 400},
+        ),
+        use_when=(
+            'The answer IS rows — a set of keys, a top-n listing, a spot check that a value '
+            'is really there.'
+        ),
+        avoid_when=(
+            'Never as a query language: filtering, joining and aggregation are '
+            'data_transform, and a listing wide enough to need them will truncate.'
+        ),
         name="Inspect rows",
         summary="Read actual rows from a file, sorted and limited, as a measurement.",
         description=(
@@ -2533,6 +2718,23 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="investigation_rank_signals",
+        evidence='statistical_test',
+        grounds=('numeric', 'relational', 'superlative'),
+        failures=(),
+        replay=Replay(
+            tool='rank_signals',
+            arg_map={'path': 'dataset_path', 'target': 'target'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'dataset_path': 'data/readings.csv', 'target': 'yield_kg'},),
+        use_when=(
+            'A target column is known and the question is which other columns move with it.'
+        ),
+        avoid_when=(
+            'Never for a causal reading — it measures association only; map_relationships '
+            "conditions, and nothing here licenses 'X drives Y'."
+        ),
         name="Rank candidate signals",
         summary="Rank features by measured association (pearson, group-mean spread) with a target.",
         description=(
@@ -2560,6 +2762,25 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     # citing a capability that does not exist is a lineage that leads nowhere.
     registry.register(Capability(
         id="map_relationships",
+        evidence='statistical_test',
+        grounds=('numeric', 'relational'),
+        failures=(),
+        replay=Replay(
+            tool='map_relationships',
+            arg_map={'path': 'dataset_path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'dataset_path': 'data/readings.csv'},),
+        use_when=(
+            'No target is known and the question is the shape of the file: what moves with '
+            'what, and what survives conditioning.'
+        ),
+        avoid_when=(
+            'Never to establish direction — direction comes from a clock in the rows or a '
+            "user's assertion; use investigation_rank_signals when a target is already "
+            'chosen.'
+        ),
         name="Map dataset relationships",
         summary="Measure every usable pair of columns: what moves with what, and what survives "
                 "conditioning.",
@@ -2586,6 +2807,23 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="investigation_parse_result_block",
+        # No tool promotes into it: the loop calls it INSIDE the run_python path rather
+        # than as a step of its own, so it has no agent tool and cannot be a pipeline
+        # node. Declared here so that absence is visible rather than inferred.
+        evidence='result_block',
+        grounds=('numeric',),
+        failures=(),
+        replay=Replay(tool='', arg_map={}, replayable=True, reason=''),
+        examples=({'stdout': '<<<LABRYNN_RESULT>>>{"n": 3}<<<END>>>'},),
+        use_when=(
+            'A sandbox script printed a machine-readable block and the value has to come '
+            'out of stdout as data rather than as prose.'
+        ),
+        avoid_when=(
+            'Never as evidence on its own — the block grounds only after '
+            'cross_check_measurement re-derives it from the file; see '
+            'sandbox_execute_python.'
+        ),
         name="Parse sandbox result block",
         summary="Extract the machine-readable result block a sandbox run printed to stdout.",
         description=(
@@ -2605,6 +2843,32 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="sandbox_execute_python",
+        # grounds=() IS THE DECLARATION, not an omission. Sandbox stdout is the model's
+        # own words wearing a subprocess as a costume: a script can print any number.
+        # What grounds is the independent re-derivation of a <<<LABRYNN_RESULT>>> block
+        # from the raw file, which is a different producer with a different kind.
+        evidence='sandbox_stdout',
+        grounds=(),
+        failures=(
+            ErrorClass.RETRYABLE_MODIFIED,
+            ErrorClass.RETRYABLE_TRANSIENT,
+            ErrorClass.TERMINAL_PERMANENT,
+        ),
+        replay=Replay(
+            tool='run_python',
+            arg_map={'code': 'code'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'code': "print('rows', 3)\n"},),
+        use_when=(
+            'The operation has no capability of its own and the result will be checked by '
+            'something that does.'
+        ),
+        avoid_when=(
+            'Never where data_transform, inspect_rows or investigation_rank_signals can do '
+            'the same work — those ground and this does not.'
+        ),
         name="Execute python in the sandbox",
         summary="Run a Python snippet in a monitored subprocess with RAM and time ceilings.",
         description=(
@@ -2640,6 +2904,30 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="data_transform",
+        evidence='dataset_profile',
+        grounds=('numeric', 'entity'),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.CAPABILITY_UNAVAILABLE),
+        replay=Replay(
+            tool='transform_data',
+            arg_map={'path': 'dataset_path', 'ops': 'ops', 'output_path': 'output_path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'dataset_path': 'data/readings.csv',
+             'ops': [{'op': 'aggregate', 'by': ['site'],
+                      'agg': [{'column': 'yield_kg', 'value': 'sum'}]}],
+             'output_path': 'by_site.csv'},
+        ),
+        use_when=(
+            'Rows must be reshaped before they can be measured: filter, derive, aggregate, '
+            'join.'
+        ),
+        avoid_when=(
+            'Never for a computation the grammar cannot express — no conditionals, no '
+            'calls, no date arithmetic; sandbox_execute_python can do it and will not '
+            'ground it.'
+        ),
         name="Transform a dataset",
         summary="Apply an ordered list of typed data operations and write the result.",
         # DERIVED FROM `OP_NAMES`, not typed again — the same correction
@@ -2745,6 +3033,24 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
     # architecture added no second capability id to gate.
     registry.register(Capability(
         id="model_train",
+        evidence='model_metric',
+        grounds=('numeric',),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.CAPABILITY_UNAVAILABLE),
+        replay=Replay(
+            tool='train_model',
+            arg_map={'path': 'dataset_path', 'target': 'target'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'dataset_path': 'data/readings.csv', 'target': 'yield_kg'},),
+        use_when=(
+            'The deliverable is a predictor, or a cross-validated score is the quantity '
+            'being reported.'
+        ),
+        avoid_when=(
+            'Never to explain a relationship — a fitted score is not a test; '
+            'investigation_rank_signals and map_relationships measure association.'
+        ),
         name="Train a model",
         summary="Fit a model from the family the data qualifies for; persists the winner.",
         description=(
@@ -2794,6 +3100,23 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="model_score",
+        # NO AGENT TOOL. A model can be trained in a run and never scored on held-out
+        # rows from the loop, because nothing in the action schema reaches this.
+        evidence='model_metric',
+        grounds=('numeric',),
+        failures=(ErrorClass.CAPABILITY_UNAVAILABLE,),
+        replay=Replay(tool='', arg_map={}, replayable=True, reason=''),
+        examples=(
+            {'artifact_path': 'models/m.joblib', 'dataset_path': 'data/holdout.csv'},
+        ),
+        use_when=(
+            'A model_train artifact already exists and the question is how it does on rows '
+            'it has not seen.'
+        ),
+        avoid_when=(
+            'Never on the training file — the number it returns would answer nothing; '
+            'model_train already reports cross-validated scores.'
+        ),
         name="Score with a saved model",
         summary="Apply a persisted model to a new data file.",
         description=(
@@ -2814,6 +3137,23 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="external_api_fetch",
+        evidence='external_source',
+        grounds=('numeric', 'entity', 'temporal'),
+        failures=(
+            ErrorClass.RETRYABLE_MODIFIED,
+            ErrorClass.RETRYABLE_TRANSIENT,
+            ErrorClass.TERMINAL_PERMANENT,
+        ),
+        replay=Replay(tool='fetch_api', arg_map={'url': 'url'}, replayable=True, reason=''),
+        examples=({'url': 'https://example.org/v1/readings', 'project_id': 'p1'},),
+        use_when=(
+            'The rows are behind an HTTP endpoint and must land in the workspace before '
+            'anything measures them.'
+        ),
+        avoid_when=(
+            'Never to read prose off a page — that is web_read_page, and it does not '
+            'ground.'
+        ),
         name="Fetch from an external platform",
         summary="Fetch one pasted https URL into the workspace and record its provenance.",
         description=(
@@ -2870,6 +3210,24 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="source_fetch",
+        evidence='external_source',
+        grounds=('numeric', 'entity', 'temporal'),
+        failures=(ErrorClass.TERMINAL_PERMANENT,),
+        replay=Replay(
+            tool='fetch_source',
+            arg_map={'url': 'url'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'url': 'https://example.org/data/readings.csv', 'project_id': 'p1'},),
+        use_when=(
+            'A pipeline must be able to re-acquire its own input: without this step a '
+            'replay on another machine reads a file that is not there.'
+        ),
+        avoid_when=(
+            'Never for an address that does not parse into rows — it refuses rather than '
+            'attaching a login wall that answered 200; use web_read_page for prose.'
+        ),
         name="Attach a dataset from a URL",
         summary="Download one URL, verify it parses into rows, and attach it with its citation.",
         description=(
@@ -2904,6 +3262,24 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="document_read",
+        evidence='external_source',
+        grounds=('entity', 'temporal', 'assertion'),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.TERMINAL_PERMANENT),
+        replay=Replay(
+            tool='read_document',
+            arg_map={'path': 'path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'path': 'papers/study.pdf', 'project_id': 'p1'},),
+        use_when=(
+            'A document is sitting in the workspace and its text, or a table inside it, is '
+            'the input to the next step.'
+        ),
+        avoid_when=(
+            'Never as the reproduction itself — extracting text is not adjudicating a '
+            'figure; reproduction_check decides the verdict.'
+        ),
         name="Read a document",
         summary="Extract a PDF/DOCX/XLSX/scan to text and tables, with per-page confidence.",
         description=(
@@ -2932,6 +3308,28 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="reproduction_check",
+        evidence='statistical_test',
+        grounds=('numeric', 'assertion'),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.TERMINAL_PERMANENT),
+        replay=Replay(
+            tool='reproduce',
+            arg_map={'claims': 'claims', 'values_path': 'values_path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'claims': [{'quantity': 'mean_yield', 'value': 4.2, 'tolerance': 0.1}],
+             'values_path': 'computed.json', 'project_id': 'p1'},
+        ),
+        use_when=(
+            'A document states figures and the run has computed its own: this decides '
+            'match, mismatch or not-attempted, per claim, against a declared tolerance.'
+        ),
+        avoid_when=(
+            'Never to produce the figures it adjudicates — it compares two records and '
+            'computes nothing; data_transform or sandbox_execute_python produce the values '
+            'file.'
+        ),
         name="Check a paper's claims against fresh numbers",
         summary="Re-adjudicate pre-registered paper claims against values this run measured.",
         description=(
@@ -2987,6 +3385,24 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="web_search",
+        # evidence='' and grounds=() are deliberate and load-bearing. A snippet is the
+        # text a ranker chose for a query; nobody read the page and the engine optimises
+        # for relevance, not truth. This capability produces LEADS, not evidence.
+        evidence='',
+        grounds=(),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.TERMINAL_PERMANENT),
+        replay=Replay(
+            tool='web_search',
+            arg_map={'query': 'query'},
+            replayable=True,
+            reason='',
+        ),
+        examples=({'query': 'soil moisture sensor calibration'},),
+        use_when='The next address to go and measure something at is unknown.',
+        avoid_when=(
+            "Never as support for a sentence in an answer — certifying 'the web says so' is "
+            'the cheapest claim obtainable; measure the rows instead.'
+        ),
         name="Search the web",
         summary="Ask a search engine a question and get back titles, urls and snippets.",
         description=(
@@ -3025,6 +3441,20 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="web_read_page",
+        # Also deliberately groundless. It returns PROSE from an address the model
+        # proposed, so grounding on it would certify a sentence with a stranger holding
+        # the pen — the same circularity as raw sandbox stdout. A page is a LEAD: it
+        # says what to go and measure over the user's own rows.
+        evidence='',
+        grounds=(),
+        failures=(ErrorClass.RETRYABLE_MODIFIED, ErrorClass.TERMINAL_PERMANENT),
+        replay=Replay(tool='read_page', arg_map={'url': 'url'}, replayable=True, reason=''),
+        examples=({'url': 'https://example.org/notes'},),
+        use_when='A page has to be read to find out what to fetch or measure next.',
+        avoid_when=(
+            'Never to support a figure — source_fetch brings back rows that can be '
+            'measured, and the measurement is what grounds.'
+        ),
         name="Read a web page",
         summary="Fetch one https page or PDF and return its readable text and provenance.",
         description=(
@@ -3066,6 +3496,33 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="signal_publish",
+        # Publishing a number is not measuring one. Letting an act of publication ground
+        # a claim would let the harness cite itself.
+        evidence='',
+        grounds=(),
+        failures=(
+            ErrorClass.RETRYABLE_MODIFIED,
+            ErrorClass.CAPABILITY_UNAVAILABLE,
+            ErrorClass.TERMINAL_PERMANENT,
+        ),
+        replay=Replay(
+            tool='publish_signal',
+            arg_map={'slug': 'slug', 'value_key': 'value_key', 'path': 'dataset_path'},
+            replayable=True,
+            reason='',
+        ),
+        examples=(
+            {'slug': 'weekly-yield', 'value_key': 'yield_kg',
+             'dataset_path': 'by_site.csv', 'project_id': 'p1'},
+        ),
+        use_when=(
+            'A value this workspace already declared as a signal has a new version to '
+            'record.'
+        ),
+        avoid_when=(
+            'Never to establish a figure — it records one that data_transform or '
+            'investigation_rank_signals already measured.'
+        ),
         name="Publish a signal value",
         summary="Publish a figure from a produced file as the next version of a signal.",
         description=(
@@ -3115,6 +3572,21 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
 
     registry.register(Capability(
         id="knowledge_context",
+        # Reads what the project already recorded. It restates evidence rather than
+        # producing any, so it grounds nothing on its own.
+        evidence='',
+        grounds=(),
+        failures=(),
+        replay=Replay(tool='knowledge_context', arg_map={}, replayable=True, reason=''),
+        examples=({'project_id': 'p1'},),
+        use_when=(
+            'A run needs what earlier runs in this project established before deciding what '
+            'to do next.'
+        ),
+        avoid_when=(
+            'Never as a substitute for re-measuring — a recalled figure is not a fresh one; '
+            'dataset_profile re-reads the file.'
+        ),
         name="Recall checked knowledge",
         summary="External claims fit to use as context, with their source count and age.",
         description=(

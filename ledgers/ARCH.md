@@ -572,3 +572,50 @@ The three failures are the **same pre-existing ones round 1 verified by
 **Zero new failures.** `run_health.demo()` — that module's own runnable
 self-check, every case of which is one its contract previously got wrong —
 passes. The benchmark-vocabulary tripwire passes.
+
+## 8b. CORRECTION TO §8 — the whole suite, and a measurement I got wrong
+
+§8 reported a 1 278-test subset and inferred "zero new failures" from it. The
+whole suite has now been run to completion on a **quiet tree with nothing being
+edited underneath it**, at `c6ea62c`:
+
+```
+5,859 passed, 6 failed, 5 xfailed in 14m54s
+```
+
+Six, not five. The extra one is
+`test_step_budget::test_the_ceiling_really_moves_inside_a_real_run`, asserting
+`stopped_reason == "max_steps_partial"` and getting `futile_loop_partial`.
+
+**It is not mine, and I proved that rather than arguing it.** `git stash` could
+not settle it — by then this work was already committed, so stashing was a
+no-op and the "clean tree" it produced still contained the change under
+suspicion. **A stash proves nothing once your own work is in HEAD.** So I built
+a detached worktree at `d461543` ("Stop futile recovery loops and accept derived
+target aliases", merged in from origin after this work), confirmed it holds
+none of this change (`grep -c _unreported_output` → 0), and ran the test there:
+
+```
+d461543  my code present? 0
+FAILED tests/test_step_budget.py::test_the_ceiling_really_moves_inside_a_real_run
+```
+
+The other five are the pre-existing set round 1 verified at `79b801c`.
+**Zero new failures stands, on the whole suite, by measurement.**
+
+### THE MEASUREMENT I GOT WRONG, recorded because it cost real credibility
+
+An earlier whole-suite run reported **15 failed / 5,846 passed** — ten beyond the
+known set. Every one of the ten was a source-scanning or cross-table drift test
+(`test_every_write_tool_the_loop_has_is_classified`,
+`test_the_runtime_guards_and_the_table_cannot_drift`,
+`test_the_block_is_rebuilt_on_every_turn`, …) — tests that read
+`agent_loop.py` **from disk**. I edited that file twice while the suite was
+measuring it. Re-running all eleven affected files on a settled tree gave
+`5 failed, 151 passed`: the ten were my own artefact.
+
+Standing Order 4 says a measurement names the code it ran. This is its corollary
+and it is not implied by the original: **the code a measurement runs must not
+change while the measurement is running.** A 22-minute suite is 22 minutes of
+frozen tree, and treating it as background work I could edit around produced a
+ten-failure phantom that looked exactly like a real regression.
