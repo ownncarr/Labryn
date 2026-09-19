@@ -413,6 +413,26 @@ def _csv(project_id: str) -> str:
     return "d.csv"
 
 
+def _binary_alias_csv(project_id: str) -> str:
+    import numpy as np
+    import pandas as pd
+
+    from app.engines import workspace_tools as wt
+
+    rng = np.random.default_rng(9)
+    n = 160
+    tickets = rng.poisson(3, n)
+    churn = (tickets + rng.normal(0, 2, n) > 3).astype(int)
+    df = pd.DataFrame({
+        "tickets": tickets,
+        "age": rng.normal(40, 8, n),
+        "churn_binary": churn,
+        "churn_status": churn,
+    })
+    df.to_csv(wt.project_root(project_id) / "aliases.csv", index=False)
+    return "aliases.csv"
+
+
 def test_registering_after_the_first_test_is_not_pre_registration(temp_workspace):
     """Test -> see p -> record_hypothesis -> re-test must NOT report 'yes'."""
     loop = AgentLoop("projx")
@@ -477,6 +497,44 @@ def test_a_registered_target_mismatch_is_refused_before_testing(temp_workspace):
     assert loop.tests_run == [], "the wrong test must not enter multiplicity"
 
 
+def test_a_derived_binary_target_can_adjudicate_the_registered_target(temp_workspace):
+    loop = AgentLoop("projx")
+    path = _binary_alias_csv("projx")
+    loop._steps_so_far = [
+        SimpleNamespace(
+            tool="transform_data",
+            args={
+                "ops": [
+                    {
+                        "op": "derive",
+                        "name": "churn_status",
+                        "expression": "churn_binary",
+                    }
+                ]
+            },
+        )
+    ]
+    loop._execute("record_hypothesis", {
+        "hypothesis": "tickets changes the odds of churn",
+        "falsifier": {"statistic": "odds_ratio", "comparator": "<=", "threshold": 1},
+        "feature": "tickets",
+        "target": "churn_status",
+        "controls": ["age"],
+        "effect_measure": "odds_ratio",
+    }, step_index=0)
+
+    out, ok, err = loop._execute(
+        "test_hypothesis",
+        {"path": path, "feature": "tickets", "target": "churn_binary", "controls": ["age"]},
+        step_index=1,
+    )
+
+    assert ok, out
+    assert err is None
+    assert "registered target 'churn_status'" not in out
+    assert loop.tests_run, "the derived equivalent target should be measured"
+
+
 def test_a_registered_odds_ratio_requires_a_binary_target(temp_workspace):
     loop = AgentLoop("projx")
     path = _csv("projx")
@@ -532,6 +590,31 @@ def test_a_nonmatching_reregistration_does_not_reset_test_recovery(temp_workspac
     }
 
     assert loop._last_matching_registration_step(steps, action) is None
+
+
+def test_repeated_futile_refusals_stop_before_the_step_ceiling(temp_workspace, monkeypatch):
+    path = _csv("projx")
+    scripted = _ScriptedLLM([
+        {"thought": "bad target", "tool": "test_hypothesis",
+         "path": path, "feature": "tickets", "target": "missing_one"},
+        {"thought": "bad feature", "tool": "test_hypothesis",
+         "path": path, "feature": "missing_two", "target": "churn"},
+        {"thought": "try another test", "tool": "test_hypothesis",
+         "path": path, "feature": "tickets", "target": "churn"},
+        {"thought": "try again", "tool": "test_hypothesis",
+         "path": path, "feature": "tickets", "target": "churn"},
+        {"thought": "would waste ceiling", "tool": "test_hypothesis",
+         "path": path, "feature": "tickets", "target": "churn"},
+    ])
+    monkeypatch.setattr("app.engines.agent_loop.LabrynnLLM", scripted)
+    loop = AgentLoop("projx", max_steps=10, save_pipeline=False)
+
+    result = loop.run("Is tickets associated with churn?", path)
+
+    assert result.stopped_reason == "futile_loop"
+    assert len(result.steps) < 10
+    assert sum(s.error_class == "RefusedAsFutile" for s in result.steps) == 2
+    assert "same dead end" in result.stopped_detail
 
 
 # ---------------------------------------------------------------------------

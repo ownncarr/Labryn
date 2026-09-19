@@ -120,11 +120,10 @@ def head_text(path: "os.PathLike[str] | str") -> Optional[str]:
 def export_lane(relative_path: str) -> Optional[str]:
     """Which downloadable folder this project-relative path lands in, or None.
 
-    ONE comparison, in ONE place, done the way the filesystem does it.
-    `os.path.normcase` is case-folding on Windows and identity on POSIX, which
-    is exactly the rule the filesystem itself applies — so `Data/repro.py` and
-    `data/repro.py` are the same folder on the machine where they are, and are
-    not on the machine where they are not.
+    ONE comparison, in ONE place. `normcase` handles platform spelling rules
+    where the OS exposes them; `casefold` makes the export boundary stricter on
+    every platform, because a user-facing lane named `data/` should not become a
+    different security policy when spelled `Data/`.
 
     That distinction was the entire bypass. The guard compared the raw spelling
     against a lowercase tuple, so `Data/repro.py` was "not in an exportable
@@ -139,9 +138,9 @@ def export_lane(relative_path: str) -> Optional[str]:
     if len(parts) < 2:
         # A bare filename is in no folder, so it is in no exportable one.
         return None
-    folder = os.path.normcase(parts[0])
+    folder = os.path.normcase(parts[0]).casefold()
     for lane in ArtifactEngine.EXPORTABLE:
-        if folder == os.path.normcase(lane):
+        if folder == os.path.normcase(lane).casefold():
             return lane
     return None
 
