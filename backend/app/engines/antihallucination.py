@@ -484,7 +484,12 @@ class EvidenceLedger:
                 return f"{evidence.kind.value}#{i}"
         return evidence.kind.value
 
-    def ref_of(self, matches: Callable[[Evidence], bool]) -> Optional[str]:
+    def ref_of(
+        self,
+        matches: Callable[[Evidence], bool],
+        *,
+        rank: Optional[Callable[[Evidence], Any]] = None,
+    ) -> Optional[str]:
         """The id of the recorded observation that satisfies `matches`, or None.
 
         THE PREDICATE IS THE JUDGE'S OWN TEST, passed in by the judge, so the
@@ -492,18 +497,33 @@ class EvidenceLedger:
         looser copy of "what grounds this" is how a citation starts pointing at
         the wrong row.
 
-        FIRST MATCH, not the unique one. `_fuller_record` demands uniqueness
-        because it NAMES A VALUE the answer did not write, and naming the wrong
-        measurement is a lie; this names a SOURCE that really does carry the
-        thing, and when three observations carry it, any of the three is a true
-        answer to "where did this come from". The ceiling is real and small: a
-        figure recorded twice cites the earlier record. Widen to a list only if
-        a consumer is measured needing one.
+        `rank` ORDERS THE ACCEPTED, IT DOES NOT ADMIT ANYTHING. It is applied
+        strictly to the items `matches` already returned True for, so no
+        ranking can reach an observation the verdict does not stand on, and no
+        ranking can refuse one it does — the set is fixed before the order is
+        chosen. That separation is what keeps the citation and the verdict the
+        same answer; a resolver that did its own search could find a better
+        row than the judge's and cite a claim the judge never made.
+
+        THE ORDER IS STABLE, so where `rank` cannot tell two observations apart
+        the earlier record still wins — the same-step/tool fallback, unchanged,
+        and the behaviour of every caller that passes no `rank` at all.
+
+        Not the unique match, still. `_fuller_record` demands uniqueness because
+        it NAMES A VALUE the answer did not write, and naming the wrong
+        measurement is a lie; this names a SOURCE that carries the thing. What
+        `rank` buys is that when three observations carry it, the one cited is
+        the one that carries it BEST rather than the one recorded FIRST —
+        MEASURED at `b19bea2`: a figure of 0.11 cited to a dataset profile
+        holding no 0.11, over the ranking that recorded 0.11484708, because the
+        profile was item 0.
         """
-        for e in self._items:
-            if matches(e):
-                return self.ref_for(e)
-        return None
+        accepted = [e for e in self._items if matches(e)]
+        if not accepted:
+            return None
+        if rank is not None:
+            accepted.sort(key=rank)
+        return self.ref_for(accepted[0])
 
     def by_ref(self, ref: Optional[str]) -> Optional[Evidence]:
         """The observation a `supporting_ref` points at. The edge, traversed.
@@ -2073,9 +2093,16 @@ def _tolerance_for(token: str, normalized: str) -> float:
 
 def _number_candidates(
     token: str, normalized: str, pool: Iterable[float]
-) -> list[tuple[float, float]]:
-    """Every observed number this figure could be reporting, as pairs of
-    (the value IN THE FIGURE'S UNITS, the value AS RECORDED).
+) -> list[tuple[float, float, int]]:
+    """Every observed number this figure could be reporting, as triples of
+    (the value IN THE FIGURE'S UNITS, the value AS RECORDED, the READING USED).
+
+    The third element is 0 when the observation carries the figure as written
+    and 1 when it only carries it after the percent/proportion swap below. It
+    is the swap flag the ranking in `_best_match` needs, and it is returned
+    from HERE rather than recomputed there because the swap rule has one owner:
+    a second copy of "may this token be read the other way" is how a citation
+    starts disagreeing with the verdict attached to it.
 
     Percentages are frequently reported as proportions and vice versa — but
     only a figure WRITTEN as one of those two is a candidate. Applying the
@@ -2097,27 +2124,54 @@ def _number_candidates(
     decimals = len(normalized.split(".")[1]) if "." in normalized else 0
     swap = ("e" not in normalized.lower()
             and (token.rstrip().rstrip("$").endswith("%") or decimals >= 2))
-    out: list[tuple[float, float]] = []
+    out: list[tuple[float, float, int]] = []
     for observed in pool:
-        out.append((observed, observed))
+        out.append((observed, observed, 0))
         if swap:
-            out.append((observed * 100.0, observed))
-            out.append((observed / 100.0, observed))
+            out.append((observed * 100.0, observed, 1))
+            out.append((observed / 100.0, observed, 1))
     return out
 
 
-def _closest_observation(
-    token: str, normalized: str, pool: Iterable[float]
-) -> Optional[float]:
-    """The observed number this figure sits nearest to, IN THE UNITS IT WAS
-    WRITTEN IN.
+#: The figure is written in the units the observation recorded it in.
+_READ_AS_WRITTEN = 0
+#: The observation only carries the figure after the percent/proportion swap.
+#: RANKED BELOW `_READ_AS_WRITTEN`, and that ordering is the whole fix:
+#: MEASURED at `b19bea2`, a claimed `0.11` bound to a dataset profile because
+#: the profile held the integer `11` (a column maximum) and 11/100 is 0.11
+#: exactly, while the ranking that actually produced the figure held
+#: 0.11484708 — a nearer reading of the claim, a worse arithmetic distance.
+#: Distance alone picks the profile. Distance BENEATH the reading picks the
+#: ranking, because a coincidence in another unit is not a closer record than
+#: a rounding in this one.
+_READ_BY_UNIT_SWAP = 1
 
-    NEAREST, not first: a pool holding both 5.0 and 4.9987 grounds "5" on
-    either, and a caller asking WHICH one then has two contradictory answers.
+
+def _best_match(
+    token: str, normalized: str, pool: Iterable[float]
+) -> Optional[tuple[int, float]]:
+    """How well this pool carries the figure: `(reading, distance)`, or None.
+
+    NEAREST WITHIN A READING, not nearest overall: a pool holding both 5.0 and
+    4.9987 grounds "5" on either, and a caller asking WHICH one then has two
+    contradictory answers — so the answer is ordered, and the order puts the
+    reading first. A tuple sorts the way the ranking wants to read it: an exact
+    hit as written beats a rounded hit as written beats anything that needed
+    the unit swapped.
+
+    None means the pool does not contain this figure under ANY reading at the
+    precision it was written to. That is the same question `_is_grounded_number`
+    asks and it is answered here once, so the resolver cannot accept an
+    observation the judge rejected or reject one it accepted.
     """
     value = float(normalized)
-    return min((c for c, _ in _number_candidates(token, normalized, pool)),
-               key=lambda o: abs(o - value), default=None)
+    tolerance = _tolerance_for(token, normalized)
+    best: Optional[tuple[int, float]] = None
+    for candidate, _recorded, reading in _number_candidates(token, normalized, pool):
+        distance = abs(candidate - value)
+        if distance <= tolerance and (best is None or (reading, distance) < best):
+            best = (reading, distance)
+    return best
 
 
 #: Words that carry a NEGATIVE direction for a bare magnitude beside them.
@@ -2153,9 +2207,54 @@ def _is_grounded_number(token: str, pool: Iterable[float]) -> bool:
     normalized = _normalize_number(token)
     if normalized is None:
         return False
-    closest = _closest_observation(token, normalized, pool)
-    return (closest is not None
-            and abs(closest - float(normalized)) <= _tolerance_for(token, normalized))
+    return _best_match(token, normalized, pool) is not None
+
+
+#: A word that could be the SUBJECT of a claim: a column, a level, a metric
+#: name. Three characters minimum, for the reason `_printed_in` gives.
+_SUBJECT_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,}")
+
+#: Where an accepted observation sorts when the ranking cannot score it at all.
+#: Below every reading, above nothing — it keeps an unscorable item in the
+#: order rather than dropping it, because `matches` accepted it and the
+#: resolver is not allowed to overrule the judge.
+_UNRANKED = _READ_BY_UNIT_SWAP + 1
+
+
+def _numeric_rank(claim: "Claim", token: str) -> Callable[["Evidence"], tuple[int, float, int]]:
+    """The order a figure's accepted evidence is cited in.
+
+    Four rungs, in the order a reader would check them by hand:
+
+    1. **exact** — an observation records this figure as written, to the digit;
+    2. **rounded** — an observation records it at more precision than the
+       answer states, still in the units written;
+    3. **semantic** — between observations that carry the figure equally well,
+       the one whose text names what the CLAIM'S OWN SENTENCE is about;
+    4. **same step / tool** — nothing above separates them, so the earlier
+       record wins, which is the behaviour every unranked caller already has.
+
+    Rungs 1 and 2 are one comparison, not two: `_best_match` returns
+    `(reading, distance)` and an exact hit is a distance of zero, so the tuple
+    orders them without a second threshold to calibrate. The READING comes
+    first and that is the load-bearing decision — see `_READ_BY_UNIT_SWAP`.
+
+    NOTHING HERE ADMITS EVIDENCE. `ref_of` applies this only to the items the
+    judge's own predicate already accepted; an observation this function
+    cannot score still sorts, at `_UNRANKED`, rather than being refused.
+    """
+    normalized = _normalize_number(token)
+    subject = {w.lower() for w in _SUBJECT_WORD_RE.findall(_sentence_of(claim))}
+    subject -= _ABSENCE_STOPWORDS
+
+    def key(evidence: "Evidence") -> tuple[int, float, int]:
+        match = (_best_match(token, normalized, _numbers_in(evidence.content))
+                 if normalized is not None else None)
+        reading, distance = match if match is not None else (_UNRANKED, 0.0)
+        named = subject & {w.lower() for w in _SUBJECT_WORD_RE.findall(evidence.content)}
+        return (reading, distance, -len(named))
+
+    return key
 
 
 #: Below this RELATIVE difference two doubles are the same value as far as any
@@ -2253,7 +2352,7 @@ def _fuller_record(token: str, pool: Iterable[float]) -> Optional[float]:
         # this figure, in any reading?) and naming must not: telling a run that
         # wrote "29.6%" that its record is `0.2957` invites it to file a figure
         # a hundred times too small, in the one message meant to correct it.
-        for candidate, recorded in _number_candidates(token, normalized, pool)
+        for candidate, recorded, _reading in _number_candidates(token, normalized, pool)
         if abs(candidate - value) <= window
     }
     if len(near) != 1:
@@ -2948,7 +3047,42 @@ class AntiHallucinationEngine:
             # predicate, is the difference between "traced" as a count and
             # "traced" as a citation. See `EvidenceLedger.ref_of`.
             ref = ledger.ref_of(
-                lambda e: e.can_ground and _is_grounded_number(claim.text, _numbers_in(e.content)))
+                lambda e: e.can_ground and _is_grounded_number(claim.text, _numbers_in(e.content)),
+                rank=_numeric_rank(claim, claim.text))
+            if ref is None:
+                # THE LAST CLAUSE OF THE RULE, AND THE ONLY PART OF IT THAT
+                # CHANGES A VERDICT. "Matches a recorded observation" is a
+                # sentence about ONE observation. If the resolver cannot name
+                # one, the sentence is not true, and a GROUNDED verdict that
+                # cannot say WHERE is the citation defect wearing the old
+                # clothes — a reader who follows it finds nothing at all.
+                #
+                # UNVERIFIABLE + `unresolved`, deliberately, not UNGROUNDED.
+                # The run has not been caught fabricating; it has been caught
+                # unable to say where a figure came from, and those are
+                # different things to tell someone. So it does NOT block —
+                # `blocks` is unchanged and an answer carrying 248 traced
+                # figures loses none of them — and it DOES deny certification,
+                # which is precisely "all checkable claims traced to recorded
+                # evidence" ceasing to be claimable about a figure nothing
+                # traces.
+                #
+                # UNREACHABLE ON TODAY'S LEDGER, and that is stated rather than
+                # hidden: `numbers()` is `_numbers_in` over the concatenated
+                # content of exactly the items this predicate walks, so a pool
+                # match implies an item match. It is a guard on the INVARIANT,
+                # not a fix for a live case — and the invariant is one this
+                # file has already seen broken in the other direction, by
+                # `learn_columns`, which teaches the ledger names that live in
+                # no item. The first pool that outgrows its items refuses here
+                # instead of citing at random.
+                return ClaimVerdict(
+                    claim, Verdict.UNVERIFIABLE,
+                    f"{claim.text} is carried by this run's recorded figures taken together "
+                    "but by no single recorded observation, so there is nothing to cite for "
+                    "it and nothing a reader could check",
+                    unresolved=True,
+                )
             if record is not None:
                 # ROUNDING IS CORRECT WRITING and stays GROUNDED: "about 23%"
                 # for a measured 23.4137 is a fine thing to say, and refusing it
@@ -2995,7 +3129,13 @@ class AntiHallucinationEngine:
                         "the sentence states the direction in words",
                         supporting_ref=ledger.ref_of(
                             lambda e: e.can_ground
-                            and _is_grounded_number("-" + negated, _numbers_in(e.content))),
+                            and _is_grounded_number("-" + negated, _numbers_in(e.content)),
+                            # THE TOKEN THE PREDICATE MATCHED, not the one the
+                            # answer wrote. The sentence carries the sign, so
+                            # the evidence records the negative; ranking on the
+                            # bare magnitude would score every observation at
+                            # `_UNRANKED` and quietly fall back to position.
+                            rank=_numeric_rank(claim, "-" + negated)),
                     )
         # MEASURED numbers only. Deriving from the whole grounding text let a
         # fabricated figure be assembled out of raw CSV cell values; see
