@@ -150,6 +150,34 @@ GROUNDING_KINDS = frozenset({
 #: causes Y", and no amount of significance changes that.
 CAUSAL_KINDS: frozenset[EvidenceKind] = frozenset()
 
+#: Grounding evidence THIS RUN DID NOT PRODUCE: a figure somebody else stated
+#: and the harness read. Everything else in `GROUNDING_KINDS` the harness
+#: computed itself.
+#:
+#: This is the same line `agent_loop._LOCAL_GROUNDING` already draws over
+#: TOOLS — "measures something already here" against "goes and fetches it" —
+#: pulled up to the evidence, which is where a VERDICT can read it. Both sides
+#: ground; that is settled and this set does not touch it. What it decides is
+#: which of three things a grounded figure is, and the three are different
+#: claims about the world:
+#:
+#:     a source states it and nothing here measured it   -- REPORTED
+#:     a source states it and something here measured it -- REPRODUCED
+#:     this run measured it and no source here states it -- MEASURED
+#:
+#: MEASURED, at `4c500fe`: a paper's 1.02 and a recomputed 0.9016666667 come
+#: back as byte-identical verdict objects apart from `text` and
+#: `supporting_ref`, and `summary()` reports "All N checkable claim(s) traced
+#: to recorded evidence" over both. A reproduction REPORT whose whole purpose
+#: is to separate the two was certifying them as one thing.
+#:
+#: THE RULE FOR ADDING A MEMBER, because the set is a judgement and will be
+#: extended: a kind belongs here when the harness did not compute the figure.
+#: Not "we are less sure of it" — trust already travels with the observation.
+#: `USER_SUPPLIED` would belong here on that rule and is absent only because it
+#: is not in `GROUNDING_KINDS`, so it can never be cited.
+REPORTED_KINDS = frozenset({EvidenceKind.EXTERNAL_SOURCE})
+
 
 #: The delimiters a sandbox script prints its structured result between.
 _RESULT_BLOCK_RE = re.compile(r"<<<LABRYNN_RESULT>>>(.*?)<<<END>>>", re.DOTALL)
@@ -569,6 +597,31 @@ class EvidenceLedger:
             self._number_cache = _numbers_in(self.grounding_text())
         return self._number_cache
 
+    def reports_anything(self) -> bool:
+        """Did this run READ a figure it did not compute? See `REPORTED_KINDS`.
+
+        Asked before the two pools below are built, so a run that read no
+        source pays nothing for a distinction it cannot make -- which is every
+        run in the stored corpus today.
+        """
+        return any(e.kind in REPORTED_KINDS and e.content.strip()
+                   for e in self._items if e.can_ground)
+
+    def numbers_from(self, kinds: Iterable[EvidenceKind]) -> list[float]:
+        """The figures carried by the grounding evidence of these kinds only.
+
+        `numbers()` split by provenance, and split HERE rather than at the
+        caller for the reason `_number_candidates` gives about the unit swap:
+        one owner. `numbers()` is `_numbers_in` over the joined content of the
+        groundable items, this is the same over a subset of them, and the "\\n"
+        join cannot create or destroy a number -- so the two pools partition
+        the one the judge used and neither can admit a figure the judge did
+        not see.
+        """
+        wanted = frozenset(kinds)
+        return _numbers_in("\n".join(
+            e.content for e in self._items if e.can_ground and e.kind in wanted))
+
     def measured_numbers(self) -> list[float]:
         """The scalars the harness itself MEASURED — the only legal operands of
         a derivation.
@@ -734,6 +787,34 @@ class ClaimKind(str, Enum):
     TEMPORAL = "temporal"
 
 
+class Provenance(str, Enum):
+    """WHOSE figure a grounded claim rests on. Three answers, not two.
+
+    A verdict says a claim traced to recorded evidence. It has never said
+    whether the evidence is a number somebody else published or a number this
+    run computed, and those are different things to tell a reader -- the whole
+    point of a reproduction is that they can disagree.
+
+    Orthogonal to `Verdict` on purpose. This does not decide whether a claim
+    is supported; it says what supports it. Nothing here blocks, nothing here
+    denies certification, and an ungrounded claim has no provenance at all
+    because there is nothing to attribute.
+    """
+
+    #: A source this run READ carries the figure, and no observation this run
+    #: computed does. "The paper reported X." It is grounded -- citing a
+    #: document is not circular, which is the only question grounding asks --
+    #: and this run has not confirmed it.
+    REPORTED = "reported"
+    #: A source this run read carries it AND an observation this run computed
+    #: carries it. "Labrynn reproduced X."
+    REPRODUCED = "reproduced"
+    #: An observation this run computed carries it and no source read here
+    #: does. "Labrynn measured X." The ordinary case, and the one every run in
+    #: the stored corpus produces.
+    MEASURED = "measured"
+
+
 class Verdict(str, Enum):
     GROUNDED = "grounded"            # traced to recorded evidence
     UNGROUNDED = "ungrounded"        # asserted with nothing behind it
@@ -775,6 +856,11 @@ class ClaimVerdict:
     #: of 55 fabrications then certified at confidence 0.75-1.0 under
     #: "All 3 checkable claim(s) traced to recorded evidence."
     unresolved: bool = False
+    #: WHOSE figure this rests on — see `Provenance`. Stamped in ONE place,
+    #: `check()`, after every judge has run, because a field set by nine
+    #: judges is a field that disagrees with itself by the third one. None for
+    #: anything not GROUNDED: there is nothing to attribute.
+    provenance: Optional[Provenance] = None
 
     @property
     def blocks(self) -> bool:
@@ -805,6 +891,13 @@ class ClaimVerdict:
             # serialisation. Disclosure only: nothing about what blocks or
             # certifies changes.
             "unresolved": self.unresolved,
+            # THE SAME DISCLOSURE ONE LAYER OUT. `supporting_ref` names the
+            # observation; only a consumer holding the ledger can tell whether
+            # that observation is a document or a measurement, and the two
+            # surfaces that render this object hold neither. Same terms as
+            # `unresolved` above: nothing about what blocks or certifies
+            # changes, and the field is None wherever it would be a guess.
+            "provenance": self.provenance.value if self.provenance else None,
         }
 
 
@@ -887,6 +980,21 @@ class GateResult:
     def unverifiable(self) -> list[ClaimVerdict]:
         return [v for v in self.verdicts if v.verdict is Verdict.UNVERIFIABLE]
 
+    @property
+    def reported(self) -> list[ClaimVerdict]:
+        """Claims a source this run READ carries and no measurement here does.
+
+        THE RUN-LEVEL HALF OF THE THREE-WAY, and the only place this engine
+        can state a failure to reproduce. It is a count, not a pairing: the
+        harness does not know that the source's control mean and its own
+        control mean are the same quantity, so it cannot say "your 1.02 should
+        have been 0.9017". What it CAN say, exactly and without a heuristic,
+        is that the answer quotes three figures the source states and this run
+        measured none of them -- which is what a reader needs to know before
+        treating the report as a reproduction.
+        """
+        return [v for v in self.verdicts if v.provenance is Provenance.REPORTED]
+
     def annotated(self) -> str:
         """The text, UNCHANGED. The verdicts travel beside it, in `to_dict()`.
 
@@ -915,13 +1023,37 @@ class GateResult:
             # caller to read silence as endorsement.
             return "no checkable claims found in this text"
         if self.safe and not self.unverifiable:
-            return f"All {len(self.verdicts)} checkable claim(s) traced to recorded evidence."
+            base = f"All {len(self.verdicts)} checkable claim(s) traced to recorded evidence."
+            return base + self._reproduction_clause()
         parts = []
         if self.blocking:
             parts.append(f"{len(self.blocking)} unsupported claim(s)")
         if self.unverifiable:
             parts.append(f"{len(self.unverifiable)} unverifiable claim(s)")
-        return "; ".join(parts) or "no checkable claims found"
+        return ("; ".join(parts) or "no checkable claims found") + self._reproduction_clause()
+
+    def _reproduction_clause(self) -> str:
+        """The sentence "traced to recorded evidence" leaves out.
+
+        "TRACED" WAS TRUE OF BOTH SIDES OF A COMPARISON AND SAID SO IDENTICALLY.
+        A reproduction report quotes the source's figures in order to check
+        them; each quote traces to the document, so the summary certified the
+        publisher's numbers in the same breath as the run's own -- which is the
+        one distinction the report existed to draw.
+
+        EMPTY WHENEVER THE RUN READ NO SOURCE, so every existing summary string
+        is unchanged to the byte. Measured: zero summaries move across the gate
+        suite.
+        """
+        reported = len(self.reported)
+        if not reported:
+            return ""
+        # A STANDALONE SENTENCE, not a clause hanging off the one before it:
+        # the summary's first half is "All N ... traced" on a clean answer and
+        # "K unsupported claim(s)" on a refused one, and "N of them" attaches
+        # to a different noun in each.
+        return (f" {reported} claim(s) come from a source this run read and no measurement "
+                "in this run reproduces them.")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2257,6 +2389,51 @@ def _numeric_rank(claim: "Claim", token: str) -> Callable[["Evidence"], tuple[in
     return key
 
 
+def _provenance_of(
+    verdict: "ClaimVerdict",
+    ledger: "EvidenceLedger",
+    reported_pool: list[float],
+    measured_pool: list[float],
+) -> Optional[Provenance]:
+    """Whose figure this grounded verdict rests on. See `Provenance`.
+
+    TWO POOLS FOR A FIGURE, THE CITED ITEM FOR EVERYTHING ELSE, and the split
+    is not arbitrary. A figure is a value, so "does a source carry it" and
+    "does a measurement carry it" are both askable and the answer to BOTH is
+    what `REPRODUCED` means -- one `supporting_ref` names one observation and
+    can never say that two kinds of evidence agree. A column name or a
+    superlative has no second reading to compare, so there the cited
+    observation is the whole answer.
+
+    ASKED WITH `_is_grounded_number`, THE JUDGE'S OWN PREDICATE, over pools
+    that partition the one the judge used. This is `ref_of`'s rule restated:
+    a second, looser copy of "what carries this" is how a label starts
+    disagreeing with the verdict it is attached to. It cannot invent support
+    either -- the verdict is already GROUNDED before this is asked, and a
+    figure neither pool carries (a derivation, or a magnitude the sentence
+    signed in words) falls through to the cited item rather than being
+    relabelled.
+
+    None wherever it would be a guess: anything not GROUNDED, and a grounded
+    claim whose judge cited nothing.
+    """
+    if verdict.verdict is not Verdict.GROUNDED:
+        return None
+    if verdict.claim.kind is ClaimKind.NUMERIC:
+        in_reported = _is_grounded_number(verdict.claim.text, reported_pool)
+        in_measured = _is_grounded_number(verdict.claim.text, measured_pool)
+        if in_reported and in_measured:
+            return Provenance.REPRODUCED
+        if in_reported:
+            return Provenance.REPORTED
+        if in_measured:
+            return Provenance.MEASURED
+    cited = ledger.by_ref(verdict.supporting_ref)
+    if cited is None:
+        return None
+    return Provenance.REPORTED if cited.kind in REPORTED_KINDS else Provenance.MEASURED
+
+
 #: Below this RELATIVE difference two doubles are the same value as far as any
 #: measurement goes: it is the arithmetic's own representation error, not a
 #: digit anyone observed. Without it, an answer of "0.3" against a recorded
@@ -3010,6 +3187,27 @@ class AntiHallucinationEngine:
             cls._judge(claim, ledger, allow_causal=allow_causal)
             for claim in extract_claims(text, ledger)
         ]
+        # PROVENANCE IS STAMPED ONCE, HERE, AFTER EVERY JUDGE HAS RUN. Nine
+        # judges construct verdicts and a tenth will; a field each of them
+        # sets is a field that disagrees with itself by the third one, which
+        # is the defect shape this file names in `_is_interventional` and in
+        # `_number_candidates`. This is the only place that holds both the
+        # ledger and every verdict.
+        #
+        # A run that read NO source pays nothing: `reports_anything` is a
+        # scan of the items, the reported pool is empty, and the measured pool
+        # is `numbers()` itself -- the same cached list the judge used, not a
+        # recomputation of it, and identical to it because the two pools
+        # partition the groundable items. That is every run in the stored
+        # corpus (255 runs, zero external-source steps).
+        reported_pool = ledger.numbers_from(REPORTED_KINDS) if ledger.reports_anything() else []
+        measured_pool = (ledger.numbers_from(GROUNDING_KINDS - REPORTED_KINDS)
+                         if reported_pool else ledger.numbers())
+        stamped = []
+        for v in verdicts:
+            provenance = _provenance_of(v, ledger, reported_pool, measured_pool)
+            stamped.append(replace(v, provenance=provenance) if provenance else v)
+        verdicts = stamped
         return GateResult(
             safe=not any(v.blocks for v in verdicts),
             verdicts=verdicts,

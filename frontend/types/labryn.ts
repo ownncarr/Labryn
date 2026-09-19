@@ -126,6 +126,11 @@ export interface GateClaimVerdict {
    *  Does NOT block, and DOES deny certification -- 22% of stored gate
    *  results were refused on this alone while it was unserialised. */
   unresolved: boolean;
+  /** WHOSE figure a grounded claim rests on: "reported" (a source this run
+   *  read states it and no measurement here carries it), "reproduced" (both
+   *  do), "measured" (this run computed it). Null for anything not grounded.
+   *  Disclosure only -- it blocks nothing and certifies nothing. */
+  provenance: string | null;
 }
 
 export interface GateResult {
