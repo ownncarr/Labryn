@@ -11,7 +11,9 @@ afterwards:
   * every hop resolved and checked against private, loopback, link-local and
     reserved ranges, so a public hostname cannot redirect into the user's LAN
     or a cloud metadata endpoint
-  * redirects followed manually, capped, and re-checked at every hop
+  * redirects followed, capped, and re-checked at every hop -- by ONE request
+    event hook (`redirect_guard`), which also drops a caller's credential
+    header the moment a hop leaves the host the caller named
   * a hard byte ceiling enforced WHILE streaming, not after
   * the filename taken from our own slug, never from the response
 
@@ -441,6 +443,135 @@ def _check_url(url: str) -> str:
     return parsed.hostname
 
 
+# ---------------------------------------------------------------------------
+# ONE REDIRECT POLICY, FOR EVERY OUTBOUND GET IN THIS PRODUCT
+# ---------------------------------------------------------------------------
+# WHAT WAS MEASURED, and it is the clearest defect on the product's north star.
+# Two acquisition tools in this codebase held OPPOSITE redirect policies.
+# `download` followed a 301 and re-checked the hop; the credentialed fetcher
+# opened its client `follow_redirects=False` and raised unconditionally on any
+# 3xx with the sentence "this capability does not follow a redirect while
+# sending your credentials" -- fired on a request carrying NO headers and NO
+# params. Probed at `79b801c`, anonymous, same process:
+#
+#     .../pdf/1811.12808       -> ok, 1,955,226 bytes, application/pdf
+#     .../pdf/1811.12808.pdf   -> refused, "redirected to <host>"
+#
+# and the remediation it printed -- "open the URL yourself and paste the
+# address it settles on" -- is an instruction to a human, inside an autonomous
+# loop. Most canonical document links in circulation are that 301.
+#
+# WHICH POLICY IS WRONG, AND WHY IT IS THAT ONE. `download`'s. Not because the
+# credential concern is imaginary -- it is real and it is the whole reason this
+# function exists -- but because refusing the REQUEST is the wrong remedy for a
+# hazard that belongs to the HEADER. The hazard is precisely: a credential
+# reaching a host the publisher chose rather than the host the user chose.
+# Dropping the credential on a host change removes the hazard and keeps the
+# fetch, which is what every HTTP client does and what `curl` makes you opt out
+# of with `--location-trusted`. Refusing the fetch removes the hazard by
+# removing the product.
+#
+# WHY AN EVENT HOOK AND NOT A LOOP. `probe` already proved the shape: a hand
+# rolled hop loop checks the addresses IT resolves and never the first one, and
+# a check over `r.history` runs after the bytes are already back. A request
+# event hook fires once per hop INCLUDING the first, before httpx opens the
+# connection, so the address rule and the credential rule are enforced on every
+# request this module can possibly make -- and there is one copy of each.
+#
+# WHAT IS DELIBERATELY NOT DONE: the Location URL is sent exactly as the server
+# wrote it, query string included. Stripping the query on a host change would
+# break the single most common data-download shape there is, a release or
+# export that redirects to signed object storage on another host, where the
+# signature IS the query. The credential this guards is the CALLER'S, which is
+# the one the caller did not choose to give the second host.
+def redirect_guard(
+    url: str,
+    credentials: Any = (),
+    dropped: Optional[list] = None,
+) -> Any:
+    """The request hook every outbound GET here uses. One address rule, one
+    credential rule, run on every hop.
+
+    `credentials` names the caller's OWN header keys -- the ones that may carry
+    a key. They are sent to the origin host and deleted on any hop that leaves
+    it; each deletion is appended to `dropped` so the caller can say so when the
+    new host then answers 401, which is otherwise an unexplainable failure.
+
+    Host comparison is exact and case-insensitive. `example.org` -> `www.
+    example.org` DROPS, deliberately: a subdomain is a different host and
+    "close enough" is not a security predicate.
+    """
+    origin = (urlparse(str(url)).hostname or "").lower()
+    names = tuple(str(n) for n in (credentials or ()))
+
+    def hook(request: Any) -> None:
+        # EVERY hop, including the first, and BEFORE the connection opens.
+        _check_url(str(request.url))
+        if not names:
+            return
+        if (getattr(request.url, "host", "") or "").lower() == origin:
+            return
+        for name in names:
+            # DELETED IF PRESENT, REPORTED EITHER WAY. httpx strips
+            # `Authorization` itself on a cross-origin redirect, so keying the
+            # report off "was it still there" said nothing was dropped on the
+            # one header the client had already dropped -- correct behaviour,
+            # silent. `names` is what the caller declared it was sending, so a
+            # hop off the origin drops all of it by definition.
+            request.headers.pop(name, None)
+            if dropped is not None and name not in dropped:
+                dropped.append(name)
+
+    return hook
+
+
+def http_client(
+    url: str,
+    credentials: Any = (),
+    dropped: Optional[list] = None,
+    timeout: Any = None,
+    **kwargs: Any,
+) -> Any:
+    """An httpx client that follows redirects under `redirect_guard`.
+
+    The one constructor for outbound GETs in this module. `follow_redirects` is
+    True and the guard is the hook, so a caller cannot get one without the
+    other -- which is the defect this replaces: the policy was a property of
+    whoever happened to write the loop.
+    """
+    import httpx
+
+    # Checked here as well as in the hook, and not redundantly: this raises
+    # before a socket exists, so a refused address costs no connection, and the
+    # scan in `test_web_knowledge` that asserts no function in this module
+    # opens a client without consulting the one address predicate can see it.
+    _check_url(str(url))
+    return httpx.Client(
+        follow_redirects=True,
+        max_redirects=MAX_REDIRECTS,
+        timeout=TIMEOUT_SEC if timeout is None else timeout,
+        event_hooks={"request": [redirect_guard(url, credentials, dropped)]},
+        **kwargs,
+    )
+
+
+def dropped_note(dropped: list) -> str:
+    """What to say when a credential did not travel. "" when none was dropped.
+
+    Said out loud because the alternative is a 401 with no cause: the key was
+    correct, the host changed, and nothing in the failure says so.
+    """
+    if not dropped:
+        return ""
+    return (
+        "That URL redirected to a different host, so "
+        + ", ".join(sorted(dropped))
+        + " was NOT sent on: a credential only goes to the host you named. If the "
+        "new host answered 401 or 403, that is why -- fetch the address it "
+        "settles on directly, with the credential it expects."
+    )
+
+
 #: Content type -> the extension that actually describes the bytes. The
 #: extension decides which parser runs, so guessing it wrong is not cosmetic.
 _TYPE_SUFFIX = {
@@ -733,19 +864,16 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
 
     import httpx
 
-    current = url
-    seen: list[str] = []
-    with httpx.Client(follow_redirects=False, timeout=TIMEOUT_SEC) as client:
-        for _ in range(MAX_REDIRECTS + 1):
-            _check_url(current)
-            seen.append(current)
-            with client.stream("GET", current, headers=_HEADERS) as r:
-                if r.status_code in (301, 302, 303, 307, 308):
-                    nxt = r.headers.get("location")
-                    if not nxt:
-                        raise AcquisitionError("The server redirected without a destination.")
-                    current = httpx.URL(current).join(nxt).__str__()
-                    continue
+    # The hop loop that used to be written out here is `redirect_guard`, shared
+    # with every other outbound GET in this module. It also kept a `seen` list
+    # whose only use was `seen[0]` -- the URL the caller gave, which is `url`
+    # and is what provenance records. `r.url` is where it settled, and that is
+    # what names the file, because the last hop is the one that knows the
+    # format.
+    try:
+        with http_client(url) as client:
+            with client.stream("GET", url, headers=_HEADERS) as r:
+                current = str(r.url)
                 if r.status_code >= 400:
                     raise AcquisitionError(
                         f"The server returned {r.status_code} for that link."
@@ -781,7 +909,7 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
                     )
                 data_dir = wt.project_root(project_id) / "data"
                 data_dir.mkdir(parents=True, exist_ok=True)
-                target = _claim_path(data_dir, name, seen[0])
+                target = _claim_path(data_dir, name, url)
                 digest = hashlib.sha256()
                 written = 0
                 try:
@@ -809,9 +937,12 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
                 # sees a dataset and needs no idea that a zip was involved.
                 # Provenance still records the ZIP's url, size and sha256:
                 # those are what was actually fetched.
-                final = _unpack(str(target), seen[0])
+                final = _unpack(str(target), url)
                 prov = Provenance(
-                    url=seen[0],
+                    # The address the CALLER gave, not the one it settled on: a
+                    # redirect target can carry a signature in its query string
+                    # and provenance is read back by a human.
+                    url=url,
                     fetchedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     sizeBytes=written,
                     sha256=digest.hexdigest(),
@@ -822,7 +953,9 @@ def download(url: str, project_id: str) -> tuple[str, Provenance]:
                 )
                 record_provenance(project_id, final, prov)
                 return final, prov
-    raise AcquisitionError("Too many redirects.")
+    except httpx.TooManyRedirects:
+        # httpx counts the hops now; the message stays the one users have seen.
+        raise AcquisitionError("Too many redirects.") from None
 
 
 def _pick_member(names: list[str]) -> Optional[str]:
@@ -1441,22 +1574,19 @@ def probe(url: str) -> Candidate:
         return cand
 
     try:
-        with httpx.Client(
-            follow_redirects=True,
-            max_redirects=MAX_REDIRECTS,
+        # The event-hook pattern this function pioneered is now `http_client`,
+        # and every outbound GET here uses it. What it replaced was a loop over
+        # `r.history` AFTER the stream returned -- a check that runs once the
+        # request has already been sent: a public hostname redirecting to a
+        # link-local metadata address was connected to and its response headers
+        # read before anything objected. The body never reached the user, so it
+        # was blind SSRF rather than exfiltration -- still a way to poke
+        # internal GET endpoints and an existence/timing oracle for the LAN.
+        # A request hook also covers the FIRST request, which no hop loop does.
+        with http_client(
+            url,
             timeout=httpx.Timeout(connect=PROBE_CONNECT_SEC, read=PROBE_READ_SEC,
                                   write=10.0, pool=PROBE_CONNECT_SEC),
-            # Every hop is validated BEFORE httpx opens the connection for it.
-            # This used to be a loop over `r.history` AFTER the stream returned,
-            # which is a check that runs once the request has already been sent:
-            # a public hostname redirecting to 169.254.169.254 was connected to
-            # and its response headers read before anything objected. The body
-            # never reached the user, so it was blind SSRF rather than
-            # exfiltration — still a way to poke internal GET endpoints and an
-            # existence/timing oracle for the LAN. An event hook is the smallest
-            # form of the rule the other fetch paths follow by hand, and unlike
-            # the manual loop it also covers the FIRST request.
-            event_hooks={"request": [lambda req: _check_url(str(req.url))]},
         ) as client:
             with client.stream(
                 "GET", url,
@@ -2259,27 +2389,18 @@ def _fetch_bytes(url: str, ceiling: int = MAX_PAGE_BYTES) -> tuple[bytes, str, i
     Why this exists next to `download` and `_external_api_fetch` rather than
     inside one of them: the ONLY difference is where the bytes go. `download`
     streams a 250 MB dataset straight to disk and must never hold it in memory;
-    `_external_api_fetch` does the same while carrying the user's credential and
-    therefore refuses redirects outright. This one holds a small page IN MEMORY
-    because its whole purpose is to hand back text, sends no credential, and so
-    follows redirects the way `download` does — re-checking every hop.
-    Everything that decides WHETHER a request may happen is shared: `_check_url`
-    per hop, `_HEADERS`, `MAX_REDIRECTS`, `TIMEOUT_SEC`. The ceiling is enforced
-    WHILE reading, so a lying content-length cannot fill this process's memory.
+    the credentialed fetcher carries the user's key. This one holds a small page
+    IN MEMORY because its whole purpose is to hand back text. All three now
+    share ONE redirect policy -- `http_client`, whose event hook runs
+    `_check_url` on every hop including the first -- so there is nothing left
+    for these three to disagree about. The ceiling is enforced WHILE reading, so
+    a lying content-length cannot fill this process's memory.
     """
     import httpx
 
-    current = url
-    with httpx.Client(follow_redirects=False, timeout=TIMEOUT_SEC) as client:
-        for _ in range(MAX_REDIRECTS + 1):
-            _check_url(current)
-            with client.stream("GET", current, headers=_HEADERS) as r:
-                if r.status_code in (301, 302, 303, 307, 308):
-                    nxt = r.headers.get("location")
-                    if not nxt:
-                        raise AcquisitionError("The server redirected without a destination.")
-                    current = str(httpx.URL(current).join(nxt))
-                    continue
+    try:
+        with http_client(url) as client:
+            with client.stream("GET", url, headers=_HEADERS) as r:
                 chunks: list[bytes] = []
                 size = 0
                 for chunk in r.iter_bytes(1 << 16):
@@ -2290,8 +2411,9 @@ def _fetch_bytes(url: str, ceiling: int = MAX_PAGE_BYTES) -> tuple[bytes, str, i
                             "I will read into memory."
                         )
                     chunks.append(chunk)
-                return b"".join(chunks), current, r.status_code, r.headers
-    raise AcquisitionError("Too many redirects.")
+                return b"".join(chunks), str(r.url), r.status_code, r.headers
+    except httpx.TooManyRedirects:
+        raise AcquisitionError("Too many redirects.") from None
 
 
 def _read_page_result(url: str) -> dict[str, Any]:
@@ -2694,6 +2816,36 @@ SEARCH_ENDPOINT_ENV = "LABRYNN_SEARCH_ENDPOINT"
 
 MAX_SEARCH_RESULTS = 8
 
+#: Said on every result set the scholarly index produced, not only on an empty
+#: one — which is the defect this closes.
+#:
+#: MEASURED, field run 10. The paper was in the workspace, was read correctly,
+#: and its data sources were named correctly. Two searches for the data both
+#: returned `ok: True` with results, and the run then reported the paper
+#: unreproducible. What came back for a query naming a public data file was a
+#: paper about household energy metering and a paper about a package for
+#: loading datasets — papers ABOUT data, which is what a works index has.
+#: `ok: True` plus a list of titles reads as "searched, found things, they were
+#: not it"; nothing said the engine could not have found it.
+#:
+#: The empty branch below already said all of this and it was the wrong branch:
+#: the failure is loudest when the index DOES answer. The engine's nature is a
+#: property of the engine, not of how many rows it returned.
+#: KEPT SHORT ON PURPOSE. A stored pipeline run keeps the first 2,000
+#: characters of this dict, note first, so every character here is a character
+#: of RESULTS the record loses. Four facts, nothing else: what the engine is,
+#: that ok is not found, that rephrasing reaches the same index, and the route
+#: that does work.
+WORKS_INDEX_NOTE = (
+    "THE ENGINE THAT ANSWERED IS A SCHOLARLY WORKS INDEX, NOT A WEB SEARCH — no "
+    "general web engine is configured (" + SEARCH_ENDPOINT_ENV + "). Asked for a "
+    "data file, a repository or anything else on the open web it returns papers "
+    "ABOUT that thing and reports ok, so these results are an answer about the "
+    "index, not about the world. Rephrasing reaches the same index. For a "
+    "paper's DATA or CODE, read the paper: the URL, DOI or accession is in its "
+    "own availability statement, and fetch_source takes it from there."
+)
+
 #: Said on every search result, in the result itself. A snippet is the text an
 #: engine's ranker chose to show for a query — it is not a quotation anybody
 #: checked, not a summary anybody wrote, and not evidence. The only way to find
@@ -2882,6 +3034,8 @@ def web_search(query: str, max_results: int = MAX_SEARCH_RESULTS) -> dict[str, A
 
     out["ok"] = True
     out["results"] = results
+    if engine == "openalex":
+        out["note"] = out["note"] + "\n\n" + WORKS_INDEX_NOTE
     if not results:
         # Not a failure, and it must not read as one. But it must also not read
         # as "there is nothing on the web about this", which is what a bare

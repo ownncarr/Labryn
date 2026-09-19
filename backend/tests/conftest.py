@@ -372,3 +372,147 @@ def _fresh_order_refusals():
 
     _refused.cache_clear()
     yield
+
+
+# ======================================================================
+# PROCESS STATE THAT SURVIVES A TEST -- reset in ONE place, not in N files.
+# ======================================================================
+#
+# MEASURED at `e3feaa3`, over the first 45 test files (803 tests), by
+# snapshotting every module global in `app.*` after every test:
+#
+#     app.engines.data_engine._profile_cached()      lru_cache, grows
+#     app.engines.data_engine._refused()             lru_cache, grows
+#     app.api.projects._PREFIX_CACHE                 dict,  0 -> 3
+#     app.api.projects._REDACT_CACHE                 dict,  0 -> 11+
+#     app.api.workflows.active_workflows             dict,  0 -> 10   NEVER EMPTIED
+#     app.api.workflows.active_event_queues          dict,  0 -> 7    NEVER EMPTIED
+#     app.engines.llm_factory._QUARANTINED           set,   0 -> 3
+#     app.engines.llm.client._BREAKER                dict,  0 -> 1
+#     app.engines.antihallucination._harness_vocabulary()  lru_cache(maxsize=1)
+#     app.engines.antihallucination._marker_re()     lru_cache, 0 -> 49
+#     app.engines.pipeline_engine._scan_code()       lru_cache
+#     app.engines.browser._robots_cache / _last_hit / playwright_status()
+#
+# THAT IS THE MECHANISM BEHIND "PASSES ALONE, FAILS IN THE FULL RUN", and
+# `store._INITIALISED` -- the one everybody diagnosed -- is only the member of
+# the class that happened to fail loudly. `no such table: findings` is a crash;
+# a warm `_harness_vocabulary` is a WRONG ANSWER, and nothing prints.
+#
+# TWO OF THESE ARE WORSE THAN A TEST PROBLEM. `_harness_vocabulary` is
+# `lru_cache(maxsize=1)` over `ACTION_SCHEMA` + the capability registry, so the
+# FIRST caller in the process fixes the tool vocabulary for every caller after
+# it; and `active_workflows` / `active_event_queues` are keyed by project id and
+# only ever popped on one path, so a run that ends any other way is retained for
+# the life of the process. Neither is named here as a test fix -- see
+# BUILD_HYGIENE.md, they are routed to `app/`.
+#
+# WHY NOT A LIST OF NAMES. This codebase has paid three times for a hand-typed
+# list beside the thing it describes (`OP_NAMES`, `OP_ARGUMENT_NAMES`,
+# `_GROUNDING_TOOLS`, and `conftest.PROVIDER_KEYS` above is the fourth). A list
+# of globals to reset drifts the day someone adds a global, and it drifts
+# SILENTLY -- the new global leaks and the suite goes back to being a mystery.
+#
+# THE DISCRIMINATOR IS EMPTINESS AT IMPORT, not a name. A module-level container
+# that is EMPTY when its module finishes importing is runtime state; one that is
+# POPULATED at import is a constant table. `active_workflows = {}` and
+# `_ADF_CRIT = {...}` are told apart by that and by nothing else, which is why
+# the snapshot is taken at `pytest_collection_finish` -- every test module, and
+# so almost every `app` module, has been imported by then, and no test has run.
+#
+# CEILING, stated: a module imported LAZILY inside a test body is first seen one
+# test late, so an accumulator that is already populated the first time we look
+# is classified as a constant table and never cleared. It is visible --
+# `LABRYNN_LEAKWATCH=1` reports it as an `appeared` row -- and it is not
+# silently wrong, it is just not covered. Widening it means importing `app`
+# eagerly, which costs more than it buys.
+import os as _os
+import sys as _sys
+
+#: (module, attribute) pairs whose container was empty at snapshot time.
+_RESETTABLE: list[tuple[object, str]] = []
+#: Every `lru_cache`/`cache` wrapper reachable as an `app.*` module global.
+_CACHES: list[object] = []
+_SCANNED: set[str] = set()
+_MODULE_COUNT = 0
+
+
+def _scan_app_state() -> None:
+    """Record what to reset. Idempotent; only looks at modules it has not seen."""
+    for name, mod in list(_sys.modules.items()):
+        if name in _SCANNED or not (name == "app" or name.startswith("app.")):
+            continue
+        _SCANNED.add(name)
+        ns = getattr(mod, "__dict__", None)
+        if not isinstance(ns, dict):
+            continue
+        for key, value in list(ns.items()):
+            if key.startswith("__"):
+                continue
+            if callable(getattr(value, "cache_clear", None)) and \
+                    callable(getattr(value, "cache_info", None)):
+                _CACHES.append(value)
+            elif isinstance(value, (dict, set, list)) and not value \
+                    and callable(getattr(value, "clear", None)):
+                _RESETTABLE.append((mod, key))
+
+
+def pytest_collection_finish(session):  # noqa: D103 - pytest hook
+    global _MODULE_COUNT
+    _scan_app_state()
+    _MODULE_COUNT = len(_sys.modules)
+
+
+def _leak_report(nodeid: str) -> None:
+    """`LABRYNN_LEAKWATCH=1`: name the test that dirtied a global, at the time
+    it dirtied it. This is the diagnostic the reset makes unnecessary -- it is
+    here for the NEXT class of leak, because four agents in a row have spent a
+    round re-deriving "it passes alone" by hand."""
+    for mod, key in _RESETTABLE:
+        value = getattr(mod, key, None)
+        if value:
+            print(f"\nLEAK {mod.__name__}.{key}: {len(value)} left by {nodeid}")
+    for fn in _CACHES:
+        try:
+            if fn.cache_info().currsize:
+                print(f"\nLEAK {getattr(fn, '__module__', '?')}."
+                      f"{getattr(fn, '__qualname__', '?')}(): "
+                      f"{fn.cache_info().currsize} entries left by {nodeid}")
+        except Exception:  # pragma: no cover - a cache that cannot be read
+            pass
+
+
+@pytest.fixture(autouse=True)
+def _no_app_state_survives_a_test(request):
+    """Every `app.*` runtime accumulator and cache is empty when a test starts.
+
+    A test that passes alone and fails in the suite is the most expensive kind
+    of failure this project has: it is indistinguishable from a regression until
+    somebody spends a round proving it is not, and four separate agents have now
+    spent that round. Worse, the reasoning it teaches -- "probably pollution" --
+    has already waved away one live bug (`no such table: findings`) for three
+    rounds.
+
+    So the class is removed rather than triaged. The cost is re-deriving a
+    handful of caches per test; the benefit is that "it passed alone" stops
+    being a thing anyone has to say.
+    """
+    global _MODULE_COUNT
+    try:
+        yield
+    finally:
+        # Modules imported during the test bring their own globals with them.
+        if len(_sys.modules) != _MODULE_COUNT:
+            _scan_app_state()
+            _MODULE_COUNT = len(_sys.modules)
+        if _os.environ.get("LABRYNN_LEAKWATCH"):
+            _leak_report(request.node.nodeid)
+        for mod, key in _RESETTABLE:
+            value = getattr(mod, key, None)
+            if value:
+                value.clear()
+        for fn in _CACHES:
+            try:
+                fn.cache_clear()
+            except Exception:  # pragma: no cover - defensive
+                pass

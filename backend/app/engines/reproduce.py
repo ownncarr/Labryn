@@ -56,6 +56,7 @@ import json
 import logging
 import math
 import pathlib
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
@@ -117,6 +118,80 @@ class Verdict(str, Enum):
 MIN_METHOD_CHARS = 40
 
 
+# ---------------------------------------------------------------------------
+# STAGE 1, THE DETERMINISTIC HALF: a figure's precision IS its tolerance
+# ---------------------------------------------------------------------------
+# WHAT WAS WRONG. `Claim.tolerance` has always been documented as "a paper
+# reports to a precision -- 88.64% claims four significant figures and 0.005 of
+# slack". That sentence is arithmetic, and the harness was asking a MODEL for
+# its answer. Nothing checked the reply, and the default when the model omitted
+# it was 0.0, which demands bit-exact equality of a figure a human typed to two
+# decimal places: every honest reproduction of 88.64 fails on the third.
+#
+# So the number the engine most depends on was, in both branches, whatever the
+# model felt like -- the charter's reject condition ("depends on one LLM
+# behaving nicely") sitting inside the engine that exists to stop exactly that.
+#
+# KNOWN CEILING, and it is why an explicit tolerance is still accepted. A float
+# has forgotten how it was written. `2350000.0` was probably "2.35 x 10^6",
+# three significant figures and +/-5000 of slack, and this reads it as an
+# integer and allows 0.5. That errs STRICT -- towards not_reproduced, which is
+# a reported disagreement someone can look at, rather than towards reproduced,
+# which is a claim nobody will re-examine. `tolerance_of_written` has the
+# string and gets it right; use that wherever the text is still in hand.
+def tolerance_of_written(written: str) -> float:
+    """Half of the last place the figure was WRITTEN to, from the text of it.
+
+    "88.64" -> 0.005. "330" -> 0.5. "0.20" -> 0.005. "2.35e6" -> 5000.
+    "2.35 x 10^6" -> 5000. Thousands separators and a trailing unit are
+    ignored. 0.0 when nothing numeric is in there, which callers read as
+    "unknown", never as "exact".
+    """
+    text = str(written or "").strip().replace(",", "").replace("−", "-")
+    m = _WRITTEN_RE.search(text)
+    if not m:
+        return 0.0
+    decimals = len(m.group("frac") or "")
+    exponent = 0
+    raw_exp = m.group("exp") or m.group("pow")
+    if raw_exp:
+        try:
+            exponent = int(str(raw_exp).replace("+", "").replace("−", "-"))
+        except ValueError:
+            exponent = 0
+    return 0.5 * (10.0 ** (exponent - decimals))
+
+
+def tolerance_for(claimed: float) -> float:
+    """The tolerance a figure's own precision allows, from the value alone.
+
+    The fallback for every path where the paper's text is no longer in hand --
+    which is every path today, because a `Claim` carries a float. An integral
+    value is taken as written exactly and allowed 0.5, so a count of 330 still
+    refuses 324.
+    """
+    try:
+        value = float(claimed)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(value):
+        return 0.0
+    if value.is_integer():
+        return 0.5
+    # `repr` is the SHORTEST string that round-trips, so it is the closest this
+    # can get to how the figure was typed.
+    return tolerance_of_written(repr(value))
+
+
+#: The written form of a number: optional sign, digits, optional fraction,
+#: optional exponent in either `e6` or `x 10^6` spelling.
+_WRITTEN_RE = re.compile(
+    r"(?P<int>[-+−]?\d+)(?:\.(?P<frac>\d+))?"
+    r"(?:\s*[eE]\s*(?P<exp>[-+−]?\d+)"
+    r"|\s*[x×*]\s*10\s*\^?\s*(?P<pow>[-+−]?\d+))?"
+)
+
+
 @dataclass(frozen=True)
 class Claim:
     """One figure a paper states, and the procedure the paper says produced it.
@@ -151,6 +226,24 @@ class Claim:
     #: The step this claim was registered at. Pre-registration is only a
     #: property if the ordering is recorded.
     registered_at_step: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        """No tolerance given means THE FIGURE'S OWN PRECISION, not zero.
+
+        Here and not at a call site because there are two call sites and they
+        are in two other people's files: the agent-loop branch that registers a
+        claim and the pipeline capability that replays one. A default that lives
+        in the caller is a default that is different in each caller, which is
+        how this engine came to have one answer for a live run and another for
+        its own replay.
+
+        An explicitly WIDER tolerance is kept, not clamped -- a paper that
+        states its own error bar is entitled to it -- and
+        `consistency_checks` then reports how much wider, which is the part
+        that was previously invisible.
+        """
+        if not self.tolerance:
+            object.__setattr__(self, "tolerance", tolerance_for(self.claimed))
 
     @property
     def implementable(self) -> bool:
@@ -904,6 +997,14 @@ def consistency_checks(protocol: "Protocol") -> list[Check]:
       * A COUNT IS A WHOLE NUMBER. 152.5 penguins is an arithmetic error
         upstream, and a tolerance wide enough to swallow it would swallow a
         real discrepancy too.
+      * A TOLERANCE IS NO WIDER THAN THE FIGURE IT GUARDS. Reported only when
+        it is wider, on the same principle as the integer check. This is the
+        one family here that is about the RUN rather than the paper: a
+        tolerance that spans values the paper itself would have printed
+        differently accepts a number the authors would not recognise as
+        theirs, and until now nothing said so. It is a report and not a
+        refusal, because a paper that states its own error bar earns a wide
+        tolerance honestly -- and a reader still needs to see how wide.
 
     Run against the RECOMPUTED values where there are any and the CLAIMED ones
     otherwise -- a paper whose own figures do not add up is a finding in its own
@@ -939,6 +1040,26 @@ def consistency_checks(protocol: "Protocol") -> list[Check]:
                     "%s value %g is not an integer, and a count of things cannot "
                     "be fractional -- something upstream is averaging where it "
                     "should be summing" % (whose, value)))
+
+        # ONE FULL UNIT IN THE LAST WRITTEN PLACE, and the threshold is
+        # derived rather than chosen: `tolerance_for` is half of it, so a band
+        # wider than the whole place covers a figure the paper would have
+        # printed as a different number. There is nothing to tune.
+        place = 2.0 * tolerance_for(claim.claimed)
+        if place > 0 and claim.tolerance > place:
+            out.append(Check(
+                claim.id + ":tolerance",
+                "is the tolerance registered for " + claim.quantity
+                + " no wider than the precision that figure is stated to?",
+                False,
+                "%g was registered against a figure written as %g, which is "
+                "stated to %g -- so anything from %g to %g would be accepted, "
+                "and the paper distinguishes those. If the paper states this "
+                "error bar itself, say so in the claim's source; otherwise the "
+                "band is wider than the evidence." % (
+                    claim.tolerance, claim.claimed, place,
+                    claim.claimed - claim.tolerance,
+                    claim.claimed + claim.tolerance)))
 
         if not claim.parts:
             continue
@@ -1067,4 +1188,439 @@ def checks_report(checks: list[Check]) -> str:
     for check in rows:
         lines.append("  [%s] %s" % (marks[check.holds], check.question))
         lines.append("      %s" % check.detail)
+    return "\n".join(lines)
+
+
+# ===========================================================================
+# STAGES 1-3 — READING A PAPER IS PARTLY DETERMINISTIC, SO DO THAT PART HERE
+# ===========================================================================
+# WHAT WAS MEASURED. Against the five stages this product is sold on -- ingest
+# the paper, extract the method, detect what it needs, plan, run, compare --
+# only the comparison had an engine. Stage 1 and stage 2 were the PROMPT: this
+# module required the model to hand it finished `claims`, each with a figure, a
+# method, a tolerance and a source, and nothing derived any of it. Stage 3 was
+# broken outright, because the only search route is a scholarly works index
+# that answers a request for a data file with papers about data files.
+#
+# And the reachability fact that follows from it: the engine was called ZERO
+# times in 61 recorded runs, including one where the paper was already in the
+# workspace and had been read at step 1. A route whose precondition is "write
+# out every claim in the paper, with a tolerance, before computing anything" is
+# reachable and not taken, which is a different repair from unreachable.
+#
+# WHAT IS DETERMINISTIC AND WHAT IS NOT, drawn honestly. WHICH figures a paper
+# claims, and what its method for one is, are reading tasks -- a model does
+# them and this does not pretend otherwise. What is NOT a reading task, and was
+# being asked of the model anyway:
+#
+#   * the precision a figure is written to, hence its tolerance
+#   * which table, figure or section a number sits under
+#   * which numbers in a document are not findings at all -- a year, a
+#     citation, a table number, a version string
+#   * where the paper says its data and its code live
+#
+# So these return CANDIDATES, and the word is load-bearing: a candidate is a
+# place to look that the harness found without guessing, not a claim. Nothing
+# here produces a `Claim` on its own, because a claim needs the paper's method
+# and no regular expression has ever read one.
+
+
+@dataclass(frozen=True)
+class Reported:
+    """One number a document states, with everything about it that is decidable.
+
+    `written` is the text exactly as it appeared, which is the only place the
+    figure's precision survives -- `value` has already forgotten it.
+    """
+
+    value: float
+    written: str
+    unit: str
+    #: From `written`, so this one is exact rather than reconstructed.
+    tolerance: float
+    #: The words immediately before the number. A starting point for the
+    #: claim's `quantity`, never the quantity itself.
+    context: str
+    #: "Table 3", "Figure 1", "Section 4" -- the nearest label above it, or "".
+    source: str
+    offset: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"value": self.value, "written": self.written, "unit": self.unit,
+                "tolerance": self.tolerance, "context": self.context,
+                "source": self.source, "offset": self.offset}
+
+
+#: A number as a document writes one, with an optional trailing unit.
+_NUMBER_RE = re.compile(
+    r"(?<![\w.])"
+    r"(?P<num>[-+−]?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    r"|[-+−]?\d+(?:\.\d+)?)"
+    r"(?:\s*[eE]\s*[-+−]?\d+|\s*[x×]\s*10\s*\^?\s*[-+−]?\d+)?"
+    r"\s?(?P<unit>%|percent\b)?"
+)
+# THE UNIT GROUP IS `%` AND NOTHING ELSE, and that is a decision rather than an
+# omission. The first version took any short word after the number as its unit,
+# and on "between 2011 and 2014" it read the unit of 2011 as "and" -- which
+# then defeated the year filter below, because a number WITH a unit is not a
+# bare year. Telling "330 participants" from "2011 and" needs a dictionary of
+# English, and a units table for a product that must read a clinical report and
+# a fatigue study with equal competence is a table that is wrong for one of
+# them. So the unit words stay in `context`, where they are information rather
+# than a parse, and `unit` carries only the one symbol that is unambiguous.
+
+#: A label a number can be PART OF rather than reported under. Matched on the
+#: word immediately before the number.
+_LABEL_WORDS = (
+    "table", "tab", "figure", "fig", "section", "sec", "appendix", "chapter",
+    "equation", "eq", "algorithm", "step", "page", "p", "pp", "no", "chapter",
+    "version", "v", "column", "row", "line", "panel", "footnote", "note",
+)
+
+#: Where a number sits in the document. Deliberately the same words as
+#: `_LABEL_WORDS` for the first four: a number that FOLLOWS "Table" is a label,
+#: and a number that comes AFTER a "Table 3" heading is reported under it.
+_SOURCE_RE = re.compile(
+    r"\b(Table|Figure|Fig\.?|Section|Appendix)\s+([A-Z]?\d+(?:\.\d+)?[a-z]?)",
+    re.I,
+)
+
+#: Numbers that are a unit-less four-digit integer in this band are a year.
+#: A paper reporting a raw count of 1,987 of something writes the separator, or
+#: puts a unit on it; a bare 1987 in prose is a date.
+_YEAR_RANGE = (1500, 2100)
+
+#: A URL is one token and every number inside it belongs to the address.
+_URL_RE = re.compile(r"https?://[^\s<>\"'\]\)}]+")
+
+#: So is a persistent identifier. `10.1000/xyz123` is not a reported figure of
+#: 10.1000, and it was being returned as one.
+_IDENTIFIER_RE = re.compile(r"(?:doi|arxiv)\s*:?\s*\S+", re.I)
+
+#: Trailing punctuation a URL picks up from the sentence it sits in.
+_URL_TRAIL = ".,;:!?'\")]}>"
+
+MAX_REPORTED = 400
+
+
+def _spans(pattern: "re.Pattern[str]", text: str) -> list[tuple[int, int]]:
+    return [(m.start(), m.end()) for m in pattern.finditer(text)]
+
+
+def _inside(offset: int, spans: list[tuple[int, int]]) -> bool:
+    return any(a <= offset < b for a, b in spans)
+
+
+def reported_values(text: str, limit: int = MAX_REPORTED) -> list[Reported]:
+    """Every number in a document that could be a reported figure.
+
+    CANDIDATES, in document order. The filters are the whole value here: a
+    paper's text is mostly numbers that are not findings, and a list that
+    includes the year, the citation indices and the table numbers is a list
+    nobody can use. Each exclusion below is structural and named:
+
+      * inside a URL -- the address owns it
+      * inside square brackets -- a citation marker
+      * directly after "Table", "Figure", "Section", "version", "p." and the
+        rest of `_LABEL_WORDS` -- the number IS the label
+      * a bare four-digit integer between 1500 and 2100 with no unit -- a year
+
+    What survives carries its own precision (`tolerance`), the label it sits
+    under (`source`) and the words in front of it (`context`). Those are the
+    three things a `Claim` needs that a model was previously asked to supply
+    from memory of a document it read eight steps ago.
+    """
+    body = str(text or "")
+    if not body.strip():
+        return []
+    url_spans = _spans(_URL_RE, body) + _spans(_IDENTIFIER_RE, body)
+    bracket_spans = _spans(re.compile(r"\[[^\]\n]{0,40}\]"), body)
+    label_spans = _spans(_SOURCE_RE, body)
+    labels = [(m.start(), m.group(0)) for m in _SOURCE_RE.finditer(body)]
+
+    out: list[Reported] = []
+    for m in _NUMBER_RE.finditer(body):
+        if len(out) >= limit:
+            break
+        start = m.start("num")
+        if _inside(start, url_spans) or _inside(start, bracket_spans):
+            continue
+        if _inside(start, label_spans):
+            continue
+        before = body[max(0, start - 80):start]
+        word = re.search(r"([A-Za-z.]+)[\s.]*$", before)
+        if word and word.group(1).rstrip(".").lower() in _LABEL_WORDS:
+            continue
+        written = m.group(0).strip()
+        unit = (m.group("unit") or "").strip()
+        raw = m.group("num").replace(",", "").replace("−", "-")
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        # The exponent, if the document wrote one, belongs to the value too.
+        exp = re.search(r"(?:[eE]\s*|[x×]\s*10\s*\^?\s*)([-+−]?\d+)", written)
+        if exp:
+            try:
+                value = float(raw) * (10.0 ** int(exp.group(1).replace("−", "-")))
+            except (ValueError, OverflowError):
+                continue
+        if (not unit and not exp and "." not in raw
+                and _YEAR_RANGE[0] <= value <= _YEAR_RANGE[1]):
+            continue
+        prior = [lab for off, lab in labels if off < start]
+        out.append(Reported(
+            value=value,
+            written=written,
+            unit="%" if unit.lower() in ("%", "percent") else "",
+            tolerance=tolerance_of_written(written),
+            # BOTH SIDES. The words AFTER a number are where its unit lives
+            # ("330 participants", "4.8 kN", "12.4 mmHg") and the words before
+            # are where its name lives. A model turning a candidate into a
+            # claim's `quantity` needs both, and neither of them is a parse.
+            context=" ".join(
+                (before[-60:] + body[start:m.end() + 40]).split()),
+            source=(prior[-1] if prior else ""),
+            offset=start,
+        ))
+    return out
+
+
+@dataclass(frozen=True)
+class Requirement:
+    """Something the paper says a reproduction needs, and where to get it.
+
+    `url` is EMPTY when the paper names the thing without saying where -- which
+    is itself the finding, because a named dependency with no version and no
+    address is a reproduction instruction nobody can follow.
+    """
+
+    #: "data", "code", "dependency", "identifier" or "link".
+    kind: str
+    name: str
+    url: str
+    context: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "name": self.name, "url": self.url,
+                "context": self.context}
+
+
+#: Ordinary English that says a sentence is about where the DATA is. No
+#: registry, host or repository name appears anywhere in this module: an
+#: allowlist of the data hosts that happen to be popular this year is exactly
+#: the kind of constant that makes a capability belong to its examples.
+_DATA_WORDS = (
+    "data", "dataset", "datasets", "corpus", "sample", "samples", "records",
+    "measurements", "observations", "available", "availability", "deposited",
+    "archived", "accession", "download", "downloaded", "obtained",
+)
+_CODE_WORDS = (
+    "code", "implementation", "implemented", "source", "repository", "repo",
+    "script", "scripts", "notebook", "notebooks", "software", "package",
+    "toolbox", "released", "reproduce", "replication",
+)
+_SOFTWARE_WORDS = _CODE_WORDS + (
+    "using", "version", "written", "built", "ran", "run", "library",
+    "libraries", "dependencies", "environment",
+)
+
+#: Suffixes that make a link a data file whatever the sentence says. Derived
+#: from the acquisition layer so a reader added there is recognised here,
+#: rather than kept as a second list that drifts.
+def _data_suffixes() -> tuple[str, ...]:
+    from app.engines import acquire
+
+    return tuple(acquire.ALLOWED_SUFFIXES)
+
+
+_INSTALL_RE = re.compile(
+    r"(?:pip3?|conda|mamba|apt-get|apt|brew)\s+install\s+(?P<pkgs>[^\n.;]{1,120})"
+    r"|install\.packages\(\s*[\"'](?P<r1>[^\"')]{1,60})"
+    r"|(?:library|require)\(\s*[\"']?(?P<r2>[A-Za-z][\w.]{0,40})",
+    re.I,
+)
+
+#: A named piece of software with a version beside it. Only inside a sentence
+#: that is about software -- without that guard this reads "accuracy 0.24" as a
+#: dependency called accuracy.
+_VERSIONED_RE = re.compile(
+    r"\b(?P<name>[A-Za-z][A-Za-z0-9_+-]{1,30}(?:\.[A-Za-z][A-Za-z0-9_+-]{1,20})?)"
+    r"[\s]+(?:v(?:ersion)?\.?\s*)?(?P<ver>\d+\.\d+(?:\.\d+)?)\b"
+)
+
+MAX_REQUIREMENTS = 200
+
+
+def _sentences(text: str) -> list[str]:
+    """Rough sentence split. Rough is enough: this decides which words are
+    NEARBY, not what a sentence is."""
+    parts = re.split(r"(?<=[.;:!?])\s+|\n{2,}", str(text or ""))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _words(text: str) -> set[str]:
+    """The lowercase word TOKENS in a fragment.
+
+    Tokens and not substrings: "resource" contains "source" and "database"
+    contains "data", and a cue matched by substring classifies a link on a
+    coincidence.
+    """
+    return set(re.findall(r"[a-z]+", str(text or "").lower()))
+
+
+def requirements_from_text(text: str, limit: int = MAX_REQUIREMENTS) -> list[Requirement]:
+    """What a paper says its reproduction needs — data, code, dependencies.
+
+    STAGES 2 AND 3, AND THE REASON THEY DO NOT NEED A SEARCH ENGINE. The
+    measured failure was a run that read a paper, named its data sources
+    correctly, searched twice for them and gave up, because the only search
+    route indexes published works and answers a request for a data file with
+    papers about data files. But a paper carries its own addresses: that is
+    what a data availability statement is, and a DOI or an accession resolves
+    to a fetchable URL without asking anybody. Reading them out of the text the
+    run has already got is both cheaper and more truthful than searching.
+
+    Returns, in document order and de-duplicated:
+
+      * every link, classified `data` or `code` by its own suffix first and by
+        the sentence it sits in second, `link` when neither says
+      * every DOI and preprint identifier, as a resolvable https URL
+      * every dependency an install command or a version string names
+
+    An empty list from a document with text in it is a finding: the paper does
+    not say where its material is, and no amount of searching fixes that.
+    """
+    body = str(text or "")
+    if not body.strip():
+        return []
+    suffixes = _data_suffixes()
+    out: list[Requirement] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(kind: str, name: str, url: str, context: str) -> None:
+        key = (kind, (url or name).lower())
+        if key in seen or len(out) >= limit:
+            return
+        seen.add(key)
+        out.append(Requirement(kind, name, url, " ".join(context.split())[:200]))
+
+    for sentence in _sentences(body):
+        words = _words(sentence)
+        says_software = bool(words & set(_SOFTWARE_WORDS))
+
+        # THE WORDS LEADING TO THIS LINK, not the words in the sentence. One
+        # sentence routinely names both: "traces are archived at X and the
+        # solver source is released at Y" has a data cue and a code cue in it,
+        # and whichever the sentence-level test checked first won for both
+        # links. The run-up to each URL -- from the previous link, or from the
+        # start -- is the phrase that introduces it, and it is what says which
+        # kind of thing the address is.
+        cursor = 0
+        for m in _URL_RE.finditer(sentence):
+            url = m.group(0).rstrip(_URL_TRAIL)
+            path = url.split("?")[0].split("#")[0].lower()
+            lead = _words(sentence[cursor:m.start()])
+            cursor = m.end()
+            if path.endswith(suffixes):
+                # The suffix outranks the prose: a link to a table of numbers
+                # is data however the sentence describes it.
+                kind = "data"
+            elif lead & set(_CODE_WORDS):
+                kind = "code"
+            elif lead & set(_DATA_WORDS):
+                kind = "data"
+            elif words & set(_DATA_WORDS):
+                kind = "data"
+            elif words & set(_CODE_WORDS):
+                kind = "code"
+            else:
+                kind = "link"
+            add(kind, url.rsplit("/", 1)[-1] or url, url, sentence)
+
+        # A persistent identifier IS an address, and resolving it needs no
+        # index — which is the whole point on a path where the search engine
+        # cannot help.
+        from app.engines import acquire
+
+        ids = acquire.identifiers_in(sentence)
+        if ids.get("doi"):
+            add("identifier", ids["doi"], "https://doi.org/" + ids["doi"], sentence)
+        if ids.get("arxivId"):
+            add("identifier", ids["arxivId"],
+                "https://arxiv.org/abs/" + ids["arxivId"], sentence)
+
+        for m in _INSTALL_RE.finditer(sentence):
+            named = m.group("pkgs") or m.group("r1") or m.group("r2") or ""
+            for token in re.split(r"[\s,]+", named.strip()):
+                token = token.strip("'\"`()").strip()
+                if token and not token.startswith("-"):
+                    add("dependency", token, "", sentence)
+
+        if says_software:
+            for m in _VERSIONED_RE.finditer(sentence):
+                name = m.group("name")
+                if name.lower() in _SOFTWARE_WORDS or name.lower() in _LABEL_WORDS:
+                    continue
+                add("dependency", name + " " + m.group("ver"), "", sentence)
+
+    return out
+
+
+#: How many of each kind a summary shows. A list longer than this is a
+#: document dump, and the thing it would push out of the prompt is the
+#: sentence explaining what to do with it.
+MAX_SHOWN = 8
+
+
+def candidate_report(text: str, limit: int = MAX_SHOWN) -> str:
+    """What the harness could read out of a document, as one block of prose.
+
+    THE SEAM, and the reason it is here rather than at the caller. `reproduce`
+    was called zero times in 61 recorded runs -- the route is offered whenever
+    a document is in the workspace, and it was never taken. That is
+    "reachable but not found", and the repair for it is not another mention of
+    the tool: it is making the tool's precondition cheap. The precondition was
+    "write out every figure the paper states, with a tolerance, before
+    computing anything", against a document the run read eight steps ago.
+
+    So a caller with the document's text in hand can put THIS in front of the
+    model in one line, and what the model then has to supply is the one thing
+    no harness can read: the paper's own method for each figure.
+
+    Returns "" when the document yields nothing, and "" must be rendered as
+    nothing rather than as an empty heading.
+    """
+    figures = reported_values(text)[:limit]
+    needs = requirements_from_text(text)
+    data = [q for q in needs if q.kind in ("data", "link")][:limit]
+    code = [q for q in needs if q.kind == "code"][:limit]
+    deps = [q for q in needs if q.kind in ("dependency", "identifier")][:limit]
+    if not (figures or data or code or deps):
+        return ""
+
+    lines = [
+        "FROM THE DOCUMENT, READ BY THE HARNESS (candidates, not claims -- "
+        "nothing below has been judged to be one of the paper's claims):"
+    ]
+    if figures:
+        lines.append("  figures — " + " · ".join(
+            "%s%s, tolerance %g — \"%s\"" % (
+                f.written, (" in " + f.source) if f.source else "",
+                f.tolerance, f.context)
+            for f in figures))
+    if data:
+        lines.append("  data — " + " · ".join(q.url or q.name for q in data))
+    if code:
+        lines.append("  code — " + " · ".join(q.url or q.name for q in code))
+    if deps:
+        lines.append("  needs — " + ", ".join(
+            q.name + ((" -> " + q.url) if q.url else "") for q in deps))
+    lines.append(
+        "  Each figure's TOLERANCE above is its own precision and is already "
+        "computed; each address is fetchable as it stands, so there is nothing "
+        "to search for. What is NOT here, and is the argument that decides "
+        "whether a match means anything, is the paper's own METHOD for each "
+        "figure — register that with reproduce(claims=[...])."
+    )
     return "\n".join(lines)
