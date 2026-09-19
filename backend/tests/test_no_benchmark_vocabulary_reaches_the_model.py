@@ -97,7 +97,26 @@ BENCHMARK_VOCABULARY = (
     "caschools",
     "crofoot",
     "avgSkin",
+    "panda_nuts",
+    "amtl",
+    # BLADE `fertility` — the schema, not the noun. A cycle length and a
+    # testing date are a study's private vocabulary; "fertility" on its own is
+    # a real demographic concept and banning it would make this a nuisance.
+    "DateTesting",
+    "StartDateofLastPeriod",
+    "StartDateofPeriodBeforeLast",
+    "ReportedCycleLength",
+    "yearsmarried",
 )
+
+#: DELIBERATELY NOT BANNED, and the reason is the guard's own survival.
+#: BLADE's other datasets are named with ordinary English — boxes, fish,
+#: reading, soccer, mortgage, affairs, toy, conversation, hurricane. A tariff
+#: engine may legitimately say "boxes"; a shipping estimator may say "reading".
+#: Banning a general noun buys nothing and makes the guard fire on correct
+#: code, and a guard that cries wolf is deleted by the next person it annoys.
+#: The test is whether a general codebase could hold the token, not whether a
+#: benchmark happens to use it.
 
 _PATTERNS = tuple(
     (token, re.compile(
