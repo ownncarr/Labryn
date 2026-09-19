@@ -64,12 +64,45 @@ Net: this adds one refusal (over-wide tolerance) and removes none.
   task. They are offered as candidates the model confirms, never as the claim.
 
 ### GATE 1 — vocabulary tripwire
-Run before and after. See "Verification" below.
+Run before the work and after every change. See section 4.
 
 ### GATE 2 — two domains sharing no vocabulary
-See "Verification" below.
+See section 4.
 
 ---
+
+## VERIFICATION — naming the code that ran
+
+Working tree, on top of `e3feaa3`, with three other builders' uncommitted
+changes also in it. That last fact is why two failures below needed isolating.
+
+| run | result |
+|---|---|
+| `test_both_ends_of_a_reproduction.py` (mine, new) | 30 passed |
+| the vocabulary tripwire + `test_engine_discovery` + `test_reachability` | passed |
+| 13 acquisition/reproduction/capability files (`paper_from_a_link`, `paper_to_pipeline`, `capabilities`, `affordances`, `acquired_is_not_invented`, `browser`, `sniff_unlabelled_data`, `sources_provenance`, `provenance_admission`, `ingestion_sources`, `promoted_tools_replay`, `prompt_compression`, `reachability`) | 284 passed, 6 failed |
+| 10 further files touching a changed surface (`boundaries`, `rigor`, `signals`, `model_contract`, `gate_laundering`, `gate_numbers_and_blocks`, `graphs_built`, `certification_conjunction`, `a_table_that_contradicts_itself`, `a_refused_address_is_redacted`) | 384 passed |
+| `acquire_guards`, `web_knowledge`, `source_nodes`, `credentials`, `every_operation_is_guarded` | 186 passed |
+| `reproducing_the_method`, `adjudicate`, `a_reproduction_must_be_adjudicated` | 104 passed |
+
+The six failures, isolated in a detached worktree at `e3feaa3` carrying ONLY
+this change:
+
+* `test_prompt_compression::test_every_schema_property_survives_compression` —
+  **fails at clean `e3feaa3` with nothing of mine present.** Pre-existing.
+* four `test_promoted_tools_replay` cases — **pass at `e3feaa3` + this change
+  alone.** Another builder's uncommitted work in the shared tree; the failure
+  is a truncated run-record summary, which is not a surface this touches.
+* `test_reachability::test_the_engines_carry_no_unreferenced_public_function` —
+  **mine, and correct.** `candidate_report` had neither a caller nor a test.
+  Fixed by testing it; the point stands and is the same point this whole ledger
+  is about.
+
+**NOT RUN: the whole suite in one pass.** Four builders were on the box and it
+was taking roughly four hours; two attempts were abandoned. What was run is
+every test file that names `acquire`, `reproduce`, `Claim`, `tolerance`,
+`web_search`, `httpx.Client`, `download` or `probe`, plus the three gates. A
+file outside that set that this change breaks would not have been caught here.
 
 ---
 
@@ -318,8 +351,19 @@ In the `>= 400` refusal, prepend the dropped-credential explanation, because a
                             ...
 ```
 
-`_redirect_host` then has no callers and should go with it. `httpx.TooManyRedirects`
-subclasses `httpx.HTTPError`, which the existing handler already catches.
+And on the SUCCESS path, append `acquire.dropped_note(dropped)` to the returned
+`note` when it is non-empty — a fetch that quietly stopped sending a key is a
+fetch whose result may be a public subset of what was asked for.
+
+Notes for whoever applies it: `http_client`'s timeout already defaults to
+`acquire.TIMEOUT_SEC`, so the argument is not needed; `_redirect_host` then has
+no callers and should go with the branch; `httpx.TooManyRedirects` subclasses
+`httpx.HTTPError`, which the existing handler already catches; and the `httpx`
+import stays, because the timeout and error handlers still use it.
+
+`tests/test_both_ends_of_a_reproduction.py` covers the policy itself, so this
+patch needs one test of its own at most: that an anonymous 301 through
+`external_api_fetch` now stores bytes.
 
 ### 6b — `affordances.py`, `_documents` (closes the reachability half of H9)
 

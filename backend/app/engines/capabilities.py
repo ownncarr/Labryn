@@ -2130,28 +2130,20 @@ def _external_api_fetch(
             {str(k): str(v) for k, v in params.items()}
         )
 
+    # The caller's OWN header keys -- the ones that may hold a credential.
+    # `acquire.redirect_guard` sends them to the host in `url` and deletes them
+    # on any hop that leaves it, so a redirect can be FOLLOWED without the key
+    # following it. The branch this replaces refused the fetch instead, and its
+    # comment asserted "this request carries the user's key" while the code
+    # never checked -- measured firing on anonymous requests.
+    credential_keys = tuple(str(k) for k in (headers or {}))
+    dropped: list[str] = []
+
     try:
-        with httpx.Client(follow_redirects=False, timeout=acquire.TIMEOUT_SEC) as client:
+        with acquire.http_client(
+            url, credentials=credential_keys, dropped=dropped,
+        ) as client:
             with client.stream("GET", request_url, headers=sent) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    # NOT followed, and that is the security half rather than
-                    # laziness: this request carries the user's key and the
-                    # redirect target is chosen by the far end.
-                    # `acquire.download` re-checks every hop because it sends no
-                    # credentials; replaying an Authorization header to a host
-                    # the publisher picked is how a key lands in someone else's
-                    # access log.
-                    host = _redirect_host(request_url, response.headers.get("location") or "")
-                    raise ExecutionFailed(
-                        f"that endpoint redirected to {host or 'another host'}, and this "
-                        "capability does not follow a redirect while sending your credentials.",
-                        capability_id="external_api_fetch",
-                        remediation=(
-                            "Open the URL yourself and paste the address it settles on"
-                            + (f" (it points at {host})" if host else "")
-                            + ", so the key is sent only to the host you chose."
-                        ),
-                    )
                 if response.status_code >= 400:
                     # The body is NOT quoted back: an auth error page is the one
                     # response most likely to echo the credential it rejected.
@@ -2159,7 +2151,8 @@ def _external_api_fetch(
                         f"the platform returned {response.status_code} for that URL.",
                         capability_id="external_api_fetch",
                         remediation=(
-                            "401/403: the credential this node references is missing, wrong or "
+                            ((acquire.dropped_note(dropped) + " ") if dropped else "")
+                            + "401/403: the credential this node references is missing, wrong or "
                             "out of scope — check it in the workspace's credentials panel. "
                             "404: the path is wrong. 429: you are over the platform's rate limit."
                         ),
@@ -2267,22 +2260,6 @@ def _external_api_fetch(
             "— empty means the publisher stated none, which is UNKNOWN, not permissive."
         ),
     }
-
-
-def _redirect_host(url: str, location: str) -> str:
-    """The host a Location header points at, or "" when it cannot be read.
-
-    Only the HOST is reported, never the whole target: a redirect URL can carry
-    a token in its query string, and this string travels into a run record.
-    """
-    from urllib.parse import urlparse
-
-    import httpx
-
-    try:
-        return urlparse(str(httpx.URL(url).join(location))).hostname or ""
-    except Exception:  # pragma: no cover - a malformed Location is not a crash
-        return ""
 
 
 def _in_workspace(project_id: str, path: Path) -> str:

@@ -493,6 +493,39 @@ def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
     ))
 
 
+
+#: One extraction per distinct document text, not one per turn. See the comment
+#: at the call site: the work is 210 ms on a real paper and the offer is rebuilt
+#: every step, so without this the prompt costs more than the model does.
+_CANDIDATE_CACHE: dict[str, str] = {}
+
+
+def _candidates_for(path: "pathlib.Path") -> str:
+    """The harness's own reading of a document, as offer text. `""` on anything
+    unexpected -- this is a nicety on a prompt, and a document that cannot be
+    read is already reported by the tools that read it."""
+    try:
+        import hashlib
+
+        raw = path.read_bytes()
+        key = hashlib.sha256(raw).hexdigest()
+        hit = _CANDIDATE_CACHE.get(key)
+        if hit is not None:
+            return hit
+        from app.engines import reproduce as _reproduce
+
+        report = _reproduce.candidate_report(raw.decode("utf-8", "replace"))
+        text = (chr(10) + report) if report else ""
+        # Bounded: a workspace with many documents must not grow this without
+        # limit. 32 distinct texts is far past any real project's paper count.
+        if len(_CANDIDATE_CACHE) > 32:
+            _CANDIDATE_CACHE.clear()
+        _CANDIDATE_CACHE[key] = text
+        return text
+    except Exception:  # pragma: no cover - unreadable or undecodable
+        return ""
+
+
 def _documents(r: _Reading, project_id: str, listing: Any) -> None:
     """PDFs, scans and spreadsheets sitting in the workspace, unread.
 
@@ -533,18 +566,22 @@ def _documents(r: _Reading, project_id: str, listing: Any) -> None:
     # once it has run there is a real number here, and before it has run there
     # is nothing to warn about and no warning given.
     long_text = ""
+    candidates = ""
     try:
         from app.engines import workspace_tools as _wt
 
         root = _wt.project_root(project_id)
         biggest = 0
+        biggest_path = None
         for doc in docs:
             stem = "".join(
                 ch if ch.isalnum() or ch in "-_" else "-"
                 for ch in pathlib.Path(doc).stem)[:60]
             candidate = root / f"{stem}-text.txt"
             if candidate.is_file():
-                biggest = max(biggest, candidate.stat().st_size)
+                size = candidate.stat().st_size
+                if size > biggest:
+                    biggest, biggest_path = size, candidate
         # Three observation windows. Below that, reading it back costs a step or
         # two and nothing here is worth saying.
         if biggest > 3 * 6_000:
@@ -558,8 +595,24 @@ def _documents(r: _Reading, project_id: str, listing: Any) -> None:
                 "WRITE DOWN what you need from it — the claimed figures, the method — "
                 "the first time you read it, so the second look is cheap."
             )
+            # WHAT THE HARNESS ALREADY READ, put in front of the model instead
+            # of asked for from memory. `reproduce` was called ZERO times in 61
+            # runs while being reachable -- the blocker was its precondition,
+            # which is writing out every figure unaided before computing.
+            #
+            # CACHED, and the cache is the whole reason this is affordable.
+            # `candidate_report` is 210 ms on a paper-sized document, measured,
+            # against a 5 ms per-step budget for harness work -- and this block
+            # runs on EVERY prompt build. The report is a property of the
+            # DOCUMENT, not of the turn, so it is computed once per distinct
+            # text. Keyed on a digest of the bytes rather than (mtime, size):
+            # that pair collides for same-length writes inside one clock tick,
+            # which `run_graph` already found and deleted for the same reason.
+            if biggest_path is not None:
+                candidates = _candidates_for(biggest_path)
     except Exception:  # pragma: no cover - unreadable workspace
         long_text = ""
+        candidates = ""
 
     r.offers.append(Offer(
         text=(
@@ -573,7 +626,7 @@ def _documents(r: _Reading, project_id: str, listing: Any) -> None:
             "came from a text layer or from OCR and how confident that was — so a number "
             "lifted out of a scan arrives with the chance it is an OCR error attached to "
             "it. A data dictionary is usually one of these, and it is what says what a "
-            "column MEANS, which no statistic can tell you." + long_text
+            "column MEANS, which no statistic can tell you." + long_text + candidates
         ),
         # `reproduce` is named here and NOWHERE ELSE, which is what keeps it
         # out of the preamble of every run that has no paper in it: a tool is
