@@ -144,20 +144,26 @@ def test_db_path_is_derived_from_the_workspace_root(tmp_path, monkeypatch):
 # moves underneath it. Redirecting the root and then connecting opens a fresh
 # file nobody ever ran `CREATE TABLE` against.
 #
-# 72 of 284 test modules had learned to write `_INITIALISED = False; init_db()`
-# by hand. A workaround in 72 files is not a workaround -- it is an
-# undocumented clause of the fixture's contract, which six modules forgot and
-# sixteen opt out of. `temp_workspace` now does it, and these two tests are
-# what make that a guarantee rather than a convention.
+# 76 of 290 test modules had learned to write `_INITIALISED = False; init_db()`
+# by hand (re-measured at e3feaa3; it was 72 of 284 when this was written). A
+# workaround in 76 files is not a workaround -- it is an undocumented clause of
+# the fixture's contract, which seven modules forgot and nineteen opt out of.
+# `temp_workspace` clears the flag for the takers and the session fixture moves
+# the root for everyone else; these three tests are what make that a guarantee
+# rather than a convention.
 # ---------------------------------------------------------------------------
 def test_the_isolating_fixture_leaves_a_usable_database(temp_workspace):
     """Isolated AND initialised. The second half was never checked.
 
-    *Mutant:* drop `_INITIALISED = False; init_db()` from `temp_workspace`.
-    The first assertion still passes -- the path is isolated -- and the second
-    raises `sqlite3.OperationalError: no such table: projects`, which is the
-    error this suite has been printing out of unrelated engines for a long
-    time.
+    *Mutant:* drop `_INITIALISED = False` from `temp_workspace`. The first
+    assertion still passes -- the path is isolated -- and the second raises
+    `sqlite3.OperationalError: no such table: projects`, which is the error
+    this suite has been printing out of unrelated engines for a long time.
+
+    The fixture no longer calls `init_db()` and does not need to: `connect()`
+    calls it on its first line, so the schema is created by the first thing
+    that opens the database. This test is what makes that a measurement rather
+    than a reading of the source -- it writes a row and reads it back.
 
     Written as a WRITE AND A READ BACK rather than a table-existence query,
     because "the schema exists" and "the store works here" are different claims
@@ -191,3 +197,34 @@ def test_the_real_database_is_untouched_by_an_isolated_test(temp_workspace):
     real = (pathlib.Path(__file__).resolve().parents[1] / ".labrynn" / "labrynn.db")
     assert store.db_path().resolve() != real, (
         "an isolated test is connected to the repository's own database")
+
+
+def test_a_test_that_took_no_fixture_at_all_is_still_off_the_real_database():
+    """THE OPT-OUTS, which every guard above is blind to.
+
+    This test takes no fixture, calls nothing and isolates nothing. MEASURED
+    at e3feaa3: NINETEEN modules are in exactly that position, and eight of
+    them reach the store through an engine, so the source-level guard finds no
+    writer call to flag and they wrote into the shipped database on every run
+    for the life of the project.
+
+    A session-scoped autouse fixture in `conftest` now moves `WORKSPACE_ROOT`
+    off the repository for the WHOLE session, so "forgot the fixture" and
+    "took the fixture" land in the same safe place. This is the check that
+    says so, and it is deliberately written as the weakest possible caller: if
+    it passes, no arrangement of fixtures can be worse off.
+
+    *Mutant:* delete the session fixture. `db_path()` returns
+    `backend/.labrynn/labrynn.db` and this fails.
+    """
+    import pathlib
+
+    from app import store
+
+    repo_state = pathlib.Path(__file__).resolve().parents[1] / ".labrynn"
+    assert repo_state not in store.db_path().resolve().parents, (
+        f"a test with no isolating fixture is pointed at {store.db_path()}, "
+        f"inside the repository. MEASURED: one full suite without this fixture "
+        f"leaves 331,776 bytes of labrynn.db there, and nothing in a diff, a "
+        f"status or a review can see it."
+    )

@@ -9,6 +9,81 @@ import pytest
 from app.config import settings
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _the_workspace_is_never_the_repository(tmp_path_factory):
+    """NO TEST, ISOLATED OR NOT, WRITES INTO `backend/`.
+
+    `temp_workspace` is OPT-IN. MEASURED over the 290 test modules: 19 touch
+    the store and never take it, and 13 of those never reset `_INITIALISED`
+    either. Eight reach the store through an ENGINE rather than by calling a
+    writer by name, so `test_every_file_that_writes_projects_isolates_the_
+    workspace` cannot see them -- it reads source for a call to
+    `upsert_project`, and there isn't one to find:
+
+        test_a_moonshot_reaches_the_queue    test_grouped_aggregate_channel
+        test_chart_artifacts                 test_health_says_what_is_degraded
+        test_consent                         test_multi_series_chart_grounding
+        test_fragment_runtime                test_step_provenance_gate
+
+    Every run of the suite wrote their rows into the shipped database. MEASURED
+    by running the full suite into a CLEAN worktree, twice: without this
+    fixture it leaves a 331,776-byte `backend/.labrynn/labrynn.db` and two
+    project directories under `backend/workspace/`; with it, neither is
+    created. On this machine that had already accumulated to 115.9 MB and 680
+    untracked project directories -- untracked, so visible in no diff, no
+    status and no review, which is the whole reason it ran for the life of the
+    project.
+
+    THE SESSION IS THE RIGHT SCOPE, and per-test would have been wrong. An
+    opt-out file shares one database across its tests today, exactly as it
+    shares the real one; moving the root per test would give each of its tests
+    a fresh empty database and break files that are not broken. This changes
+    WHERE they write and nothing else.
+
+    A function-scoped `temp_workspace` still overrides this per test, and
+    `monkeypatch` restores to the session value rather than the repository's.
+    """
+    import os
+
+    from app import store
+
+    root = tmp_path_factory.mktemp("session_workspace")
+    previous_root = settings.WORKSPACE_ROOT
+    previous_flag = store._INITIALISED
+    previous_env = os.environ.get("WORKSPACE_ROOT")
+    settings.WORKSPACE_ROOT = root
+    store._INITIALISED = False
+    # THE ENVIRONMENT TOO, BECAUSE A CHILD PROCESS DOES NOT INHERIT AN
+    # ATTRIBUTE. `Settings` is pydantic-settings, so `WORKSPACE_ROOT` is read
+    # from the environment ahead of `.env`, and patching the settings OBJECT
+    # reaches nothing the sandbox or an eval harness spawns.
+    #
+    # AND IT DID NOT FIX THE CASE I ADDED IT FOR, which is the honest half. A
+    # full suite still leaves a 544,768-byte `backend/.labrynn/checkpoints.db`,
+    # exactly the same size with this line as without it. TRACKED DOWN with a
+    # per-test size watcher: `app/engines/orchestrator.py` ends with a
+    # MODULE-LEVEL `orchestrator = LabrynnOrchestrator()`, whose constructor
+    # opens `state_root()/checkpoints.db` AT IMPORT -- during collection,
+    # before any fixture exists -- and holds that connection open for the whole
+    # session. `test_agent_loop_wiring.py::
+    # test_deterministic_graph_still_runs_with_no_model_configured` then drives
+    # the graph through it. NO FIXTURE CAN REACH THAT; it belongs to `app/`.
+    #
+    # This line stays anyway, because a test-spawned child reading the
+    # operator's real workspace is a hazard on its own terms -- but it was not
+    # measured to change anything and is not claimed to.
+    os.environ["WORKSPACE_ROOT"] = str(root)
+    try:
+        yield root
+    finally:
+        settings.WORKSPACE_ROOT = previous_root
+        store._INITIALISED = previous_flag
+        if previous_env is None:
+            os.environ.pop("WORKSPACE_ROOT", None)
+        else:
+            os.environ["WORKSPACE_ROOT"] = previous_env
+
+
 @pytest.fixture()
 def temp_workspace(tmp_path, monkeypatch):
     """An isolated workspace root AND the database that follows it.
@@ -26,36 +101,39 @@ def temp_workspace(tmp_path, monkeypatch):
     which is the shape this suite has been printing for a long time.
 
     SO EVERY CALLER LEARNED TO DO IT BY HAND, AND THAT IS THE ACTUAL FINDING.
-    MEASURED over 284 test modules:
+    RE-MEASURED at `e3feaa3` over 290 test modules (the earlier figures were
+    72/66/6/16/10 over 284, and the tree has moved since):
 
-        88  touch `store`
-        72  reset `_INITIALISED` themselves
-        66  of those also use this fixture -- their reset is now redundant
-         6  use this fixture, touch the store, and DO NOT reset (the bug)
-        16  touch the store and never use this fixture (the opt-outs); 10 of
-            those do not reset either, so they write to the REAL database
+        76  reset `_INITIALISED` themselves
+        71  call `init_db()` themselves
+        70  of those also use this fixture -- their reset is now redundant
+         7  use this fixture, touch the store, and DO NOT reset (the old bug)
+        19  touch the store and never use this fixture (the opt-outs); 13 of
+            those do not reset either
 
-    A workaround present in 72 files is not a workaround. It is an undocumented
-    clause of this fixture's contract that six modules forgot and sixteen opt
-    out of, and the opt-outs are why `backend/.labrynn/labrynn.db` has reached
-    **115.9 MB** without anyone noticing: it is gitignored, so it never shows up
-    in a diff, a status or a review.
-
-    Two lines here make the isolated path the CHEAP one instead of the diligent
-    one. The 66 redundant resets are a separate, mechanical deletion -- not done
-    in the same change, because if anything moves you want to know which edit
-    moved it.
+    A workaround present in 76 files is not a workaround. It is an undocumented
+    clause of this fixture's contract that seven modules forgot and nineteen
+    opt out of. The opt-outs are handled by the SESSION fixture above -- their
+    reset was never this fixture's to make -- and the 70 redundant ones are a
+    separate, mechanical deletion, not done in the same change, because if
+    anything moves you want to know which edit moved it.
     """
     from app import store
 
     root = tmp_path / "workspace"
     root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", root)
-    # Both, in this order. Clearing the flag without calling `init_db` leaves
-    # the schema uncreated until something else happens to call it; calling
-    # `init_db` without clearing the flag is a no-op.
+    # CLEARING THE FLAG IS THE WHOLE FIX. `store.connect()` opens with
+    # `init_db()` on its first line, so the schema is created by the first
+    # thing that actually connects -- MEASURED: move the root, clear the flag,
+    # call `upsert_project` with no `init_db()` anywhere, and the row reads
+    # back. The eager `init_db()` this fixture used to carry was therefore one
+    # `executescript` per test in the 108 files that take it, paid whether or
+    # not the test ever opened the database, and it bought nothing. It is gone;
+    # `test_the_isolating_fixture_leaves_a_usable_database` is the behavioural
+    # check that this is still true, and it is a write-and-read-back, so it
+    # fails if the claim above ever stops holding.
     monkeypatch.setattr(store, "_INITIALISED", False)
-    store.init_db()
     return root
 
 
@@ -422,10 +500,10 @@ def _fresh_order_refusals():
 #
 # CEILING, stated: a module imported LAZILY inside a test body is first seen one
 # test late, so an accumulator that is already populated the first time we look
-# is classified as a constant table and never cleared. It is visible --
-# `LABRYNN_LEAKWATCH=1` reports it as an `appeared` row -- and it is not
-# silently wrong, it is just not covered. Widening it means importing `app`
-# eagerly, which costs more than it buys.
+# is classified as a constant table and never cleared. It is NAMED rather than
+# silent -- `LABRYNN_LEAKWATCH=1` lists it in the terminal summary -- so it is
+# a stated gap, not a wrong answer. Widening it means importing `app` eagerly,
+# which costs more than it buys.
 import os as _os
 import sys as _sys
 
@@ -434,6 +512,8 @@ _RESETTABLE: list[tuple[object, str]] = []
 #: Every `lru_cache`/`cache` wrapper reachable as an `app.*` module global.
 _CACHES: list[object] = []
 _SCANNED: set[str] = set()
+#: Identity of everything already registered, so one shared object is reset once.
+_seen_ids: set[int] = set()
 _MODULE_COUNT = 0
 
 
@@ -451,10 +531,25 @@ def _scan_app_state() -> None:
                 continue
             if callable(getattr(value, "cache_clear", None)) and \
                     callable(getattr(value, "cache_info", None)):
-                _CACHES.append(value)
+                # OWNED BY `app`, not merely REACHABLE from it. A module that
+                # does `from urllib.parse import urlsplit` re-exports somebody
+                # else's `lru_cache`, and the first version of this cleared
+                # `urllib.parse.urlsplit` on every test -- work that is not
+                # ours to undo, on a cache no test can have poisoned.
+                owner = getattr(value, "__module__", "") or ""
+                if (owner == "app" or owner.startswith("app.")) \
+                        and id(value) not in _seen_ids:
+                    _seen_ids.add(id(value))
+                    _CACHES.append(value)
             elif isinstance(value, (dict, set, list)) and not value \
                     and callable(getattr(value, "clear", None)):
-                _RESETTABLE.append((mod, key))
+                # Deduped by IDENTITY, because one object is commonly exported
+                # from two modules -- `active_workflows` is reachable as both
+                # `app.api.workflows.active_workflows` and
+                # `app.api.models.active_workflows`.
+                if id(value) not in _seen_ids:
+                    _seen_ids.add(id(value))
+                    _RESETTABLE.append((mod, key))
 
 
 def pytest_collection_finish(session):  # noqa: D103 - pytest hook
@@ -463,23 +558,43 @@ def pytest_collection_finish(session):  # noqa: D103 - pytest hook
     _MODULE_COUNT = len(_sys.modules)
 
 
+#: `LABRYNN_LEAKWATCH=1` only. {"module.name": the first nodeid that dirtied it}
+_LEAKED: dict[str, str] = {}
+
+
 def _leak_report(nodeid: str) -> None:
-    """`LABRYNN_LEAKWATCH=1`: name the test that dirtied a global, at the time
-    it dirtied it. This is the diagnostic the reset makes unnecessary -- it is
-    here for the NEXT class of leak, because four agents in a row have spent a
-    round re-deriving "it passes alone" by hand."""
+    """Name the test that dirtied a global, at the moment it dirtied it.
+
+    REPORTED AT THE TERMINAL SUMMARY, NOT FROM HERE, and that is not a style
+    choice: pytest captures stdout per test and shows it only for a FAILING
+    one, so a diagnostic printed from a teardown is invisible in exactly the
+    case it exists for -- a test that PASSES and leaves something behind. I
+    wrote it the other way first and read "no leaks" off a run that was
+    hiding them.
+    """
     for mod, key in _RESETTABLE:
-        value = getattr(mod, key, None)
-        if value:
-            print(f"\nLEAK {mod.__name__}.{key}: {len(value)} left by {nodeid}")
+        if getattr(mod, key, None):
+            _LEAKED.setdefault(mod.__name__ + "." + key, nodeid)
     for fn in _CACHES:
         try:
             if fn.cache_info().currsize:
-                print(f"\nLEAK {getattr(fn, '__module__', '?')}."
-                      f"{getattr(fn, '__qualname__', '?')}(): "
-                      f"{fn.cache_info().currsize} entries left by {nodeid}")
+                name = "{}.{}()".format(getattr(fn, "__module__", "?"),
+                                        getattr(fn, "__qualname__", "?"))
+                _LEAKED.setdefault(name, nodeid)
         except Exception:  # pragma: no cover - a cache that cannot be read
             pass
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):  # noqa: D103
+    if not _os.environ.get("LABRYNN_LEAKWATCH"):
+        return
+    write = terminalreporter.write_line
+    terminalreporter.section("app process state left behind by a test", "-")
+    if not _LEAKED:
+        write("nothing -- no app.* global or cache survived a test")
+        return
+    for name, nodeid in sorted(_LEAKED.items()):
+        write("{:<55s} first dirtied by {}".format(name, nodeid))
 
 
 @pytest.fixture(autouse=True)
