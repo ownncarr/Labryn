@@ -162,6 +162,64 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_plruns_pipeline ON pipeline_runs(pipeline_id, created_at DESC);
 
+-- THE RUN GRAPH. One run is a graph of what happened, not a chat plus a list
+-- of steps: nodes for the request, the plan, each model call, each tool call,
+-- each file, each dataset, each transform, each hypothesis, test, piece of
+-- evidence, claim and output; edges for produced_by, used_by, derived_from,
+-- supports, refutes, blocked_by and supersedes.
+--
+-- TWO TABLES, NOT ONE JSON COLUMN, and that is the whole point. "Where did
+-- this claim come from" is a traversal, and a traversal over a blob means
+-- loading every run in the project and walking it in Python. As rows it is a
+-- join, and `app/engines/run_graph.py` reads them back into `graph.Graph` --
+-- which already owns `reaches`, `paths` and `neighbours` -- so no traversal
+-- code was written for this.
+--
+-- SCOPED TO THE PROJECT, KEYED BY RUN. A node is `(project_id, node_id)`
+-- because lineage crosses runs: the file run 7 read is the file run 3 wrote,
+-- and identifying it per-run would make that edge unexpressible. `run_id` on
+-- each row is the FIRST run that observed it, which is what a per-run view
+-- filters on.
+--
+-- A FILE NODE'S ID CARRIES ITS CONTENT HASH. Three runs writing the same path
+-- produce three nodes and two `supersedes` edges, instead of one node whose
+-- meaning silently changed. Runs were already versioned; their outputs were
+-- not, and that asymmetry is a data-loss bug wearing a schema.
+CREATE TABLE IF NOT EXISTS run_nodes (
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    node_id      TEXT NOT NULL,
+    run_id       TEXT NOT NULL DEFAULT '',
+    kind         TEXT NOT NULL,
+    label        TEXT NOT NULL DEFAULT '',
+    attrs        TEXT,
+    first_seen   TEXT,
+    observations INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (project_id, node_id)
+);
+CREATE INDEX IF NOT EXISTS idx_run_nodes_run ON run_nodes(run_id);
+CREATE INDEX IF NOT EXISTS idx_run_nodes_kind ON run_nodes(project_id, kind, label);
+
+CREATE TABLE IF NOT EXISTS run_edges (
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    source      TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    run_id      TEXT NOT NULL DEFAULT '',
+    -- What OBSERVED this arrow. Never empty; `graph.Graph.add_edge` refuses an
+    -- edge without one before it ever reaches here.
+    basis       TEXT NOT NULL,
+    weight      REAL,
+    directed    INTEGER NOT NULL DEFAULT 1,
+    attrs       TEXT,
+    caveat      TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (project_id, source, target, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_run_edges_run ON run_edges(run_id);
+CREATE INDEX IF NOT EXISTS idx_run_edges_target ON run_edges(project_id, target);
+CREATE INDEX IF NOT EXISTS idx_run_edges_source ON run_edges(project_id, source);
+
 -- Plans, which are PRE-REGISTRATIONS. The planner used to hand its plan to the
 -- chat response and nothing else, so the hypotheses a run claimed to have
 -- stated in advance existed only in a chat bubble the user could scroll past.
@@ -670,7 +728,29 @@ def create_run(run_id: str, project_id: str, objective: str) -> None:
     DO NOTHING instead of REPLACE, and a cross-project id is an error rather
     than a silent takeover. Re-opening a run in its OWN project is a no-op, so
     the `_persist_models` retry path still works.
+
+    AND IT OPENS THE PROJECT ROW ITSELF, which is the fix for a measured,
+    complete loss of the durable record. `runs.project_id` is a foreign key, so
+    this function raised `IntegrityError: FOREIGN KEY constraint failed` for
+    any caller that had not already run `upsert_project` -- and only
+    `app/api` ever had. Measured at `b11a806`:
+
+        store.create_run('r1', 'ghost-project', 'obj')
+        -> IntegrityError: FOREIGN KEY constraint failed
+
+    Every script that drives `AgentLoop` directly creates a workspace
+    directory for its project and no row, so eleven field runs produced zero
+    rows in `runs`, `steps`, `findings`, `hypotheses` and `mem`. The diagnosis
+    on file was "the caller forgot"; the measurement says the caller COULD NOT.
+    A run is being opened against this project, the workspace for it exists on
+    disk, and refusing to file it does not protect anything -- it only decides
+    that the work is unrecorded.
+
+    `upsert_project` with no fields is INSERT ... ON CONFLICT DO NOTHING, so an
+    existing project is untouched, its name is never rewritten, and the
+    cross-project guard below still runs unchanged.
     """
+    upsert_project(project_id)
     with connect() as conn:
         conn.execute(
             "INSERT INTO runs (id, project_id, objective, status) "
@@ -1928,6 +2008,142 @@ def pipeline_runs(pipeline_id: str, limit: int = 50) -> list[dict[str, Any]]:
             (pipeline_id, limit),
         ).fetchall()
     return [_loads(r["payload"]) for r in rows if r["payload"]]
+
+
+# ---------------------------------------------------------------------------
+# The run graph — see the `run_nodes` / `run_edges` comment in SCHEMA
+#
+# These three functions are the whole persistence surface. Everything that
+# BUILDS a graph lives in `app/engines/run_graph.py`; everything that WALKS one
+# already lives in `app/engines/graph.py`. This file only moves rows.
+# ---------------------------------------------------------------------------
+def save_run_graph(project_id: str, run_id: str, graph: Any) -> int:
+    """Write a graph fragment. NEVER raises; returns rows written.
+
+    A PERSISTENCE ERROR RECORDS ITSELF AND THE RUN CONTINUES. That is the
+    lesson the current code has backwards: `create_run` is called from inside a
+    `save_models` exception handler, so the durable record only gets written
+    when something else has already gone wrong. Here the write is the normal
+    path and the failure is the exception -- logged at warning, never raised,
+    because losing an analysis to protect the note about the analysis is the
+    wrong trade every time.
+
+    Idempotent by construction, so a fragment may be re-offered: a node
+    conflict counts an observation, an edge conflict is a no-op. Node `attrs`
+    are written ONCE, by the first observation, and this is safe rather than
+    lossy because every id in this graph is content-addressed enough that a
+    second observation cannot carry different attributes -- a file node's id
+    holds its hash, a step node's holds its run and sequence.
+
+    `kind` IS NOT OVERWRITTEN EITHER, and something depends on that. A run's
+    steps are first recorded with the kind they earned -- `transform`, `test`,
+    `tool_call` -- and then referred to again at the end of the run by a stub
+    that only exists so the answer's edge has a node to point at. The stub
+    cannot know the kind and does not guess well; the FIRST writer's kind is
+    the one that stands. `test_a_derived_file_names_the_file_it_came_from`
+    fails if this changes.
+    """
+    nodes = list(getattr(graph, "nodes", None) or [])
+    edges = list(getattr(graph, "edges", None) or [])
+    if not nodes and not edges:
+        return 0
+    written = 0
+    try:
+        with connect() as conn:
+            for n in nodes:
+                cur = conn.execute(
+                    "INSERT INTO run_nodes "
+                    "(project_id, node_id, run_id, kind, label, attrs, first_seen) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(project_id, node_id) DO UPDATE SET "
+                    "observations = observations + 1, "
+                    "label = CASE WHEN run_nodes.label = '' THEN excluded.label "
+                    "             ELSE run_nodes.label END",
+                    (project_id, n.id, run_id, n.kind, n.label or "",
+                     _dumps(n.attrs or {}), n.first_seen),
+                )
+                written += cur.rowcount or 0
+            for e in edges:
+                cur = conn.execute(
+                    "INSERT INTO run_edges "
+                    "(project_id, source, target, kind, run_id, basis, weight, "
+                    " directed, attrs, caveat) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(project_id, source, target, kind) DO NOTHING",
+                    (project_id, e.source, e.target, e.kind, run_id, e.basis,
+                     e.weight, 1 if e.directed else 0, _dumps(e.attrs or {}),
+                     e.caveat or ""),
+                )
+                written += cur.rowcount or 0
+    except Exception as exc:  # never worth the run
+        logger.warning("run graph not persisted for %s/%s: %s", project_id, run_id, exc)
+        return 0
+    return written
+
+
+def load_run_graph(project_id: str, run_id: Optional[str] = None) -> Any:
+    """The project's run graph, or one run's slice of it, as a `graph.Graph`.
+
+    `run_id` filters on the run that FIRST observed each row. A slice is
+    therefore what this run contributed, not everything it could see -- and the
+    unfiltered project graph is the one to walk when the question crosses runs,
+    which every lineage question does.
+    """
+    from app.engines.graph import Graph
+
+    where = "project_id = ?"
+    params: list[Any] = [project_id]
+    if run_id:
+        where += " AND run_id = ?"
+        params.append(run_id)
+    with connect() as conn:
+        nodes = conn.execute(
+            f"SELECT node_id, kind, label, attrs, first_seen, observations "
+            f"FROM run_nodes WHERE {where}", params).fetchall()
+        edges = conn.execute(
+            f"SELECT source, target, kind, basis, weight, directed, attrs, caveat "
+            f"FROM run_edges WHERE {where}", params).fetchall()
+    return Graph.from_dict({
+        "graph": "run",
+        "projectId": project_id,
+        "nodes": [{"id": r["node_id"], "kind": r["kind"], "label": r["label"],
+                   "attrs": _loads(r["attrs"]) or {}, "first_seen": r["first_seen"],
+                   "observations": r["observations"]} for r in nodes],
+        "edges": [{"source": r["source"], "target": r["target"], "kind": r["kind"],
+                   "basis": r["basis"], "weight": r["weight"],
+                   "directed": bool(r["directed"]), "attrs": _loads(r["attrs"]) or {},
+                   "caveat": r["caveat"]} for r in edges],
+    })
+
+
+def run_graph_nodes(project_id: str, kind: str,
+                    label: Optional[str] = None,
+                    run_id: Optional[str] = None) -> list[dict[str, Any]]:
+    """Nodes of one kind, optionally at one label or from one run.
+
+    The one place SQL beats the graph object: "has anything ever been written
+    at this path" has to be answered BEFORE the node is built, to decide
+    whether this write supersedes an earlier one.
+
+    `run_id` exists so a per-step lookup stays O(this run) rather than
+    O(everything this project has ever done). Without it the cost of recording
+    step n grows with the project's whole history, which is the quiet way a
+    record-keeping feature becomes the slowest thing in a long project.
+    """
+    sql = "SELECT node_id, kind, label, attrs, run_id FROM run_nodes " \
+          "WHERE project_id = ? AND kind = ?"
+    params: list[Any] = [project_id, kind]
+    if label is not None:
+        sql += " AND label = ?"
+        params.append(label)
+    if run_id is not None:
+        sql += " AND run_id = ?"
+        params.append(run_id)
+    sql += " ORDER BY created_at, rowid"
+    with connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [{"id": r["node_id"], "kind": r["kind"], "label": r["label"],
+             "attrs": _loads(r["attrs"]) or {}, "runId": r["run_id"]} for r in rows]
 
 
 # ---------------------------------------------------------------------------

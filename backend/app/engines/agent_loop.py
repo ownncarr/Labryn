@@ -91,6 +91,7 @@ from app.engines import affordances as _affordances
 from app.engines import consent
 from app.engines import provenance
 from app.engines import reproduce as _reproduce
+from app.engines import run_graph as _run_graph
 from app.engines import selfcontradiction as _selfcontradiction
 from app.engines import subagent as _subagent
 from app.engines.handoff import build as build_handoff
@@ -4683,6 +4684,12 @@ class AgentLoop:
         # Written BEFORE the loop: a workspace has an intent and a direction
         # from the moment it exists, not only if the run reaches the end.
         self._record_workspace_state(objective)
+        # AND THE DURABLE RECORD, opened by the RUN rather than by whoever
+        # called it. Every entry point except `app/api` left the `runs` row
+        # uncreated, so eleven measured field runs persisted nothing at all.
+        # `run_graph` never raises. See `engines/run_graph.py`.
+        _run_graph.record_request(self.run_id, self.project_id, objective,
+                                  plan=self.plan, dataset_path=self.dataset_path or "")
 
         # THE CEILING IS RECONSIDERED EACH STEP, so the loop is bounded by the
         # hard limit and broken by the current one. `self.max_steps` stays the
@@ -5468,6 +5475,11 @@ class AgentLoop:
             # dispatch has to have run first.
             step.produced = list(self._step_produced)
             result.steps.append(step)
+            # PERSISTED AS IT HAPPENS, not at the end: the run that most needs
+            # its record is the one that dies before reaching the return.
+            _run_graph.record_agent_step(self.run_id, self.project_id, step,
+                                         scope=self.scope,
+                                         dataset_path=self.dataset_path or "")
             # Mirrored for `_next_action`, which builds the next prompt and has
             # no handle on `result`. Same list object, so it cannot drift.
             self._steps_so_far = result.steps
@@ -5820,6 +5832,11 @@ class AgentLoop:
         if result.completed:
             self._settle_pipeline(result, objective)
         self._record_workspace_state(objective, result=result)
+        # THE ONE RETURN, so every door -- finished, the ceiling, a spent
+        # budget, a provider dropping out -- closes the durable record the
+        # same way. Writes the answer node, the `runs` status and the state
+        # blob; never raises.
+        _run_graph.record_result(self.run_id, self.project_id, result, objective)
         return result
 
     # ------------------------------------------------------------------

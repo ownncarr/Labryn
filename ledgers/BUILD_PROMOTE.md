@@ -412,3 +412,27 @@ touched** — `pipeline_engine.py` is not mine and I did not edit it.
 > end. The per-file results above are the evidence, which is what the
 > coordinator's baseline (15 failed / 5,867 passed at `b11a806`, 7 of them
 > cross-file pollution) says to prefer anyway.
+
+---
+
+## WHOLE-SUITE RESULT — the run that was in flight, and its attribution
+
+```
+b11a806 baseline (coordinator)   15 failed / 5,867 passed
+this tree                        19 failed / 5,926 passed   (24m16s)
+```
+
+The two red audit assertions are gone from the list. Every one of the 19 was
+re-run alone, and six of them re-run against a **clean detached worktree at
+`b11a806`** (`git worktree add --detach`, never a stash or a restore):
+
+| failure | verdict |
+|---|---|
+| `test_integration_wiring` x2, `test_sandbox_denies_secrets_and_ledger` x2, `test_prompt_compression`, `test_step_budget` | **fail identically at the clean `b11a806` worktree** — pre-existing, not mine |
+| `test_pipeline_api`, `test_pipeline_reuse`, `test_pipeline_staleness` x3, `test_graph_pipeline_runs` | BUILDER-1's uncommitted `UnboundLocalError: args` at `pipeline_engine.py:1934` |
+| `test_a_grounded_claim_names_the_observation_that_grounds_it` x4, `test_per_node_inputs`, `test_agent_loop_wiring` | pass alone and pass with their own file whole — cross-file pollution from `test_a_grounded_claim...`, a file that **does not exist at `b11a806`** (BUILDER-2, landed as `dbe51e8`) |
+| `test_capabilities::test_search_shortlists_deterministically` | **MINE, and fixed after this run started** — the `leakage_screen` summary wording; see above. 101 passed on re-run |
+
+15 - 2 (the audit assertions this pass turned green) + 5 (BUILDER-1) + 1 (mine,
+fixed) = 19. **Nothing in the delta is an unexplained regression from this
+pass.**

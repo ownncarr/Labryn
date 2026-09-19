@@ -49,6 +49,7 @@ from functools import lru_cache
 from typing import Any, Optional
 
 from app.engines import credentials
+from app.engines import run_graph as _run_graph
 from app import store
 from app.engines.capabilities import (
     CapabilityError,
@@ -1760,6 +1761,17 @@ class PipelineEngine:
         for i, raw in enumerate(record["steps"]):
             step = PipelineStep.from_dict(raw)
             t0 = time.perf_counter()
+            # BOUND BEFORE THE `try`, and this is not a style preference.
+            # `args` is built several guards into the block below, so a step
+            # that fails on `validate()` or the stale check never binds it --
+            # and the recording call in the `except` then raised
+            # `UnboundLocalError` OVER the real error, replacing the failure
+            # the user needed to see with a crash in the code that exists to
+            # write that failure down. The step's own declared arguments are
+            # the honest thing to record when resolution never happened: they
+            # are what was ASKED FOR, which is exactly what a reader of a step
+            # that died before resolution wants.
+            args: dict[str, Any] = dict(step.args or {})
             try:
                 step.validate()
                 # `_stale_data_paths` used to run ONLY inside `from_agent_steps`,
@@ -1892,6 +1904,24 @@ class PipelineEngine:
                     "ok": True, "output": _summarise(output),
                     "durationSec": round(time.perf_counter() - t0, 3),
                 })
+                # INTO THE SAME GRAPH THE AGENT PATH WRITES. This record was
+                # already correct about the run; it was silent about the
+                # FILES. Three runs of one pipeline wrote three run rows and
+                # one artifact, overwritten twice, and nothing could say so.
+                # `run_graph` identifies a file by its content, so the second
+                # write is a second node and a `supersedes` edge.
+                _run_graph.record_pipeline_step(
+                    run_id, project_id, seq=i, capability=step.capability,
+                    # RESOLVED args to find the files, DECLARED args to store.
+                    # `args` has been through `credentials.resolve_references`
+                    # by this line and holds live secrets; the comment on that
+                    # call says in as many words that a secret must not be
+                    # "written into a stored row by anything that touched
+                    # `args` in between". This is that anything.
+                    args=args, declared=step.args, ok=True, error_class=None,
+                    duration_sec=time.perf_counter() - t0,
+                    produced=_paths_written_by(output, project_id),
+                    label=step.label or "")
             except CapabilityError as e:
                 results.append({
                     "index": i, "capability": step.capability, "label": step.label,
@@ -1899,6 +1929,14 @@ class PipelineEngine:
                     "remediation": e.remediation,
                     "durationSec": round(time.perf_counter() - t0, 3),
                 })
+                # A FAILED STEP IS A NODE TOO. A graph holding only the steps
+                # that worked cannot answer "why did this stop", which is the
+                # question asked of a failed run.
+                _run_graph.record_pipeline_step(
+                    run_id, project_id, seq=i, capability=step.capability,
+                    args=args, ok=False, error_class=e.error_class.value,
+                    duration_sec=time.perf_counter() - t0, produced=(),
+                    label=step.label or "")
                 failed_at = i
                 break
             except Exception as e:  # pragma: no cover - defensive
@@ -1908,6 +1946,11 @@ class PipelineEngine:
                     "errorClass": "ExecutionFailed",
                     "durationSec": round(time.perf_counter() - t0, 3),
                 })
+                _run_graph.record_pipeline_step(
+                    run_id, project_id, seq=i, capability=step.capability,
+                    args=args, ok=False, error_class="ExecutionFailed",
+                    duration_sec=time.perf_counter() - t0, produced=(),
+                    label=step.label or "")
                 failed_at = i
                 break
 
@@ -1964,6 +2007,10 @@ class PipelineEngine:
                 "standing, or turn on register_models, if later runs should be able to "
                 "score with it."
             )
+        # The run, as a graph, beside the run as a record. Both, because they
+        # answer different questions: the record says what this run did, the
+        # graph says what it stands on and which version of each file it read.
+        _run_graph.record_pipeline_run(run_id, project_id, summary)
         try:
             store.save_pipeline_run(run_id, pipeline_id, project_id, summary)
         except sqlite3.IntegrityError as e:
