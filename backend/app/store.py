@@ -2130,8 +2130,8 @@ def run_graph_nodes(project_id: str, kind: str,
     step n grows with the project's whole history, which is the quiet way a
     record-keeping feature becomes the slowest thing in a long project.
     """
-    sql = "SELECT node_id, kind, label, attrs, run_id FROM run_nodes " \
-          "WHERE project_id = ? AND kind = ?"
+    sql = "SELECT node_id, kind, label, attrs, run_id, created_at, rowid " \
+          "FROM run_nodes WHERE project_id = ? AND kind = ?"
     params: list[Any] = [project_id, kind]
     if label is not None:
         sql += " AND label = ?"
@@ -2142,8 +2142,18 @@ def run_graph_nodes(project_id: str, kind: str,
     sql += " ORDER BY created_at, rowid"
     with connect() as conn:
         rows = conn.execute(sql, params).fetchall()
+    # `seq` TRAVELS, and `created_at` ALONE WOULD NOT HAVE DONE. A version
+    # history that merges two kinds -- the same path recorded once as a
+    # `dataset` a run was handed and once as a `file` a run wrote -- cannot
+    # order itself out of two separate result sets without a key. The obvious
+    # key is the timestamp, and `datetime('now')` has ONE-SECOND granularity,
+    # so two versions of a fast-written file tie and the merge falls back to
+    # whatever the tiebreak happens to be. Measured: it reversed a `supersedes`
+    # assertion on the first run. The insertion order is the real answer and
+    # it is one more column.
     return [{"id": r["node_id"], "kind": r["kind"], "label": r["label"],
-             "attrs": _loads(r["attrs"]) or {}, "runId": r["run_id"]} for r in rows]
+             "attrs": _loads(r["attrs"]) or {}, "runId": r["run_id"],
+             "createdAt": r["created_at"], "seq": r["rowid"]} for r in rows]
 
 
 # ---------------------------------------------------------------------------

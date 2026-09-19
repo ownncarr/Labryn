@@ -67,6 +67,8 @@ something else.
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
@@ -150,6 +152,108 @@ _INPUT_PATH_ARGS = (
 
 
 # ---------------------------------------------------------------------------
+# THE ARTIFACT REGISTRY — what a file node carries beyond its identity
+#
+# The addressing was solved yesterday: a file node is `file:<path>@<sha[:12]>`,
+# and two runs writing one path leave two nodes and a `supersedes` edge. So the
+# run graph could already SEE the overwrite. It could not say what kind of
+# thing was overwritten, whether the bytes now on disk are still the recorded
+# bytes, or where the bytes that were replaced went -- they went nowhere, they
+# were destroyed. Three facts, added here, over the same two tables.
+# ---------------------------------------------------------------------------
+RAW_DATA = "raw_data"
+CLEANED_DATA = "cleaned_data"
+MODEL = "model"
+FIGURE = "figure"
+REPORT = "report"
+CODE = "code"
+PAPER = "paper"
+CITATION = "citation"
+UNKNOWN = "unknown"
+
+ARTIFACT_TYPES = frozenset({
+    RAW_DATA, CLEANED_DATA, MODEL, FIGURE, REPORT, CODE, PAPER, CITATION, UNKNOWN,
+})
+
+#: How confident the type is, and this is the whole honesty of the feature.
+#:
+#: `structural` -- read off the GRAPH. A fact: this file has recorded inputs
+#:                 behind it, or it is the file the run was handed.
+#: `extension`  -- read off the NAME. A guess, and a decent one, but a `.png`
+#:                 holding a scanned receipt is a figure to this table.
+#: `assumed`    -- a guess about the world OUTSIDE the registry: nothing we
+#:                 watched produced this, so we are calling it a source. It may
+#:                 have been derived by something we never saw.
+#: `none`       -- no basis at all; the type is `unknown` and says so.
+TYPE_BASES = frozenset({"structural", "extension", "assumed", "none"})
+
+#: Extension -> type. A TABLE, not branches, for the same reason `_KIND_BY_TOOL`
+#: is one: a branch per extension is where a classifier grows a special case.
+#:
+#: `.pdf` IS DELIBERATELY ABSENT. It is the one extension that maps to three of
+#: the user's eight types -- a paper, a report, a figure exported to print --
+#: and the name cannot separate them. It is resolved structurally below, which
+#: is the only honest split available.
+_TYPE_BY_EXT: dict[str, str] = {
+    ".csv": "@data", ".tsv": "@data", ".psv": "@data", ".parquet": "@data",
+    ".feather": "@data", ".xlsx": "@data", ".xls": "@data", ".json": "@data",
+    ".jsonl": "@data", ".ndjson": "@data", ".dta": "@data", ".sav": "@data",
+    ".arrow": "@data", ".orc": "@data", ".avro": "@data", ".db": "@data",
+    ".sqlite": "@data",
+
+    ".png": FIGURE, ".jpg": FIGURE, ".jpeg": FIGURE, ".svg": FIGURE,
+    ".gif": FIGURE, ".webp": FIGURE, ".tif": FIGURE, ".tiff": FIGURE,
+    ".eps": FIGURE, ".bmp": FIGURE,
+
+    ".py": CODE, ".r": CODE, ".rmd": CODE, ".sql": CODE, ".sh": CODE,
+    ".ipynb": CODE, ".js": CODE, ".ts": CODE, ".jl": CODE, ".do": CODE,
+    ".m": CODE, ".scala": CODE, ".rs": CODE, ".go": CODE,
+
+    ".md": REPORT, ".txt": REPORT, ".rst": REPORT, ".html": REPORT,
+    ".htm": REPORT, ".docx": REPORT, ".odt": REPORT, ".tex": REPORT,
+
+    ".pkl": MODEL, ".pickle": MODEL, ".joblib": MODEL, ".onnx": MODEL,
+    ".pt": MODEL, ".pth": MODEL, ".h5": MODEL, ".hdf5": MODEL,
+    ".keras": MODEL, ".safetensors": MODEL, ".pmml": MODEL, ".cbm": MODEL,
+    ".ubj": MODEL,
+
+    ".bib": CITATION, ".ris": CITATION, ".nbib": CITATION, ".enw": CITATION,
+}
+
+#: Above this, the bytes are NOT copied into the content store and the node
+#: says so. A registry that copies every checkpoint a training loop writes is a
+#: disk bomb with a provenance feature attached; one that silently skips the
+#: big ones is a liar. So: a cap, on the record, overridable.
+_MAX_PRESERVE_BYTES_DEFAULT = 16 * 1024 * 1024
+
+
+def _max_preserve_bytes() -> int:
+    try:
+        return int(os.environ.get("LABRYNN_ARTIFACT_MAX_BYTES")
+                   or _MAX_PRESERVE_BYTES_DEFAULT)
+    except ValueError:
+        return _MAX_PRESERVE_BYTES_DEFAULT
+
+
+def _content_store() -> Optional[Path]:
+    """Where preserved bytes live: BESIDE the workspace, never inside it.
+
+    `config.state_root()` exists because the database was moved out of the
+    workspace "to put it beyond a sandboxed script's relative reach". The same
+    argument decides this, harder: the whole point of preserving an artifact is
+    that the process which is about to overwrite it must not be able to reach
+    the copy. A content store inside the workspace is one `rm -rf derived/`
+    away from being exactly as lost as the thing it was protecting.
+    """
+    try:
+        from app.config import state_root
+
+        return state_root() / "artifacts"
+    except Exception:  # pragma: no cover - defensive
+        return None
+
+
+# ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
 def _safe(fn):
@@ -212,14 +316,110 @@ def _digest(full: Path) -> Optional[str]:
         return None
 
 
+def classify(rel_path: str, *, derived: bool = False,
+             given: bool = False) -> tuple[str, str]:
+    """`(type, basis)` for a path. The basis says whether it is a fact.
+
+    IS THE TYPE A GUESS OR A FACT? Both, and the node records which.
+
+    ONE type is a FACT, and it is the one that matters: the raw/cleaned split.
+    A data file this registry watched a step COMPUTE, from inputs it also
+    recorded, is cleaned; a data file the run was HANDED is raw. That is read
+    off the graph, not off the name, and it is the distinction a reviewer
+    actually needs -- "is this the thing I gave it or the thing it made".
+
+    EVERY OTHER type is a guess from the extension, and is labelled one. A
+    `.png` is a figure unless it is a scanned page. A `.pkl` is a model unless
+    it is a cached dict. The table is right often enough to be useful and
+    wrong often enough that a consumer must be able to tell, which is exactly
+    what `typeBasis` is for.
+
+    THE THIRD basis exists because the registry has edges. A data file with no
+    recorded producer is called raw on the ASSUMPTION that nothing derived it
+    -- but the registry only sees what ran under it, so a file some other tool
+    computed last week looks identical to a hand-collected one. `assumed`, not
+    `structural`, and the difference is not cosmetic: a consumer filtering for
+    provenance-backed raw data must be able to drop this row.
+    """
+    ext = Path(rel_path).suffix.lower()
+    if ext == ".pdf":
+        # A PDF the run PRODUCED is its write-up; one it was HANDED is source
+        # literature. The only split the evidence supports -- and it is
+        # structural, so a consumer can see it was not guessed from ".pdf".
+        return (REPORT, "structural") if derived else (PAPER, "structural")
+    base = _TYPE_BY_EXT.get(ext)
+    if base is None:
+        # NOT a default. An unmapped extension is unknown, and the registry
+        # says unknown. `.log`, `.yaml`, `.zip`, a file with no suffix at all
+        # -- naming one of them `report` would put a guess into a field a
+        # consumer is meant to be able to trust.
+        return UNKNOWN, "none"
+    if base != "@data":
+        return base, "extension"
+    if derived:
+        return CLEANED_DATA, "structural"
+    if given:
+        return RAW_DATA, "structural"
+    return RAW_DATA, "assumed"
+
+
+def _preserve(full: Path, digest: str, size: Optional[int]) -> Optional[str]:
+    """Copy the bytes into the content store. Returns the reason it did NOT.
+
+    THIS IS THE HALF OF THE OVERWRITE BUG THE GRAPH DID NOT FIX. Yesterday's
+    content-addressed node made the loss VISIBLE -- three runs, three nodes,
+    two `supersedes` edges. The bytes were still destroyed. `versions_of` could
+    name three contents and produce one, which is a better obituary and not a
+    recovery.
+
+    Content-addressed, so it is written once per distinct content however many
+    runs touch it: the second and every later encounter cost one `stat`.
+    """
+    root = _content_store()
+    if root is None:
+        return "nostore"
+    if size is None:
+        return "unreadable"
+    if size > _max_preserve_bytes():
+        return "size"
+    dest = root / digest[:2] / digest
+    try:
+        if dest.exists():
+            # Deduplicated -- unless the lengths disagree, in which case the
+            # truncated digest has collided and the store would hand back the
+            # WRONG BYTES under a hash that promises otherwise. Refused and
+            # named, because serving confidently wrong content is the failure
+            # mode this whole module exists to prevent.
+            return None if dest.stat().st_size == size else "collision"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Copy to a side name and rename, so a crash mid-copy cannot leave a
+        # truncated file sitting at a digest that claims to be the whole thing.
+        tmp = dest.with_name(f"{dest.name}.{os.getpid()}.part")
+        shutil.copyfile(full, tmp)
+        tmp.replace(dest)
+    except OSError:
+        logger.debug("run graph: could not preserve %s", full, exc_info=True)
+        return "unwritable"
+    return None
+
+
 def _file_node(project_id: str, rel_path: str, *, basis: str,
-               kind: str = FILE) -> Optional[Node]:
+               kind: str = FILE, derived: bool = False,
+               given: bool = False) -> Optional[Node]:
     """A file AT ITS CONTENT, or None when there is nothing on disk to hash.
 
     An unhashable file is left out rather than recorded by path alone. A node
     keyed on a path is the bug this whole module exists to close -- it looks
     identical to a real one and silently changes meaning when somebody
     overwrites the file.
+
+    THE REGISTRY IS THESE ATTRIBUTES, not a second table. Path, hash, creator,
+    source inputs and creation step were already expressible -- the first two
+    on the node, the last three as `produced_by` / `derived_from` edges. What a
+    file node did not carry was WHAT IT IS and WHETHER ITS BYTES SURVIVE. Both
+    go on here, beside the hash they belong to. A parallel `artifacts` table
+    keyed on the same ids would be a second copy of the identity that is
+    already content-addressed, and the copy is what drifts.
     """
     full = _resolve(project_id, rel_path)
     if full is None:
@@ -231,10 +431,18 @@ def _file_node(project_id: str, rel_path: str, *, basis: str,
         size = full.stat().st_size
     except OSError:
         size = None
+    artifact_type, type_basis = classify(rel_path, derived=derived, given=given)
+    skipped = _preserve(full, digest, size)
     return Node(
         id=f"file:{rel_path}@{digest[:12]}", kind=kind, label=rel_path,
         first_seen=basis,
-        attrs={"path": rel_path, "sha256": digest, "bytes": size},
+        attrs={"path": rel_path, "sha256": digest, "bytes": size,
+               "type": artifact_type, "typeBasis": type_basis,
+               "preserved": skipped is None,
+               # "" when it was preserved. Named when it was not, because
+               # "we did not keep this" and "we kept this" differ by one
+               # boolean and the reason is what tells a user whether to act.
+               "preserveSkipped": skipped or ""},
     )
 
 
@@ -331,7 +539,11 @@ def record_request(run_id: str, project_id: str, objective: str, *,
         g.add_edge_quietly(Edge(source=node.id, target=request.id,
                                 kind=PRODUCED_BY, basis=basis, directed=True))
     if dataset_path:
-        node = _file_node(project_id, dataset_path, basis=basis, kind=DATASET)
+        # GIVEN, not derived: this is the file the run was handed, which is the
+        # one structural fact available about a dataset nobody watched anyone
+        # compute. It classifies `raw_data` on a basis of `structural`.
+        node = _file_node(project_id, dataset_path, basis=basis, kind=DATASET,
+                          given=True)
         if node is not None:
             g.add_node(node)
             g.add_edge_quietly(Edge(source=node.id, target=request.id,
@@ -439,7 +651,13 @@ def _record_step(run_id: str, project_id: str, *, seq: int, tool: str,
 
     written: list[tuple[Node, list[str]]] = []
     for rel in dict.fromkeys(produced):
-        node = _file_node(project_id, rel, basis=basis)
+        # `derived` IS THE INPUT NODES, not the tool's name. A step that wrote
+        # a data file and read one computed it, whatever it was called; a step
+        # that wrote one out of nothing this registry saw did not. Same
+        # structural rule that decides `TRANSFORM` twelve lines down, from the
+        # same fact, so a file cannot be `cleaned_data` on a step the graph
+        # calls an ordinary `tool_call`.
+        node = _file_node(project_id, rel, basis=basis, derived=bool(input_nodes))
         if node is not None:
             prior = _prior_versions(project_id, rel, node.id)
             written.append((g.add_node(node), prior))
@@ -528,6 +746,34 @@ def _record_step(run_id: str, project_id: str, *, seq: int, tool: str,
     store.save_run_graph(project_id, run_id, g)
 
 
+def _unattested(project_id: str, run_id: str) -> list[dict[str, Any]]:
+    """Files this run read or wrote whose bytes no longer match the record.
+
+    Reads the run's OWN slice of the graph rather than the result object,
+    because both execution paths already wrote `filesRead` / `filesWritten`
+    there and neither passes them to this call. One query, no new plumbing, and
+    the pipeline path gets the check for free.
+    """
+    paths: list[str] = []
+    try:
+        g = store.load_run_graph(project_id, run_id)
+    except Exception:  # pragma: no cover - defensive
+        return []
+    for node in g.nodes:
+        attrs = node.attrs or {}
+        for key in ("filesRead", "filesWritten"):
+            for p in attrs.get(key) or []:
+                if isinstance(p, str) and p not in paths:
+                    paths.append(p)
+    out = []
+    for rel in paths:
+        verdict = attest(project_id, rel)
+        if verdict["verdict"] != REGISTERED:
+            out.append({"path": rel, "verdict": verdict["verdict"],
+                        "recoverable": verdict.get("recoverable", False)})
+    return out
+
+
 @_safe
 def record_result(run_id: str, project_id: str, result: Any,
                   objective: str = "") -> None:
@@ -560,6 +806,16 @@ def record_result(run_id: str, project_id: str, result: Any,
             # answer needs to say why it was withheld; it does not need a node
             # of a kind another builder owns.
             "blockedBy": blocked,
+            # EVERY FILE THIS RUN TOUCHED WHOSE BYTES ARE NO LONGER THE BYTES
+            # IT RECORDED, checked at the moment the answer was formed. Empty
+            # is the normal case and is itself the useful fact: the answer
+            # stands on content the registry can still account for.
+            #
+            # Recorded, NOT refused. An answer is not withheld because a file
+            # moved -- that is the allow-list failure this design exists to
+            # avoid. What changes is that "the output was overwritten while the
+            # run was still reasoning about it" stops being invisible.
+            "unattested": _unattested(project_id, run_id),
         }))
     g.add_edge_quietly(Edge(source=node.id, target=request.id, kind=PRODUCED_BY,
                             basis=basis, directed=True))
@@ -661,8 +917,180 @@ def versions_of(project_id: str, rel_path: str) -> list[dict[str, Any]]:
     """Every content this path has ever held, oldest first.
 
     The answer to "three runs, one file": there are three, and here they are.
+
+    Both kinds, because the file run 7 was HANDED (`dataset`) is the file run 3
+    WROTE (`file`) often enough that asking for one is how a version history
+    comes back one entry short.
     """
-    return store.run_graph_nodes(project_id, FILE, label=rel_path)
+    rows = (store.run_graph_nodes(project_id, FILE, label=rel_path)
+            + store.run_graph_nodes(project_id, DATASET, label=rel_path))
+    # By INSERTION ORDER, not by timestamp. `datetime('now')` ties at one
+    # second and two versions of a small file are written well inside one.
+    return sorted(rows, key=lambda r: r.get("seq") or 0)
+
+
+# ---------------------------------------------------------------------------
+# THE REGISTRY'S THREE QUESTIONS
+#
+# "Prevent untracked files from becoming evidence" is the load-bearing clause
+# and it is two-sided. The obvious reading -- refuse to let a run cite a file
+# that is not registered -- is an ALLOW-LIST, and an allow-list fails closed.
+# That is not a hypothetical here: last round a correct answer was thrown away
+# because it had been written to a `.txt`, and the fix was inverting the
+# allow-list to a deny-list. Build the obvious reading and the first legitimate
+# run that writes somewhere unexpected loses its answer.
+#
+# So nothing below blocks anything. `attest` ANSWERS. It returns one of five
+# verdicts and lets the caller decide, and the enforcement it makes possible is
+# the one that could not exist before: the difference between "this path is
+# tracked" and "the bytes at this path right now are bytes a run produced".
+# ---------------------------------------------------------------------------
+REGISTERED = "registered"    # the bytes now on disk are bytes a run recorded
+MODIFIED = "modified"        # this path is tracked; THESE bytes never were
+SUPERSEDED = "superseded"    # recorded -- but not the version that was asked for
+UNTRACKED = "untracked"      # a real file no run ever recorded
+MISSING = "missing"          # nothing on disk at all
+
+VERDICTS = frozenset({REGISTERED, MODIFIED, SUPERSEDED, UNTRACKED, MISSING})
+
+
+def attest(project_id: str, rel_path: str,
+           expect_sha: Optional[str] = None) -> dict[str, Any]:
+    """Is the file at this path, RIGHT NOW, something a run produced?
+
+    THE VERDICT IS ABOUT THE BYTES, NOT THE PATH, and that is the entire point.
+    A registry that answers "yes, that path is tracked" reports full coverage
+    over a file somebody opened in a spreadsheet and saved. The bytes are
+    re-hashed on every call and compared against what was recorded.
+
+    `modified` versus `untracked` are kept apart because they are different
+    problems with different owners. `untracked` is a file nobody watched --
+    common, often fine, and the normal state of anything a sandboxed script
+    wrote outside the paths its arguments named. `modified` is a tracked path
+    holding content no run ever produced, which is someone editing an output
+    between the run and the review, and it is the dangerous one.
+
+    `superseded` needs `expect_sha`: the content is perfectly well recorded, it
+    is simply not the version the caller is citing. A four-month-old conclusion
+    checked against today's file gets this, and it is the verdict the three-
+    runs-one-file case has been silently returning as success for the life of
+    the project.
+    """
+    known = {str((n["attrs"] or {}).get("sha256") or ""): n
+             for n in versions_of(project_id, rel_path)}
+    known.pop("", None)
+    full = _resolve(project_id, rel_path)
+    if full is None:
+        # MISSING is the deletion case, and "can I get it back" is the only
+        # question worth answering about it. A specific version if one was
+        # cited; otherwise any recorded version at all.
+        wanted = ([known[expect_sha]] if expect_sha and expect_sha in known
+                  else list(known.values()))
+        return {"path": rel_path, "verdict": MISSING, "sha256": None,
+                "knownVersions": len(known),
+                "recoverable": any(_preserved_path(n) for n in wanted)}
+    digest = _digest(full)
+    if digest is None:
+        return {"path": rel_path, "verdict": UNTRACKED, "sha256": None,
+                "knownVersions": len(known), "recoverable": False}
+    if digest not in known:
+        return {"path": rel_path,
+                "verdict": MODIFIED if known else UNTRACKED,
+                "sha256": digest, "knownVersions": len(known),
+                "recoverable": False}
+    if expect_sha and expect_sha != digest:
+        return {"path": rel_path, "verdict": SUPERSEDED, "sha256": digest,
+                "knownVersions": len(known),
+                "recoverable": expect_sha in known
+                and _preserved_path(known[expect_sha]) is not None}
+    node = known[digest]
+    return {"path": rel_path, "verdict": REGISTERED, "sha256": digest,
+            "nodeId": node["id"], "type": (node["attrs"] or {}).get("type"),
+            "typeBasis": (node["attrs"] or {}).get("typeBasis"),
+            "knownVersions": len(known),
+            "recoverable": _preserved_path(node) is not None}
+
+
+def _preserved_path(node: Mapping[str, Any]) -> Optional[Path]:
+    """Where this node's bytes are kept, or None if they are not kept."""
+    attrs = node.get("attrs") or {}
+    digest = str(attrs.get("sha256") or "")
+    root = _content_store()
+    if not digest or root is None:
+        return None
+    candidate = root / digest[:2] / digest
+    return candidate if candidate.exists() else None
+
+
+def describe(project_id: str, rel_path: str) -> dict[str, Any]:
+    """WHERE DID THIS TABLE COME FROM. Every version, with its whole record.
+
+    The user's question, as one call, because it was four functions with no
+    caller and a reviewer holding a CSV is not going to compose them. Per
+    version: path, hash, TYPE, the step that created it, the run that step
+    belonged to, the files it was derived from, what it superseded, and whether
+    its bytes can still be produced.
+
+    One graph load and no per-version query: the join is in memory over a
+    project's own rows, which is the size this is designed for.
+    """
+    g = store.load_run_graph(project_id)
+    out: list[dict[str, Any]] = []
+    for row in versions_of(project_id, rel_path):
+        attrs = row.get("attrs") or {}
+        node_id = row["id"]
+        creators = [t for t, _ in g.neighbours(node_id, kinds={PRODUCED_BY})]
+        sources = [t for t, _ in g.neighbours(node_id, kinds={DERIVED_FROM})]
+        replaced = [t for t, _ in g.neighbours(node_id, kinds={SUPERSEDES})]
+        step = g.node(creators[0]) if creators else None
+        out.append({
+            "nodeId": node_id,
+            "path": attrs.get("path") or rel_path,
+            "sha256": attrs.get("sha256"),
+            "bytes": attrs.get("bytes"),
+            "type": attrs.get("type") or UNKNOWN,
+            "typeBasis": attrs.get("typeBasis") or "none",
+            # The creator, as a fact about the graph and not a name copied onto
+            # the file: the step node id, the tool that ran, and the run it
+            # belonged to. Empty for a file the run was handed, which is
+            # correct -- nothing here created it.
+            "createdByStep": creators[0] if creators else None,
+            "createdByTool": (step.attrs.get("tool") if step else None),
+            "runId": row.get("runId") or (step.attrs.get("runId") if step else None),
+            "derivedFrom": sources,
+            "supersedes": replaced,
+            "preserved": bool(attrs.get("preserved")),
+            "preserveSkipped": attrs.get("preserveSkipped") or "",
+            "recoverable": _preserved_path(row) is not None,
+        })
+    return {"path": rel_path, "versions": out, "current": attest(project_id, rel_path)}
+
+
+def restore(project_id: str, node_id: str, dest: Any) -> Path:
+    """Write a recorded version's bytes back out. The recovery, not the record.
+
+    Raises with the reason when it cannot, and the reasons are different
+    problems: no such version, or a version whose bytes were never kept (over
+    the size cap, or recorded before this registry existed). "It is gone" and
+    "I never had it" are not the same apology.
+    """
+    # ponytail: linear scan of the project's file nodes. Recovery is an
+    # interactive, rare call and a project holds tens to hundreds of them; add
+    # a `node_id` filter to `store.run_graph_nodes` if that stops being true.
+    for row in store.run_graph_nodes(project_id, FILE) + \
+            store.run_graph_nodes(project_id, DATASET):
+        if row["id"] != node_id:
+            continue
+        kept = _preserved_path(row)
+        if kept is None:
+            raise FileNotFoundError(
+                f"{node_id} is recorded but its bytes were not preserved "
+                f"({(row['attrs'] or {}).get('preserveSkipped') or 'no reason recorded'})")
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(kept, target)
+        return target
+    raise FileNotFoundError(f"no recorded version {node_id} in {project_id}")
 
 
 def cost_by_model(project_id: str) -> dict[str, dict[str, int]]:
@@ -713,4 +1141,27 @@ if __name__ == "__main__":  # pragma: no cover - the runnable check
     assert paths, "the answer must be traceable back to the request"
     assert paths[0][0] == "request:r-1", paths
     assert store.get_run("r-1") is not None, "the run row must exist"
-    print("ok:", paths[0])
+
+    # And the registry half: an output written twice keeps BOTH contents, and
+    # the one that is no longer on disk still comes back.
+    from app.config import settings
+    from app.engines import workspace_tools as _wt
+
+    proj = _wt.project_root(pid)
+    (proj / "derived").mkdir(parents=True, exist_ok=True)
+    (proj / "glaze.csv").write_text("firing,g\n7,41\n", encoding="utf-8")
+    for content in ("firing,g\n7,41\n", "firing,g\n7,52\n"):  # equal length
+        (proj / "derived" / "waste.csv").write_text(content, encoding="utf-8")
+        _record_step("r-1", pid, seq=1, tool="transform_data",
+                     args={"dataset_path": "glaze.csv"}, ok=True, error_class=None,
+                     duration_sec=0.1, produced=["derived/waste.csv"],
+                     grounding_kind=None, scope="")
+    record = describe(pid, "derived/waste.csv")
+    assert len(record["versions"]) == 2, record
+    assert record["versions"][0]["type"] == CLEANED_DATA
+    assert record["versions"][0]["typeBasis"] == "structural"
+    assert record["current"]["verdict"] == REGISTERED
+    back = restore(pid, record["versions"][0]["nodeId"],
+                   Path(tempfile.mkdtemp()) / "recovered.csv")
+    assert back.read_text(encoding="utf-8") == "firing,g\n7,41\n", "the lost version"
+    print("ok:", paths[0], "| versions:", len(record["versions"]), "| recovered")
