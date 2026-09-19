@@ -158,6 +158,27 @@ def test_model_decision_has_a_total_wall_clock_timeout(fake, monkeypatch):
     assert "model decision exceeded 1s wall-clock limit" in result.reason
 
 
+def test_public_complete_has_an_outer_wall_clock_timeout(monkeypatch):
+    """The public boundary returns even if the internal ladder never does."""
+    monkeypatch.setattr(client_mod, "_model_decision_timeout_seconds", lambda: 1)
+
+    def stuck(*args, **kwargs):
+        time.sleep(2)
+        raise AssertionError("the outer watchdog waited for the stuck call")
+
+    monkeypatch.setattr(LabrynnLLM, "_complete", stuck)
+
+    started = time.monotonic()
+    result = LabrynnLLM(scope="outer-timeout").complete("q", schema=SCHEMA)
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.8
+    assert result.ok is False
+    assert result.kind == "timeout"
+    assert result.strategy == "outer_watchdog"
+    assert "before completion returned" in result.reason
+
+
 def test_no_provider_text_path_is_also_empty(no_llm, temp_workspace):
     result = LabrynnLLM(scope="t").complete("Any prose at all")
     assert result.ok is False

@@ -640,8 +640,13 @@ class LabrynnLLM:
         """
         from app.engines.llm_factory import record_turn
 
-        result = self._complete(
-            prompt, schema=schema, budget=budget, provider_extra=provider_extra
+        timeout = _model_decision_timeout_seconds()
+        result = _call_with_result_timeout(
+            lambda: self._complete(
+                prompt, schema=schema, budget=budget, provider_extra=provider_extra
+            ),
+            timeout,
+            lambda seconds: self._completion_timeout_result(seconds),
         )
         try:
             record_turn(
@@ -652,6 +657,35 @@ class LabrynnLLM:
         except Exception:  # a status side-effect must never break a real answer
             logger.debug("could not record turn outcome", exc_info=True)
         return result
+
+    def _completion_timeout_result(self, seconds: int) -> CompletionResult:
+        """Outer watchdog for one public completion call.
+
+        `_complete` also carries a deadline, but the live QA run found a hole:
+        if any lower layer blocks before that deadline can be checked again, the
+        caller still waits in silence. The public method is the product boundary,
+        so it owns the final guarantee that a model decision returns a typed
+        failure rather than trapping the run.
+        """
+        provider = "none"
+        model: Optional[str] = None
+        try:
+            _, active = self._resolve()
+            provider = str(active.get("provider") or "none")
+            model = active.get("model")
+        except Exception:
+            pass
+        return unavailable(
+            "model decision exceeded "
+            + str(seconds)
+            + "s wall-clock limit before completion returned",
+            kind="timeout",
+            provider=provider,
+            model=model,
+            usage=TokenUsage(),
+            attempts=0,
+            strategy="outer_watchdog",
+        )
 
     def _complete(
         self,
@@ -1256,6 +1290,33 @@ def _call_with_thread_timeout(bound: Any, messages: list[Any], seconds: int) -> 
         ok, value = out.get(timeout=float(seconds))
     except queue.Empty as e:
         raise TimeoutError(f"provider call exceeded {seconds}s wall-clock limit") from e
+    if ok:
+        return value
+    raise value
+
+
+def _call_with_result_timeout(
+    fn: Callable[[], CompletionResult],
+    seconds: int,
+    on_timeout: Callable[[int], CompletionResult],
+) -> CompletionResult:
+    """Run a completion-producing callable with an outer wall-clock limit."""
+    if seconds <= 0:
+        return fn()
+    out: "queue.Queue[tuple[bool, Any]]" = queue.Queue(maxsize=1)
+
+    def run() -> None:
+        try:
+            out.put((True, fn()))
+        except BaseException as e:
+            out.put((False, e))
+
+    worker = threading.Thread(target=run, name="labrynn-completion", daemon=True)
+    worker.start()
+    try:
+        ok, value = out.get(timeout=float(seconds))
+    except queue.Empty:
+        return on_timeout(seconds)
     if ok:
         return value
     raise value

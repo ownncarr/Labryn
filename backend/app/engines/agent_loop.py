@@ -3876,6 +3876,9 @@ STOP_REASONS: dict[str, str] = {
                       "every strategy. Try a different model.",
     "model_unavailable": "The model layer stopped answering partway through the run. The "
                          "steps already executed are real; the run is incomplete.",
+    "futile_loop": "The agent kept calling a tool the harness had already proved futile. "
+                   "The harness stopped the loop and reported the measurements already "
+                   "made; rerunning the same tool call will not add evidence.",
     # NOT `schema_failure` ("try a different model") and NOT `model_unavailable`
     # ("the layer stopped answering"). The PROMPT exceeded the model's input
     # window: the provider answered, the key is fine, and the model is fine. It
@@ -5468,6 +5471,22 @@ class AgentLoop:
             # Mirrored for `_next_action`, which builds the next prompt and has
             # no handle on `result`. Same list object, so it cannot drift.
             self._steps_so_far = result.steps
+            if error_class == "RefusedAsFutile":
+                futile_same_tool = [
+                    s for s in result.steps
+                    if s.tool == tool and s.error_class == "RefusedAsFutile"
+                ]
+                if len(futile_same_tool) >= 2:
+                    detail = (
+                        f"{tool} was refused as futile {len(futile_same_tool)} times after "
+                        "the harness had already shown why that route could not work. "
+                        "The run was stopped before spending the remaining steps on the "
+                        "same dead end."
+                    )
+                    if not self._finish_partial(result, detail, "futile_loop"):
+                        result.stopped_reason = "futile_loop"
+                        result.stopped_detail = self._empty_handed(detail, result.steps)
+                    break
             # WHAT THE TOOL SAID, before the harness says anything about it.
             #
             # Everything below may append advice to `observation` — a deadlock
@@ -9488,8 +9507,8 @@ class AgentLoop:
             found = int(getattr(step, "index", 0) or 0)
         return found
 
-    @staticmethod
     def _registered_test_mismatch(
+        self,
         pre: Optional[dict[str, Any]],
         *,
         target: str,
@@ -9513,13 +9532,20 @@ class AgentLoop:
             pre.get("target") or getattr(structured, "target", "") or ""
         ).strip()
         if wanted_target and wanted_target != target:
-            return (
-                "test_hypothesis does not match the pre-registered hypothesis for "
-                f"{pre.get('feature') or 'this feature'}: it registered target "
-                f"{wanted_target!r}, but this call tests {target!r}. Use the "
-                "registered target, or derive it first with transform_data if it "
-                "does not exist yet."
+            target_inputs = derived_inputs(self._steps_so_far, target)
+            wanted_inputs = derived_inputs(self._steps_so_far, wanted_target)
+            same_outcome_by_derivation = (
+                wanted_target in target_inputs
+                or target in wanted_inputs
             )
+            if not same_outcome_by_derivation:
+                return (
+                    "test_hypothesis does not match the pre-registered hypothesis for "
+                    f"{pre.get('feature') or 'this feature'}: it registered target "
+                    f"{wanted_target!r}, but this call tests {target!r}. Use the "
+                    "registered target, or derive it first with transform_data if it "
+                    "does not exist yet."
+                )
         wanted_controls = [
             str(c).strip()
             for c in (pre.get("controls") or getattr(structured, "controls", []) or [])
