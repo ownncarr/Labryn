@@ -139,6 +139,25 @@ def test_provider_call_has_a_labrynn_wall_clock_timeout(fake, monkeypatch):
     assert "provider call exceeded 1s wall-clock limit" in result.reason
 
 
+def test_model_decision_has_a_total_wall_clock_timeout(fake, monkeypatch):
+    """A turn can spend several provider calls by stepping down/repairing.
+    The per-request timeout alone does not bound that logical user-visible
+    decision."""
+    fake([{"sleep": 2, "content": '{"evidence":"late","score":0.5}'}])
+    monkeypatch.setattr(client_mod, "_provider_call_timeout_seconds", lambda: 30)
+    monkeypatch.setattr(client_mod, "_model_decision_timeout_seconds", lambda: 1)
+
+    result = LabrynnLLM(
+        scope="turn-timeout",
+        max_transport_retries=0,
+        repair_attempts=0,
+    ).complete("q", schema=SCHEMA)
+
+    assert result.ok is False
+    assert result.kind == "timeout"
+    assert "model decision exceeded 1s wall-clock limit" in result.reason
+
+
 def test_no_provider_text_path_is_also_empty(no_llm, temp_workspace):
     result = LabrynnLLM(scope="t").complete("Any prose at all")
     assert result.ok is False

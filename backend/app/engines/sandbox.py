@@ -106,7 +106,12 @@ def _security_events(stderr: str) -> list[str]:
 def _handle_count(proc: "psutil.Process") -> int:
     """Open OS handles / file descriptors, whichever this platform reports."""
     counter = getattr(proc, "num_handles", None) or getattr(proc, "num_fds", None)
-    return counter() if counter else 0
+    if not counter:
+        return 0
+    try:
+        return counter()
+    except (psutil.Error, OSError):
+        return 0
 
 
 #: Injected into every execution so a script's own randomness is pinned. A
@@ -327,6 +332,20 @@ class ExecutionSandbox:
             kin: list[psutil.Process] = []
             tick = 0
             while proc.poll() is None:
+                elapsed = time.time() - start_time
+                if elapsed > max_time_sec:
+                    self._kill_tree(proc)
+                    so, se = _drain()
+                    return ExecutionResult(
+                        success=False,
+                        stdout=so,
+                        stderr=se or "Timeout exceeded",
+                        duration_sec=elapsed,
+                        peak_ram_mb=peak_ram_mb,
+                        artifacts=[],
+                        error_message=f"Process timed out after {max_time_sec} seconds",
+                        security_events=_security_events(se),
+                    )
                 try:
                     # Re-enumerating descendants walks the whole process table on
                     # Windows, so it is the expensive half of a tick. Doing it
@@ -335,21 +354,25 @@ class ExecutionSandbox:
                     if tick % 4 == 0:
                         try:
                             kin = p.children(recursive=True)
-                        except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
                             kin = []
                     tick += 1
 
-                    mem_bytes = p.memory_info().rss
+                    try:
+                        mem_bytes = p.memory_info().rss
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+                        mem_bytes = 0
                     written = 0
                     try:
                         written = p.io_counters().write_bytes
-                    except (AttributeError, psutil.Error):
+                    except (AttributeError, psutil.Error, OSError):
                         pass  # io_counters is not universal; the cap degrades off
                     for child in kin:
                         try:
                             mem_bytes += child.memory_info().rss
                             written += child.io_counters().write_bytes
-                        except (AttributeError, psutil.NoSuchProcess, psutil.AccessDenied):
+                        except (AttributeError, psutil.NoSuchProcess, psutil.AccessDenied,
+                                psutil.Error, OSError):
                             continue
                     mem_mb = mem_bytes / (1024 * 1024)
                     if mem_mb > peak_ram_mb:
@@ -399,22 +422,10 @@ class ExecutionSandbox:
                             security_events=_security_events(se),
                         )
 
-                    elapsed = time.time() - start_time
-                    if elapsed > max_time_sec:
-                        self._kill_tree(proc)
-                        so, se = _drain()
-                        return ExecutionResult(
-                            success=False,
-                            stdout=so,
-                            stderr=se or "Timeout exceeded",
-                            duration_sec=elapsed,
-                            peak_ram_mb=peak_ram_mb,
-                            artifacts=[],
-                            error_message=f"Process timed out after {max_time_sec} seconds",
-                            security_events=_security_events(se),
-                        )
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     break
+                except OSError:
+                    pass
                 # ponytail: 20 ms sampling, so a fast allocator still overshoots
                 # the RAM ceiling by whatever it can allocate in one tick — it
                 # was 287 MB against a 256 MB ceiling at 50 ms. Sampling can only
@@ -480,15 +491,21 @@ class ExecutionSandbox:
             parent = psutil.Process(proc.pid)
         except psutil.NoSuchProcess:
             return
+        except (psutil.AccessDenied, OSError):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return
         children = []
         try:
             children = parent.children(recursive=True)
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
             pass
         for victim in (*children, parent):
             try:
                 victim.kill()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
+            except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
                 continue
         try:
             proc.wait(timeout=5)

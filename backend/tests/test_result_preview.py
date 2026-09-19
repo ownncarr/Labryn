@@ -131,6 +131,36 @@ def test_more_rows_than_the_record_carries_still_say_so(tmp_path):
     assert "inspect_rows" in out["resultNote"]
 
 
+def test_derive_can_create_a_numeric_threshold_indicator(tmp_path):
+    """A binary outcome is a measured column, not a row filter. Users routinely
+    need `x > 0` as a target or subgroup flag before testing a hypothesis."""
+    src = tmp_path / "affairs.csv"
+    pd.DataFrame({"affairs": [0, 2, None, 5]}).to_csv(src, index=False)
+
+    out = transform_dataset(
+        str(src), [{"op": "derive", "name": "affair_binary", "expression": "affairs > 0"}])
+    got = pd.read_csv(out["outputPath"])
+
+    assert got["affair_binary"].tolist()[:2] == [0, 1]
+    assert pd.isna(got["affair_binary"].iloc[2])
+    assert got["affair_binary"].iloc[3] == 1
+    assert "affair_binary = affairs > 0" in out["operations"][0]["detail"]
+
+
+def test_derive_can_create_a_text_equality_indicator(tmp_path):
+    """The same grounded path handles common categorical flags without opening
+    arbitrary expression evaluation."""
+    src = tmp_path / "people.csv"
+    pd.DataFrame({"group": ["control", "treatment", None]}).to_csv(src, index=False)
+
+    out = transform_dataset(
+        str(src), [{"op": "derive", "name": "treated", "expression": "group == 'treatment'"}])
+    got = pd.read_csv(out["outputPath"])
+
+    assert got["treated"].tolist()[:2] == [0, 1]
+    assert pd.isna(got["treated"].iloc[2])
+
+
 # ----------------------------------------------------------------------
 # THE PATH BACK SURVIVES
 # ----------------------------------------------------------------------

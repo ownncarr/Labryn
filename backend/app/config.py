@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     #: Wall-clock ceiling for one provider request. Benchmarks need this to be
     #: short enough that a wedged upstream cannot hold the whole QA loop.
     LLM_REQUEST_TIMEOUT_SECONDS: int = 180
+    #: Wall-clock ceiling for one logical model decision across schema strategy
+    #: step-downs, repair turns and empty-reply retries. 0 derives it from the
+    #: request timeout.
+    LLM_TURN_TIMEOUT_SECONDS: int = 0
     #: Override the model's input window, in tokens. 0 = ask the model and the
     #: capability registry (the normal case). Set this only when the deployment
     #: differs from the model id -- a 128k-capped proxy in front of a 1M model,

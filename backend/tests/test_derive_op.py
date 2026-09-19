@@ -131,14 +131,26 @@ def test_no_expression_can_reach_anything_but_arithmetic(surveillance, hostile):
         derive(surveillance, name="x", expression=hostile)
 
 
+def test_a_comparison_derives_an_indicator_not_a_filter(surveillance):
+    out, note = derive(surveillance, name="older_region", expression="pct_over_65 > 20")
+    assert out["older_region"].tolist() == [0, 1, 0, 1]
+    assert len(out) == len(surveillance), "derive must not select rows"
+    assert "older_region = pct_over_65 > 20" in note
+
+
+def test_int_wrapped_comparison_is_a_safe_indicator_shortcut(surveillance):
+    out, note = derive(surveillance, name="older_region", expression="int(pct_over_65 > 20)")
+    assert out["older_region"].tolist() == [0, 1, 0, 1]
+    assert "older_region = int(pct_over_65 > 20)" in note
+
+
 @pytest.mark.parametrize("expr", [
-    "cases_reported > population",       # comparison
     "cases_reported and population",     # boolean
     "cases_reported | population",       # bitwise
 ])
-def test_arithmetic_only_never_a_predicate(surveillance, expr):
+def test_derive_still_refuses_boolean_predicates(surveillance, expr):
     """`filter` already selects rows. Arithmetic doubling as a predicate would
-    make one op mean two things."""
+    make one op mean two things; comparisons are indicators, not filters."""
     with pytest.raises(TransformError):
         derive(surveillance, name="x", expression=expr)
 

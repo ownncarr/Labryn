@@ -2121,6 +2121,18 @@ def column_surface_forms(columns: Iterable[str]) -> list[tuple[str, str]]:
         spaced = re.sub(r"[_\-]+", " ", lowered).strip()
         if spaced and spaced != lowered:
             forms.setdefault(spaced, column)
+        # Some public datasets use concatenated labels (`yearsmarried`,
+        # `dayofyear`) while analysts write the label with spaces. Admit only a
+        # full-label surface form, never the trailing fragment as a standalone
+        # alias, so "married" alone does not become a column claim.
+        if " " not in spaced and lowered.isalpha():
+            for prefix in sorted(_PROSE_WORDS, key=len, reverse=True):
+                if len(prefix) < 4:
+                    continue
+                rest = lowered[len(prefix):]
+                if lowered.startswith(prefix) and len(rest) >= 4:
+                    forms.setdefault(f"{prefix} {rest}", column)
+                    break
         for token in re.split(r"[_\-\s]+", lowered):
             # 4 characters, not 5: 'tier' is the distinctive half of plan_tier
             # and three of the audit's invisible sentences turn on it. A false
@@ -2725,6 +2737,13 @@ class AntiHallucinationEngine:
         name = claim.text.strip().lower()
         if name in known:
             return ClaimVerdict(claim, Verdict.GROUNDED, "column exists in the attached dataset")
+        forms = column_surface_forms(ledger.known_columns_original())
+        for form, column in forms:
+            if name == form.lower():
+                return ClaimVerdict(
+                    claim, Verdict.GROUNDED,
+                    f"names column '{column}' in prose form",
+                )
         # A LEVEL of a categorical column is a real entity in the data. Blocking
         # 'enterprise' as "no column named 'enterprise' exists" is a false
         # positive on a correct answer, and it was 1 of the 10 the gate produced

@@ -3406,7 +3406,7 @@ def compressed_action_schema(reachable: Iterable[str]) -> dict[str, Any]:
     # every route in -- EMITTABLE and UNSPECIFIED are separable. `reachable` still
     # decides DESCRIPTIONS above, so an unreachable tool gains its `required` list
     # and its own properties, no prose: +450 tokens, in the CACHED prefix.
-    return _as_union(out, set(out["properties"]["tool"]["enum"]))
+    return _as_union(out, set(out["properties"]["tool"]["enum"]), described=reachable)
 
 
 #: Arguments a tool CANNOT RUN WITHOUT, declared once.
@@ -3563,7 +3563,39 @@ def _nullable(spec: dict[str, Any]) -> dict[str, Any]:
     return widened
 
 
-def _as_union(flat: dict[str, Any], precise: set[str]) -> dict[str, Any]:
+_STRUCTURED_FALSIFIER_PROPERTY: dict[str, Any] = {
+    "anyOf": [
+        {"type": "string"},
+        {
+            "type": "object",
+            "properties": {
+                "statistic": {"type": "string"},
+                "comparator": {
+                    "type": "string",
+                    "enum": ["<=", ">=", "<", ">", "==", "!="],
+                },
+                "threshold": {"type": "number"},
+            },
+            "required": ["statistic"],
+        },
+    ],
+    "description": "For record_hypothesis: the observation that would prove it WRONG.",
+}
+
+
+def _branch_property_spec(tool: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    """Per-tool schema refinements that the portable flat schema cannot carry."""
+    if tool == "record_hypothesis" and name == "falsifier":
+        return json.loads(json.dumps(_STRUCTURED_FALSIFIER_PROPERTY))
+    return spec
+
+
+def _as_union(
+    flat: dict[str, Any],
+    precise: set[str],
+    *,
+    described: Optional[set[str]] = None,
+) -> dict[str, Any]:
     """One branch per PRECISE tool, each declaring what that tool requires.
 
     `precise` is NOT the prompt's reachable set. A branch costs a handful of
@@ -3591,6 +3623,7 @@ def _as_union(flat: dict[str, Any], precise: set[str]) -> dict[str, Any]:
     if not tools:
         return flat
 
+    described = precise if described is None else set(described)
     branches: list[dict[str, Any]] = []
     for tool in tools:
         owned = {p for p, owners in PROPERTY_OWNERS.items() if tool in owners}
@@ -3650,7 +3683,7 @@ def _as_union(flat: dict[str, Any], precise: set[str]) -> dict[str, Any]:
         # because the field was there and had nothing true to put in it.
         for name in sorted(owned | set(required)):
             if name in props and name not in ("thought", "tool"):
-                spec = props[name]
+                spec = _branch_property_spec(tool, name, props[name])
                 # A description is carried on the arguments the model can OMIT,
                 # and dropped on the ones it cannot. This is the reverse of what
                 # it was, and the reversal is the point.
@@ -3677,9 +3710,12 @@ def _as_union(flat: dict[str, Any], precise: set[str]) -> dict[str, Any]:
                 # descriptions cost ~323 tokens, the optional ones ~267 -- so
                 # the swap is ~57 tokens UNDER where it started, against a
                 # preamble already sitting exactly on its 8,640 ceiling.
-                fields[name] = _nullable(spec) if name not in required else {
-                    k: v for k, v in spec.items() if k != "description"
-                }
+                if tool not in described or name in required:
+                    fields[name] = {
+                        k: v for k, v in spec.items() if k != "description"
+                    }
+                else:
+                    fields[name] = _nullable(spec)
         branches.append({
             "type": "object",
             "properties": fields,
@@ -3987,6 +4023,7 @@ _KIND_STOP: dict[str, str] = {
     "truncated": "schema_failure",
     "local": "schema_failure",
     "transport": "model_unavailable",
+    "timeout": "model_unavailable",
 }
 
 
@@ -4084,6 +4121,35 @@ def _hypothesis_from(data: dict[str, Any]) -> Any:
     except Exception:  # pragma: no cover - defensive
         logger.warning("could not structure a hypothesis for adjudication", exc_info=True)
         return None
+
+
+def _falsifier_text(raw: Any) -> str:
+    """Human-readable falsifier text from prose or structured conditions."""
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, dict):
+        statistic = str(raw.get("statistic") or "").strip()
+        comparator = str(raw.get("comparator") or "").strip()
+        threshold = raw.get("threshold")
+        if statistic and comparator and threshold is not None:
+            return f"{statistic} {comparator} {threshold}"
+        if statistic:
+            return statistic
+        return ""
+    if isinstance(raw, (list, tuple)):
+        return "; ".join(
+            text for text in (_falsifier_text(item) for item in raw) if text
+        )
+    return str(raw or "").strip()
+
+
+def _falsifier_structure(raw: Any) -> Any:
+    """Machine-checkable falsifier payload for adjudication."""
+    if isinstance(raw, dict):
+        return [raw]
+    if isinstance(raw, list):
+        return raw
+    return None
 
 
 @dataclass
@@ -5162,8 +5228,16 @@ class AgentLoop:
             # every path and a name bound only inside the executing branch
             # carries silently from the previous iteration on a refused step.
             _prov: Optional[_Check] = None
+            recovery_steps = result.steps
+            if tool == "test_hypothesis":
+                reset_after = self._last_matching_registration_step(result.steps, action)
+                if reset_after is not None:
+                    recovery_steps = [
+                        s for s in result.steps
+                        if int(getattr(s, "index", -1) or -1) > reset_after
+                    ]
             recovery = _recovery.assess(
-                tool, action, _recovery.attempts_from_steps(result.steps))
+                tool, action, _recovery.attempts_from_steps(recovery_steps))
             if recovery.refuses:
                 observation, ok, error_class = recovery.note, False, "RefusedAsFutile"
             else:
@@ -9244,6 +9318,116 @@ class AgentLoop:
                 return r
         return None
 
+    @staticmethod
+    def _last_matching_registration_step(steps: list[Any], action: dict[str, Any]) -> Optional[int]:
+        """Latest successful registration that matches this test call.
+
+        Recovery is intentionally tool-level: two failed shapes of the same tool
+        usually mean "stop spending steps". A hypothesis repair is the exception.
+        If the model registers a corrected target/control/effect contract after a
+        failed test, the next test is no longer "a third shape"; it is the first
+        attempt under a new registered claim.
+        """
+        feature = str(action.get("feature") or "").strip()
+        target = str(action.get("target") or "").strip()
+        controls = sorted(str(c).strip() for c in (action.get("controls") or []) if str(c).strip())
+        stratify_by = str(action.get("stratify_by") or "").strip()
+        found: Optional[int] = None
+        for step in steps or []:
+            if getattr(step, "tool", None) != "record_hypothesis" or not getattr(step, "ok", False):
+                continue
+            args = getattr(step, "args", {}) or {}
+            if str(args.get("feature") or "").strip() != feature:
+                continue
+            if target and str(args.get("target") or "").strip() != target:
+                continue
+            registered_controls = sorted(
+                str(c).strip() for c in (args.get("controls") or []) if str(c).strip()
+            )
+            if controls != registered_controls:
+                continue
+            if stratify_by != str(args.get("stratify_by") or "").strip():
+                continue
+            found = int(getattr(step, "index", 0) or 0)
+        return found
+
+    @staticmethod
+    def _registered_test_mismatch(
+        pre: Optional[dict[str, Any]],
+        *,
+        target: str,
+        controls: list[str],
+        stratify_by: Optional[str],
+        frame: Any,
+    ) -> str:
+        """Refuse a test that cannot adjudicate the registered hypothesis.
+
+        The finish gate already blocks a confirmation when the model tests a
+        different target or measure. That is too late: the wrong test has already
+        consumed a step, entered the multiplicity denominator, and been shown to
+        the model as if it were evidence for the registered claim. A registered
+        claim is a contract for the next measurement, so the mismatch is an
+        argument error before the measurement runs.
+        """
+        if not pre:
+            return ""
+        structured = pre.get("structured")
+        wanted_target = str(
+            pre.get("target") or getattr(structured, "target", "") or ""
+        ).strip()
+        if wanted_target and wanted_target != target:
+            return (
+                "test_hypothesis does not match the pre-registered hypothesis for "
+                f"{pre.get('feature') or 'this feature'}: it registered target "
+                f"{wanted_target!r}, but this call tests {target!r}. Use the "
+                "registered target, or derive it first with transform_data if it "
+                "does not exist yet."
+            )
+        wanted_controls = [
+            str(c).strip()
+            for c in (pre.get("controls") or getattr(structured, "controls", []) or [])
+            if str(c).strip()
+        ]
+        if wanted_controls and sorted(wanted_controls) != sorted(controls):
+            return (
+                "test_hypothesis does not match the pre-registered controls: it "
+                f"registered {wanted_controls}, but this call holds fixed {controls}. "
+                "Run the registered adjusted test, or record a new hypothesis before "
+                "testing a different adjustment set."
+            )
+        wanted_strata = str(
+            pre.get("stratify_by") or getattr(structured, "stratify_by", "") or ""
+        ).strip()
+        if wanted_strata and wanted_strata != (stratify_by or ""):
+            return (
+                "test_hypothesis does not match the pre-registered stratification: "
+                f"it registered {wanted_strata!r}, but this call uses "
+                f"{stratify_by!r}."
+            )
+        wanted_measure = str(
+            pre.get("effect_measure")
+            or getattr(getattr(structured, "effect_measure", None), "value", "")
+            or getattr(structured, "effect_measure", "")
+            or ""
+        ).strip()
+        if wanted_measure == "odds_ratio":
+            series = frame[target].dropna() if target in frame.columns else []
+            levels = set(str(v).lower() for v in series.unique()) if hasattr(series, "unique") else set()
+            binary = 1 <= len(levels) <= 2
+            if not binary:
+                return (
+                    "test_hypothesis cannot produce the registered odds_ratio because "
+                    f"{target!r} is not binary in this file. Derive a 0/1 target first "
+                    "or record a hypothesis whose effect measure matches this outcome."
+                )
+            if not controls and not stratify_by:
+                return (
+                    "test_hypothesis cannot produce the registered odds_ratio on the "
+                    "bivariate route. Pass the registered controls or stratification so "
+                    "the multivariate/logistic path runs."
+                )
+        return ""
+
     # ------------------------------------------------------------------
     def _ground_refusal(self, tool: str) -> str:
         """Why this call is not being made, when the run has observed nothing.
@@ -11120,7 +11304,14 @@ class AgentLoop:
 
             if tool == "record_hypothesis":
                 hypothesis = str(action.get("hypothesis") or "").strip()
-                falsifier = str(action.get("falsifier") or "").strip()
+                raw_falsifier = action.get("falsifier")
+                raw_falsifiers = action.get("falsifiers")
+                falsifier = _falsifier_text(raw_falsifier or raw_falsifiers)
+                falsifiers = (
+                    raw_falsifiers
+                    or _falsifier_structure(raw_falsifier)
+                    or falsifier
+                )
                 feature = str(action.get("feature") or "").strip()
                 if not hypothesis or not falsifier:
                     return (
@@ -11147,7 +11338,7 @@ class AgentLoop:
                     "effect_measure": action.get("effect_measure"),
                     "controls": action.get("controls") or [],
                     "stratify_by": action.get("stratify_by"),
-                    "falsifiers": action.get("falsifiers") or falsifier,
+                    "falsifiers": falsifiers,
                     "registered_at_step": step_index,
                     "id": key,
                 })
@@ -11241,6 +11432,12 @@ class AgentLoop:
                         f"{missing} is not a column. Available: "
                         f"{list(df.columns)}", False, "InvalidArguments",
                     )
+                preflight = self._registered_test_mismatch(
+                    self._lookup_registration(feature),
+                    target=target, controls=controls, stratify_by=stratify_by, frame=df,
+                )
+                if preflight:
+                    return preflight, False, "InvalidArguments"
 
                 # THE ADJUSTED READING, RUN RATHER THAN ASKED FOR.
                 #

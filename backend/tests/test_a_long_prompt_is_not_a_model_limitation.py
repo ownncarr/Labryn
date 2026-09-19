@@ -302,6 +302,13 @@ def test_a_refusal_is_not_a_dropped_connection():
         LoopResult(stopped_reason=dropped).stopped_explanation
 
 
+def test_a_model_decision_timeout_is_a_model_unavailable_exit():
+    assert classify_stop(
+        "model decision exceeded 45s wall-clock limit",
+        kind="timeout",
+    ) == "model_unavailable"
+
+
 def test_a_long_prompt_is_not_reported_as_a_bad_model():
     """`schema_failure` says "try a different model", which fixes nothing here:
     the remedy is about what the run put in the prompt."""

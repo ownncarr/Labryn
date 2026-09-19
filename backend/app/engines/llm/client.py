@@ -33,6 +33,7 @@ import json as _json
 
 import json
 import logging
+import queue
 import re
 import signal
 import threading
@@ -261,6 +262,7 @@ class CompletionResult:
       "refusal"     the model replied, and the reply was a refusal
       "truncated"   cut at the output cap and the continuation did not finish it
       "local"       binding our own arguments failed; never left this process
+      "timeout"     this one model decision exceeded its total wall-clock budget
     """
 
     ok: bool
@@ -730,6 +732,28 @@ class LabrynnLLM:
         total = TokenUsage(measured=True)
         attempts = 0
         last_reason = "no strategy produced a valid result"
+        turn_timeout = _model_decision_timeout_seconds()
+        deadline = time.monotonic() + float(turn_timeout) if turn_timeout > 0 else 0.0
+
+        def timed_out() -> bool:
+            return bool(deadline and time.monotonic() >= deadline)
+
+        def timeout_result(stage: str) -> CompletionResult:
+            return unavailable(
+                "model decision exceeded "
+                + str(turn_timeout)
+                + "s wall-clock limit"
+                + (f" before {stage}" if stage else ""),
+                kind="timeout",
+                provider=provider,
+                model=model,
+                usage=total,
+                attempts=attempts,
+                strategy=strategy if "strategy" in locals() else "none",
+                notes=notes,
+                capabilities=caps_dict,
+                stripped_constraints=stripped,
+            )
 
         # ONE BUDGET FOR THE WHOLE CALL, not one per strategy.
         #
@@ -749,22 +773,33 @@ class LabrynnLLM:
         turn_extra: dict[str, Any] = {}
 
         for strategy in strategies:
+            if timed_out():
+                return timeout_result(f"trying {strategy}")
             repairs_left = self.repair_attempts if full_schema is not None else 0
             turn_messages = list(messages)
             while True:
+                if timed_out():
+                    return timeout_result(f"calling {strategy}")
                 # `turn_extra` carries the ESCALATION. It is empty on a first
                 # attempt and only gains a field after a specific failure, so
                 # the default request is unchanged for every model that never
                 # fails this way.
+                call_timeout = _provider_call_timeout_seconds()
+                if deadline:
+                    remaining = max(1.0, deadline - time.monotonic())
+                    call_timeout = min(call_timeout, max(1, int(remaining)))
                 message, error, calls = self._invoke(
                     llm, turn_messages, strategy, wire, provider,
-                    {**(provider_extra or {}), **turn_extra} or None, model
+                    {**(provider_extra or {}), **turn_extra} or None, model,
+                    call_timeout_seconds=call_timeout,
                 )
                 # COUNTED FROM WHAT WAS ACTUALLY CALLED. This was `+= 1` before
                 # the call, so a transport retry inside `_invoke` (two billed
                 # calls) and a local bind failure (none at all) both reported
                 # one -- and `attempts` is the number the ledger reads back.
                 attempts += calls
+                if timed_out():
+                    return timeout_result(f"receiving {strategy}")
                 if error is not None:
                     total = total + error.usage
                     self.ledger.record(self.scope, error.usage)
@@ -1079,6 +1114,8 @@ class LabrynnLLM:
         provider: str,
         provider_extra: Optional[dict[str, Any]],
         model: Optional[str],
+        *,
+        call_timeout_seconds: Optional[int] = None,
     ) -> tuple[Optional[Any], Optional["_CallError"], int]:
         try:
             bound = _bind(llm, strategy, wire, provider, provider_extra)
@@ -1135,7 +1172,15 @@ class LabrynnLLM:
             try:
                 calls += 1
                 with _provider_call_wall_clock_limit():
-                    return bound.invoke(messages), None, calls
+                    return (
+                        _call_with_thread_timeout(
+                            bound,
+                            messages,
+                            int(call_timeout_seconds or _provider_call_timeout_seconds()),
+                        ),
+                        None,
+                        calls,
+                    )
             except Exception as e:
                 detail = _describe(e)
                 if _is_auth_error(detail):
@@ -1184,6 +1229,56 @@ def _provider_call_timeout_seconds() -> int:
         return int(getattr(settings, "LLM_REQUEST_TIMEOUT_SECONDS", 180) or 180)
     except Exception:
         return 180
+
+
+def _call_with_thread_timeout(bound: Any, messages: list[Any], seconds: int) -> Any:
+    """Invoke a provider call with a hard wall-clock timeout.
+
+    HTTP clients sometimes ignore or fail to surface their own timeout, and a
+    SIGALRM does not reliably interrupt every stack the SDK can be sitting in.
+    This isolates the blocking call in a daemon thread and returns control to
+    the run at the same deadline the public setting promises. The worker may
+    eventually finish, but it cannot keep the QA loop/user turn waiting.
+    """
+    if seconds <= 0:
+        return bound.invoke(messages)
+    out: "queue.Queue[tuple[bool, Any]]" = queue.Queue(maxsize=1)
+
+    def run() -> None:
+        try:
+            out.put((True, bound.invoke(messages)))
+        except BaseException as e:  # returned to caller and classified there
+            out.put((False, e))
+
+    worker = threading.Thread(target=run, name="labrynn-provider-call", daemon=True)
+    worker.start()
+    try:
+        ok, value = out.get(timeout=float(seconds))
+    except queue.Empty as e:
+        raise TimeoutError(f"provider call exceeded {seconds}s wall-clock limit") from e
+    if ok:
+        return value
+    raise value
+
+
+def _model_decision_timeout_seconds() -> int:
+    """Wall-clock ceiling for one logical model decision.
+
+    Provider clients already have per-request timeouts. A single Labrynn turn can
+    still spend several of those in sequence: forced-tool, repair, prompt-extract,
+    continuation. This bounds the whole decision so a user turn cannot silently
+    become "N request timeouts back to back".
+    """
+    try:
+        from app.config import settings
+
+        raw = getattr(settings, "LLM_TURN_TIMEOUT_SECONDS", None)
+        value = int(raw if raw is not None else 0)
+    except Exception:
+        value = 0
+    if value > 0:
+        return value
+    return max(30, _provider_call_timeout_seconds() + 15)
 
 
 @contextmanager
@@ -1619,7 +1714,7 @@ def _parse_structured(
             native = False
     if data is None:
         return None, ["response contained no parseable JSON"], False
-    data = unwrap_single_key(data, full_schema)
+    data = null_stripped(unwrap_single_key(data, full_schema))
     return data, validate(data, full_schema), native
 
 

@@ -172,3 +172,45 @@ def test_a_tolerated_key_is_not_advertised_to_the_model():
 
     assert _arguments_each_tool_reads()["search_files"] == frozenset({"glob", "regex"})
     assert "search_files" not in PROPERTY_OWNERS["path"]
+
+
+def test_record_hypothesis_accepts_a_structured_falsifier_in_falsifier(loop):
+    """MEASURED, BLADE crofoot: the model put the falsifier condition in the
+    singular `falsifier` slot as an object. That is semantically better than
+    prose, so the harness should use it rather than stop at schema_failure."""
+    out, ok, err = loop._execute("record_hypothesis", {
+        "tool": "record_hypothesis",
+        "hypothesis": "relative group size has no effect on winning",
+        "falsifier": {"statistic": "p_value", "comparator": "<", "threshold": 0.05},
+        "feature": "n_focal",
+        "target": "win",
+        "direction": "null",
+        "effect_measure": "coefficient",
+    }, 1)
+
+    assert ok, (err, out)
+    stored = loop.registered["n_focal"]
+    assert stored["falsifier"] == "p_value < 0.05"
+    structured = stored["structured"]
+    assert structured is not None
+    assert [f.to_dict() for f in structured.falsifiers] == [
+        {"statistic": "p_value", "comparator": "<", "threshold": 0.05}
+    ]
+
+
+def test_the_action_schema_allows_structured_singular_falsifiers():
+    """The executor fix is useless if local schema validation kills the action
+    before dispatch."""
+    from app.engines.agent_loop import compressed_action_schema
+    from app.engines.llm.schema import validate
+
+    action = {
+        "thought": "pre-register before testing",
+        "tool": "record_hypothesis",
+        "hypothesis": "relative group size has no effect on winning",
+        "falsifier": {"statistic": "p_value", "comparator": "<", "threshold": 0.05},
+        "feature": "n_focal",
+        "target": "win",
+    }
+
+    assert validate(action, compressed_action_schema({"record_hypothesis"})) == []

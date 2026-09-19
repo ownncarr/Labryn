@@ -186,6 +186,21 @@ def test_a_real_column_is_grounded(ledger):
     assert entity and entity[0].verdict is Verdict.GROUNDED
 
 
+def test_a_quoted_prose_column_label_is_grounded():
+    profile = {
+        "fileName": "affairs.csv",
+        "rowCount": 10,
+        "columnCount": 1,
+        "columns": [{"name": "yearsmarried"}],
+    }
+    led = Gate.ledger_for_run(dataset_profile=profile)
+
+    res = Gate.check("The model adjusts for 'years married'.", led)
+
+    entity = [v for v in res.verdicts if v.claim.kind is ClaimKind.ENTITY]
+    assert entity and entity[0].verdict is Verdict.GROUNDED
+
+
 def test_an_invented_column_is_contradicted(ledger):
     res = Gate.check("The column 'support_tickets_pending' drives the result.", ledger)
     entity = [v for v in res.verdicts if v.claim.kind is ClaimKind.ENTITY]

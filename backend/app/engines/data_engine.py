@@ -322,9 +322,9 @@ _JOIN_HOWS = ("left", "inner", "outer", "right")
 
 
 #: Binary operators `derive` admits. Arithmetic only: no comparison, no boolean,
-#: no bitwise. A derived column is a MEASUREMENT, and `filter` already exists for
-#: selecting rows — letting arithmetic double as a predicate would make one op
-#: mean two things.
+#: no bitwise. Comparisons are admitted separately below as 0/1 indicator
+#: measurements, not as row selectors; `filter` remains the operation that drops
+#: rows.
 _ARITH_OPS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -332,6 +332,16 @@ _ARITH_OPS = {
     ast.Div: operator.truediv,
     ast.Pow: operator.pow,
     ast.Mod: operator.mod,
+}
+
+
+_COMPARE_OPS = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
 }
 
 
@@ -392,6 +402,65 @@ def _as_days(values: "pd.Series") -> Optional["pd.Series"]:
     return (parsed - _EPOCH) / _DAY
 
 
+def _comparison_operand(df: "pd.DataFrame", node: ast.AST, used: list[str]) -> Any:
+    if isinstance(node, ast.Name):
+        if node.id not in df.columns:
+            near = [c for c in df.columns if c.lower() == node.id.lower()]
+            hint = f" Did you mean {near[0]!r}?" if near else ""
+            raise TransformError(
+                f"derive: no column named {node.id!r} in this file.{hint} "
+                f"Columns are: {', '.join(map(str, df.columns[:20]))}"
+            )
+        used.append(node.id)
+        return df[node.id]
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, (str, int, float, bool)) or node.value is None:
+            return node.value
+    raise TransformError(
+        f"derive: {type(node).__name__} is not allowed in a comparison. "
+        "Use one column compared with a literal or another column."
+    )
+
+
+def _safe_comparison(df: "pd.DataFrame", node: ast.Compare, used: list[str]) -> "pd.Series":
+    if len(node.ops) != 1 or len(node.comparators) != 1:
+        raise TransformError(
+            "derive: chained comparisons are ambiguous as a stored column. "
+            "Create one indicator at a time, e.g. amount > 0."
+        )
+    fn = _COMPARE_OPS.get(type(node.ops[0]))
+    if fn is None:
+        raise TransformError(
+            f"derive: {type(node.ops[0]).__name__} is not a supported comparison. "
+            "Use == != > >= < <=."
+        )
+    left = _comparison_operand(df, node.left, used)
+    right = _comparison_operand(df, node.comparators[0], used)
+    ordered = isinstance(node.ops[0], (ast.Gt, ast.GtE, ast.Lt, ast.LtE))
+    if ordered:
+        if isinstance(left, pd.Series):
+            left = pd.to_numeric(left, errors="coerce")
+        if isinstance(right, pd.Series):
+            right = pd.to_numeric(right, errors="coerce")
+        if not isinstance(left, pd.Series) and isinstance(left, str):
+            raise TransformError("derive: ordered comparisons need numeric values, not text")
+        if not isinstance(right, pd.Series) and isinstance(right, str):
+            raise TransformError("derive: ordered comparisons need numeric values, not text")
+
+    compared = fn(left, right)
+    if not isinstance(compared, pd.Series):
+        raise TransformError(
+            "derive: comparison uses no column, so it would write the same "
+            "constant into every row rather than measuring anything."
+        )
+    missing = pd.Series(False, index=compared.index)
+    if isinstance(left, pd.Series):
+        missing = missing | left.isna()
+    if isinstance(right, pd.Series):
+        missing = missing | right.isna()
+    return compared.astype("boolean").mask(missing).astype("Int64")
+
+
 def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[str]] = None
                      ) -> tuple["pd.Series", list[str]]:
     """Evaluate `expression` over `df`'s columns. Returns (series, columns used).
@@ -411,9 +480,10 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[s
     reasoned about: every node type that is not named here is refused BY NAME,
     so a new Python syntax feature cannot quietly become reachable.
 
-    Admitted: column names, numeric literals, + - * / ** %, unary minus, and
-    parentheses. That is enough for every rate, ratio, share, difference and
-    index a dataset needs, and nothing else.
+    Admitted: column names, numeric literals, + - * / ** %, unary minus,
+    parentheses, and one comparison that writes a 0/1 indicator column. That is
+    enough for every rate, ratio, share, difference, threshold flag and binary
+    outcome a dataset needs, and nothing else.
     """
     try:
         tree = ast.parse(expression.strip(), mode="eval")
@@ -425,6 +495,17 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[s
     def walk(node):
         if isinstance(node, ast.Expression):
             return walk(node.body)
+        if isinstance(node, ast.Compare):
+            return _safe_comparison(df, node, used)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "int"
+            and len(node.args) == 1
+            and not node.keywords
+            and isinstance(node.args[0], ast.Compare)
+        ):
+            return _safe_comparison(df, node.args[0], used)
         if isinstance(node, ast.BinOp):
             fn = _ARITH_OPS.get(type(node.op))
             if fn is None:
@@ -469,7 +550,8 @@ def _safe_arithmetic(df: "pd.DataFrame", expression: str, dated: Optional[list[s
         raise TransformError(
             f"derive: {type(node).__name__} is not allowed in an expression. "
             "Use column names, numbers and + - * / ** % only — no function calls, "
-            "attributes, comparisons or indexing."
+            "attributes, boolean logic or indexing. The only call-shaped shortcut "
+            "allowed is int(column > value), which creates a 0/1 indicator."
         )
 
     result = walk(tree)

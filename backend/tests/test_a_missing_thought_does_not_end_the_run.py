@@ -22,7 +22,8 @@ import pytest
 
 from app.engines.agent_loop import (
     ACTION_SCHEMA, compressed_action_schema, reachable_tools)
-from app.engines.llm.schema import LAST_RESORT_FILLABLE, last_resort_fill, validate
+from app.engines.llm.schema import (
+    LAST_RESORT_FILLABLE, last_resort_fill, null_stripped, validate)
 
 DATASET = "data/x.csv"
 
@@ -94,6 +95,18 @@ def test_an_explicitly_empty_thought_gets_no_rescue(union):
     action = {"tool": "profile_dataset", "path": DATASET, "thought": ""}
     _filled, errors = _fill(union, action)
     assert errors, "an empty thought the model chose must still be refused"
+
+
+def test_a_null_thought_is_absence_not_empty_thought(union):
+    """Provider wire schemas often express absence as null. That is not the
+    degenerate `thought: ""` loop: it is the same fact as not sending `thought`,
+    so the last-resort commentary-only fill may handle it after repair."""
+    action = null_stripped({
+        "tool": "profile_dataset", "path": DATASET, "thought": None})
+    filled, errors = _fill(union, action)
+    assert errors == []
+    assert filled["thought"] == ""
+    assert filled["path"] == DATASET
 
 
 def test_answer_is_not_fillable():

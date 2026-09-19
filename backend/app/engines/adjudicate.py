@@ -276,7 +276,8 @@ class Hypothesis:
         if isinstance(raw, str):
             falsifiers = parse_falsifier(raw, alpha=float(data.get("alpha", 0.05) or 0.05))
         else:
-            for item in raw:
+            items = [raw] if isinstance(raw, dict) else raw
+            for item in items:
                 if isinstance(item, Falsifier):
                     falsifiers.append(item)
                 elif isinstance(item, str):
@@ -993,5 +994,4 @@ def _ci_admits_a_real_effect(ci: Sequence[float], null_value: float, factor: flo
     if null_value == 1.0:  # ratio scale
         return hi >= factor or lo <= 1.0 / factor
     return max(abs(hi - null_value), abs(lo - null_value)) >= (factor - 1.0)
-
 

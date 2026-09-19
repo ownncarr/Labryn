@@ -457,6 +457,23 @@ def test_a_stated_threshold_is_never_rewritten_to_the_registered_alpha():
         ("p_value", ">=", 0.05)]
 
 
+def test_a_structured_singular_falsifier_is_not_iterated_as_keys():
+    """A structured falsifier may arrive in the singular field from a model or
+    API client. Iterating the dict itself reads 'statistic', 'comparator',
+    'threshold' as three items and loses the actual condition."""
+    from app.engines.adjudicate import Hypothesis
+
+    hyp = Hypothesis.from_dict({
+        "claim": "x has no effect",
+        "feature": "x",
+        "target": "y",
+        "falsifier": {"statistic": "p_value", "comparator": "<", "threshold": 0.05},
+    })
+
+    assert [(f.statistic, f.comparator, f.threshold) for f in hyp.falsifiers] == [
+        ("p_value", "<", 0.05)]
+
+
 def test_a_lazily_rendered_listing_is_re_read_with_scrolling(monkeypatch):
     """A one-shot render reads above the fold, so a paginated source came back
     as "found no downloadable data files on it" - the one thing it was not.
@@ -491,6 +508,7 @@ def test_a_lazily_rendered_listing_is_re_read_with_scrolling(monkeypatch):
 
     monkeypatch.setattr(browser, "fetch_page", lambda url, **kw: first)
     monkeypatch.setattr(browser, "BrowserSession", _Session)
+    monkeypatch.setattr(browser, "_check_url", lambda url: "example.com")
     monkeypatch.setattr(acquire, "probe", lambda url: acquire.Candidate(url=url, title="a"))
 
     candidates, note = acquire.links_on_page("https://example.com/d")

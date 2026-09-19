@@ -18,6 +18,7 @@ import json
 import re
 
 import pytest
+from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -451,6 +452,86 @@ def test_registering_before_the_first_test_is_pre_registration(temp_workspace):
     assert "in advance of the first test of 'tickets' at step 1" in out
     assert "VERDICT:" in out
     assert loop.pre_registration_report()[0]["preRegistered"] is True
+
+
+def test_a_registered_target_mismatch_is_refused_before_testing(temp_workspace):
+    loop = AgentLoop("projx")
+    path = _csv("projx")
+    loop._execute("record_hypothesis", {
+        "hypothesis": "tickets predicts binary churn",
+        "falsifier": {"statistic": "odds_ratio", "comparator": "<=", "threshold": 1},
+        "feature": "tickets",
+        "target": "churn_binary",
+        "controls": ["tickets"],
+        "effect_measure": "odds_ratio",
+    }, step_index=0)
+
+    out, ok, err = loop._execute(
+        "test_hypothesis",
+        {"path": path, "feature": "tickets", "target": "churn", "controls": ["tickets"]},
+        step_index=1,
+    )
+
+    assert not ok and err == "InvalidArguments"
+    assert "registered target 'churn_binary'" in out
+    assert loop.tests_run == [], "the wrong test must not enter multiplicity"
+
+
+def test_a_registered_odds_ratio_requires_a_binary_target(temp_workspace):
+    loop = AgentLoop("projx")
+    path = _csv("projx")
+    loop._execute("record_hypothesis", {
+        "hypothesis": "tickets changes odds of churn",
+        "falsifier": {"statistic": "odds_ratio", "comparator": "<=", "threshold": 1},
+        "feature": "tickets",
+        "target": "churn",
+        "controls": ["tickets"],
+        "effect_measure": "odds_ratio",
+    }, step_index=0)
+
+    out, ok, err = loop._execute(
+        "test_hypothesis",
+        {"path": path, "feature": "tickets", "target": "churn", "controls": ["tickets"]},
+        step_index=1,
+    )
+
+    assert not ok and err == "InvalidArguments"
+    assert "cannot produce the registered odds_ratio" in out
+    assert loop.tests_run == []
+
+
+def test_a_matching_reregistration_resets_test_recovery_history(temp_workspace):
+    loop = AgentLoop("projx")
+    steps = [
+        SimpleNamespace(index=5, tool="test_hypothesis", ok=False,
+                        args={"feature": "children", "target": "affairs"}),
+        SimpleNamespace(index=7, tool="test_hypothesis", ok=False,
+                        args={"feature": "children", "target": "affair_binary"}),
+        SimpleNamespace(index=8, tool="record_hypothesis", ok=True,
+                        args={"feature": "children", "target": "affair_binary",
+                              "controls": ["age", "rating"]}),
+    ]
+    action = {
+        "feature": "children", "target": "affair_binary",
+        "controls": ["rating", "age"],
+    }
+
+    assert loop._last_matching_registration_step(steps, action) == 8
+
+
+def test_a_nonmatching_reregistration_does_not_reset_test_recovery(temp_workspace):
+    loop = AgentLoop("projx")
+    steps = [
+        SimpleNamespace(index=8, tool="record_hypothesis", ok=True,
+                        args={"feature": "children", "target": "affairs",
+                              "controls": ["age", "rating"]}),
+    ]
+    action = {
+        "feature": "children", "target": "affair_binary",
+        "controls": ["rating", "age"],
+    }
+
+    assert loop._last_matching_registration_step(steps, action) is None
 
 
 # ---------------------------------------------------------------------------
