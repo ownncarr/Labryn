@@ -335,7 +335,7 @@ instead of papering over it.
 
 ## 5. THE MEASUREMENTS
 
-### 5a. 1,695 verdicts judged TWICE, in one process, against `4c500fe`
+### 5a. 1,699 verdicts judged TWICE, in one process, against `4c500fe`
 
 Not two suite runs — six files in `app/` are being edited by other builders as
 I write. **The `4c500fe` module is loaded out of a detached worktree into this
@@ -344,8 +344,8 @@ made twice: once by the new module and once by the old one, on the same text
 and a ledger ported item by item.** 49 gate-touching test files, working tree.
 
 ```
-gate calls                                                649
-verdicts judged by both                                 1,695
+gate calls                                                651
+verdicts judged by both                                 1,699
 differing in VERDICT                                        0
 differing in REASON                                         0
 differing in SUPPORTING_REF                                 0
@@ -353,7 +353,7 @@ differing in UNRESOLVED                                     0
 differing in KIND / TEXT / SPAN / BLOCKS                    0
 differing in SAFE / CERTIFIABLE / VACUOUS                   0
 differing in CONFIDENCE / CLAIMS_CHECKED / BLOCKING_COUNT   0
-differing in SUMMARY                                       12
+differing in SUMMARY                                       14
 baseline construction errors                                0
 ledger subclasses the port cannot reproduce                 8
 ```
@@ -364,7 +364,7 @@ single verdict, reason and citation is byte-identical to the one `4c500fe`
 produces for the same input. The 248-grounded-figures answer is untouched
 because nothing in this round can touch a verdict.
 
-**The 12 summary differences are the whole behavioural delta, and all 12 are
+**The 14 summary differences are the whole behavioural delta, and all 14 are
 the appended clause.** In every one the baseline string is a strict PREFIX of
 the new one:
 
@@ -374,7 +374,7 @@ new : "All 4 checkable claim(s) traced to recorded evidence. 1 claim(s) come fro
        source this run read and no measurement in this run reproduces them."
 ```
 
-and all 12 come from this round's own test file, because it is the only file
+and all 14 come from this round's own test file, because it is the only file
 in the repository whose ledgers hold an `EXTERNAL_SOURCE` item. **Every other
 summary in the suite is unchanged to the byte** — which is the same fact §0's
 corpus measurement predicts: 255 runs, zero external-source steps.
@@ -383,12 +383,12 @@ The 8 skipped calls are `EvidenceLedger` SUBCLASSES (BUILDER-R1's widened-pool
 fixture); the port rebuilds a plain ledger, so the comparison is one the
 harness cannot make rather than one it failed. Counted, not dropped.
 
-### 5b. The label distribution over those 1,695 verdicts
+### 5b. The label distribution over those 1,699 verdicts
 
 ```
-measured    912      <- grounded, this run computed it
+measured    914      <- grounded, this run computed it
 None        763      <- not grounded, or grounded with nothing cited
-reported     12      ] this round's own test file: the only ledgers in the
+reported     14      ] this round's own test file: the only ledgers in the
 reproduced    8      ] repository that hold a document
 ```
 
@@ -466,7 +466,8 @@ is for.
 
 ### Regression
 
-* 49 gate-touching files, working tree: **2 failed, 1,063 passed.** Both
+* 49 gate-touching files, working tree: **2 failed, 1,067 passed** (plain),
+  and **2 failed, 1,067 passed** again with the double-judge plugin attached. Both
   failures are `tests/test_integration_wiring.py`
   (`..._is_a_test_mismatch`, `..._refuses_the_first_finish...`) — the same two
   BUILDER-R1 confirmed pre-existing at a clean worktree this morning, and they
