@@ -5475,6 +5475,7 @@ class AgentLoop:
                 futile_same_tool = [
                     s for s in result.steps
                     if s.tool == tool and s.error_class == "RefusedAsFutile"
+                    and "DIFFERENT ways this run" in str(s.observation or "")
                 ]
                 if len(futile_same_tool) >= 2:
                     detail = (
