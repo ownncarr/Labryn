@@ -116,6 +116,26 @@ nobody instead of one. The fix is not more computation. It is a delivery seam.
   `tests/test_engine_discovery.py` ("it fails while the gap is open"). **This
   is a MASTER request, not a suggestion in prose.**
 
+### 1.3b WHY NO `sensitivity` TOOL WAS ADDED — the lifecycle decision, stated
+
+The obvious move was a 31st tool the model can call. It was refused, and the
+refusal is the same measurement that motivated the milestone.
+
+FIELD.md: **only ~17 of the 30 offered tools were ever used across 61 runs**,
+and twelve have never been observed at all. A 31st tool would join that list.
+More decisively: the entire premise of a robustness layer is that the check
+must not depend on the model electing to perform it. **A tool the model must
+remember to call is the same architecture as a verdict the model must remember
+to repeat** — the thing that measured 0-for-6 in Part 1. Adding one would have
+converted a delivery bug into a discovery bug and called it progress.
+
+So the shape is: **attached at the producer, delivered at the seam.**
+`multivariate.analyse` computes it whether or not anyone asked, and the harness
+appends it after the model's words. Nothing in the tool surface changes, which
+is also why `tests/test_engine_discovery.py` reports **19 passed, identical to
+the baseline worktree** — no route was added for it to audit, and none was
+taken away.
+
 ### 1.4 A correction to the record — H6's premise was wrong in my favour and against it
 
 FIELD.md H6 and my own brief both say `app/engines/sensitivity.py` exists and
@@ -354,6 +374,25 @@ answer appears anywhere in the module.
 Gate 1 (`tests/test_no_benchmark_vocabulary_reaches_the_model.py`): **7 passed.**
 `tests/test_engine_discovery.py`: **19 passed**, identical to the baseline
 worktree at `e3feaa3` — no capability was made less reachable.
+
+### Regression check, and one honest non-finding
+
+`tests/test_multivariate.py`, `test_multivariate_dataprep.py`,
+`test_adjudicate.py`, `test_relationships.py`, `test_relationships_wiring.py`,
+`test_socratic.py`, `test_magnitude.py`: **147 passed.**
+`test_rigor.py`, `test_sandbox_diagnostics.py`, `test_temporal_wiring.py`,
+`test_integration_wiring.py`: 117 passed, **2 failed** —
+`test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch` and
+`test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second`.
+
+**Both reproduce identically in a detached worktree at `e3feaa3`** (2 failed,
+20 passed). They are pre-existing and are not mine. Recorded rather than
+mentioned in passing, because Standing Order 4 exists precisely so that a
+builder cannot inherit somebody else's red and cannot be blamed for it either.
+
+A `Windows fatal exception: code 0x8007000e` traceback appears on some runs.
+It originates in `platform._wmi_query` during `import pandas`, before any
+project code runs, and is environment noise on this machine.
 
 ### The trap, asserted rather than promised
 
