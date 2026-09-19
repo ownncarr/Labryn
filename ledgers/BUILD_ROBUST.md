@@ -402,6 +402,11 @@ worktree at `e3feaa3` — no capability was made less reachable.
 mentioned in passing, because Standing Order 4 exists precisely so that a
 builder cannot inherit somebody else's red and cannot be blamed for it either.
 
+The whole of `tests/` was also started and **reached 28% with zero failures**
+before I stopped it at ~20 minutes; it is a shared machine and every consumer
+of these three files is already covered by the targeted runs above. Reported as
+a partial run, because 28% of a suite is not a green suite.
+
 A `Windows fatal exception: code 0x8007000e` traceback appears on some runs.
 It originates in `platform._wmi_query` during `import pandas`, before any
 project code runs, and is environment noise on this machine.
