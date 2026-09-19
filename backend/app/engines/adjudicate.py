@@ -452,6 +452,16 @@ class ObservedEffect:
     #: spurious regression was "inconclusive" invites them to collect more data,
     #: which cannot help.
     unavailable_kind: str = ""
+    #: The reversal check's IDENTIFICATION verdict, when the result carried one.
+    #: `"not_identified"` means the feature and the variables held with it carry
+    #: nearly the same information in these rows, so the adjusted estimate is a
+    #: wide interval around zero rather than a measurement of zero. The numbers
+    #: above are REAL and are kept — what is unavailable is the attribution, and
+    #: `adjudicate` refuses to read a non-significant estimate as evidence of
+    #: absence when this is set. Before this field the whole `reversal` block was
+    #: a BRANCH SELECTOR (`"reversal" in result`) that nothing ever opened.
+    identification: str = ""
+    identification_detail: str = ""
 
     @property
     def null_value(self) -> float:
@@ -486,6 +496,7 @@ class ObservedEffect:
             "controls": list(self.controls),
             "test": self.test,
             "reason": self.reason,
+            "identification": self.identification,
         }
 
 
@@ -517,6 +528,15 @@ def observed_from_result(result: dict[str, Any]) -> ObservedEffect:
     # the result when it gives one.
     if result.get("test") == "multivariate" or "reversal" in result:
         named = str(result.get("test") or "multivariate")
+        # THE VERDICT INSIDE THE BRANCH SELECTOR, opened at last. `reversal` has
+        # decided this branch since the module was written and its CONTENTS were
+        # never read here -- which is how a `not_identified` verdict (the design
+        # cannot separate the feature from the controls) reached adjudication
+        # indistinguishable from a clean null and came back NULL_ESTABLISHED,
+        # "evidence OF absence". Those are opposite instructions to a reader.
+        _rev = result.get("reversal")
+        _rev = _rev if isinstance(_rev, dict) else {}
+        _ident = str(_rev.get("verdict") or "") if _rev.get("verdict") == "not_identified" else ""
         headline = result.get("adjusted") or result.get("crude") or {}
         focal = (headline or {}).get("focal") or {}
         if not focal:
@@ -536,6 +556,8 @@ def observed_from_result(result: dict[str, Any]) -> ObservedEffect:
             ci=ci, n=int(focal.get("n") or headline.get("n") or 0),
             controls=[str(c) for c in (headline.get("controls") or [])],
             test=named,
+            identification=_ident,
+            identification_detail=str(_rev.get("detail") or "") if _ident else "",
         )
 
     # -- legacy bivariate result block --------------------------------
@@ -733,6 +755,40 @@ def adjudicate(
                        obs.reason or "The data does not satisfy this test's preconditions.")
         return out(AdjudicationVerdict.INCONCLUSIVE,
                    obs.reason or "No usable result was produced, so nothing can be judged.")
+
+    # ---- 1b. IS THE DESIGN IDENTIFIED? ------------------------------
+    #
+    # Before the falsifier, before the mismatch check, because every verdict
+    # below reads the estimate as a measurement of this feature's effect and
+    # here it is not one. When the feature and the controls carry nearly the
+    # same information in these rows, the adjusted estimate is a wide interval
+    # around zero; a falsifier reading "OR <= 1.0" then FIRES, a direction test
+    # reads NULL, and a precise-enough null reads NULL_ESTABLISHED -- "evidence
+    # OF absence". All three are the claim the identification check exists to
+    # refuse, and it refuses them by name.
+    #
+    # ASSUMPTION_VIOLATED, not INCONCLUSIVE, and the docstring of that verdict
+    # already named this case ("a design collinear in the feature"): telling a
+    # user their collinear comparison was inconclusive sends them to collect
+    # more rows of the same data, which cannot separate two variables that move
+    # together. The remedy is rows in which they do not.
+    #
+    # IT BLOCKS, which is the delivery. A blocking adjudication is appended to
+    # `result.answer` by the harness at the finish seam and is durable across
+    # re-runs -- so this verdict reaches the reader without the model electing
+    # to repeat it, which is the thing measured at 0-for-6.
+    if obs.identification == "not_identified":
+        return out(
+            AdjudicationVerdict.ASSUMPTION_VIOLATED,
+            "THE DESIGN IS NOT IDENTIFIED, so this test cannot decide the claim either "
+            "way. " + (obs.identification_detail or (
+                "The feature and the variables held with it carry nearly the same "
+                "information in these rows."))
+            + " This is NOT a null result: \"the data cannot tell these apart\" and \"the "
+            "feature has no effect\" are opposite claims, and only the first was measured. "
+            "Report it as not identified (or report the unadjusted estimate AS unadjusted); "
+            "more rows of the same data cannot separate two variables that move together.",
+        )
 
     # ---- 2. TEST-MISMATCH: can this test answer this hypothesis? -----
     wanted = hyp.effect_measure

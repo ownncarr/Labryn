@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
@@ -1111,6 +1112,144 @@ def check_sign_reversal(
             "no reversal or confounding is detectable from these variables."
         )
     return out
+
+
+# ======================================================================
+# DELIVERY — THE IDENTIFICATION VERDICT, IN THE WORDS THE READER GETS
+# ======================================================================
+#
+# MEASURED, FIELD PART IV task 4: all four robustness tests returned
+# `REVERSAL: not_identified` with the detail below, and the final answer's
+# closing sentence was "once we control for city size and footfall ... the
+# ad-spend effect disappears." Searching that answer: `not_identified` absent,
+# `identif` absent, `collinear` absent, `standard error` absent, `inflat`
+# absent. The harness computed the verdict and said nothing where the reader
+# could see it, and the model wrote the one reading the verdict forbids.
+#
+# "NOT IDENTIFIED" AND "NO EFFECT" ARE OPPOSITE CLAIMS. The first says these
+# rows cannot separate two causes; the second says one of them does nothing.
+# Handing a reader the second over a computed first is the most consequential
+# error this system can make, because it is stated confidently and looks
+# rigorous.
+#
+# THE FIX IS NOT BETTER WORDING IN THE PROMPT. That shape is measured failing
+# six times on this exact field (BUILD_ROBUST part 1: six verdicts in step
+# observations, zero in answers). The harness writes the block; the model is
+# not asked to remember anything.
+
+#: What an answer says when it is reporting that an effect is ABSENT. NOT a
+#: general claim detector -- `AntiHallucinationEngine` owns that, and a second
+#: opinion about what a sentence claims is the defect pattern this codebase
+#: keeps paying for. This is narrowly "did this answer just report a null",
+#: which is the ONE reading a non-identified design forbids.
+_ABSENCE_OF_EFFECT = re.compile(
+    r"\b(?:"
+    r"no\s+(?:\w+\s+){0,2}?(?:effect|association|relationship|impact|influence|link|correlation)"
+    r"|(?:disappear|vanish|evaporat)\w*"
+    r"|goes?\s+away|went\s+away"
+    r"|(?:is|are|was|were)\s+(?:not|no\s+longer)\s+"
+    r"(?:statistically\s+)?(?:significant|associated|related|predictive)"
+    r"|explained\s+(?:away\s+)?by|accounted\s+for\s+by"
+    r"|attributable\s+to"
+    r"|(?:has|have|had)\s+no\s+(?:\w+\s+){0,2}?(?:effect|impact|association|bearing)"
+    r"|(?:zero|null)\s+effect"
+    r"|(?:does|do|did)\s+not\s+(?:drive|affect|influence|predict|explain|matter)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+IDENTIFICATION_HEADER = (
+    "IDENTIFICATION (the harness, not you): NOT IDENTIFIED — this comparison cannot "
+    "attribute the association to the feature or to the variables held with it."
+)
+
+#: The two readings that do not follow, named. This is the conversion the
+#: harness owes the reader: a verdict is a word, and the word has to be the
+#: one that gets printed.
+IDENTIFICATION_RULE = (
+    "WHAT THIS DOES AND DOES NOT LICENCE. It licences: \"these rows cannot tell the two "
+    "apart\" — not identified, confounded in the strict sense that the information "
+    "overlaps. It does NOT licence: \"the feature has no effect\", \"the effect "
+    "disappears once we control for them\", or \"the control explains it\". Those are "
+    "all stronger than what was measured, and a wide interval around zero is not a "
+    "measurement of zero. Collect data in which the two vary separately, or report the "
+    "unadjusted estimate AS unadjusted; there is no third answer available from these rows."
+)
+
+
+def _mentions_any(sentence: str, names: Sequence[str]) -> bool:
+    """Does this sentence name one of these columns? Matched on WORD PARTS of
+    length 4+, because a reader writes `ad-spend` and `ad spend` for a column
+    called `ad_spend_eur` and an exact-string test therefore never fires on
+    the sentence that matters."""
+    words = set(re.findall(r"[a-z0-9]+", sentence.lower()))
+    for name in names:
+        parts = [p for p in re.findall(r"[a-z0-9]+", str(name).lower()) if len(p) >= 4]
+        if parts and any(p in words for p in parts):
+            return True
+    return False
+
+
+def identification_note(results: Any, answer: str = "") -> str:
+    """The `not_identified` verdict as a block for the end of an answer.
+
+    `results` is any iterable of `analyse`-shaped dicts (anything carrying a
+    `reversal`). `""` when none of them is `not_identified`, which is the
+    common case and costs nothing.
+
+    When `answer` is given, sentences in it that assert the effect is ABSENT
+    **and name this pair** are quoted back and contradicted. The pair test is
+    not decoration: the harness's own adjudication boilerplate contains the
+    words "no effect", and a scan without it would quote the harness to
+    itself.
+
+    NOTHING HERE CALLS A MODEL and there is no parameter through which one
+    could supply a verdict -- see `test_the_identification_note_cannot_be_told
+    _an_answer`. The verdict is `check_sign_reversal`'s, which is a comparison
+    between standard errors this module computed.
+    """
+    flagged: list[tuple[str, str, list[str], str]] = []
+    for res in (results or ()):
+        if not isinstance(res, dict):
+            continue
+        rev = res.get("reversal")
+        if not isinstance(rev, dict) or rev.get("verdict") != "not_identified":
+            continue
+        crude = rev.get("crude") if isinstance(rev.get("crude"), dict) else {}
+        feature = str(res.get("feature") or (crude or {}).get("term") or "the feature")
+        target = str(res.get("target") or "the outcome")
+        controls = [str(c) for c in (rev.get("explains") or res.get("controls") or [])]
+        flagged.append((feature, target, controls, str(rev.get("detail") or "")))
+    if not flagged:
+        return ""
+
+    lines = [IDENTIFICATION_HEADER]
+    for feature, target, controls, detail in flagged:
+        lines.append(
+            f"  • {feature} -> {target}"
+            + (f", holding {', '.join(controls)}" if controls else "")
+            + (f": {detail}" if detail else "")
+        )
+    lines.append(IDENTIFICATION_RULE)
+
+    names = [n for f, t, cs, _ in flagged for n in ([f, t] + cs)]
+    quoted = [s for s in _sentences(answer) if _ABSENCE_OF_EFFECT.search(s)
+              and _mentions_any(s, names)]
+    if quoted:
+        lines.append(
+            "THE ANSWER ABOVE STATES THE READING THIS VERDICT REFUSES — "
+            + "; ".join(f'"{s}"' for s in quoted[:3])
+            + ". That sentence is not supported by the comparison it rests on. Where the "
+            "two disagree, the arithmetic above is what was measured."
+        )
+    return "\n".join(lines)
+
+
+def _sentences(text: str) -> list[str]:
+    """Answer text, split coarsely. A sentence is the unit a claim is made in;
+    matching over the whole answer would tie an absence phrase in one paragraph
+    to a column named in another."""
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", str(text or "")) if s.strip()]
 
 
 def adjustment_refused(controls: Sequence[str], adjusted: Optional["FitResult"]) -> Optional[str]:

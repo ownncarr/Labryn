@@ -74,6 +74,7 @@ a model trained off one of them can be applied again.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
@@ -423,7 +424,8 @@ def _ordering(r: _Reading, project_id: str, has_data: bool) -> None:
 _TEXT_DOC_SUFFIXES: tuple[str, ...] = (".md", ".txt", ".rst", ".markdown")
 
 
-def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
+def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
+                    objective: str = "") -> None:
     """Plain-text documentation sitting beside the data, unnamed until now.
 
     MEASURED, DABstep 1273. The workspace held `manual.md`, which states in one
@@ -446,6 +448,26 @@ def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
     `has_data` gates it because with no dataset at all the acquisition block is
     already shouting, and two blocks competing for the first move is how the
     real one gets skimmed.
+
+    A PAPER IN PLAIN TEXT IS A PAPER — the reproduction half
+    ----------------------------------------------------------
+    MEASURED, FIELD PART IV task 3, and it renames the fault. `reproduce` has
+    recorded ZERO invocations in two consecutive field cycles, the second of
+    them with a document in the workspace and an objective naming reproduction
+    explicitly, and the diagnosis on the record was "reachable but not found".
+    It was not. The only offer that names `reproduce` is `_documents`, which
+    keys on `extract.SUPPORTED_SUFFIXES` — pdf, docx, xlsx, images. The paper
+    was `paper.md`. `.md` is in `_TEXT_DOC_SUFFIXES` and in no other list, so
+    this offer fired, named no tool at all, and `reproduce` never entered
+    `reachable_tools`: its specification was compressed out of the schema the
+    model was shown. **Route absent, not found-and-declined**, and no amount of
+    prompting reaches a tool nothing established was reachable.
+
+    The clause is `extra`, not `tools`, for the reason in the module docstring:
+    `tools` GATES the whole offer, so naming `reproduce` there would delete the
+    "what the data means may be written here" line — this module's other, older
+    job — for every subagent whose allow-list refuses `reproduce`. One
+    incidental capability must cost that clause, never the fact.
     """
     if listing is UNREAD or not listing or not has_data:
         return
@@ -456,6 +478,53 @@ def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
     ]
     if not docs:
         return
+
+    # THE TWO TRIGGERS, and neither is a noun in the objective.
+    #
+    # (1) the objective's GRAMMAR asks for somebody else's numbers to be
+    #     checked. Fires on 1 of the 273 recorded objectives on this disk, and
+    #     it is the one that asked for a reproduction. See
+    #     `_REPRODUCTION_OBJECTIVE` for the measurement that rejected the
+    #     five-noun version of this rule.
+    # (2) one of these documents REPORTS A LABELLED FIGURE -- a number sitting
+    #     under a Table or Figure caption. This is the trigger that needs no
+    #     objective at all, and it is why the routing is not hostage to a
+    #     phrasing: a workspace holding a results table holds something to
+    #     check. MEASURED over 423 markdown documents here: 4 qualify.
+    #
+    # Both are FAIL-OPEN and neither removes anything. `objective` defaults to
+    # "" so trigger (1) is simply inert until the caller passes one.
+    asked = objective_asks_for_reproduction(objective)
+    reading = ""
+    reports_figures = False
+    try:
+        from app.engines import workspace_tools as _wt
+
+        root = _wt.project_root(project_id)
+        # Bounded by the same 5 the offer text displays: the parse is cached on
+        # a digest of the bytes, but the OPEN is not, and a workspace with two
+        # hundred notes must not pay for all of them on every prompt build.
+        for doc in docs[:5]:
+            labelled, text = _candidates_for(root / doc)
+            if labelled:
+                reports_figures, reading = True, text
+                break
+    except Exception:  # pragma: no cover - unreadable workspace
+        reports_figures, reading = False, ""
+
+    reproduction = ""
+    if asked or reports_figures:
+        reproduction = (
+            " ONE OF THESE STATES RESULTS SOMEBODY ELSE COMPUTED"
+            + (" (a figure under a Table/Figure caption)" if reports_figures else "")
+            + ", and comparing your numbers to theirs in prose is not a check — "
+            "reproduce(claims=...) is. Register each figure the document states, with "
+            "the document's own method for it and the tolerance its precision allows, "
+            "BEFORE computing anything; then submit what the method produced and the "
+            "harness decides each verdict. The point of registering first is that the "
+            "tolerance cannot then be widened to fit the answer." + reading
+        )
+
     r.offers.append(Offer(
         # SHORT ON PURPOSE. This line costs preamble budget on EVERY turn of
         # every run in a workspace with a readme, and the long version pushed
@@ -486,6 +555,13 @@ def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
         # for this line to be actionable. The offer is about WHICH FILES exist,
         # not about what may be called.
         tools=(),
+        # THE ROUTE. `extra` is rendered only to a receiver that can call
+        # `reproduce`, and dropped ON ITS OWN otherwise -- so a subagent
+        # without the tool still gets the documentation line. `reachable_tools`
+        # scans this block for tool names, which is what turns the clause into
+        # a reachable capability rather than a sentence about one.
+        extra=reproduction,
+        extra_tools=("reproduce",) if reproduction else (),
         # RANK 1. Second only to "there is no data at all", because reading it
         # is cheap, it happens once, and every measurement taken before it may
         # be measuring the wrong thing.
@@ -497,13 +573,30 @@ def _text_documents(r: _Reading, listing: Any, has_data: bool) -> None:
 #: One extraction per distinct document text, not one per turn. See the comment
 #: at the call site: the work is 210 ms on a real paper and the offer is rebuilt
 #: every step, so without this the prompt costs more than the model does.
-_CANDIDATE_CACHE: dict[str, str] = {}
+_CANDIDATE_CACHE: dict[str, tuple[bool, str]] = {}
+
+#: A figure sitting under a TABLE or FIGURE caption. The discriminator between
+#: "this document contains numbers" and "this document REPORTS results", and it
+#: had to be measured rather than assumed: `candidate_report` returns figures
+#: for 4 of 4 README files on this disk, so "has numbers" routes every project
+#: with a readme into the reproduction protocol -- the cry-wolf shape that gets
+#: a guard deleted. MEASURED over 423 markdown documents in this repository:
+#: 4 carry a labelled figure, and three of those are this project's own
+#: ledgers. `Section N` is deliberately NOT one of these: prose documents
+#: number their sections and papers caption their results.
+_RESULT_LABEL = ("table", "figure", "fig", "tab")
 
 
-def _candidates_for(path: "pathlib.Path") -> str:
-    """The harness's own reading of a document, as offer text. `""` on anything
-    unexpected -- this is a nicety on a prompt, and a document that cannot be
-    read is already reported by the tools that read it."""
+def _candidates_for(path: "pathlib.Path") -> tuple[bool, str]:
+    """The harness's own reading of a document: `(reports a labelled figure,
+    offer text)`. `(False, "")` on anything unexpected -- this is a nicety on a
+    prompt, and a document that cannot be read is already reported by the tools
+    that read it.
+
+    ONE cache and one extraction for both readers. The flag and the text are
+    two views of the same parse; computing them separately would be two answers
+    to "what does this document say", which is the defect pattern this codebase
+    keeps paying for."""
     try:
         import hashlib
 
@@ -514,16 +607,68 @@ def _candidates_for(path: "pathlib.Path") -> str:
             return hit
         from app.engines import reproduce as _reproduce
 
-        report = _reproduce.candidate_report(raw.decode("utf-8", "replace"))
-        text = (chr(10) + report) if report else ""
+        body = raw.decode("utf-8", "replace")
+        report = _reproduce.candidate_report(body)
+        labelled = any(
+            str(getattr(v, "source", "") or "").strip().lower().startswith(_RESULT_LABEL)
+            for v in _reproduce.reported_values(body)
+        )
+        out = (labelled, (chr(10) + report) if report else "")
         # Bounded: a workspace with many documents must not grow this without
         # limit. 32 distinct texts is far past any real project's paper count.
         if len(_CANDIDATE_CACHE) > 32:
             _CANDIDATE_CACHE.clear()
-        _CANDIDATE_CACHE[key] = text
-        return text
+        _CANDIDATE_CACHE[key] = out
+        return out
     except Exception:  # pragma: no cover - unreadable or undecodable
-        return ""
+        return (False, "")
+
+
+#: DOES THE OBJECTIVE ASK FOR A REPRODUCTION? Dispatch on the question's
+#: GRAMMAR, which an earlier audit ruled admissible, and NOT on its nouns,
+#: which it ruled contamination. The mechanical test is the noun swap: replace
+#: every domain word with one from an unrelated field and the pattern must
+#: still fire, because nothing it matches is a domain word --
+#: `test_reproduction_routing.py` asserts exactly that on two vocabularies.
+#:
+#: THE USER'S LITERAL TOKEN LIST WAS MEASURED AND IS WRONG ON THREE OF FIVE.
+#: Over the 273 recorded objectives on this disk, `\btable\b` fires 6 times and
+#: 5 of the 6 are ordinary analysis -- "profile the attached table", "our
+#: customer table", "build me the regional rate table". The stem `reproduc`
+#: fires on "so the work is reproducible and auditable", which is a request for
+#: a log. `paper` and `figure` fire once each, on the same run. Routing on the
+#: bare nouns is a guard that cries wolf, and the vocabulary gate's own charter
+#: says a guard that cries wolf is deleted by the next person it annoys.
+#:
+#: What separates them is grammar, in two shapes:
+#:   1. the VERB of reproduction, in its verb forms only -- which is why
+#:      `reproducible` (an adjective about the work) does not match while
+#:      `reproduce` / `reproduction` do;
+#:   2. a PARTICIPIAL modifier marking a number as somebody else's -- "the
+#:      reported figures", "its published estimates", "the stated results".
+#: MEASURED: together they fire on 1 of 273 objectives, and it is the one that
+#: asked for a reproduction.
+#:
+#: FAIL-OPEN. A match ADDS `reproduce` to what this workspace offers. Nothing
+#: is removed on a miss, so a user whose phrasing is outside this pattern keeps
+#: every capability they had -- which is the property
+#: `_objective_asks_for_relationship_map` was flagged SUSPECT for lacking.
+_REPRODUCTION_OBJECTIVE = re.compile(
+    r"\b(?:"
+    r"reproduc(?:e|es|ed|ing|tion)"
+    r"|replicat(?:e|es|ed|ing|ion)"
+    r"|recomput(?:e|es|ed|ing)"
+    r"|re-?creat(?:e|es|ed|ing)"
+    r"|(?:reported|published|stated|claimed|quoted|printed)\s+(?:\w+\s+){0,2}?"
+    r"(?:figure|value|number|result|statistic|estimate|table|coefficient)s?"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def objective_asks_for_reproduction(objective: str) -> bool:
+    """Does this objective ask for somebody else's numbers to be checked?"""
+    return bool(_REPRODUCTION_OBJECTIVE.search(objective or ""))
 
 
 def _documents(r: _Reading, project_id: str, listing: Any) -> None:
@@ -609,7 +754,7 @@ def _documents(r: _Reading, project_id: str, listing: Any) -> None:
             # that pair collides for same-length writes inside one clock tick,
             # which `run_graph` already found and deleted for the same reason.
             if biggest_path is not None:
-                candidates = _candidates_for(biggest_path)
+                candidates = _candidates_for(biggest_path)[1]
     except Exception:  # pragma: no cover - unreadable workspace
         long_text = ""
         candidates = ""
@@ -767,6 +912,7 @@ def build(
     dataset_path: Optional[str] = None,
     budget_tokens: Optional[int] = None,
     llm: Any = None,
+    objective: str = "",
 ) -> str:
     """The affordance block for an agent holding exactly `tools`.
 
@@ -780,6 +926,11 @@ def build(
     is the common case on a workspace that holds one CSV and nothing else — a
     block that pads itself out to look substantial is the failure mode this
     module was written to end.
+
+    `objective` is the run's own question, and it is the ONE input here that is
+    not a fact about the workspace. It is read for its GRAMMAR only (see
+    `_REPRODUCTION_OBJECTIVE`), it can only ADD an offer, and it defaults to ""
+    so a caller that does not pass it gets exactly the previous behaviour.
     """
     allowed = set(tools)
     r = _Reading()
@@ -815,8 +966,9 @@ def build(
     _models(r, models)
     _ordering(r, project_id, bool((datasets is not UNREAD and datasets) or dataset_path))
     _text_documents(
-        r, listing,
+        r, project_id, listing,
         has_data=bool((datasets is not UNREAD and datasets) or dataset_path),
+        objective=objective,
     )
     _documents(r, project_id, listing)
     _knowledge(r, project_id)
