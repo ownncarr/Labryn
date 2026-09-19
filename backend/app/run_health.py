@@ -286,6 +286,19 @@ def demo() -> None:
     # A gate that was never taken is not a pass.
     assert assess("The rate is 0.4.", "finished")["answer_certified"] is False
 
+    # THE CLAIM-TO-EVIDENCE EDGE REACHES THIS CONTRACT. `answer_certified` is
+    # read off the SAME dict that carries the verdicts, and across 483 stored
+    # gate results holding 10,307 verdicts not one carried a `supporting_ref` --
+    # so every certified answer this module has ever vouched for said "traced
+    # to recorded evidence" and could not say to what. Asserted HERE, at the
+    # boundary, because the producer's own tests cannot see whether the field
+    # survives serialisation into the payload its consumer reads.
+    g = gate_over(real, "enterprise churn rate 41.2%")
+    cited = [v["supporting_ref"] for v in g["verdicts"] if v["verdict"] == "grounded"]
+    assert cited and all(cited), g["verdicts"]
+    # ...and a citation is never attached to a claim that was not grounded.
+    assert all(v["supporting_ref"] is None for v in gate_over(made_up)["verdicts"])
+
     # MASTER DECISION 2 -- THE COUPLED PAIR, proved in BOTH directions because
     # either half alone is a regression with a good intention.
     #

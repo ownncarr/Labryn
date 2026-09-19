@@ -49,7 +49,7 @@ import re
 from functools import lru_cache
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 # The one spelling of the gate's certification key, shared with the module that
 # READS it. `assess()` asked for `blocking`; this file emitted `blocking_count`;
@@ -204,6 +204,56 @@ def _block_without_passengers(block_text: str) -> str:
         k: v for k, v in parsed.items()
         if k in allowed or k in _STRUCTURAL_RESULT_KEYS
     })
+
+
+def _is_interventional(e: "Evidence") -> bool:
+    """Does THIS observation record an experiment rather than an observation?
+
+    One definition, asked two ways: `has_interventional_evidence` asks whether
+    ANY item satisfies it, and the causal judge's `supporting_ref` asks WHICH.
+    A second copy of the test is how a citation comes to point at an item that
+    does not licence the verdict attached to it.
+    """
+    return (e.kind in CAUSAL_KINDS
+            or str(e.meta.get("design", "")).lower()
+            in ("interventional", "randomized", "experimental"))
+
+
+def _measured_scalars(e: "Evidence") -> list[float]:
+    """The scalars ONE evidence item measured. See `EvidenceLedger.measured_numbers`,
+    which is the union of these and was the only caller until the claim-to-evidence
+    edge needed to ask the same question of a single item -- so that a derivation
+    can name the observation it derived FROM rather than the pool it searched."""
+    out: list[float] = []
+
+    def scalars(value: Any) -> None:
+        if isinstance(value, bool):
+            return
+        if isinstance(value, (int, float)):
+            out.append(float(value))
+        elif isinstance(value, str):
+            try:
+                out.append(float(value.strip().rstrip("%")))
+            except ValueError:
+                return
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                if k not in _NON_MEASUREMENT_META:
+                    scalars(v)
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                scalars(v)
+
+    if e.kind in (EvidenceKind.STATISTICAL_TEST, EvidenceKind.MODEL_METRIC):
+        for key, value in (e.meta or {}).items():
+            if key in _NON_MEASUREMENT_META or str(key).startswith("_"):
+                continue
+            scalars(value)
+    elif e.kind is EvidenceKind.DATASET_PROFILE:
+        # The profiler's own counts are measurements; its sample values are the
+        # data, and the data is not a finding.
+        scalars((e.meta or {}).get("rowCount"))
+    return out
 
 
 @dataclass(frozen=True)
@@ -416,6 +466,59 @@ class EvidenceLedger:
     def items(self) -> list[Evidence]:
         return list(self._items)
 
+    # -- the claim-to-evidence edge -------------------------------------
+    def ref_for(self, evidence: Evidence) -> str:
+        """The stable id of one recorded observation.
+
+        `Evidence.ref_id` where the producer minted one -- twelve call sites do
+        -- and otherwise the item's kind and position, which is stable for a
+        given ledger and is still a real address: `by_ref` resolves it back.
+        Returning None for an unnamed item would have made the edge exist only
+        for the producers that happened to name themselves, which is the
+        "correct by accident of the caller" shape this file keeps finding.
+        """
+        if evidence.ref_id:
+            return str(evidence.ref_id)
+        for i, e in enumerate(self._items):
+            if e is evidence:
+                return f"{evidence.kind.value}#{i}"
+        return evidence.kind.value
+
+    def ref_of(self, matches: Callable[[Evidence], bool]) -> Optional[str]:
+        """The id of the recorded observation that satisfies `matches`, or None.
+
+        THE PREDICATE IS THE JUDGE'S OWN TEST, passed in by the judge, so the
+        binding cannot disagree with the verdict it is attached to. A second,
+        looser copy of "what grounds this" is how a citation starts pointing at
+        the wrong row.
+
+        FIRST MATCH, not the unique one. `_fuller_record` demands uniqueness
+        because it NAMES A VALUE the answer did not write, and naming the wrong
+        measurement is a lie; this names a SOURCE that really does carry the
+        thing, and when three observations carry it, any of the three is a true
+        answer to "where did this come from". The ceiling is real and small: a
+        figure recorded twice cites the earlier record. Widen to a list only if
+        a consumer is measured needing one.
+        """
+        for e in self._items:
+            if matches(e):
+                return self.ref_for(e)
+        return None
+
+    def by_ref(self, ref: Optional[str]) -> Optional[Evidence]:
+        """The observation a `supporting_ref` points at. The edge, traversed.
+
+        This is the half that makes the binding ANSWERABLE rather than merely
+        recorded: given a verdict, a caller gets the evidence back -- content,
+        kind and meta -- without parsing prose or guessing.
+        """
+        if not ref:
+            return None
+        for i, e in enumerate(self._items):
+            if self.ref_for(e) == ref:
+                return e
+        return None
+
     def grounding_text(self) -> str:
         """Concatenated content of every evidence item that may ground a claim."""
         if self._text_cache is None:
@@ -464,35 +567,8 @@ class EvidenceLedger:
         and made entirely of numbers the harness stands behind.
         """
         out: list[float] = []
-
-        def scalars(value: Any) -> None:
-            if isinstance(value, bool):
-                return
-            if isinstance(value, (int, float)):
-                out.append(float(value))
-            elif isinstance(value, str):
-                try:
-                    out.append(float(value.strip().rstrip("%")))
-                except ValueError:
-                    return
-            elif isinstance(value, dict):
-                for k, v in value.items():
-                    if k not in _NON_MEASUREMENT_META:
-                        scalars(v)
-            elif isinstance(value, (list, tuple)):
-                for v in value:
-                    scalars(v)
-
         for e in self._items:
-            if e.kind in (EvidenceKind.STATISTICAL_TEST, EvidenceKind.MODEL_METRIC):
-                for key, value in (e.meta or {}).items():
-                    if key in _NON_MEASUREMENT_META or str(key).startswith("_"):
-                        continue
-                    scalars(value)
-            elif e.kind is EvidenceKind.DATASET_PROFILE:
-                # The profiler's own counts are measurements; its sample values
-                # are the data, and the data is not a finding.
-                scalars((e.meta or {}).get("rowCount"))
+            out.extend(_measured_scalars(e))
         return list(dict.fromkeys(out))
 
     def known_columns(self) -> set[str]:
@@ -590,11 +666,7 @@ class EvidenceLedger:
 
     def has_interventional_evidence(self) -> bool:
         """True only if something recorded an experiment, not an observation."""
-        return any(
-            e.kind in CAUSAL_KINDS
-            or str(e.meta.get("design", "")).lower() in ("interventional", "randomized", "experimental")
-            for e in self._items
-        )
+        return any(_is_interventional(e) for e in self._items)
 
     def time_points(self) -> int:
         """How many distinct periods the evidence covers. A trend needs >= 2."""
@@ -2784,13 +2856,31 @@ def _printed_by_the_harness(name: str, ledger: "EvidenceLedger") -> bool:
     it excludes the model's own sandbox stdout, so a script cannot print a
     column name into existence and then cite it.
     """
+    return _printed_in(name, ledger.grounding_text())
+
+
+def _printed_in(name: str, text: str) -> bool:
+    """The same question asked of ONE piece of text.
+
+    Split out for the claim-to-evidence edge: `_printed_by_the_harness` asks
+    whether ANY grounding evidence carries the word, and `supporting_ref` has
+    to ask WHICH. A second regex for the second question is how a citation
+    starts pointing somewhere the verdict does not.
+
+    The first draft of the binding asked `SANDBOX_STDOUT`, which is exactly
+    backwards -- `grounding_text()` EXCLUDES stdout, because the model wrote
+    the script -- so the citation pointed at the one place this predicate
+    refuses to look, and the 6 verdicts of this kind in the suite came back
+    unbound instead of wrong. Caught by the coverage tally, not by a test,
+    which is why the tally is in the ledger.
+    """
     if len(name) < 3:
         # Too short to be evidence of anything; `n` and `r` are already carried
         # by `_STATISTICAL_VOCABULARY`, and a two-letter token matches far too
         # much prose to mean the harness "said" it.
         return False
     return re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])",
-                     ledger.grounding_text(), re.I) is not None
+                     text, re.I) is not None
 
 
 class AntiHallucinationEngine:
@@ -2853,6 +2943,12 @@ class AntiHallucinationEngine:
         # observation is near enough for "the" to mean anything.
         record = _fuller_record(claim.text, ledger.numbers())
         if _is_grounded_number(claim.text, ledger.numbers()):
+            # THE EDGE. The judge has just established that SOME recorded
+            # observation carries this figure; asking which one, with the same
+            # predicate, is the difference between "traced" as a count and
+            # "traced" as a citation. See `EvidenceLedger.ref_of`.
+            ref = ledger.ref_of(
+                lambda e: e.can_ground and _is_grounded_number(claim.text, _numbers_in(e.content)))
             if record is not None:
                 # ROUNDING IS CORRECT WRITING and stays GROUNDED: "about 23%"
                 # for a measured 23.4137 is a fine thing to say, and refusing it
@@ -2866,8 +2962,10 @@ class AntiHallucinationEngine:
                     claim, Verdict.GROUNDED,
                     f"matches a recorded observation, recorded as {record!r} — the answer "
                     "states it to fewer digits",
+                    supporting_ref=ref,
                 )
-            return ClaimVerdict(claim, Verdict.GROUNDED, "matches a recorded observation")
+            return ClaimVerdict(claim, Verdict.GROUNDED, "matches a recorded observation",
+                                supporting_ref=ref)
         # THE SENTENCE MAY CARRY THE SIGN THAT THE FIGURE DOES NOT.
         #
         # "Adults show 0.180-point LOWER efficiency" is how a coefficient of
@@ -2895,15 +2993,24 @@ class AntiHallucinationEngine:
                         claim, Verdict.GROUNDED,
                         "matches a recorded observation of the opposite sign, and "
                         "the sentence states the direction in words",
+                        supporting_ref=ledger.ref_of(
+                            lambda e: e.can_ground
+                            and _is_grounded_number("-" + negated, _numbers_in(e.content))),
                     )
         # MEASURED numbers only. Deriving from the whole grounding text let a
         # fabricated figure be assembled out of raw CSV cell values; see
         # `measured_numbers`.
         derivation = _is_derived_number(claim.text, ledger.measured_numbers())
         if derivation:
+            # A derivation whose two operands come from ONE observation names
+            # it. One spanning two observations names neither and stays
+            # unbound -- `supporting_ref` is one address, and half a derivation
+            # is a citation that does not reproduce. Counted in §6.
             return ClaimVerdict(
                 claim, Verdict.GROUNDED,
                 f"derived from recorded observations ({derivation})",
+                supporting_ref=ledger.ref_of(
+                    lambda e: bool(_is_derived_number(claim.text, _measured_scalars(e)))),
             )
         if record is not None:
             # ALREADY BLOCKING, and BELOW the derivation check so it cannot take
@@ -3020,14 +3127,22 @@ class AntiHallucinationEngine:
                 "no dataset profile recorded, so identifiers cannot be checked",
             )
         name = claim.text.strip().lower()
+
+        def declares(column: str) -> Callable[[Evidence], bool]:
+            want = column.strip().lower()
+            return lambda e: any(
+                str(c).strip().lower() == want for c in (e.meta.get("columns") or []))
+
         if name in known:
-            return ClaimVerdict(claim, Verdict.GROUNDED, "column exists in the attached dataset")
+            return ClaimVerdict(claim, Verdict.GROUNDED, "column exists in the attached dataset",
+                                supporting_ref=ledger.ref_of(declares(name)))
         forms = column_surface_forms(ledger.known_columns_original())
         for form, column in forms:
             if name == form.lower():
                 return ClaimVerdict(
                     claim, Verdict.GROUNDED,
                     f"names column '{column}' in prose form",
+                    supporting_ref=ledger.ref_of(declares(column)),
                 )
         # A LEVEL of a categorical column is a real entity in the data. Blocking
         # 'enterprise' as "no column named 'enterprise' exists" is a false
@@ -3038,6 +3153,10 @@ class AntiHallucinationEngine:
                 return ClaimVerdict(
                     claim, Verdict.GROUNDED,
                     f"an observed value of column '{column}' in the attached dataset",
+                    supporting_ref=ledger.ref_of(lambda e: any(
+                        str(k).strip().lower() == column
+                        and name in {str(v).strip().lower() for v in (samples or [])}
+                        for k, samples in (e.meta.get("values") or {}).items())),
                 )
         if name in _harness_vocabulary():
             return ClaimVerdict(
@@ -3052,6 +3171,8 @@ class AntiHallucinationEngine:
                 claim, Verdict.GROUNDED,
                 "appears in the harness's own recorded output, so it is not a "
                 "column the report invented",
+                supporting_ref=ledger.ref_of(
+                    lambda e: e.can_ground and _printed_in(name, e.content)),
             )
         # A filename is a real reference to something on disk, not a column claim.
         if "." in name and name.rsplit(".", 1)[-1] in (
@@ -3097,6 +3218,7 @@ class AntiHallucinationEngine:
                 return ClaimVerdict(
                     claim, Verdict.GROUNDED,
                     "interventional evidence is recorded for this run",
+                    supporting_ref=ledger.ref_of(_is_interventional),
                 )
             return ClaimVerdict(
                 claim, Verdict.UNVERIFIABLE,
@@ -3107,6 +3229,7 @@ class AntiHallucinationEngine:
             return ClaimVerdict(
                 claim, Verdict.GROUNDED,
                 "interventional evidence is recorded for this run",
+                supporting_ref=ledger.ref_of(_is_interventional),
             )
         if allow_causal:
             return ClaimVerdict(
@@ -3217,6 +3340,7 @@ class AntiHallucinationEngine:
             if not named or not (top or bottom):
                 return ClaimVerdict(
                     claim, Verdict.GROUNDED, "a ranking over candidates is recorded",
+                    supporting_ref=ledger.ref_for(e),
                 )
             # An unrecognised superlative ("the foremost merchant") enforces
             # only that the named candidate is AT an end of the order, not
@@ -3229,6 +3353,7 @@ class AntiHallucinationEngine:
                 return ClaimVerdict(
                     claim, Verdict.GROUNDED,
                     "the recorded ranking puts " + ", ".join(named) + " at that end of it",
+                    supporting_ref=ledger.ref_for(e),
                 )
             contradicted = (named, wanted)
         named, wanted = contradicted or ([], [])
@@ -3247,7 +3372,9 @@ class AntiHallucinationEngine:
         if qualifier:
             return _hedged(claim, "quantifier", qualifier)
         if ledger.population_is_complete():
-            return ClaimVerdict(claim, Verdict.GROUNDED, "evidence covers the full population")
+            return ClaimVerdict(claim, Verdict.GROUNDED, "evidence covers the full population",
+                                supporting_ref=ledger.ref_of(
+                                    lambda e: bool(e.meta.get("full_population"))))
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
             f"{claim.text!r} quantifies over the whole population, but the evidence is a "
@@ -3288,7 +3415,9 @@ class AntiHallucinationEngine:
                     + ", ".join(known[:6]) + ", and a trend claim about anything else has no "
                     "evidence behind it",
                 )
-            return ClaimVerdict(claim, Verdict.GROUNDED, f"{points} time points recorded")
+            return ClaimVerdict(claim, Verdict.GROUNDED, f"{points} time points recorded",
+                                supporting_ref=ledger.ref_of(
+                                    lambda e: int(e.meta.get("time_points", 0) or 0) == points))
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
             f"{claim.text!r} describes change over time, but the evidence covers "
@@ -3329,6 +3458,9 @@ class AntiHallucinationEngine:
                     return ClaimVerdict(
                         claim, Verdict.GROUNDED,
                         "a recorded test held these columns together: " + ", ".join(sorted(columns)),
+                        supporting_ref=ledger.ref_of(lambda e: named <= {
+                            str(c).strip().lower()
+                            for c in (e.meta.get("measured_columns") or [])}),
                     )
                 # A HEDGE here is the writer declining to assert ("confounders
                 # MAY drive both ticket volume and churn" is a rival
