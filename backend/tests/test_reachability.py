@@ -205,6 +205,27 @@ UNIMPORTED_ENGINES = {
     # docstring names as the outcome worse than not storing it at all.
     "pipeline_fragments",
     "fragment_runtime",
+    # THE FAILURE TAXONOMY, deliberately not wired by the builder who wrote it.
+    #
+    # `environment` detects a project's declared dependencies and classifies a
+    # failed attempt into seven causes, each with a next action. It is the
+    # instrument the CORE-Bench measurement needs, and it is finished and
+    # tested (`test_a_failed_reproduction_names_its_cause.py`, including an
+    # end-to-end pass through the real `ExecutionSandbox`).
+    #
+    # It sits unimported because wiring it means editing `capabilities.py` and
+    # the agent loop, and WHICH tool surface it should appear on is not the
+    # decision of the person who wrote the engine. `reproduce.py` is the
+    # natural caller — the taxonomy exists to make its stages 2 and 3
+    # reportable — and that file is being rewritten concurrently. Registering
+    # it from here would land a second opinion about reproduction inside
+    # someone else's in-flight change.
+    #
+    # It has no import-time side effects and nothing depends on it, so leaving
+    # it unwired costs one entry on this list and nothing else. Delete this
+    # entry when a caller exists; the non-vacuity test below will not let it
+    # rot.
+    "environment",
 }
 
 
