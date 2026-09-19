@@ -156,11 +156,35 @@ class LabrynnOrchestrator:
     """LangGraph Cyclic Orchestration Engine for Labrynn Research Workflows."""
 
     def __init__(self):
-        # Persist graph checkpoints to SQLite so a run survives a restart and
-        # can be resumed/inspected. MemorySaver lost every checkpoint with the
-        # process, which made long investigations unrecoverable.
-        self.checkpointer = self._build_checkpointer()
-        self.app = self._build_graph()
+        # BUILT ON FIRST USE, NOT HERE. The module-level singleton at the
+        # bottom of this file is constructed at import, so building the
+        # checkpointer in __init__ opened `checkpoints.db` before any caller
+        # -- a test fixture, an operator setting WORKSPACE_ROOT -- could say
+        # where state should live, and then held the handle open for the life
+        # of the process. No fixture could reach it, because no fixture had
+        # run yet. `config.state_root` already carries this lesson in its own
+        # docstring ("resolved on every call, not frozen at import"); the
+        # store learned it and the checkpointer did not.
+        #
+        # Persistence itself is unchanged: SQLite so a run survives a restart
+        # and can be resumed/inspected. MemorySaver lost every checkpoint with
+        # the process, which made long investigations unrecoverable.
+        self._checkpointer = None
+        self._app = None
+
+    @property
+    def checkpointer(self):
+        if self._checkpointer is None:
+            self._checkpointer = self._build_checkpointer()
+        return self._checkpointer
+
+    @property
+    def app(self):
+        # Compiling the graph needs the checkpointer, so this opens the
+        # database too. Both stay closed until someone actually runs a graph.
+        if self._app is None:
+            self._app = self._build_graph()
+        return self._app
 
     @staticmethod
     def _build_checkpointer():
