@@ -78,6 +78,14 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
+# Module level, not inside the function that needs it. `extract` imports
+# nothing but the standard library at the top (pdfminer, Pillow and openpyxl
+# are all deferred into the readers), so this costs nothing at import time --
+# and a lazy import here would have let the two lists below be written without
+# ever looking at the module that owns them, which is how they came to
+# disagree in the first place.
+from app.engines import extract as _extract
+
 logger = logging.getLogger("labrynn.affordances")
 
 HEADER = (
@@ -414,14 +422,26 @@ def _ordering(r: _Reading, project_id: str, has_data: bool) -> None:
     ))
 
 
-#: Plain-text documents: read with `read_file`, invisible to `_documents`.
+#: Plain-text documents: a README, a codebook, a data dictionary, a methodology
+#: note, a manual, a paper somebody wrote in markdown. The document that says
+#: what a column MEANS is, far more often than not, one of these.
 #:
-#: `_documents` offers what `read_document` can open -- PDFs, scans, DOCX, XLSX
-#: -- because that is the tool it names. But the document that says what a
-#: column MEANS is, far more often than not, plain text: a README, a codebook, a
-#: data dictionary, a methodology note, a manual. Those need no extraction and
-#: so were named by nothing at all.
-_TEXT_DOC_SUFFIXES: tuple[str, ...] = (".md", ".txt", ".rst", ".markdown")
+#: DERIVED, NOT RESTATED, and the history is the argument. This was a literal
+#: tuple typed out here, and it was the THIRD copy in the project of "what the
+#: harness can read" -- so `_documents` offered `read_document` for the files on
+#: `extract.SUPPORTED_SUFFIXES`, this offered `read_file` for the files on its
+#: own list, and `read_document` REFUSED every file on this one. The comment
+#: that sat here was already right about that; the code was not. An offer
+#: naming a tool that cannot open the file it names is worse than no offer, and
+#: the fix is not a fourth list but ONE module owning the question: `extract`
+#: holds the dispatch, so `extract` says what can be read.
+#:
+#: The two lists still mean different things and are still two offers. This one
+#: is about documentation sitting beside the data; `_documents` is about
+#: material that had to be EXTRACTED and therefore carries an OCR confidence.
+#: Both now route to the same reader, which is why `_documents` keys on
+#: `EXTRACTED_SUFFIXES` and not on the union -- a `.md` must be named once.
+_TEXT_DOC_SUFFIXES: tuple[str, ...] = _extract.TEXT_SUFFIXES
 
 
 def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
@@ -512,6 +532,17 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
     except Exception:  # pragma: no cover - unreadable workspace
         reports_figures, reading = False, ""
 
+    # SHORT, because it is paid on every turn of every run in a workspace with
+    # a readme. It has one job the long version did not do better: name the
+    # reader whose output can be CITED. `read_file` opens the same bytes and
+    # grounds nothing -- deliberately, and that must not change, because it is
+    # also how the agent reads code, CSVs and its own output. The fix is to
+    # send the DOCUMENT down the document route, not to relax the rule.
+    route = (
+        " read_document(path) opens one and is the only read that can be CITED:"
+        " a figure quoted from read_file is not evidence and the gate refuses it."
+    )
+
     reproduction = ""
     if asked or reports_figures:
         reproduction = (
@@ -537,9 +568,8 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
         text=(
             "  • WHAT THE DATA MEANS MAY BE WRITTEN HERE: " + ", ".join(docs[:5])
             + (f" (+{len(docs) - 5} more)" if len(docs) > 5 else "")
-            + ". read_file(path) opens them. A unit, a formula, or a rule that "
-            "counts blanks as 'applies to all' is defined there and nowhere in "
-            "the rows."
+            + ". A unit, a formula, or a rule that counts blanks as 'applies to "
+            "all' is defined there and nowhere in the rows."
         ),
         # NO `read_file` IN `tools`, deliberately -- the same rule the
         # `_documents` offer follows for `delegate`. `Offer.tools` is the GATE:
@@ -556,12 +586,23 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
         # not about what may be called.
         tools=(),
         # THE ROUTE. `extra` is rendered only to a receiver that can call
-        # `reproduce`, and dropped ON ITS OWN otherwise -- so a subagent
-        # without the tool still gets the documentation line. `reachable_tools`
-        # scans this block for tool names, which is what turns the clause into
-        # a reachable capability rather than a sentence about one.
-        extra=reproduction,
-        extra_tools=("reproduce",) if reproduction else (),
+        # every tool in `extra_tools`, and dropped ON ITS OWN otherwise -- so a
+        # subagent without them still gets the documentation line above.
+        # `reachable_tools` scans this block for tool names, which is what
+        # turns the clause into a reachable capability rather than a sentence
+        # about one; `read_document` is NOT in `_ALWAYS_REACHABLE`, so without
+        # this it is not offered at all in a workspace whose only documents are
+        # plain text.
+        #
+        # WHY THE READER IS NAMED HERE AND NOT IN `text`. `Offer.tools` is the
+        # GATE: `build()` drops the whole offer when the receiver lacks one of
+        # them, and that would delete "what the data means may be written here"
+        # -- this module's older and unrelated job -- for a receiver that
+        # cannot read documents. One incidental capability must cost the
+        # clause, never the fact. The module docstring records that exact bug
+        # happening to the credential line.
+        extra=route + reproduction,
+        extra_tools=(("read_document",) + (("reproduce",) if reproduction else ())),
         # RANK 1. Second only to "there is no data at all", because reading it
         # is cheap, it happens once, and every measurement taken before it may
         # be measuring the wrong thing.
@@ -674,20 +715,28 @@ def objective_asks_for_reproduction(objective: str) -> bool:
 def _documents(r: _Reading, project_id: str, listing: Any) -> None:
     """PDFs, scans and spreadsheets sitting in the workspace, unread.
 
-    The suffixes come from `extract.SUPPORTED_SUFFIXES` — the module that
+    The suffixes come from `extract.EXTRACTED_SUFFIXES` — the module that
     actually decides what `read_document` can open — so this cannot come to
     offer a file type the tool refuses.
+
+    THE EXTRACTED HALF, not `SUPPORTED_SUFFIXES`. `read_document` now also
+    opens plain text, and `_text_documents` already names those with a
+    different and better line: this offer's whole subject is material whose
+    text had to be RECOVERED, so it talks about OCR confidence, about how big
+    the extracted text turned out to be, and about a table written out as a
+    CSV — none of which is true of a README. Keying on the union would name
+    every `.md` twice, once under a heading that does not describe it.
     """
     import pathlib
 
-    from app.engines.extract import SUPPORTED_SUFFIXES
+    from app.engines.extract import EXTRACTED_SUFFIXES
 
     if listing is UNREAD or not listing:
         return
     docs = [
         str(f.get("path") or "")
         for f in (listing.get("files") or [])
-        if str(f.get("path") or "").lower().endswith(SUPPORTED_SUFFIXES)
+        if str(f.get("path") or "").lower().endswith(EXTRACTED_SUFFIXES)
     ]
     if not docs:
         if listing.get("truncated"):

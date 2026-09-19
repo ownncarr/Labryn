@@ -718,3 +718,53 @@ the comparison instead of checking it."*
 **Yes — harness.** A better model cannot call a tool whose specification was
 compressed out of its schema because nothing established it was reachable. The
 route is decided before the model is asked anything.
+
+---
+
+# BUILDER-S3 — GATE 3, ANSWERED BEFORE THE CODE
+
+**The defect.** `affordances._text_documents` names `.md`/`.txt`/`.rst` files
+to the agent and tells it to open them with `read_file`. `read_file` is not in
+`_GROUNDING_TOOLS` — deliberately, and it must stay out. `read_document` is,
+and it **refuses** those suffixes. So the harness points at the one document
+that says what a column MEANS and routes it to the one reader whose output is
+certified as not-evidence. Measured at `547a92f` over the real workspace:
+**386 `.md` documents in 205 of 680 projects; `read_document` opens 0 of them;
+0 of those 205 projects' affordance blocks name a grounding tool.**
+
+### 1. Delete both benchmarks from the world. Would a real user have filed it?
+
+Yes, and the sentence needs no benchmark noun. An analyst drops
+`methodology.md` beside `receipts.csv` and asks for the figures to be checked.
+Labrynn's own preamble tells them the definition is in `methodology.md`, the
+agent reads it with `read_file`, quotes the rate the note states — and the
+grounding gate blocks the answer, because nothing in the ledger holds that
+number. **"It read my methodology note and then said it had no source for the
+number written in my methodology note."** The README, the codebook, the data
+dictionary and the manual are plain text far more often than they are PDFs;
+the comment at `affordances.py:415` has said so, correctly, since the offer
+was written.
+
+### 2. What does this still REFUSE?
+
+- **`read_file` grounds nothing, for any suffix, unchanged.** Same file, two
+  tools, two verdicts. `write_file("n.md","r = 0.94"); read_file("n.md")` is
+  still not evidence, and that is the whole reason the fix is a ROUTE and not
+  a widening of `_GROUNDING_TOOLS`.
+- **`read_document` still refuses `.py`, `.json`, `.csv`, `.yaml`, `.log`,
+  `.html`, `.ipynb` and no-extension files.** Plain text is not the criterion;
+  being a DOCUMENT is. Admitting `.py` would let a run certify a figure it
+  read out of its own script — the write→read hole with a new key.
+- **A plain-text read never claims to have read what is not there.** A 0-byte
+  file is still `ok=False`; a whitespace-only file is `blank`, not text; a
+  mis-named binary is refused rather than transcribed as mojibake at 0.99.
+- **`_invented_formula` still refuses** a finish resting on a self-authored
+  `derive` while the documents sit unopened.
+
+### 3. Would this exist if the model were better?
+
+**No — harness.** A perfect model calling `read_file("manual.md")` still
+produces an ungrounded read, because the label belongs to the TOOL and is
+attached by the harness, not by the model's intent. And the better model is
+doing exactly what the preamble told it to do. No prompt reaches a route that
+does not exist.

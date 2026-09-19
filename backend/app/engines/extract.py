@@ -146,7 +146,41 @@ PDF_SUFFIXES = (".pdf",)
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp")
 DOCX_SUFFIXES = (".docx",)
 XLSX_SUFFIXES = (".xlsx", ".xlsm")
-SUPPORTED_SUFFIXES = PDF_SUFFIXES + IMAGE_SUFFIXES + DOCX_SUFFIXES + XLSX_SUFFIXES
+
+#: A document whose text has to be RECOVERED — a layout parsed, a page
+#: recognised, a zip of XML walked. Everything with a confidence worth
+#: reporting is here, because everything here could have been read wrong.
+EXTRACTED_SUFFIXES = PDF_SUFFIXES + IMAGE_SUFFIXES + DOCX_SUFFIXES + XLSX_SUFFIXES
+
+#: A document whose text IS the file. The README, the codebook, the data
+#: dictionary, the methodology note, the manual, the paper somebody wrote in
+#: markdown. Extraction is the identity function here and that is the whole
+#: point: there is nothing to get wrong, so the confidence is the text layer's.
+#:
+#: WHY THIS LIST LIVES HERE AND NOT WHERE IT WAS. It was
+#: `affordances._TEXT_DOC_SUFFIXES`, a private list in the module that writes
+#: the OFFER — so the offer named files and then named `read_file` to open
+#: them, because `read_document` refused every one. An offer naming a tool
+#: that cannot open the file it names is worse than no offer, and that module
+#: said so in a comment while the code did the opposite. MEASURED at `547a92f`
+#: over the real workspace: 386 `.md` documents in 205 of 680 projects,
+#: `read_document` opened 0 of them, and `read_file` is not a grounding tool —
+#: so a figure quoted from any of them could never be cited.
+#:
+#: WHAT IS DELIBERATELY NOT HERE, because plain text is not the criterion:
+#: `.py`, `.json`, `.yaml`, `.csv`, `.log`, `.html`, `.ipynb`. Those are code,
+#: config and data. A document is something somebody WROTE about the work;
+#: admitting a source file would let a run certify a figure it read back out
+#: of its own script, which is the `write_file` -> `read_file` hole with a new
+#: key. `resources.DATA_SUFFIXES` owns the data half and `profile_dataset`
+#: grounds it by MEASURING it, which is a different and stronger thing.
+TEXT_SUFFIXES = (".md", ".markdown", ".txt", ".rst")
+
+#: THE ONE ANSWER TO "WHAT CAN `read_document` OPEN". `extract()` dispatches on
+#: it below, so it cannot drift from what the tool does. Every caller that asks
+#: this question must DERIVE from it rather than restate it — `acquire`,
+#: `affordances`, `agent_loop` and the two API routes already do.
+SUPPORTED_SUFFIXES = EXTRACTED_SUFFIXES + TEXT_SUFFIXES
 
 #: Page methods. Deliberately explicit strings, not a bool, because "how did this
 #: text get here" has four answers and downstream weighs them differently.
@@ -1223,6 +1257,76 @@ def _extract_xlsx(path: Path, doc: Document) -> Document:
 
 
 # ---------------------------------------------------------------------------
+# Plain text — the identity function, held to the same contract
+# ---------------------------------------------------------------------------
+#: Above this share of U+FFFD the decode did not recover a document, it
+#: produced mojibake. Transcribing that at text-layer confidence would be the
+#: silent-blank lie in a new costume: a file full of replacement characters
+#: reported as 0.99-confidence text. 2% tolerates a stray smart quote in a
+#: file that is otherwise fine and refuses a mis-named binary.
+MAX_REPLACEMENT_RATIO = 0.02
+
+
+def _extract_text(path: Path, doc: Document) -> Document:
+    """Read a document that is already text. No parser, no OCR, no guessing.
+
+    THE CONTRACT IS NOT OPTIONAL, which is the only reason this function is
+    longer than one line. `method` must not be `unread` on a successful read —
+    downstream weighs `unread`, `blank`, `ocr` and `text-layer` differently and
+    a successful read reporting `unread` would be read as "its content is
+    unknown". `pageCount`, `pagesRead` and `confidence` all have to mean here
+    what they mean for a PDF.
+
+    ONE PAGE, and it is not a guess. A plain-text file has no page boundaries
+    until something lays it out — the same thing `_extract_docx` says about a
+    `.docx` and for the same reason. Inventing a page every N characters would
+    put a page number on a figure that the file does not have, and per-page
+    confidence is how a reader weighs a figure.
+
+    TEXT-LAYER CONFIDENCE, at the module's own constant. A text layer states
+    its characters rather than guessing them; here there is not even a layout
+    between the bytes and the characters. It is NOT 1.0 for the same reason it
+    is not 1.0 for a PDF: the constant is the module's word for "read, not
+    recognised", and a second number would be a second definition of it.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        return _failed(path, doc.kind, f"That file could not be read: {e}")
+
+    # NEWLINES NORMALISED, because every other reader in this module produces
+    # "\n"-joined text and a caller counting characters or slicing a preview
+    # must not get a different answer for the same document written on a
+    # different machine. A stray "\r" also renders as a blank line in the
+    # summary block.
+    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    # NUL bytes are the one thing no text document has. A decode with
+    # errors="replace" turns a JPEG into 30,000 characters of nonsense and
+    # reports no error at all, so the check has to be on the RESULT.
+    bad = text.count("�") + text.count("\x00")
+    if bad and bad > MAX_REPLACEMENT_RATIO * max(len(text), 1):
+        return _failed(path, doc.kind, (
+            f"That file is named {path.suffix} but does not decode as text "
+            f"({bad:,} of {len(text):,} characters could not be read). If it is "
+            "a document in another format, give it that extension."
+        ))
+
+    doc.pageCount = 1
+    body = text.strip()
+    doc.pages.append(
+        Page(1, TEXT_LAYER, body, TEXT_LAYER_CONFIDENCE) if body
+        else Page(1, BLANK, confidence=TEXT_LAYER_CONFIDENCE,
+                  note="the file has no text in it")
+    )
+    doc.notes.append(
+        "a plain-text document IS its text; nothing was extracted, recognised "
+        "or reconstructed, so nothing here can be a transcription error"
+    )
+    doc.ok = True
+    return doc
+
+
+# ---------------------------------------------------------------------------
 # The entry point
 # ---------------------------------------------------------------------------
 def extract(path: str | Path, *, project_id: Optional[str] = None) -> Document:
@@ -1266,6 +1370,8 @@ def extract(path: str | Path, *, project_id: Optional[str] = None) -> Document:
             return _extract_image(p, doc)
         if suffix in DOCX_SUFFIXES:
             return _extract_docx(p, doc)
+        if suffix in TEXT_SUFFIXES:
+            return _extract_text(p, doc)
         return _extract_xlsx(p, doc)
     except Exception as e:  # pragma: no cover - defensive; the contract is "never raises"
         logger.warning("Extraction failed on %s: %s", p, e, exc_info=True)
@@ -1364,6 +1470,17 @@ def to_text_file(document: Document, *, project_id: Optional[str] = None) -> Opt
         return None
 
     src = Path(document.path)
+    if src.suffix.lower() in TEXT_SUFFIXES:
+        # ALREADY A TEXT FILE. Writing `manual-text.txt` beside `manual.md`
+        # would copy the bytes for nothing, and it would not be inert: `.txt`
+        # is itself a document this reader now opens, so the copy would be
+        # listed as a second document beside the original, and reading the
+        # copy would write a third. The source IS the full text — which is
+        # what `textPath` promises — so it is what gets named. Offset 0 for
+        # the single page is exact rather than conventional: there is no page
+        # marker, so page 1 begins at character 0.
+        document.pageOffsets = {1: 0}
+        return str(src)
     pid = project_id or document.projectId
     if pid:
         from app.engines import workspace_tools as wt
