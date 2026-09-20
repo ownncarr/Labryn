@@ -439,3 +439,59 @@ which is the widening — build it as a widening, not a second guard.
 **ITEM 20 HAS A NOISE FLOOR.** Measured twice independently: 3 of 10 tasks flip
 on identical code; 7 of 24 cells flip at n=3; band **+-2.2 tasks**. Any new
 metric states its own noise before its first result.
+
+---
+
+# WAVE 4 TRACK B — EXTERNAL KV CACHE (user, 2026-09-20)
+
+> **The user's boundary, and it is the whole design:** *"Keep Labrynn's canonical
+> memory in SQLite/run graph. Never treat KV cache as evidence. It is performance
+> state only."* And: *"don't make it the memory system."*
+
+An OPTIONAL ACCELERATION LAYER. If the cache is unavailable the run works
+normally, unchanged.
+
+## Interface
+`KVCacheProvider`: `prepare_prefix(context_blocks) -> handle` ·
+`complete(handle, new_prompt, tools/schema) -> response` · `invalidate(handle)` ·
+`stats(handle) -> tokens_saved, hit_rate, cost_saved`.
+
+Labrynn stores only METADATA: provider, model, prefix hash, source block ids,
+expiry, token count.
+
+## Cache key
+model · tokenizer · provider · system prompt version · **tool schema version** ·
+context block hashes. Any change to evidence, paper or data invalidates the
+affected prefixes. Per-project and permission-scoped. Local-first: the user
+chooses where the cache lives.
+
+## Providers
+Local (vLLM, llama.cpp server, Ollama/LM Studio where exposed), cloud providers
+with prefix caching, OpenRouter as provider-dependent and degrading gracefully.
+
+## TWO MEASURED CONSTRAINTS, so nobody builds against the wrong picture
+
+**THE PREFIX IS NOT AS STABLE AS IT LOOKS, AND THE TOOL SCHEMA IS WHY.**
+`_as_union` emits one branch per REACHABLE tool, so the preamble varies with
+reachability: measured **7,837** (empty workspace) / **9,244** (alpha run) /
+**11,251** (every tool reachable). The user's own key list already includes
+"tool schema version" — the point here is that in this harness that version
+CHANGES WITHIN A RUN, not only between releases. So the first deliverable is a
+measurement: **how many preamble tokens are actually invariant across the turns
+of a real run?** That number decides whether this layer is worth its complexity.
+`SYSTEM_RULES` and the STABLE/VOLATILE split already exist and may already BE
+the prefix boundary -- promote before adding.
+
+**IT DOES NOT RETURN WINDOW TOKENS, AND IT MUST NOT BE READ AS IF IT DID.**
+`demote_finished_reads` returns WINDOW (2,246/turn at 32k, 18,724 at 200k). A
+prefix cache returns COST and LATENCY and no window whatsoever -- the context
+ceiling is physical. The two are complementary. Undoing the demotion because
+"the prefix is cached now" would be a regression dressed as a simplification,
+and this note exists so that argument is refused with a number.
+
+## THE HONEST PREREQUISITE
+Only `OPENROUTER_API_KEY` is configured on this machine, and OpenRouter's prefix
+caching is provider-dependent. So the abstraction can be built and unit-tested,
+and an END-TO-END saving cannot be demonstrated here without a local server.
+Build the interface and a local provider, measure what is measurable, and say
+plainly what could not be measured rather than projecting it.
