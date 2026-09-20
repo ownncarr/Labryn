@@ -892,3 +892,73 @@ Labels, **not built**) and the objective contract (`app/engines/objective.py`,
 whose `aggregation` slot is UNCHECKED by design). Distillation should CONSUME
 `objective.check`, never re-derive a second notion of relevance, and should
 report the role field as absent until item 7 exists rather than inventing one.
+
+---
+
+# THE NORTH STAR, RESTATED (user, 2026-09-20)
+
+> **"10M-token Labrynn memory, 1k-token model packets."**
+>
+> *"The LLM has a small working memory. Labrynn has the long-term research
+> memory."* ... *"Labrynn remains the agent. The tiny model is a replaceable
+> reasoning component."* ... **"The product is the harness."**
+
+Tiny models are used as NARROW OPERATORS, not agents: choose next tool · fill
+one schema · classify one observation · rewrite one expression · answer one
+objective slot · explain one measured result.
+
+## THE ECONOMICS INVERT AT THE SMALL END, AND THAT IS WHAT MAKES IT SAFE
+
+Tool-set slimming was REFUSED for the general case on measurement: the router is
+right **42.9%** and constraining would have overruled the run on **57.1%** of
+the turns it fired. With structured output a model cannot emit a call for a tool
+absent from the schema, so a wrong slim is unrecoverable inside the turn.
+
+**On a 2-3B model that arithmetic reverses.** A wrong single-tool packet costs
+one cheap call plus a retry, not a run. Being wrong 57% of the time is
+affordable when the unit of loss is a sub-cent call and the harness holds the
+state; it is not affordable when the unit of loss is a $0.04 run whose context
+cannot be rebuilt. So the SAME mechanism that is reckless on a frontier model is
+correct on a tiny one, **provided the escape hatch and retry exist** -- which is
+exactly the condition Wave 5 item 6 was given.
+
+This is the argument that makes the narrow-operator mode buildable rather than
+merely desirable, and it is why item 6's trigger is the BUDGET and the PROFILE,
+never the router's confidence.
+
+## WHAT THE MEASUREMENTS SAY ABOUT WHETHER THIS WILL WORK
+
+**For it.** BUILDER-Y2 logged router obedience for the first time: the weak
+model runs **5.4 more steps after the harness offers its last route** (the
+strong model, 0.3), repeats **41 of its 77 failures byte-identically**, and
+carries **161.5 checkable claims per run against the strong model's 1.1**. None
+of that is a context-size failure. It is a model given too many choices and no
+stopping condition -- precisely what a one-tool work packet removes.
+
+**Against it, and it must be said.** The current prompt cannot be made small
+enough by any amount of compression: fixed overhead is **11,837 tokens with only
+the five always-reachable tools**, of which the wire schema is 3,888. A 1k
+packet is not this prompt made smaller; it is a DIFFERENT prompt shape -- one
+tool, no rules block, one schema branch. That is Wave 5 items 3 and 6, not
+Track D. **Distillation compresses evidence and the evidence budget at 8k is
+already zero.**
+
+**The falsifiable test, handed over by Y2 before anyone builds it:** 45.9% of
+the weak model's steps are repeats and 41 of 77 failures are re-sent
+identically. If a compact profile does not move `duplicateThrashShare` on that
+model by more than its own floor of **0.207**, it missed what actually eats that
+model's runs. That is the experiment, and it is stated before the result.
+
+## WHAT IS ALREADY BUILDING TOWARD IT
+External memory (run graph, 87 runs / 1,304 nodes, claim and evidence nodes now
+written) · handoff (`build_handoff`) · answer contract (`objective.py`, landed)
+· recovery facts (`recovery.py` + the map) · capability router (advisory,
+42.9%) · prompt compiler (byte-identical, **not yet wired**) · distillation
+(BUILDER-Y3, in flight) · budget ledger, minimum contract and profiles
+(BUILDER-Y1, in flight).
+
+**The missing piece is none of those: it is a profile selectable from OUTSIDE a
+run.** BUILDER-Y2 found `prompt_compiler.PROFILES` is keyed by MODEL ID and
+chosen inside `_next_action`, so an eval cannot hold the model fixed and vary
+the packet -- which is the only comparison that could prove any of this. Until
+that exists, the north star has no experiment.
