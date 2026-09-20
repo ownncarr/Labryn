@@ -314,7 +314,30 @@ def test_a_violation_changes_nothing_else_the_reader_is_shown(client, d):
     assert with_violation["relevance"]["violations"], "not a vacuous comparison"
     assert without["relevance"]["violations"] == []
 
-    drop = lambda b: {k: v for k, v in b.items() if k != "relevance"}  # noqa: E731
+    # THE CLOCK IS NOT PART OF THE INVARIANT, AND COMPARING IT MADE THIS A
+    # COIN FLIP. `"run"` is the run row spread wholesale (`runs.py`: everything
+    # except `state`), so it carries `finishedAt` -- and `store.finish_run`
+    # stamps `datetime('now')`, which is ONE-SECOND granularity. This files the
+    # same run twice; when the two filings straddle a second boundary the
+    # timestamps differ and the assertion fails on a field that has nothing to
+    # do with whether a violation changed what the reader is shown.
+    #
+    # MEASURED by BUILDER-B2 with its own work entirely absent: 6 failures in 8
+    # consecutive runs. MASTER then could not reproduce it in 6 of 6 -- which
+    # fits rather than contradicts, because an unloaded run completes both
+    # filings inside the same second. It surfaced in the whole-repo sweep
+    # precisely because four builders were competing for the CPU.
+    #
+    # A flake that only fires under load is worse than one that always fires:
+    # it is absent from every quick check and present in every real one.
+    def drop(body):
+        out = {k: v for k, v in body.items() if k != "relevance"}
+        run = dict(out.get("run") or {})
+        for stamp in ("finishedAt", "finished_at", "startedAt", "started_at"):
+            run.pop(stamp, None)
+        out["run"] = run
+        return out
+
     assert drop(with_violation) == drop(without)
 
 
