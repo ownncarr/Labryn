@@ -252,11 +252,22 @@ exactly this reason and this is the third instance of the same discipline.
 
 ### 3.2 The check: `_check_measure`
 
-Decidable only under `select in (min, max)` **and** `measure == none`.
-Everything else is UNCHECKED and says which thing was missing, in the module's
-existing five-sentence style: not recorded · a per-group summary was fixed ·
-nothing is singled out · no cited observation · no source profile · no grain ·
-no shared column name.
+Decidable only under `select in (min, max)` **and
+`measure in _ELEMENT_MEASURES`** — the three measures (`none`, `min`, `max`)
+under which the selected value is still an element of its column. Everything
+else is UNCHECKED and says which thing was missing, in the module's existing
+style: not recorded · a per-group summary that computes a new value · nothing
+is singled out · no cited observation · no source profile · no grain · no
+shared column name.
+
+**It decides on the element class and never on the slot's literal value, and
+that is §2.2 rather than a nicety.** The first draft of this check gated on
+`measure == "none"` — the 83% number — and the recorded case the whole slot
+exists for came back UNCHECKED on a live extraction that had understood the
+question perfectly, because the extractor had written `measure=min` (the
+echo). The bug was found by running the real case, not by reading the code,
+and `test_an_echoed_measure_still_predicts_an_element` pins it in both
+domains. **Standing Order 2, twice in one round.**
 
 **What it compares is the GRAIN.** The dataset profile the run already records
 states, per column, five `sampleValues` plus a `min` and a `max` — literal
@@ -314,8 +325,8 @@ model return `aggregation: none` on **69 of 72** extractions, because the
 superlative it used to put there now has a slot of its own.
 
 ```python
-aggregation = stated if stated != "none" else (measure or select, whichever
-              is a real value and in AGGREGATIONS -- measure first)
+aggregation = stated if stated != "none" else (select or measure, whichever
+              is a real value and in AGGREGATIONS -- SELECT first)
 ```
 
 * **The enum is untouched.** `AGGREGATIONS` is the same eleven members.
@@ -324,17 +335,25 @@ aggregation = stated if stated != "none" else (measure or select, whichever
 * **A stated value is believed.** `share`, `rate`, `difference` and `trend` are
   in neither new slot and reach nothing else, so the model still fills them
   directly and the derivation never runs on them.
-* **`measure` is preferred over `select`** because it names the operation that
-  produced the number: "the lowest average fee" is a `mean` whose rows were
-  then ranked.
+* **`select` is preferred over `measure`, and that order was MEASURED, not
+  reasoned.** The first draft preferred `measure` and it put a false violation
+  on a correct answer over the 230-run corpus — §5. `aggregation` names the
+  aggregation of the ANSWER'S OWN VALUE over the table it cites, which is what
+  `_check_aggregation` computes; `measure` names how that table was built,
+  which is `_check_measure`'s question and nobody else's. *"The lowest average
+  fee"* is answered by a figure that is a `min` of a table of means, and `min`
+  is the one the arithmetic can settle.
 * **Every derivation leaves a note** on the contract, in the module's existing
   `notes` discipline, so a reader is never shown a slot value nobody extracted
   without being told where it came from.
 
-**It is also an improvement, not a re-wrapping.** The one-slot form was right
-on the qualified half of a pair one time in three (`none/none/min` where `mean`
-was correct). The derived form is right whenever `measure` is, which §2 puts at
-36 of 36 on the qualified half.
+**It is also an improvement, not a re-wrapping.** The one-slot form filled the
+superlative slot inconsistently on exactly these questions — `none/none/min`
+across three repeats of one of them. The derived form is right whenever
+`select` is, which §2 puts at **72 of 72**, and §5 shows the effect on real
+runs: the faithful regime's aggregation row goes from D3's 0 non-UNCHECKED to
+1 SATISFIED, and the ceiling's from 8 SATISFIED / 1 false violation to
+10 SATISFIED / the same 1.
 
 ### WHO READS IT — all four, checked, all unchanged
 
@@ -352,6 +371,73 @@ always about the SELECTION — a sum names no row and a mean names no row — an
 before the two were separable it saw only `sum` on *"which car had the highest
 TOTAL time"* and declined a label it could have settled. This is the new slot
 paying for itself in the OLD check, not a second reading of `aggregation`.
+
+---
+
+## 5. THE FALSE-POSITIVE RATE, OVER EVERY REAL RUN IN THE STORE
+
+Corpus: every project in the store carrying an evidence ledger, a findings
+record and a user-intent record — **230 (contract, answer, observations)
+triples over 160 distinct questions**, a superset of D3's 212/151. Contracts
+extracted by `objective.parse` against the live provider, one per distinct
+question, 160/160 parsed. `scratchpad/f1/corpus.py`, working tree.
+
+`faithful` is only the observations the ANSWER cites (declared bindings, then
+the gate's `supporting_ref`) — what the wiring in §7 hands in. `ceiling` is
+every observation the run recorded. `sources` (the dataset profiles) is handed
+in under both, because the caller selects those by evidence KIND, not by ref.
+
+```
+select / measure over the 230 pairs
+  (none, none)  141      (max, count)  25      (none, mean)  22
+  (min,  none)    8      (none, count)  7      (none, sum)    7
+  (max,  none)    5      (max, mean)    5      (min, sum)     5
+  (max,  sum)     5
+  -> in the DECIDABLE class (select in min/max AND measure element-preserving): 13
+
+FAITHFUL
+  measure      unchecked 230   satisfied 0   violated 0
+  aggregation  unchecked 229   satisfied 1   violated 0
+  FALSE POSITIVES   0 / 230
+
+CEILING
+  measure      unchecked 222   satisfied 7   violated 1
+  aggregation  unchecked 219   satisfied 10  violated 1
+  FALSE POSITIVES   0 / 230   -- the ONE measure firing is `field-t5`
+```
+
+**The new slot's only firing over 230 real runs, in the most generous input
+regime there is, is the recorded case it was built for.** There is no second
+firing to argue about.
+
+**The one `aggregation` firing at the ceiling is D3's, unchanged and still
+false:** a correct `138236` matched against the `max` of a `distinctCount`
+column inside a dataset PROFILE. It is in the bag only because the ceiling
+hands in everything, the wiring never produces it, and it is the entire
+argument for §7's no-fallback rule.
+
+### AND ONE FALSE POSITIVE THIS ROUND CREATED AND THEN REMOVED
+
+The first draft of `_derive_aggregation` preferred `measure` over `select`.
+Scored over the same 230 it put a **faithful** violation on `dabstep_2697` — a
+correct answer:
+
+```
+aggregation: violated -- the answer reports 8666.42, which is the min of
+'total_fee'; the question asked for the sum, which is 132687
+```
+
+The question asks which option costs least; the answer is that option's total,
+which is the MINIMUM of the cited column. `select=min, measure=sum` is the
+right contract and `aggregation: sum` was the wrong reading of it.
+**`aggregation` names the aggregation of the ANSWER'S OWN VALUE over the table
+it cites; `measure` names how that table was built.** Preferring `select` fixes
+it, and the same run now reads `aggregation: satisfied` — the faithful regime's
+only non-UNCHECKED row, where D3 measured zero.
+
+This was found by SCORING, not by reading, and it is the second time this round
+that running the real thing contradicted a docstring that sounded right (§3.2
+is the first). Standing Order 2.
 
 ---
 
@@ -492,6 +578,176 @@ export interface ObjectiveContract {
 Until that lands the two parametrisations of that one test are red and
 **nothing else is** — the other 126 in that file pass, including
 `test_a_violated_slot_changes_nothing_about_how_the_run_is_filed`.
+
+---
+
+## 8. PROOF NOTHING BLOCKS, AND THE GATES
+
+### a. Double-judge over the real corpus
+
+`objective.py` at `4bbd061` (the commit before this round) extracted with
+`git show` into a detached file and loaded by `importlib.spec_from_file_location`
+into the same process, judged beside the working tree on the same 230 pairs in
+all three input regimes. The CONTRACTS are held fixed — each module rebuilds
+them through its own `from_dict`, so HEAD sees exactly what an un-rewired
+caller sees: a stored contract with no `select` and no `measure`.
+
+```
+calls judged by both                        690
+paired slot judgements                    4,482
+
+DEFAULT   (no cited, no sources -- an un-rewired caller)   0 differences
+FAITHFUL  (the wiring in §7)                               0 differences
+CEILING   (everything handed in)                           2 differences
+
+rows ADDED by the new code
+  default   measure unchecked  230
+  faithful  measure unchecked  230
+  ceiling   measure unchecked  222 · satisfied 7 · violated 1
+```
+
+The two ceiling differences, in full, because two is small enough to print:
+
+```
+dab-batch-24  aggregation
+  HEAD: unchecked -- 'count' does not name a row
+  TREE: satisfied -- the answer names 'Other', which is the max row
+        (the label route now ranking on `select`; an UNCHECKED became a
+         SATISFIED, which is the new slot paying for itself in the old check)
+
+field-t5      violations()
+  HEAD: ()
+  TREE: ("measure: violated -- ... this table was computed, not selected from")
+        (the intended one)
+```
+
+**No status regressed anywhere, `violations()` moved on exactly one run, and
+that run is the case this round exists for.**
+
+### b. The filed tuple, unchanged
+
+`tests/test_the_objective_reaches_a_reader.py::test_a_violated_slot_changes_nothing_about_how_the_run_is_filed`
+drives the same scripted run twice and compares answer · stopped_reason ·
+stopped_detail · run_status · completed · gate · evidence_count · step count.
+**Passes, in both its domains**, together with 31 of the 33 tests in that file
+— the two reds are the TS mirror described in §7 Edit 3 and nothing else.
+
+### c. In the new suite, exhaustively
+
+`test_no_pair_of_slot_values_can_raise` drives all 4 `select` values (including
+`UNRECORDED`) x 8 `measure` values (including `UNRECORDED`) x 4 answer shapes x
+3 cited shapes in both domains and asserts every result is a member of
+`STATUSES` with a non-empty detail. `test_supplying_sources_changes_only_the_measure_row`
+asserts every OTHER `SlotCheck` is byte-identical with and without `sources`,
+so the new argument cannot steer a shape or a coverage verdict.
+`test_a_violated_measure_is_a_finding_and_not_a_refusal` asserts the violated
+row is returned as a finding, that `violations()` carries exactly it, and that
+the contract still round-trips through `to_dict`/`from_dict` unchanged — a
+finding writes nothing back.
+
+### d. The preamble
+
+`objective.parse` is a separate constrained call, not preamble. Confirmed by
+execution rather than by assertion: `agent_loop.preamble_tokens(alpha_reachable)`
+read through the REAL fixture in `tests/test_prompt_compression.py` (a
+temporary test appended, run, and the file restored by `git checkout`)
+
+```
+before this round   9244
+after  this round   9244      delta 0
+```
+
+and `OBJECTIVE_SCHEMA` is named in no other module — one comment in
+`formalize.py` and nothing that imports it.
+
+### GATE 1 — the vocabulary scan
+
+`tests/test_no_benchmark_vocabulary_reaches_the_model.py` — **7 passed.**
+Nothing added names a dataset, a task, a column or an expected answer. The two
+recorded artifacts are referred to by their SHAPE.
+
+### GATE 2 — two domains sharing no vocabulary
+
+* **an apiary inspection log** — `hive`, `varroa_count`, `frames_capped`,
+  `inspector`; rows Clover / Heather / Linden / Borage; **whole counts, grain 0**
+* **a rally stage timing sheet** — `car`, `split_seconds`, `co_driver`,
+  `service_park`; rows Kestrel / Vanta / Orbis / Tarn; **tenths, grain 1**
+
+Neither is on the excluded list, no shared noun, no shared column, no shared
+row label. **All 34 behaviours run in both, 68 tests, green.** The two grains
+differ on purpose: this check's whole content is a precision, so a check that
+had absorbed the first domain's grain would fail the second rather than agree
+with it. Gate 2 is load-bearing here rather than decorative.
+
+Neither domain was used for the live extraction probe by accident either —
+§2's 72 extractions are 6 pairs in each of these same two.
+
+### GATE 3
+
+§0, written and committed (`c1d1919`) before `objective.py` was opened and
+before the probe schema existed.
+
+### TEST STATE
+
+Per-suite, working tree, at the commit this ledger describes:
+
+```
+tests/test_a_selected_value_is_an_element_of_its_column.py     68 passed  (new)
+tests/test_the_aggregation_is_arithmetic_over_the_cited_observation.py  68 passed
+tests/test_the_aggregation_slot_stays_unchecked.py             14 passed  (A1's, unchanged)
+tests/test_the_objective_contract.py                           36 passed  (+2 assertions)
+tests/test_no_benchmark_vocabulary_reaches_the_model.py         7 passed
+tests/test_a_declared_binding_is_not_a_verified_one.py         28 passed
+tests/test_the_objective_reaches_a_reader.py                   31 passed, 2 failed (§7 Edit 3)
+tests/test_reachability + test_agent_loop_wiring + test_finish_gate     95 passed
+tests/test_the_contract_reaches_the_durable_record + test_handoff +
+  test_frontend_gate_contract + test_a_finished_run_can_be_inspected +
+  test_an_option_letter_must_match_its_value +
+  test_a_name_in_the_data_is_not_an_answer + test_model_contract        152 passed
+tests/test_graph_api + test_api_wiring + test_run_ledger +
+  test_ledger_provenance + test_a_recovered_artifact_reaches_the_user +
+  test_unanswerable_is_an_outcome                                       113 passed
+```
+
+**The known pre-existing reds reproduce exactly and none is this round's:**
+`test_integration_wiring` (2), `test_promoted_tools_replay` (4),
+`test_source_nodes` (1), `test_prompt_compression::test_every_schema_property_survives_compression` (1).
+
+**One further red is NOT mine and was isolated rather than assumed:**
+`test_behaviour_evals::test_each_scenario_still_produces_the_outcome_it_registered[control_finishes_the_plan]`
+(`answer_certified expected False, measured True`). It fails identically with
+`objective.py` restored to `4bbd061` — checked by swapping that one file, not
+by stashing — so it belongs to another builder's in-flight edit to
+`agent_loop.py` / `affordances.py` in the shared tree.
+
+**No whole-repo count is claimed**: the tree holds three other builders'
+uncommitted edits and a repo-wide number would be measuring them.
+
+**A process note worth the ink, because it nearly cost somebody their work:**
+I ran `git stash` once to isolate that red. In a tree four agents are writing
+to, that reverts everyone. It popped back clean and nothing was lost, and the
+isolation was then redone by swapping the single file. **Never stash a shared
+tree.**
+
+### WHAT SHIPPED
+
+`app/engines/objective.py`
+1. `SELECTIONS`, `MEASURES`, `_ELEMENT_MEASURES`, `UNRECORDED`; `select` and
+   `measure` on `ObjectiveContract`, `to_dict`, `from_dict`, `__str__`,
+   `_validated` and `OBJECTIVE_SCHEMA`.
+2. `_derive_aggregation` — the old slot kept working, select-first.
+3. `_decimals`, `_grain`, `_GRAIN_EVIDENCE` — the arithmetic. No model, no
+   lexicon, no file read.
+4. `_check_measure`, and `check(..., sources=...)`.
+5. `_check_selection` ranks on `select` when there is one.
+6. The `AGGREGATIONS` comment updated to say what replaced it and why.
+   *The comment is the specification.*
+
+`tests/test_a_selected_value_is_an_element_of_its_column.py` — 68 tests,
+34 behaviours, each asserted in both domains.
+
+`tests/test_the_objective_contract.py` — two enum assertions and the `required`
+pin, updated with the reason.
 
 ---
 

@@ -401,9 +401,10 @@ def test_no_pair_of_slot_values_can_raise(d):
     "stated, select, measure, expected",
     [
         ("none", "min", "none", "min"),     # "the lowest X"
-        ("none", "min", "mean", "mean"),    # "the lowest average X"
+        ("none", "min", "mean", "min"),     # "the lowest average X": the
+                                            # ANSWER is a min, of a table of means
         ("none", "none", "sum", "sum"),     # "the total X"
-        ("none", "max", "min", "min"),      # the echo: still an element function
+        ("none", "max", "min", "max"),      # the echo: the answer is still the max
         ("difference", "min", "none", "difference"),  # a stated slot is believed
         ("none", "none", "none", "none"),   # nothing was asked
         ("none", O.UNRECORDED, O.UNRECORDED, "none"),

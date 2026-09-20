@@ -1461,9 +1461,20 @@ def _derive_aggregation(
     SO IT IS DERIVED, NOT REDEFINED. The enum is untouched, the meaning is
     untouched, and a model that still answers the slot directly is believed --
     `share`, `rate`, `difference` and `trend` live only there and reach nothing
-    else. The derivation runs only on "none", and it prefers the per-group
-    summary because that is the operation that produced the number: "the lowest
-    average fee" is a `mean` whose rows were then ranked.
+    else. The derivation runs only on "none".
+
+    IT PREFERS `select`, AND THAT ORDER IS A MEASURED CORRECTION. The first
+    draft preferred `measure`, on the reasoning that the summary is the
+    operation that produced the number. Scored over 230 real runs it put a
+    FALSE VIOLATION on a correct answer: a question asking which option costs
+    least, answered with that option's total, contracts to
+    `select=min, measure=sum` -- and `aggregation: sum` then demands that the
+    reported figure be the SUM of the cited column when it is the MINIMUM of
+    it, which is exactly right. **`aggregation` names the aggregation of the
+    ANSWER'S OWN VALUE over the table it cites**, which is what
+    `_check_aggregation` computes; `measure` names how that table was built,
+    which is `_check_measure`'s question and nobody else's. Where the two
+    disagree the selection is the one the answer is.
 
     And it is an IMPROVEMENT on the one-slot form rather than a re-wrapping of
     it: the single slot was right on the qualified half of a pair one time in
@@ -1471,7 +1482,7 @@ def _derive_aggregation(
     """
     if stated != "none":
         return stated, ()
-    for source, value in (("measure", measure), ("select", select)):
+    for source, value in (("select", select), ("measure", measure)):
         if value not in (UNRECORDED, "none") and value in AGGREGATIONS:
             return value, (f"aggregation derived from {source}={value!r}: the "
                            f"model left the single slot at 'none'",)
