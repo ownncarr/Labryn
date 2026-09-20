@@ -90,6 +90,8 @@ from app.engines.context_usage import (
 )
 from app.engines import affordances as _affordances
 from app.engines import consent
+from app.engines import distill
+from app.engines import objective as _objective
 from app.engines import prompt_compiler
 from app.engines import provenance
 from app.engines import reproduce as _reproduce
@@ -4424,6 +4426,19 @@ class LoopResult:
     #: Tests performed outside `test_hypothesis`, which are therefore absent
     #: from the Benjamini-Hochberg denominator.
     uncounted_tests: list[dict[str, Any]] = field(default_factory=list)
+    #: WHAT THE ASK COMMITTED TO, AND WHETHER THE ANSWER MET IT. The contract
+    #: filed before the run (`objective.ObjectiveContract.to_dict`), one row per
+    #: slot checked, and the slots that came back VIOLATED.
+    #:
+    #: IT BLOCKS NOTHING. `stopped_reason`, `gate` and `answer` are settled
+    #: before this is computed and none of them reads it. A violation is an
+    #: input to the relevance gate and a badge, published in the direction that
+    #: cannot be wrong, with the veto left to whoever can measure its rate.
+    #:
+    #: `None` means the check could not be taken at all, which is not the same
+    #: as a contract nobody could parse -- that one is present, with
+    #: `contract["parsed"] is False` and exactly one UNCHECKED row.
+    objective: Optional[dict[str, Any]] = None
     #: How many times the finish gate sent the answer back. Carried out of the
     #: process because nothing else could: a refusal is handled inside the loop
     #: (`continue`), so it builds no Step, and a reader of the persisted run
@@ -4556,6 +4571,10 @@ class LoopResult:
             # an empty report.
             "partial": self.partial,
             "uncountedTests": self.uncounted_tests,
+            # SERIALISED HERE OR IT REACHES NOBODY. `partial` above is the
+            # measured precedent: built on every door and carried by nothing,
+            # because `app/api` answers by spreading THIS dict.
+            "objective": self.objective,
             "gateRefusals": self.gate_refusals,
             # The context panel. Present from the first model call onward; None
             # before it, because "no call has been made" and "a call used zero
@@ -4629,12 +4648,12 @@ _DIGEST_MIN_CHARS = 1_600
 #: history, so nothing here widens what an answer may claim -- and every one of
 #: these characters was already in the window verbatim before this selector
 #: existed. What changed is that they are now the ONLY part that survives.
-_DIGEST_FIGURES_CHARS = 1_500
-
-#: A numeral as a reader would quote it, including grouped thousands and a
-#: decimal part. Deliberately the same shape `antihallucination` looks for, so
-#: a figure this keeps is a figure that side could be asked about.
-_FIGURE = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+#:
+#: THE CAP AND THE PATTERN NOW LIVE IN `distill` -- `FIGURES_CHARS` and its
+#: `_FIGURE` -- because this rendering existed TWICE with deliberately identical
+#: constants, and two engines compressing the same history differently is the
+#: defect this project has found at least nine times in two days.
+#: `BUILD_DISTILL.md` PART 8.2 wrote the collapse out and this is it.
 
 
 def _withheld_figures(middle: str, shown: str) -> str:
@@ -4644,29 +4663,14 @@ def _withheld_figures(middle: str, shown: str) -> str:
     excerpt. Capped, with the cut ANNOUNCED — a page of a numeric table has
     thousands of them, and a silent cut here is the defect `delivered` exists
     to stop, one layer down.
+
+    ONE IMPLEMENTATION, in `distill`, and the dependency runs one way: this
+    module imports that one and never the reverse. Verified by sha256 of the
+    rendered text over five turn shapes before and after the collapse — the
+    constants were identical, so the bytes are (`BUILD_WIRED.md` §3.4).
     """
-    out: list[str] = []
-    used = 0
-    seen: set[str] = set()
-    over = 0
-    for raw in _FIGURE.findall(middle):
-        fig = raw.rstrip(",")
-        if not fig or fig in seen:
-            continue
-        seen.add(fig)
-        if fig in shown:
-            continue
-        if used + len(fig) + 2 > _DIGEST_FIGURES_CHARS:
-            over += 1
-            continue
-        out.append(fig)
-        used += len(fig) + 2
-    if not out:
-        return ""
-    more = f" and {over:,} more" if over else ""
-    return (" Every figure in that text, so none of them leaves the window with "
-            f"it (text, NOT measurements — re-read for what each one means): "
-            + ", ".join(out) + more + ".")
+    figures, over = distill.figures_in(middle, shown)
+    return distill._figure_sentence(figures, over)
 
 
 def demote_finished_reads(
@@ -5037,6 +5041,12 @@ class AgentLoop:
         #: reader can see WHEN a capability became available rather than only
         #: that it was never used.
         self._route_log: list[dict[str, Any]] = []
+        #: What this run's ask committed the ANSWER to, filed at the top of
+        #: `run` beside the plan and never re-extracted. None before a run and
+        #: on any run whose extraction could not be made -- which is a different
+        #: fact from an unparsed contract, and `_declared_bindings` already
+        #: reads it as one.
+        self._objective_contract: Optional[Any] = None
         #: step index -> the observation string that turn actually carried.
         #: Read by `demote_finished_reads`; see the append site for why it is stored
         #: rather than recomputed.
@@ -5190,6 +5200,33 @@ class AgentLoop:
         # and a caller who already planned is left alone.
         if self.plan is None:
             self._adopt_plan(self._plan_for(objective))
+        # WHAT THE ANSWER HAS TO BE, FILED BEFORE THE EVIDENCE EXISTS.
+        #
+        # Here, beside the plan, because the contract IS the plan's
+        # pre-registration of the ANSWER and filing them apart is how they
+        # drift. ONCE PER ASK, not per turn: `parse` makes one schema-
+        # constrained call and `run` is entered once, so a run costs one.
+        # Re-extracting later -- on a resume, at the finish door, anywhere --
+        # would produce a DIFFERENT contract under the same run and void the
+        # pre-registration, which is why `ObjectiveContract.from_dict` exists
+        # and carries `planner.Plan.from_dict`'s warning word for word.
+        #
+        # `known_fields` ANNOTATE, they do not constrain: they are what the
+        # workspace already holds, so a reader can see the question named
+        # something the data does not have. Empty is the ordinary case on a
+        # fresh project and costs nothing.
+        #
+        # NO PROVIDER, NO GUESS. `parse` returns `parsed=False` with one note
+        # and every check over it reports UNCHECKED. There is no regex path by
+        # design -- a guessed contract would refuse correct answers for reasons
+        # nobody could trace. Never worth the run: an extraction that raises
+        # leaves the run exactly as it was before this seam existed.
+        try:
+            self._objective_contract = _objective.parse(
+                objective, known_fields=self._profiled_columns())
+        except Exception:  # pragma: no cover - a contract is never worth the run
+            logger.debug("could not file the objective contract", exc_info=True)
+            self._objective_contract = None
         # Written BEFORE the loop: a workspace has an intent and a direction
         # from the moment it exists, not only if the run reaches the end.
         self._record_workspace_state(objective)
@@ -6492,6 +6529,41 @@ class AgentLoop:
         # answers that did not, which is precisely the population a validity
         # rate needs both halves of.
         result.bindings = self._declared_bindings(result.answer or "")
+        # DID THIS ANSWER THE QUESTION THAT WAS ASKED, as distinct from "is this
+        # number real", which `gate` above already answers.
+        #
+        # **IT RETURNS FINDINGS AND IT BLOCKS NOTHING.** `answer`, `gate`,
+        # `stopped_reason`, `run_status` and `completed` are all settled by the
+        # time this line runs and none of them is touched below it. A VIOLATED
+        # slot is an input to the relevance gate and to a badge; it is not a
+        # veto, and it must not become one in the round that first computes it.
+        #
+        # THE MEASURED REASON, and it is not caution. `objective._phrase_covered`
+        # needs words of four characters or more, so a three-character column
+        # name reads as uncovered on a run that used it on every step. A veto
+        # here would refuse a correct answer over the LENGTH of a column name.
+        # The rate comes first; the gate comes after somebody holds the rate --
+        # the same discipline `_declared_bindings` states for `slotVerified`.
+        #
+        # AT THE ONE RETURN, beside `bindings`, for the reason `bindings` is
+        # here: every door -- finished, uncertified, unanswerable, the ceiling,
+        # a spent budget -- must file the same row, or a rate computed off this
+        # field is measured over the answers that got past the gate only.
+        try:
+            checks = _objective.check(
+                self._objective_contract or _objective.unparsed(objective),
+                result.answer or "",
+                run_terms=self._run_terms(result.steps),
+            )
+            result.objective = {
+                "contract": (self._objective_contract.to_dict()
+                             if self._objective_contract is not None else None),
+                "checks": [{"slot": c.slot, "status": c.status, "detail": c.detail}
+                           for c in checks],
+                "violations": [c.slot for c in _objective.violations(checks)],
+            }
+        except Exception:  # pragma: no cover - a finding is never worth the run
+            logger.debug("could not check the answer against the contract", exc_info=True)
         # WHICH PACKET THIS RUN RAN. Empty when no prompt was ever built, which
         # is a different fact from "the default profile" and is reported as one.
         result.prompt_profile = self.prompt_profile
@@ -10680,6 +10752,30 @@ class AgentLoop:
         _kept_turns, handing_off = history_window(history, self._window_tokens())
         _kept_turns, _demoted_reads = demote_finished_reads(
             _kept_turns, self._steps_so_far, self._delivered_bodies)
+        # EVERY OTHER TOOL'S OLDER OBSERVATIONS, as an index into the step store.
+        # `read_file` is already gone above and `distill.NOT_OURS` keeps this off
+        # it, so the two never touch the same turn. Nothing is added to the
+        # rules, the schema or the wire format. `_distilled` carries the
+        # `source_ref`s for anything that wants the structured form; the prompt
+        # itself only ever sees `_kept_turns`.
+        #
+        # THE RESOLVER IS CHOSEN, NOT DEFAULTED, and that is the one deviation
+        # from PART 8.1 -- which offered both and said "prefer the store".
+        # `observations()` IS the store read `distil_history` would do itself,
+        # so passing `.get` here is the same one query and the same bytes; what
+        # it buys is the fallback. An `AgentLoop` driven WITHOUT `workflows.py`'s
+        # `on_step` callback -- every benchmark script and every direct caller --
+        # has no rows, so every ref refuses and the whole patch is a no-op for
+        # them. The in-memory map resolves at emit time exactly as the store
+        # does. It is correct but NOT DURABLE: a later partial report or a
+        # resumed run cannot follow those refs, which is why the store wins
+        # whenever it has anything to say.
+        _stored = distill.observations(self.run_id)
+        _kept_turns, _distilled = distill.distil_history(
+            _kept_turns, self._steps_so_far, self._delivered_bodies, self.run_id,
+            resolver=(_stored.get if _stored else
+                      {f"step-{s.index}:{s.tool}": s.observation
+                       for s in self._steps_so_far}.get))
         # THE PROMPT IS COMPILED, NOT WRITTEN. Everything from here to the
         # `compile_prompt` call below computes the SAME values it always did, in
         # the same order, from the same engines; what changed is that they are
@@ -11773,6 +11869,68 @@ class AgentLoop:
             "are asking for, not just where you are asking it.",
             False, "ProducedNothing",
         )
+
+    def _profiled_columns(self) -> list[str]:
+        """Column names this workspace ALREADY holds, for `objective.parse`.
+
+        The project's stored `datasetProfile`, which is where
+        `workspace_state._dataset_lines` reads the same names from — one
+        reading of "what columns exist here", not a second. They ANNOTATE the
+        extraction and do not constrain it, so an empty list (a fresh project,
+        an unprofiled file, an unreadable store) costs the contract nothing.
+        """
+        try:
+            from app import store
+
+            profile = (store.get_project(self.project_id) or {}).get("datasetProfile")
+            frames = profile if isinstance(profile, list) else [profile]
+            names: list[str] = []
+            for frame in frames:
+                if not isinstance(frame, dict):
+                    continue
+                for column in (frame.get("columns") or frame.get("schema") or []):
+                    name = str(column.get("name", column)
+                               if isinstance(column, dict) else column)
+                    if name and name not in names:
+                        names.append(name)
+            return names
+        except Exception:  # pragma: no cover - annotation is never worth the run
+            logger.debug("could not read the profiled columns", exc_info=True)
+            return []
+
+    def _run_terms(self, steps: Iterable["Step"]) -> list[str]:
+        """Every string the RUN actually touched, for `objective.check`.
+
+        THE COVERAGE HALF IS ONLY AS STRONG AS THIS LIST, which is why
+        `BUILD_OBJECTIVE.md` §8 asks the first wiring round to report it. Three
+        sources, and each answers a different half of "did the run go near the
+        field the question restricted it to":
+
+          * **step arguments** -- the paths, columns, expressions and values the
+            model actually passed;
+          * **tool names** -- so `group by` reaching `transform_data` is visible
+            as an operation and not only as its arguments;
+          * **`ledger.known_columns()`** -- the harness's own record of every
+            column name it has SEEN, including the ones off a file whose figures
+            it refused to ground. A run can touch a column without ever naming
+            it in an argument (a profile enumerates them), and without this the
+            coverage check would call that an absence.
+
+        AN EMPTY LIST IS SAFE AND SAYS SO: every coverage slot then reports
+        UNCHECKED and `violations()` is empty, so a run this cannot assemble
+        terms for degrades to the shape checks rather than to false alarms.
+        """
+        terms: list[str] = []
+        for step in steps or ():
+            terms.append(str(getattr(step, "tool", "")))
+            for value in (getattr(step, "args", None) or {}).values():
+                if isinstance(value, (str, int, float)):
+                    terms.append(str(value))
+        try:
+            terms.extend(sorted(self.ledger.known_columns()))
+        except Exception:  # pragma: no cover - never worth the run
+            logger.debug("could not read the ledger's column vocabulary", exc_info=True)
+        return [t for t in terms if t]
 
     def _declared_bindings(self, answer: str) -> Optional[dict[str, Any]]:
         """What the model said each figure answers, and what the harness found.
