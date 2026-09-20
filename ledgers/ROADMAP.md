@@ -2536,3 +2536,193 @@ measurement, against my framing:
 Both found it by reading the code and the artifact rather than building to
 the brief. **Standing Order 2 is now the highest-yield rule in this file**,
 and a brief should be written as a hypothesis to be refuted, not a spec.
+
+## ITEM 2 (COMPOSITION) -- REFUSED. And a second correction to my t4h entry.
+
+BUILDER-H3 measured before building and refused. Corpus: 36 run artifacts
+with full step observations + 268 workspace `evidence.labrynn` + 54 store
+step payloads = **358 recorded units**; 97 runs carrying both observations
+and a gold. Read-only, nothing re-run, store counts identical before and
+after.
+
+### THE FREQUENCY IS ONE
+Of 97 gold-bearing runs: 19 gold verbatim in observations, 19 gold not a
+number, 41 absent-and-not-composable, **18 "composable from two held
+numbers"** -- of which **17 are coincidences** (one is `-0.09` "derived" as
+`0 - 0.09`; the rest take the first element of a LIST answer out of pools of
+65-667). **Genuine: 1. `field_t4h`.** The noise floor is 3.
+
+And every other shape in the family is **zero, not rare**: `A - B`, `A / B`,
+sum-over-a-cited-set, unit conversion -- 0 occurrences. The 4/358 `A + signed
+delta` hits, the 2/358 stated-rule hits and the 2/358 "with the X applied"
+hits are **all the same task** -- t4h's artifact, its ledger, and two copies
+of its steps.
+
+### THE FABRICATION CURVE, MEASURED -- THIS IS THE REAL ARGUMENT
+A pairwise search against ARBITRARY targets over every real observation pool:
+
+    |pool| 0-25     7%        |pool| 101-300   61%
+    |pool| 26-100  31%        |pool| 301+      92%
+
+Distinct figures per recorded run: **median 71, mean 95, max 667.**
+
+So a general composition engine certifies roughly **a third of arbitrary
+figures on the median ledger, and 92% once a run holds 300 numbers.** It is
+not a composition engine; it is a fabrication engine that happens to be
+right once.
+
+Re-proved in two domains sharing no vocabulary (turbary cutting register,
+integers 3-900; signal-box block register, 2-decimal 0.75-640): integers hit
+100% at pool 100, decimals 83% at 400. Same operation, different grain, same
+conclusion.
+
+It also independently corroborates `antihallucination._DERIVATION_POOL = 12`
+-- H3's |pool|<=25 row is 7-13% against the 65-96% that forced that cap. **So
+there is no live hole there either.**
+
+### AND ON ITS ONE CASE IT MUST REFUSE ANYWAY
+From t4h's own record: two candidate deltas (`+7,980`, `-3,412`) bound to the
+same bulletin `BL-2024-Q4-118`, and **zero status words anywhere in what the
+run received**. An engine composing here picks between 1,281,493 and
+1,292,885, and the gold names 1,292,885 as a failure condition. The honest
+engine names both operands and stops -- **which is exactly what the harness
+already did.** A capability whose correct behaviour on its only instance is
+today's behaviour is not a capability.
+
+### CORRECTION: "IT READ CAREFULLY ENOUGH TO AVOID EVERY TRAP" IS FALSE
+I wrote that twice. It is not what the record shows, and I verified H3's
+correction myself:
+
+    docs/certification-notice-2024-r1.md
+      line 3   Status: WITHDRAWN -- superseded by CN-2024-R2. Do not apply.
+      line 5   Applied against bulletin BL-2024-Q4-118, ... **+7,980 units**.
+
+`search_files` returns the MATCHING LINE. The match is line 5. **The word
+WITHDRAWN appears nowhere in anything the run saw** -- checked across every
+step observation in `field_t4h_run.json`: False.
+
+It did not avoid the trap by reading. **It avoided the trap by declining all
+arithmetic.** The difference is the whole decision: "it avoided the trap"
+would be evidence composition is safe here; "it could not see the trap" is
+evidence it is not.
+
+### THE ITEM H3 FOUND THAT IS WORTH MORE THAN THE ONE IT WAS GIVEN
+**A document's validity header never reaches the run.** Supersession markers
+are **5/358 -- more frequent than any composition shape** -- and the fix is
+cheap and deterministic: carry a document's validity header alongside a grep
+hit that falls inside that document. Lives in `retriever.py`.
+
+This is the disclosure boundary again, in the retrieval layer: the corpus
+says WITHDRAWN, the run is handed the line underneath it, and nothing carries
+the one word that invalidates it.
+
+---
+
+## ITEM 3 (STATISTIC-NAME CONSISTENCY) -- BUILT, NARROWLY. `6ed30a9`
+
+`app/engines/statname.py`, 25 tests, one documented `UNIMPORTED_ENGINES`
+entry. Read-only verifier; **0 prompt tokens, 0 model calls, 0 schema
+properties, 0 declared tools, 0 behaviour change.**
+
+### THE TWO NUMBERS I ASKED FOR BEFORE THE DESIGN
+  - H4's **1 in 234** survives independent execution. H5 also found the
+    rounding rule H4 never stated -- at 1 significant digit, "the answer
+    quotes 3.9121" is true of any answer containing a `4`. Re-derived at 2,
+    3 and 4 significant digits, **the predicate holds invariant at 1.**
+  - **"names a control but still calls it crude" = ZERO.** Not one answer in
+    234 says "adjusting for X, the mean difference is <adjusted figure>".
+    Stronger: of the 17 items whose adjusted figure is quoted, **16 carry the
+    evidence's OWN name for the statistic inside the quoting sentence.** So
+    the covered population is the same 1, not larger. H5 asked hoping for a
+    bigger denominator and did not get one, and said so.
+
+### WHY BUILD AT 0.43% WHEN ITEM 4 WAS REFUSED AT THE SAME RATE
+**The precision inverts.** H4's three signals fired 5/2/1 for **0 true
+positives**. This fires once and the fire IS the case.
+
+And the cost is different in kind: `choices` died at 0.4% because it lived in
+the slot path and spent prompt budget. H5's own line -- *"if it were a gate,
+or cost one token of preamble, I would have refused it"*.
+
+**Both denominators, since the flattering one is not the whole truth:** the
+check has an opinion only when the harness ran an adjusted fit with a crude
+twin -- **17 of 234 runs (7.3%)** -- and within that population the rate is
+**1 in 17 (5.9%)**, interval roughly 0.1%-27%. *Precision 1.00 at n=1 is not
+a measurement.* The decision rests on the cost, not the precision.
+
+### THE NAIVE MATCHER, AND ITS BEST FALSE POSITIVE
+Substring match on `mean|average|raw|unadjusted difference` over 234 answers:
+**3 fires, 2 wrong, precision 0.33.** One of the two is **the harness's own
+adjudication text** -- *"stated in terms of mean difference, but the test
+that ran produced coefficient"*. A naive matcher tells the reader the
+harness's correct sentence is wrong.
+
+Conjoined with the evidence: **1 fire, 0 false positives.**
+
+### PROPERTY OR LEXICON -- three quarters property, and the split is honest
+Read off the evidence at call time: `statistic` (anchors to ONE number, not a
+wording), `crude.focal.estimate`, `statistic_name`/`effect_measure` (the
+clearing vocabulary is the PRODUCER's, so a new measure needs no edit), and
+`controls`. Irreducibly lexical: **no field anywhere records what the ANSWER
+called the figure -- that is the whole defect.**
+
+Why it is not `choices` in new clothes: those were lists of CONTENT and the
+list WAS the capability. Here the list is one half of a conjunction whose
+other half is arithmetic, **and the measurement says which half carries it**
+-- the list alone fires 3 times and is wrong twice.
+
+### THE TRAP THAT WOULD HAVE SILENCED IT ON ITS OWN CASE
+t3h's offending sentence contains *"control plots"*. A `\bcontrol\b`
+suppressor reads a control ARM as a covariate and the check goes permanently
+silent **on the exact sentence it was written for** -- H4's closing line
+arriving from the other direction. `_ADJUSTED` requires `controll(ing|ed|s)`
+and a test pins it.
+
+H5 also applied Standing Order 2 to its own comment: a first draft claimed
+NFKC normalisation was load-bearing for U+202F before a unit; executed as a
+mutant, **it is not** (the space sits after the digits). It is load-bearing
+on the suppressor side instead, and the test now asserts the case that
+actually dies.
+
+### WIRING OWED (verbatim in BUILD_STATNAME.md §4)
+Three lines at the one return in `_finish`, after `result.objective = {...}`,
+plus an import and a `statistic_names` field. **Every field it needs exists
+today** -- which is the half H4 could not write. It does **not** need H4's
+`rowCount`/`rowsIn`/`ops`/`source_path`; that gap is still owed to the
+population question, not this one.
+
+### WHAT IT STILL CANNOT SEE
+  - A crude label in a DIFFERENT SENTENCE from the figure -- **the same
+    one-sentence window G1 named in `antihallucination` today.** Not the same
+    bug, but the same window; whoever takes that owed item should revisit
+    this module in the pass.
+  - A `run_python` figure (no `statistic`, no `crude`): 59 such calls.
+  - A synonym for the recorded statistic -- "slope", "beta". Silent today
+    **by luck, not design**; needs the alias work.
+  - **The estimand itself.** An answer reading "coefficient adjusting for
+    withdrew, 3.91215" clears this check completely and is still quoting a
+    per-protocol effect for a trial whose default read is intent-to-treat.
+    **This check catches the WORDS and says nothing about the estimand.**
+
+---
+
+## THREE REFUSALS, AND WHAT THEY HAVE IN COMMON
+D2 (the dash), H4 (the saturated adjustment), H3 (composition) -- and in two
+of the three the brief's own premise was false, mine both times. Every one
+was found by reading the artifact rather than building to the brief.
+
+The refusals are now the most valuable output of the loop, and they share a
+shape: **a defect described in the words of the fix someone already had in
+mind.** The counter is Standing Order 2, applied to the brief itself.
+
+## UPDATED ORDER
+    1. `_cited_observations`                H1 in flight
+    2. composition engine                   **REFUSED** -- 1/358, and a
+                                            pairwise search certifies 31-92%
+                                            of arbitrary figures
+    2b. NEW, from H3: carry a document's validity header with a grep hit.
+        5/358, more frequent than any composition shape, cheap and
+        deterministic, `retriever.py`.
+    3. statistic-name consistency           BUILT `6ed30a9`, wiring owed
+    4. evidence instrumentation parity      queued behind H1
+    5. synonym resolution                   H2 in flight
