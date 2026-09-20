@@ -1414,3 +1414,69 @@ must clear a measured noise floor (**3 of 10 tasks flip on identical code; band
 +-2.2**); correctness is the gate; reproduces-from-scratch is `reproduce.py` and
 replay; limitations documented is `Conclusion.caveats` and the
 `UNCHECKED`-is-first-class rule. **Novelty is the only clause with no enforcer.**
+
+---
+
+# TYPED ACTION PROTOCOL (user, 2026-09-20) — MOSTLY BUILT, AND THE ONE GAP IS THE IMPORTANT ONE
+
+> *"Move from 'LLM writes an answer and Labrynn tries to interpret it' to 'LLM
+> emits typed intents; Labrynn turns valid intents into research state.'"*
+> And the rule: **"Model can propose actions. Labrynn owns execution."**
+
+## CENSUS: THE ACTION PATH IS ALREADY TYPED. THE ANSWER IS NOT.
+
+`ACTION_SCHEMA` is already this protocol. The model emits `{tool, args,
+thought}` against a **closed 31-member enum**, `_as_union` gives each tool its
+own branch declaring what it requires, `REQUIRED_ARGS` is the per-tool contract,
+and `_dispatch` validates and executes. **The model has never written prose to
+request an action.** Labrynn already validates schema, checks reachability
+(`reachable_tools`), checks args, executes, and records -- the ask's own
+"Labrynn then does" list.
+
+| asked-for type | state |
+|---|---|
+| `tool_call` | **EXISTS** -- the whole enum |
+| `plan` | **EXISTS** -- `planner.PLAN_SCHEMA`, a separate constrained call, `steps[].action` keyed to `PLANNABLE` |
+| `hypothesis` | **EXISTS** -- `record_hypothesis` + `falsifier`/`falsifiers` + the `hypothesis` node kind |
+| `experiment` | **PARTIAL** -- `design_pipeline`, `test_hypothesis`, the `test` node kind |
+| **`final_answer`** | **PROSE.** `finish` requires `answer: str` and owns only `answer` and `unanswerable` |
+| `ask_user` | `clarify.Question` exists and **the loop never references it** |
+| `escape` | **ABSENT** (Wave 6) |
+| `critique` | **ABSENT** |
+| `recovery_request` | **ABSENT** -- `recovery.assess` is harness-initiated; the model cannot ask |
+| `moonshot_candidate` | `moonshot.py` exists, exhaustion-triggered |
+
+## WHY `final_answer` IS THE ONE THAT MATTERS
+
+`finish(answer: str)` is the reason the anti-hallucination gate has to EXTRACT
+claims from prose and check them afterwards. Everything downstream inherits
+that: the gate parses digit runs (and once matched a sha256's hex as a figure),
+`_IDENT_RE` caps identifiers at 48 chars so a 64-char hash is invisible, and the
+whole provenance/supporting_ref apparatus exists to re-attach figures to
+observations the run already recorded.
+
+**The user's `{"type": "final_answer", "claim_ids": [...], "objective_slots":
+[...]}` replaces extraction with CITATION.** That is aimed precisely at the
+measured failure that opened Wave 4: DABstep 2697 certified `F:8666.42` because
+the gate could confirm the figure was grounded and could not confirm it answered
+the question. A model that cites `claim_ids` and names the `objective_slots`
+they satisfy makes the binding DECLARED rather than inferred -- and
+`objective.py` (landed) already defines the slots, while `run_graph` (landed)
+already writes `claim` nodes with stable ids.
+
+So this is not a new protocol. It is **one more action type, and the three
+things it would cite all exist.**
+
+## THE ORDER, AND THE TRAP
+`escape` must not ship before its handlers: three of the five escape routes
+currently lead nowhere (`prompt_compiler` not wired -- now fixed by Y1;
+`conclude.sufficiency` zero callers; `clarify` unreferenced by the loop). The
+same rule binds every type here: **an action type the harness cannot act on is
+worse than none**, because a value nobody consumes and a value nobody emits look
+identical downstream -- which is exactly how `routeLog: None` misled MASTER.
+
+And the cost is known: a new top-level property costs **+644 to +1,225** preamble
+tokens because it repeats on all 31 branches. A new TOOL costs one branch (~200
+tokens, measured: the 16-vs-17-tool discrepancy was 200). **So new action types
+should be TOOLS, not new top-level fields**, unless the field must be available
+on every branch.
