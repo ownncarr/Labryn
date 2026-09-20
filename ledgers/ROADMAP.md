@@ -644,3 +644,28 @@ replay added 18 runs to the shared state DB (87 -> 105), noticed, backed up, and
 deleted exactly its own rows -- back to **87 runs / 1,304 nodes**, verified by
 MASTER. The habit for anyone replaying: **repoint `WORKSPACE_ROOT` at a tmpdir
 first**, and `state_root()` hands you your own sibling `.labrynn`.
+
+### CORRECTION TO THE RULE ABOVE — `is_mock` IS ONLY MEANINGFUL AFTER A COMPLETION
+
+MASTER told builders to "quote `describe_active_model()`'s `is_mock`". That
+advice is a trap on its own. BUILDER-X1 measured it: **before the first
+completion the call returns `is_mock: True, reason: "not yet initialized"` in
+BOTH trees**, shared and worktree alike. Read cold it says "mock" about a
+perfectly healthy provider.
+
+So the check is: make a real call FIRST, then read the field. X1 did exactly
+that and got `is_mock: False, provider: openrouter, model: openai/gpt-oss-120b`
+in the shared tree.
+
+The two signals are independent and both are needed:
+- **`.env` present?** decides whether a key can be read at all (absent in every
+  worktree, because it is gitignored and untracked).
+- **`is_mock` AFTER a completion?** decides whether a model actually answered.
+
+A cold `is_mock` proves nothing either way.
+
+### AND A MEASUREMENT THAT DOES NOT NEED EITHER
+Token counts and test runs cannot be faked by a mock, so `preamble_tokens` and
+suite attribution remain valid in a worktree. X1's prompt-cost proof (9,044
+tokens in both trees, delta 0) is sound for that reason. Separate the two kinds
+of measurement before deciding where a number may be taken.
