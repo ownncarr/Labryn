@@ -844,7 +844,21 @@ def record_result(run_id: str, project_id: str, result: Any,
     status = getattr(result, "run_status", "complete")
     basis = f"run:{run_id}"
     gate = getattr(result, "gate", None)
-    blocked = list(gate.get("blocking") or [])[:20] if isinstance(gate, Mapping) else []
+    # `verdicts` FILTERED ON `blocks`, NOT `gate["blocking"]`. MEASURED at
+    # `f381078`: `GateResult.to_dict()` emits `safe`, `vacuous`, `confidence`,
+    # `summary`, `claims_checked`, `blocking_count` and `verdicts` -- there has
+    # never been a `blocking` key, so `dict.get` returned None and EVERY output
+    # node this module has ever written carries `blockedBy: []`. A withheld
+    # answer recorded no reason for being withheld.
+    #
+    # `run_health`'s own docstring records this exact defect, at this exact key,
+    # in a different module ("this module read `gate['blocking']`, a key
+    # `to_dict()` has never emitted"). It was reintroduced here. `blocks` is the
+    # per-verdict flag `ClaimVerdict.to_dict()` emits and is the one the gate's
+    # own `blocking` property is computed from.
+    blocked = ([v for v in (gate.get("verdicts") or [])
+                if isinstance(v, Mapping) and v.get("blocks")][:20]
+               if isinstance(gate, Mapping) else [])
     g = _fragment(project_id)
     request = g.add_node(Node(
         id=f"request:{run_id}", kind=REQUEST, label=(objective or "")[:400],
