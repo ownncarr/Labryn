@@ -768,3 +768,79 @@ produces an ungrounded read, because the label belongs to the TOOL and is
 attached by the harness, not by the model's intent. And the better model is
 doing exactly what the preamble told it to do. No prompt reaches a route that
 does not exist.
+
+---
+
+# GATE 3 — BUILDER-W1, Wave 3 item 1 (Provider Reliability Layer)
+
+Written before the code, at `6d3672c`. Census executed first; the answers below
+rest on it, not on the brief.
+
+### 1. Delete both benchmarks from the world. Would a real user have filed this bug?
+
+**Yes, and the sentence contains no benchmark noun.** An analyst opens a
+dataset, types a question, and the run comes back *"provider call failed:
+Upstream error from <endpoint>: Internal Server Error"* having measured
+nothing. They retype the same question and it works. The aggregator picked a
+sick upstream; the harness had already learned how to route around exactly that
+— `quarantine_endpoint` exists and `_routing()` honours it — and did not,
+because the routing lesson is only ever applied to the NEXT provider call and
+this run made no next call.
+
+The user-visible defect is not "the model failed". It is **"the product blamed
+the research for an outage in a machine it already knew how to avoid."**
+
+### 2. What does this still REFUSE?
+
+The discrimination is the feature, so the refusals are the deliverable. After
+this change a completion is rerouted and retried **only** for `kind ==
+"transport"`. It is still refused for:
+
+- **`capability`** — the provider rejected a FEATURE. The strategy ladder is
+  the remedy; a reroute would pay a second full ladder to learn the same thing.
+- **`local`** — our own argument binding failed. Nothing was contacted. A
+  reroute would blame a vendor for a harness bug, which is the documented
+  incident that cost this project a day.
+- **`context`** — the prompt was too long. Every endpoint refuses it.
+- **`rate_limit`** — the provider asked for a WAIT. An immediate retry is the
+  one thing it said not to do.
+- **`auth`** — the key is wrong everywhere.
+- **`refusal`** — the MODEL declined. That is research content, not
+  infrastructure, and rerouting it is shopping for a provider that will say yes.
+- **`budget` / `no_provider`** — nothing was attempted.
+- **`timeout`** — the turn's wall clock is already spent; a retry cannot fit.
+- **`unreachable`** — the breaker is open; the retry would hit the same open
+  breaker, bill nothing and learn nothing.
+
+And the quarantine still refuses **an unattributed failure**. `_quarantine_from`
+takes a name only from `Upstream error from <X>:`; a transport error that names
+no endpoint quarantines NOTHING, because guessing which endpoint served a call
+removes working capacity on a guess. `_MAX_QUARANTINED = 3` still stands: past
+a few entries a preference between endpoints becomes an outage, and `_routing`'s
+own history is what an emptied funnel cost (14 endpoints to 0).
+
+**The case that shows the refusal is real:** a model's own safety refusal, an
+oversized prompt and our own `TypeError` all arrive at the same seam as a 502
+and none of them reroutes. Measured in the false-positive table.
+
+### 3. Would this exist if the model were better?
+
+**No — harness, twice over.** A perfect model cannot answer a call that never
+reached it, and cannot choose its own upstream: the endpoint is picked by the
+aggregator and is visible only in the error text. Nothing in a prompt reaches
+`_routing()`. This is infrastructure the model has no access to.
+
+### The rule that outranks all three — frequency, measured
+
+Declared honestly: **the stored corpus this was to be measured against no longer
+exists.** `config.state_root()/labrynn.db` at `6d3672c` holds 0 runs and 0 steps
+(69 pages, freelist 0 — schema only), and it is the only `.db` under the repo.
+The baseline is therefore prior producers' measurements, cited to them, plus my
+own execution of the shipped classifier. See `BUILD_PROVIDER.md` PART 2.
+
+**What that frequency does NOT justify, and is therefore not built:** a fallback
+MODEL list. An alternate route is free — same model, different upstream, already
+supported by `_routing()`. An alternate MODEL is new configuration, a silently
+weaker answer, and a second thing to keep in sync, and no measurement on record
+shows a run dying where a different model would have helped and a different
+route would not.
