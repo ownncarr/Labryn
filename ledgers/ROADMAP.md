@@ -1337,3 +1337,80 @@ its output must be verified against run graph/evidence before becoming state."*
 `distill.py` already meets the stronger version of that -- it calls no model at
 all, refuses any ref that does not resolve, and an AST scan forbids it importing
 the engines that could let it mint a verdict.
+
+---
+
+# MOONSHOT AS AN ON-DEMAND DISCOVERY ENGINE (user, 2026-09-20)
+
+> Domain-general invention mode: *"Given a goal where no known solution is good
+> enough, Labrynn searches the design space, tests candidates, falsifies weak
+> ideas, and promotes only reproducible improvements."* And the framing that
+> governs it: **"Moonshot should not promise invention. It should promise
+> disciplined search."**
+
+## CENSUS: THE ENGINE EXISTS, IS LIVE, AND IS TRIGGERED THE OPPOSITE WAY
+
+`app/engines/moonshot.py` is called from `agent_loop.py:7302`
+(`moonshot.consider`). It is **exhaustion-triggered**: *"the engine that only
+speaks when every conventional path is closed."* Its design:
+
+- it fires only after **three DISTINCT approaches have failed for different
+  reasons** -- *"a floor on INFORMATION rather than on effort. One failure says
+  the approach was wrong. Two say little more. Three that fail for different
+  reasons is the smallest set where a shared assumption can be spotted at all";*
+- **every move takes the FAILURE RECORD as its input** -- *"that is what
+  separates this from asking a model to be imaginative, and it is why every
+  proposal is required to name the dead end it grew out of";*
+- `inconclusive` closes an avenue and `untested` deliberately does not, because
+  *"an untested hypothesis is a road not taken -- and a road not taken is
+  precisely what must be walked BEFORE this engine speaks."*
+
+## THE RECONCILIATION: STEPS 1-4 MANUFACTURE THE INPUT THE ENGINE ALREADY REQUIRES
+
+On-demand invocation looks like it contradicts that discipline -- ask for a
+better NP-hard solution and there are no dead ends yet, so the engine has
+nothing to reason from and would be reduced to asking a model to be imaginative,
+which is exactly what it was built not to be.
+
+**But the ask's own workflow supplies the missing input.** Steps 2-4 -- map
+existing solutions, build the evaluation harness, evaluate baselines, find
+weaknesses -- **deliberately manufacture the failure record** that exhaustion
+would otherwise have to wait for. A baseline that scores poorly in a regime IS
+a dead end, with a measured reason.
+
+So on-demand Moonshot is not a second trigger bolted onto the engine. It is:
+**run the known approaches to exhaustion ON PURPOSE, then hand the existing
+engine the record it already demands.** The three-distinct-failures floor
+becomes a specification for how many baselines must be evaluated before the
+hypothesis phase may begin -- which is a better justification for the number
+than "three felt right", and it keeps the guardrail that every proposal names
+the dead end it grew from.
+
+## THE NINE ENGINES: SEVEN EXIST IN SOME FORM
+
+| asked for | state |
+|---|---|
+| goal_formalizer | **`objective.py`**, landed today -- typed contract, 8 answer types, deterministic checks |
+| hypothesis_generator | `moonshot.py`'s moves + `record_hypothesis` + `hypothesis` node kind |
+| falsification_engine | `falsifier`/`falsifiers` in `ACTION_SCHEMA`, `adjudicate`'s 7 verdicts incl. `ASSUMPTION_VIOLATED` and `NULL_ESTABLISHED`, plus sensitivity/robustness |
+| experiment_runner | the agent loop, `run_python`, the `test` node kind |
+| evaluation_harness | `scripts/benchmarks/harness_eval.py` and the benchmark runners |
+| promotion_gate | the anti-hallucination gate + adjudication + `conclude` |
+| evidence_packager | `partial_report`, `conclude.Conclusion`, the run graph with content hashes |
+| **baseline_mapper** | **absent** -- `acquire`/`reproduce` do parts of it |
+| **novelty_checker** | **absent** |
+
+**So the build is two engines and a lifecycle, not nine.** And the lifecycle is
+mostly a trigger plus an ordering over things that already run.
+
+## THE GUARDRAIL IS ALREADY THIS PROJECT'S HOUSE STYLE
+*"Should not claim 'new algorithm' unless it beats baselines on held-out
+instances, correctness is tested, novelty search finds no close match,
+limitations are documented, and results reproduce from scratch."*
+
+Every clause has an existing enforcement point: held-out instances is the
+`run_dabstep` contamination rule (every attempt gets its own project); "beats"
+must clear a measured noise floor (**3 of 10 tasks flip on identical code; band
++-2.2**); correctness is the gate; reproduces-from-scratch is `reproduce.py` and
+replay; limitations documented is `Conclusion.caveats` and the
+`UNCHECKED`-is-first-class rule. **Novelty is the only clause with no enforcer.**
