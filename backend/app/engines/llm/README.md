@@ -199,6 +199,28 @@ cooldown. An open breaker surfaces as `circuit breaker open`, which the loop
 classifies as `provider_unreachable` — "wait and retry", not "buy a key".
 `reset_breaker()` is exported for tests.
 
+**A provider outage is infrastructure, so it gets one reroute.** `complete()`
+retries exactly once when the result's `kind` is `transport`, and for no other
+kind. Before the retry the endpoint named in the error — `Upstream error from
+<X>:`, the only place an aggregator's choice is visible — is taken out of the
+routing funnel by `quarantine_endpoint`, so the second `_complete` re-resolves
+onto a different upstream. A transport failure that names no endpoint removes
+nothing and is simply retransmitted.
+
+It is one retry, not a ladder, and the discrimination is the feature: a bad
+prompt (`context`), a wrong key (`auth`), a 429 (`rate_limit`), a rejected
+feature (`capability`), our own binding bug (`local`) and **the model's own
+refusal** are all left exactly as they were. Rerouting a refusal is shopping for
+a provider that will say yes. **The retry wins only when it answers** — a second
+failure reports the FIRST result, because the first diagnoses the outage and the
+second is a symptom of it. See `tests/test_a_provider_outage_is_not_a_research_
+failure.py` and `ledgers/BUILD_PROVIDER.md`.
+
+Both wall-clock guards build their worker with `contextvars.copy_context()`.
+A bare `threading.Thread` starts in a *fresh* context, which made
+`llm_factory._RUN_QUARANTINE` — the per-run funnel — invisible from the only
+path that reads or writes it.
+
 **Repair, once.** A structured response that fails local validation gets a repair
 turn (`_with_repair_turn`) carrying the validation errors back to the model
 before the ladder drops to the next tier — `LabrynnLLM(repair_attempts=…)`,
