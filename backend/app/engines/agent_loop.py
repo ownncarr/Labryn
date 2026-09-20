@@ -58,7 +58,7 @@ import uuid
 from concurrent import futures
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Callable, Collection, Iterable, Optional
 
 from app.engines import recovery as _recovery
 from app.engines import replay as _replay
@@ -4391,6 +4391,195 @@ _HISTORY_MIN_TURNS = 3
 _HISTORY_WINDOW_SHARE = 0.33
 
 
+#: How many of the NEWEST turns keep their observation in full.
+#:
+#: Two, not one. The newest turn is what the next decision reacts to; the one
+#: before it is what gave the model the idea, and a run that reads a page and
+#: then writes a script over it needs both in the same window. Demoting at one
+#: turn is not a budget governor, it is amnesia -- and amnesia costs a step,
+#: which `observation_cap`'s own docstring prices as the expensive unit here.
+_VERBATIM_TURNS = 2
+
+#: What survives of a demoted read: the opening and the closing of the same
+#: bytes, VERBATIM. Not a summary -- an excerpt cannot misrepresent what the
+#: agent holds, and `_reading_ledger` telling this run that 45 KB it was holding
+#: was UNREAD is the measured proof that a summary can.
+_DIGEST_HEAD_CHARS = 400
+_DIGEST_TAIL_CHARS = 200
+
+#: Below this the digest costs more than the body and the demotion is skipped.
+#: head + tail + the resolver sentence is ~800 characters, so 1,600 is the point
+#: where the exchange is worth making at all.
+_DIGEST_MIN_CHARS = 1_600
+
+#: EVERY FIGURE IN THE WITHHELD MIDDLE COMES WITH IT, and this is not a nicety:
+#: it is the one measured accuracy hole this selector had.
+#:
+#: REPLAYED over the 219 stored runs that produced an answer (6,886 cited
+#: figures), with head-and-tail alone: 32-46 figures in 5-7 runs lived ONLY in a
+#: withheld middle, and they were one shape -- a paper-reproduction answer
+#: quoting a number the SOURCE printed ("81.69", "30,162", "2,109") rather than
+#: one the harness measured. Those never enter the evidence ledger, so
+#: `MEASURED SO FAR` cannot carry them and nothing else in the prompt does.
+#:
+#: PRICED BEFORE IT WAS CHOSEN, three ways, on a real paper and a real manual:
+#: keeping every digit-bearing LINE costs 20-37% of the withheld text and a
+#: +/-25-character window around each figure costs 11-52%, against 0.7-4.0% for
+#: the deduped figures alone. Same hole closed, an order of magnitude cheaper.
+#:
+#: They are NOT presented as citable. The gate reads `EvidenceLedger`, not
+#: history, so nothing here widens what an answer may claim -- and every one of
+#: these characters was already in the window verbatim before this selector
+#: existed. What changed is that they are now the ONLY part that survives.
+_DIGEST_FIGURES_CHARS = 1_500
+
+#: A numeral as a reader would quote it, including grouped thousands and a
+#: decimal part. Deliberately the same shape `antihallucination` looks for, so
+#: a figure this keeps is a figure that side could be asked about.
+_FIGURE = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?")
+
+
+def _withheld_figures(middle: str, shown: str) -> str:
+    """The figures that would otherwise leave the window with the middle.
+
+    In DOCUMENT ORDER and deduped, and dropped if they are already in the
+    excerpt. Capped, with the cut ANNOUNCED — a page of a numeric table has
+    thousands of them, and a silent cut here is the defect `delivered` exists
+    to stop, one layer down.
+    """
+    out: list[str] = []
+    used = 0
+    seen: set[str] = set()
+    over = 0
+    for raw in _FIGURE.findall(middle):
+        fig = raw.rstrip(",")
+        if not fig or fig in seen:
+            continue
+        seen.add(fig)
+        if fig in shown:
+            continue
+        if used + len(fig) + 2 > _DIGEST_FIGURES_CHARS:
+            over += 1
+            continue
+        out.append(fig)
+        used += len(fig) + 2
+    if not out:
+        return ""
+    more = f" and {over:,} more" if over else ""
+    return (" Every figure in that text, so none of them leaves the window with "
+            f"it (text, NOT measurements — re-read for what each one means): "
+            + ", ".join(out) + more + ".")
+
+
+def demote_finished_reads(
+    history: list[str],
+    steps: list["Step"],
+    delivered_bodies: dict[int, str],
+    keep_verbatim: int = _VERBATIM_TURNS,
+) -> tuple[list[str], frozenset[str]]:
+    """Replace re-fetchable document bodies in OLDER turns with an excerpt and
+    the exact call that returns the rest.
+
+    THE HARNESS DOES THE CONVERSION. Nothing is added to the rules, the schema
+    or the wire format, and the model is not asked to be economical -- this
+    project has measured six failures of that approach. What is in the window is
+    decided here, before the model sees a byte.
+
+    WHY THIS IS THE BLOCK. Every other block in the prompt is REBUILT from the
+    store every turn and is already bounded: the workspace state, the reading
+    ledger, the attempt ledger, the citable figures, the affordances. HISTORY is
+    the only one that ACCUMULATES, because each turn appends one observation of
+    up to `observation_cap` characters and every later turn re-sends it. A
+    131k-window model is handed 28,835 characters (~7,200 tokens) for ONE read,
+    so three pages of a manual fill half the history budget and are paid for
+    again on every remaining turn of the run.
+
+    AND EXACTLY ONE TOOL QUALIFIES, which is the whole safety argument:
+
+      * `read_file` addresses its bytes by `offset`, so the identical bytes come
+        back on demand;
+      * `_reading_ledger` already prints that path and that span on EVERY turn,
+        so the handle is in the prompt before this selector needs it -- it is
+        not a new identifier space that could go stale;
+      * `delivered` already ends a truncated read by naming the exact next call,
+        so the sentence this writes is the one the prompt already speaks.
+
+    `run_python`, `profile_dataset`, `search_files`, `read_page` and `fetch_api`
+    are REFUSED. Re-issuing them is not guaranteed to return the same bytes, and
+    an evidence ID the agent cannot resolve is a dead reference -- a shape this
+    codebase has shipped before.
+
+    NOT `context_engine.compact_history`, AND NOT MERGEABLE WITH IT. That one
+    takes a CHAT transcript (`list[dict]` of role/content), collapses older
+    turns to a first sentence, and appends a model-written narrative. This takes
+    the loop's own step log (`list[str]`), keeps the bytes it keeps VERBATIM,
+    paraphrases nothing and calls no model. Two different inputs and opposite
+    doctrines; sharing a name would have been the only thing they shared, which
+    is why this one is spelled for what it does.
+
+    A file a LATER step wrote is also refused: `step.produced` reports it, and
+    once the bytes on disk have changed the handle resolves to something else.
+
+    Returns (history, demoted_paths). The second half is not a convenience: the
+    reading ledger's own sentence is "do not read these bytes again", and that
+    becomes FALSE for a demoted file the instant this returns. One computation,
+    read in both places -- a second derivation there would disagree first on
+    exactly the file this touched.
+    """
+    if len(history) <= keep_verbatim or not delivered_bodies:
+        return list(history), frozenset()
+
+    by_index = {s.index: s for s in steps}
+    # WRITTEN LATER, so the bytes are no longer the bytes that were read. Any
+    # write at all disqualifies the path: which read it invalidated is a second
+    # judgement, and the cheap answer is the safe one.
+    rewritten = {p for s in steps for p in (s.produced or [])}
+
+    out: list[str] = []
+    demoted: set[str] = set()
+    frontier = len(history) - keep_verbatim
+    for position, entry in enumerate(history):
+        head_line = entry.split("\n", 1)[0]
+        match = re.match(r"^\[step (\d+)\] (\S+)$", head_line)
+        if position >= frontier or not match:
+            out.append(entry)
+            continue
+        step = by_index.get(int(match.group(1)))
+        body = delivered_bodies.get(int(match.group(1)), "")
+        if step is None or not body or len(body) < _DIGEST_MIN_CHARS:
+            out.append(entry)
+            continue
+        # THE ARGUMENTS THAT FETCH THESE BYTES BACK, off the step's own record.
+        # Read here and not from a shared helper with `_reading_ledger`,
+        # because the ledger needs a SPAN (start and end, merged across reads)
+        # and this needs a CALL (path and offset) -- one function serving both
+        # would return a tuple whose second half each caller ignores.
+        path = str(step.args.get("path") or "")
+        try:
+            start = int(step.args.get("offset") or 0)
+        except (TypeError, ValueError):
+            start = 0
+        if (step.tool != "read_file" or not step.ok or not path
+                or path in rewritten or body not in entry):
+            out.append(entry)
+            continue
+        head, tail = body[:_DIGEST_HEAD_CHARS], body[-_DIGEST_TAIL_CHARS:]
+        middle = body[_DIGEST_HEAD_CHARS:-_DIGEST_TAIL_CHARS]
+        digest = (
+            head
+            + f"\n\n[… {len(middle):,} characters of this read are withheld from "
+              f"THIS turn to keep the window for work you have not done yet. They "
+              f"are unchanged on disk: read_file(path=\"{path}\", offset={start}) "
+              f"returns exactly these bytes again."
+            + _withheld_figures(middle, head + tail)
+            + " …]\n\n"
+            + tail
+        )
+        out.append(entry.replace(body, digest, 1))
+        demoted.add(path)
+    return out, frozenset(demoted)
+
+
 def history_window(
     history: list[str], window_tokens: int = 0,
 ) -> tuple[list[str], bool]:
@@ -4602,6 +4791,10 @@ class AgentLoop:
         # because the workspace changed after it was offered. One `|=` per
         # turn; see `divergence_report`, which is the only reader.
         self._ever_reachable: set[str] = set()
+        #: step index -> the observation string that turn actually carried.
+        #: Read by `demote_finished_reads`; see the append site for why it is stored
+        #: rather than recomputed.
+        self._delivered_bodies: dict[int, str] = {}
         self._adopt_plan(plan)
 
     def _plan_for(self, objective: str) -> Any:
@@ -5791,11 +5984,27 @@ class AgentLoop:
                 self._budget_notes.append(_decision.reason)
                 _budget_note = self._deadlock_note(objective, _decision)
 
+            # THE EXACT STRING THAT WENT INTO THE TURN, kept so `demote_finished_reads`
+            # can find it again and swap it for an excerpt.
+            #
+            # NOT RE-DERIVED THERE, and that is the point. `delivered` is pure,
+            # but its `cap` comes from `observation_cap(self._window_tokens())`
+            # and the window is probed from the live client, so a second call on
+            # a later turn can return a different cut — and a compactor that
+            # cannot locate the body silently stops saving anything. The other
+            # route, matching the entry by position, is already wrong: `history`
+            # takes appends that are not steps (the last-step notice, the gate
+            # refusals), so index N of one list is not index N of the other.
+            _delivered_body = delivered(
+                step.observation, tool, int(action.get('offset') or 0),
+                str(action.get('path') or ''),
+                cap=observation_cap(self._window_tokens()))
+            self._delivered_bodies[i] = _delivered_body
             history.append(
                 f"[step {i}] {tool}\nthought: {thought}\nresult ({'ok' if ok else 'FAILED'}):\n"
                 # The offset this read STARTED at, so the cut can name where the
                 # next one begins rather than where this window ends.
-                f"{delivered(step.observation, tool, int(action.get('offset') or 0), str(action.get('path') or ''), cap=observation_cap(self._window_tokens()))}"
+                f"{_delivered_body}"
                 + (f"\n\n{_provenance_note}" if _provenance_note else "")
                 + (f"\n\n{_restated_note}" if _restated_note else "")
                 + (f"\n\n{_budget_note}" if _budget_note else "")
@@ -7679,7 +7888,8 @@ class AgentLoop:
         except Exception:  # pragma: no cover - budgeting must never raise
             return 0
 
-    def _reading_ledger(self, steps: list[Step]) -> str:
+    def _reading_ledger(self, steps: list[Step],
+                        demoted: Collection[str] = ()) -> str:
         """WHICH BYTES OF EACH FILE THIS RUN HAS ALREADY READ, and which remain.
 
         THE ONE THING THAT MAKES A SMALL WINDOW WALK A LARGE CORPUS.
@@ -7766,11 +7976,31 @@ class AgentLoop:
                 rest = "  (whole file seen)"
             else:
                 rest = ""
-            lines.append(f"  {path}: read {covered}{rest}")
-        return (
-            "ALREADY READ THIS RUN — do not read these bytes again, they taught "
-            "you what they were going to:\n" + "\n".join(lines)
-        )
+            # THE HALF THAT STOPS THIS LINE LYING. `demote_finished_reads` gave the
+            # middle of this read back to the window, so "you already have it"
+            # is now false for this file — and a ledger that misrepresents what
+            # the agent holds is worse than the full text. That sentence is not
+            # a principle borrowed from elsewhere: it is this function's own
+            # measured defect, where 45 KB the run was holding was listed
+            # UNREAD. Same shape, opposite direction, so it is named here.
+            if path in (demoted or ()):
+                lines.append(
+                    f"  {path}: read {covered} — the text of that span is NO "
+                    f"LONGER in HISTORY (an excerpt of it is). Re-read it with "
+                    f"read_file offset={merged[0][0]} if you need it again.{rest}")
+            else:
+                lines.append(f"  {path}: read {covered}{rest}")
+        # THE EXCEPTION CLAUSE IS PAID ONLY WHEN THERE IS AN EXCEPTION. On a
+        # turn where nothing was demoted the sentence is the original one, to
+        # the byte -- a budget governor that charges 15 tokens a turn for a
+        # caveat that is false on most of them is spending what it came to save.
+        head = ("ALREADY READ THIS RUN — do not read these bytes again unless a "
+                "line below says the text has left the window; otherwise they "
+                "taught you what they were going to:\n"
+                if any(p in (demoted or ()) for p in seen) else
+                "ALREADY READ THIS RUN — do not read these bytes again, they "
+                "taught you what they were going to:\n")
+        return head + "\n".join(lines)
 
     #: How many distinct attempts the ledger shows. The most recent, because an
     #: old dead end matters less than the one the run is circling now.
@@ -9798,6 +10028,29 @@ class AgentLoop:
         is the defect this shape prevents: it drifts the moment either half
         gains a block, and both halves keep working while it does.
         """
+        # THE BUDGET GOVERNOR. A read this run has finished with keeps its
+        # opening and its closing and gives the middle back; the exact
+        # `read_file` call that returns the middle is written into the gap, and
+        # the reading ledger is told to stop claiming those bytes are still in
+        # hand. One computation, two readers -- a second derivation in the
+        # ledger would disagree first about exactly the file this touched.
+        #
+        # THE ORDER IS THE WHOLE DESIGN, AND IT WAS MEASURED THE WRONG WAY
+        # ROUND FIRST. Compacting BEFORE the window walk frees budget, and a
+        # budget walk spends what it is given: on an 8,000-token window the
+        # freed room refilled with turns that used to be dropped and the prompt
+        # came out 1,400 tokens BIGGER at turn 10 -- a change that helped at
+        # 200k and hurt at 8k, which is a regression however good the headline
+        # looked. Windowing FIRST means the turn set is byte-for-byte the one
+        # this run would have had anyway, and the compaction is pure saving at
+        # every window size.
+        #
+        # It also deletes a duplicate: `history_window` was called twice per
+        # turn, here and again at the HISTORY block, and both answers are now
+        # this one.
+        _kept_turns, handing_off = history_window(history, self._window_tokens())
+        _kept_turns, _demoted_reads = demote_finished_reads(
+            _kept_turns, self._steps_so_far, self._delivered_bodies)
         volatile: list[Section] = [Section(CAT_OBJECTIVE, f"OBJECTIVE: {objective}")]
         if dataset_path:
             volatile.append(Section(CAT_OBJECTIVE, f"DATASET: {dataset_path}"))
@@ -9837,7 +10090,6 @@ class AgentLoop:
         # turn is dropped, because the truncation point IS where information
         # leaves -- a separate threshold would be a second, drifting answer to
         # the same question, and the two would disagree the moment either moved.
-        handing_off = history_window(history, self._window_tokens())[1]
         if handing_off:
             volatile.append(Section(CAT_HANDOFF, build_handoff(
                 self.project_id, self.run_id,
@@ -9916,7 +10168,7 @@ class AgentLoop:
         # THREE FACTS ABOUT THE SAME WORKSPACE, all rebuilt every turn so none
         # of them can scroll out of the history window: what EXISTS (and what
         # is in it), what has been READ, and what has been TRIED.
-        read_so_far = self._reading_ledger(self._steps_so_far)
+        read_so_far = self._reading_ledger(self._steps_so_far, _demoted_reads)
         tried = self._attempt_ledger(self._steps_so_far)
         volatile.append(Section(
             CAT_STATE,
@@ -9986,10 +10238,10 @@ class AgentLoop:
             # KEPT BY BUDGET, not by count -- see `history_window`. The share is
             # of the model's OWN window, so a bigger model keeps more turns
             # instead of every model being trimmed to the same eight.
-            kept, dropped_any = history_window(history, self._window_tokens())
+            kept = _kept_turns
             older = (
                 f" (the last {len(kept)} turns of {len(history)}; everything "
-                "older is in the handoff above)" if dropped_any else ""
+                "older is in the handoff above)" if handing_off else ""
             )
             volatile.append(Section(
                 CAT_HISTORY, f"HISTORY{older}:\n" + "\n\n".join(kept)
