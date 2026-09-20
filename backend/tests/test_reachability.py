@@ -203,7 +203,37 @@ UNIMPORTED_ENGINES = {
     #
     # THIS IS NOT "NOBODY GOT ROUND TO IT". Reopen it only with an argument for
     # where the baselines come from, not for where the call goes.
+    #
+    # 2026-09-20, BUILDER-F2: `formalize` now imports `baselines` for its TYPES
+    # — it constructs a `Goal` and nothing else — so this entry is inert to the
+    # scan below. It is KEPT rather than deleted because the argument above is
+    # about a CALL SITE IN THE LOOP, which still does not exist and still
+    # should not. Deleting it would delete the reason.
     "baselines",
+    # THE SAME ARGUMENT AS `baselines`, ONE ARGUMENT FURTHER DOWN.
+    #
+    # `families` generates the INSTANCES `baselines.search()` judges on, split
+    # into visible and held-out at generation time from a recorded seed. It
+    # imports `baselines` and nothing in `app/` imports it, deliberately, for
+    # the reason above extended by one step: if the model may not supply the
+    # baselines because that is supplying its own bar, it may not supply the
+    # instance family either — the family IS the bar's domain, and a model
+    # that picks the cases picks which cases it is judged on.
+    #
+    # Measured, and this is why the exemption is not laziness: with ids named
+    # by an obvious scheme (`case_0..case_11`), `baselines.split()` makes the
+    # regime tag a DETERMINISTIC function of split membership — one regime
+    # 100% held out and another 0% held out, in every family, forever
+    # (chi2=6000 on 3 dof over 2000 families). `families` mines its ids so
+    # `split()` reproduces a seed-stratified assignment instead. The whole
+    # module exists to keep the held-out half honest, so handing its arguments
+    # to the thing being measured would invert its purpose.
+    #
+    # The caller is the same human-driven door: a problem file for
+    # `backend/scripts/moonshot_run.py` sets
+    # `INSTANCES = families.generate(build, spec, seed=...).instances`, where
+    # `build` is the person's code. See `ledgers/BUILD_INSTANCEGEN.md`.
+    "families",
     # THE NON-EXPORTABILITY MOAT, and the measurement that says what closing it
     # would actually cost.
     #
@@ -233,6 +263,34 @@ UNIMPORTED_ENGINES = {
     # docstring names as the outcome worse than not storing it at all.
     "pipeline_fragments",
     "fragment_runtime",
+    # THE OTHER HALF OF THE BASELINES DOOR, AND THE SAME ARGUMENT ONE STEP OUT.
+    #
+    # `formalize` turns a natural-language ask into a `baselines.Goal` plus a
+    # per-field provenance record (`grounded` / `slot_declared`, and the two
+    # UNCHECKED kinds). It deliberately supplies NEITHER `APPROACHES` NOR
+    # `INSTANCES` — its extraction schema has no property for a method and its
+    # result type has no field to hold one — so it cannot hand the model the
+    # argument that decides what a candidate must beat.
+    #
+    # It is unimported for two reasons, and the second is a measurement:
+    #
+    #   1. Wiring it is a TOOL-SURFACE decision, which belongs to whoever owns
+    #      `agent_loop.py`, not to the person who wrote the engine. The branch
+    #      is written out verbatim in `ledgers/BUILD_FORMALIZER.md`.
+    #   2. It would serve traffic measured at nought. Across the store's whole
+    #      distinct-objective history (`select distinct objective from runs`,
+    #      n=24) ZERO asks are optimization asks — every one is a count, a
+    #      lookup, a relationship, a summary or a reproduction. A declared tool
+    #      costs +94 preamble tokens on every turn of every run even when it is
+    #      not offered, against 36 tokens of headroom under
+    #      `ALPHA_RUN_CEILING`. The budget alone forbids it; the frequency
+    #      makes the budget the second reason rather than the first.
+    #
+    # It has no import-time side effects, imports `baselines` lazily inside the
+    # two helpers that need it, and nothing depends on it. The human door is
+    # `python -m app.engines.formalize "<ask>"`. Delete this entry when a
+    # caller exists; the non-vacuity test below will not let it rot.
+    "formalize",
     # THE FAILURE TAXONOMY, deliberately not wired by the builder who wrote it.
     #
     # `environment` detects a project's declared dependencies and classifies a
