@@ -278,7 +278,38 @@ class Evaluation:
 
     @property
     def split_degenerate(self) -> bool:
+        """ONE SIDE IS EMPTY. Deliberately no more than that, and the name is
+        not widened to mean "the split is bad" -- see `regimes_wiped`, which
+        is the other failure and is reported rather than blocking."""
         return not self.visible or not self.held_out
+
+    @property
+    def regimes_wiped(self) -> tuple[str, ...]:
+        """Regimes that sit ENTIRELY on one side of the split.
+
+        MEASURED, and this is why it exists: with instance ids named by any
+        obvious scheme -- `case_0..case_11`, `wide_0/narrow_0`, size-encoded --
+        `split()` makes regime membership a deterministic function of the
+        split. Over 2,000 families the same regime was 100% held out every
+        time, and another 0% held out every time; chi-square 6,000 to 13,333
+        against a 7.815 critical value. Not a tendency: an identity, because
+        the hash of a fixed name is a fixed number.
+
+        A wiped regime means the held-out half never judges that regime, so a
+        candidate can be promoted on cases of a kind it was also tuned on
+        while the gate reports "held-out instances exist" and means it.
+
+        REPORTED, NEVER BLOCKING, for the same reason `overfit_gap` is: a
+        family with three instances and three regimes cannot put any regime on
+        both sides, and refusing it outright would delete a legitimate if weak
+        setup rather than describing it. Untagged instances all share the
+        regime `""`, which lands on both sides and is not a wipe.
+        """
+        if self.split_degenerate:
+            return ()
+        vis = {i.regime for i in self.visible}
+        held = {i.regime for i in self.held_out}
+        return tuple(sorted((vis | held) - (vis & held)))
 
     # -- reading the table -------------------------------------------------
     def mean(self, approach: str, instance: str) -> Optional[float]:
@@ -386,6 +417,13 @@ class Evaluation:
             untried.append(
                 "the instance split is degenerate (one side is empty), so nothing "
                 "can be judged on cases the search did not see")
+        for regime in self.regimes_wiped:
+            # AN UNTRIED PATH, not a dead end: the regime was never judged on
+            # unseen cases, which is a road left unwalked rather than one
+            # walked to its end. `moonshot`'s moves read `untried`.
+            untried.append(
+                f"no held-out case carries regime {regime!r}" if regime else
+                "no held-out case is untagged, so the untagged cases were all seen")
         if prior is not None:
             if prior.unreadable:
                 return moonshot.Exhaustion(unreadable=prior.unreadable)
@@ -412,7 +450,8 @@ class Evaluation:
             "split": {"visible": [i.id for i in self.visible],
                       "heldOut": [i.id for i in self.held_out],
                       "rule": "sha256(instance id) < fraction; order-independent",
-                      "degenerate": self.split_degenerate},
+                      "degenerate": self.split_degenerate,
+                      "regimesWiped": list(self.regimes_wiped)},
             "repeats": self.repeats,
             "noiseFloor": self.noise_floor,
             "noiseFloorMeasured": self.noise_floor is not None,
@@ -514,6 +553,25 @@ class Promotion:
         }
 
 
+def _held_out_detail(ev: Evaluation) -> str:
+    """The count, plus any regime the held-out half never sees.
+
+    This check PASSES when a regime is wiped, and saying so in its own detail
+    is the point: the count alone reads as reassurance, and a reader who is
+    told "9 held out of 18" has been told something true and misleading. The
+    fact is computed either way; without this line it dies before the reader.
+    """
+    total = len(ev.visible) + len(ev.held_out)
+    detail = f"{len(ev.held_out)} held out of {total}"
+    wiped = ev.regimes_wiped
+    if wiped:
+        named = ", ".join(repr(w) if w else "(untagged)" for w in wiped)
+        detail += (f" -- BUT regime {named} sits entirely on one side, so the "
+                   f"held-out half never judges it and this margin says nothing "
+                   f"about that regime")
+    return detail
+
+
 def promote(ev: Evaluation, candidate: Approach, *,
             verdict: Optional[novelty.Novelty] = None) -> Promotion:
     """Does this candidate beat the known approaches by more than the noise?
@@ -533,8 +591,7 @@ def promote(ev: Evaluation, candidate: Approach, *,
          "can be told from wobble and nothing may be promoted")))
     checks.append(Check(
         "held-out instances exist", not ev.split_degenerate,
-        (f"{len(ev.held_out)} held out of {len(ev.visible) + len(ev.held_out)}"
-         if not ev.split_degenerate else
+        (_held_out_detail(ev) if not ev.split_degenerate else
          "one side of the split is empty, so the decision would be made on cases "
          "the search could see")))
 
