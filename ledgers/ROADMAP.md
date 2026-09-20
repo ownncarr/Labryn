@@ -253,3 +253,29 @@ complete when those are, not started as its own thing.
   indistinguishable from the inside.
 - Standing Order 2 still governs: the comment is the specification, and it has
   now been right-while-the-code-was-wrong three times in one day.
+
+## CORPUS LOSS, 2026-09-20 — recorded because measurements cite it
+
+The ~255-run / 2,813-step corpus at `backend/.labrynn/labrynn.db` **no longer
+exists.** MASTER deleted it: `rm -rf .labrynn` run from `backend/` while
+verifying that a test run no longer created a state directory in the repo.
+`config.state_root()` is `WORKSPACE_ROOT.parent / ".labrynn"`, which with the
+default workspace IS `backend/.labrynn`. It is gitignored, so git held no copy;
+the `Labryn-baseline` copy is also runless. Unrecoverable.
+
+**Consequences for anything that cites the corpus.** These figures are now
+historical and cannot be re-derived: "54 of 255 runs read a .md through
+`read_file`", "0 external-source steps in 255 runs", "artifact/restore 0 steps
+in 255 runs", "3 file paths with more than one version". They were correct when
+measured and the conclusions drawn from them stand; the numbers simply cannot
+be checked again.
+
+**Surviving corpus:** `backend/scripts/benchmarks/qa_log.jsonl`, 52 runs,
+committed. Use it, and say which corpus a frequency came from.
+
+**Rule:** never `rm -rf` under `backend/` to test cleanliness — check with
+`ls`/`find`, or point `WORKSPACE_ROOT` at a temp directory and delete there.
+`state_root`'s docstring says state belongs "beside the workspace, never inside
+it"; it is still inside the repo, so that intent is half-implemented. Moving it
+out would make this accident impossible, and `_migrate_checkpoints` is the
+precedent for carrying an existing database to a new home.
