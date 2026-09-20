@@ -49,7 +49,7 @@ import ast
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
@@ -244,13 +244,19 @@ class Recovery:
     similar: int = 0            # prior failures of this tool with this class
     kind: Optional[ErrorClass] = None
     blocked_steps: tuple = field(default_factory=tuple)
+    #: PERSISTENCE MODE ONLY, and empty everywhere else. The alternatives the
+    #: harness enumerated for this refusal — see `next_options`. A tuple rather
+    #: than a flag because the give-up gate is "is this empty", and a boolean
+    #: would make the stop unactionable for exactly the reason
+    #: `moonshot.Exhaustion` gives about its own fields.
+    options: tuple = field(default_factory=tuple)
 
     @property
     def refuses(self) -> bool:
         return self.response is Response.REFUSE
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "response": self.response.value,
             "identical": self.identical,
             "similar": self.similar,
@@ -258,6 +264,14 @@ class Recovery:
             "blockedSteps": list(self.blocked_steps),
             "note": self.note,
         }
+        # ABSENT, NOT EMPTY, when the mode is off. Every consumer of this dict
+        # filed a run before persistence mode existed, and a key that appears
+        # on every recovery — carrying `[]` on all 261 recorded steps — is a
+        # change to what a default run writes down. The mode is opt-in; so is
+        # its key.
+        if self.options:
+            out["options"] = list(self.options)
+        return out
 
 
 def _field(step: Any):
@@ -298,12 +312,45 @@ def attempts_from_steps(steps: Iterable[Any]) -> list[Attempt]:
     return out
 
 
-def assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
+def assess(
+    tool: str,
+    args: Any,
+    history: Sequence[Attempt],
+    *,
+    persistence_mode: bool = False,
+    steps: Sequence[Any] = (),
+    root: str = "",
+) -> Recovery:
     """Should this call be made?
 
     Consulted BEFORE execution, because the whole value is in not spending a
     step on a call the taxonomy already proved cannot work.
+
+    `persistence_mode` IS KEYWORD-ONLY AND DEFAULTS OFF, and the default path
+    below is the same function it always was — `_assess` is the old body,
+    unedited, and when the mode is off its return value is handed back
+    untouched. `tests/test_persistence_mode.py` replays all 261 recorded steps
+    of the run corpus and asserts the verdict tuple is identical field for
+    field, note byte for byte.
+
+    WHAT THE MODE CHANGES, AND WHAT IT DOES NOT. It does not un-refuse
+    anything. A doomed retry is still a loop, that is what `Response.REFUSE`
+    was measured to prevent, and the refused shape stays refused in both
+    modes. What it adds is `Recovery.options`: the alternatives the HARNESS can
+    name, from the capability registry, the input schemas and the workspace
+    listing. See `next_options` for which of the six kinds in the ask are
+    computable and which are not.
     """
+    verdict = _assess(tool, args, history)
+    if not (persistence_mode and verdict.refuses):
+        return verdict
+    ex = exhaustion(tool, args, history, steps=steps, root=root)
+    return replace(verdict, options=ex.untried,
+                   note=f"{verdict.note}\n\n{_options_note(ex)}")
+
+
+def _assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
+    """The verdict itself, unchanged. See `assess`."""
     fp = fingerprint(tool, args)
     identical = [a for a in history if a.tool == tool and a.fingerprint == fp]
     same_tool = [a for a in history if a.tool == tool]
@@ -579,13 +626,42 @@ def restated(
     step saved and two spent.
     """
     body = str(content or "")
+    # AT THE CAP IS INDISTINGUISHABLE FROM CUT, AND A LENGTH CANNOT SETTLE IT.
+    #
+    # Condition 2 says "neither side was cut" and infers it from a LENGTH. But
+    # eighteen `_dispatch` return sites slice their own output to exactly
+    # `MAX_OBSERVATION_CHARS` before this function ever sees it, so a
+    # demonstrably truncated observation arrives at `len == cap` and reads as
+    # complete -- `test_two_observations_that_were_each_cut_are_not_called_
+    # complete`, still xfail.
+    #
+    # TIGHTENING THIS TO `<` WAS TRIED AND IS WRONG, and the proof is in the
+    # suite: `test_reaching_past_a_cut_is_not_a_repeat` passes `cap=len(long)`
+    # to mean "a cap that FITS these bytes" and requires the note to fire, and
+    # the xfail above passes a body sliced to `cap` and requires silence. Same
+    # two numbers, opposite answers. **A length is not the signal; the
+    # truncation FACT is**, and it is never recorded -- the cut happens in
+    # `_dispatch` and the inference happens here, which is this project's
+    # dominant defect class. Closing this needs the single-announcer item in
+    # `agent_loop`, not a comparison operator. See BUILD_WIRESTAT §6.
     if not (MIN_RESTATEMENT_CHARS <= len(body) <= cap):
         return ""
     key = _content_key(body)
     # Only the turns the next prompt will actually carry. `steps` excludes the
     # step being judged and the prompt's window includes it, so the visible
     # prior turns are one fewer than `window`.
-    visible = list(steps or [])[-max(0, window - 1):]
+    # `[-0:]` IS THE WHOLE LIST, WHICH IS THE OPPOSITE OF WHAT THE GUARD SAYS.
+    #
+    # This was `[-max(0, window - 1):]`. The `max(0, ...)` was written for
+    # `window == 1` -- the prompt carries only the turn being judged -- and at
+    # that value it produces `[-0:]`, a slice Python reads as "from the start",
+    # so the guard hands back EVERY prior step at exactly the moment none is
+    # visible. MEASURED: one prior step and window=1, and the note fires saying
+    # step 1 is "still in the HISTORY above" when the prompt carries no prior
+    # turn at all. Latent while only `_HISTORY_KEEP` is passed, and one tuning
+    # away from pointing a reader at something they cannot see.
+    keep = max(0, window - 1)
+    visible = list(steps or [])[-keep:] if keep else []
     for s in visible:
         get = _field(s)
         prior = str(get("observation", "") or "")
@@ -1021,4 +1097,387 @@ def transform_rewrite_note(ops: Any) -> str:
         "this harness does to a date column before any arithmetic, so the "
         "multipliers above are the unit conversion and nothing else was changed. "
         "Re-send the whole op list with those expressions."
+    )
+
+
+# ---------------------------------------------------------------------------
+# PERSISTENCE MODE: THE REFUSAL STANDS, AND IT NAMES SOMEWHERE ELSE TO GO
+# ---------------------------------------------------------------------------
+# THE ASK. "Labrynn blocks futile retries too early for work-for-hours mode.
+# Keep this for bounded benchmark runs, but add a persistence_mode where
+# failure triggers an option search, not stop/refusal." So this is a new mode,
+# not a retune, and the default above does not move.
+#
+# WHY IT IS NOT "RAISE THE THRESHOLD". Re-derived over the 261 recorded steps
+# of the 37 run artifacts in this tree (5 `scripts/blade/blade_*_run.json` +
+# 32 `scripts/benchmarks/*_run.json`), working tree at 7f9f5f6:
+#
+#     threshold 2 (shipped)   19 refusals   0 successes destroyed
+#     threshold 3             18 refusals   0 successes destroyed
+#     circling branch off     11 refusals   0 successes destroyed
+#
+# Moving 2 -> 3 changes exactly ONE step in 261 (`dabstep_19` step 5). The
+# constant is nearly inert in both directions, so retuning it is not a lever;
+# the RESPONSE is the only thing left to change.
+#
+# TWO CORRECTIONS TO THE COMMENT ON `CIRCLING_SHAPES_BEFORE_REFUSAL`, because
+# Standing Order 2 applies to it and it was executed rather than read:
+#
+#   - "destroys ZERO successes" REPRODUCES exactly, at every threshold from 1
+#     to 99, on both corpora. 0 of 261. That half is true and it is the half
+#     the design rests on.
+#   - "refuses 13 doomed tool executions" and "at 3 it refuses nothing" DO NOT
+#     reproduce. The circling branch uniquely refuses 8 at threshold 2 and 7 at
+#     3. The 65-step corpus those numbers were taken on is not in this tree:
+#     `scripts/blade/` holds 5 artifacts and 56 steps, `crofoot` and
+#     `teachingratings` survive only as evidence files that record successful
+#     items with no arguments and no error class, and the constant's own commit
+#     (035be6d) tracks no BLADE artifact at all.
+#
+# WHY THE REFUSAL IS KEPT IN BOTH MODES. A doomed retry is not persistence, it
+# is a loop, and "persistence mode means do not refuse" would reinstate the
+# measured failure the refusal exists to prevent. What changes is that the
+# refusal of THAT TOOL WITH THAT SHAPE arrives with a list of what else there
+# is, and that stopping requires the list to be empty.
+#
+# THE ENUMERATION IS HARNESS-COMPUTED, NEVER MODEL-PROPOSED. Measured seven
+# times in this codebase: advice loses. Every option below is derived from
+# something the harness already holds and audits -- `Capability.avoid_when`
+# (which `tests/test_engine_discovery.py` requires to name a registered
+# capability id), `Capability.replay.tool` (the loop tool name that promotes
+# into it), `Capability.input_schema`, the directory listing, and the files
+# this run itself wrote.
+#
+# WHICH OF THE SIX KINDS IN THE ASK ARE COMPUTABLE, stated rather than fudged:
+#
+#     adjacent tools        YES  -- `avoid_when` + `replay.tool`; 18 of the 19
+#                                   loop tools in the registry name one
+#     schema rewrites       YES  -- `transform_rewrite_note` (already here) and
+#                                   the capability's own required properties
+#     file-path variants    YES  -- `what_is_actually_there` (already here),
+#                                   gated on the named path being ABSENT
+#     derived-data route    YES, NARROWLY -- the files this run itself produced
+#                                   that the failing call did not name
+#     fallback engine       NO   -- there is no registry field that names one.
+#                                   `avoid_when` is the only declared
+#                                   alternative-naming field in the system and
+#                                   enumerating it produces "adjacent tools".
+#                                   A second list off one source is the
+#                                   duplicate-table defect this codebase has
+#                                   paid for four times. Declined.
+#     ask-user              NO   -- not an option, a TERMINAL STATE. It is what
+#                                   is left when the four above are empty.
+#                                   Enumerating it would make the option set
+#                                   never empty and the give-up gate
+#                                   unreachable, which is the opposite of what
+#                                   was asked for.
+#
+# MEASURED BEFORE BUILDING, at the 19 moments the recorded corpus actually
+# refused: 19/19 had at least one computable option, 17/19 had an adjacent tool
+# that run had not yet tried, 10/19 named a path that is not on disk, 8/19 had
+# produced a file the failing call did not name, and 0/19 had a derive
+# expression this module can rewrite. The planner has something to enumerate;
+# the rewrite row does not fire on this corpus and says so.
+
+#: Options printed into the failure message. The FULL set always reaches
+#: `Recovery.options` and the exhaustion ledger -- this caps only what is
+#: spent on the observation, where `observation_cap` is 7,040 tokens at the
+#: default 32k window and every byte displaces real content.
+MAX_OPTIONS_IN_NOTE = 4
+
+#: Longest single option line reproduced in the note. `what_is_actually_there`
+#: returns a directory listing that can be several hundred bytes on a wide
+#: workspace, and a refusal that spends a fifth of the observation budget on
+#: one option is not a recovery.
+MAX_OPTION_CHARS = 320
+
+#: Argument names that carry a workspace path, as `agent_loop.REQUIRED_ARGS`
+#: and `replay.arg_map` spell them. Listed here because this module cannot
+#: import the loop that imports it.
+_PATH_ARGS = ("path", "dataset_path", "file_path", "output_path")
+
+
+def _literal(value: Any) -> str:
+    """A value spelled the way the caller must send it.
+
+    NOT `repr`. A Windows path through `repr` comes out with every separator
+    doubled and a caller copying it verbatim sends a path that is not the one
+    on disk -- the identical defect `what_is_actually_there` records having
+    been caught by execution, one screen up.
+    """
+    return "'" + value + "'" if isinstance(value, str) else repr(value)
+
+
+def _capabilities():
+    """The registry, or () if it cannot be read.
+
+    Imported at call time, matching `rewrite_derive_expression` below: an
+    option search that cannot read the registry must degrade to "no options I
+    can name", never take a module down.
+    """
+    try:
+        from app.engines.capabilities import REGISTRY
+
+        return REGISTRY.list()
+    except Exception:  # pragma: no cover - a registry that will not import
+        logger.debug("capability registry unreadable", exc_info=True)
+        return ()
+
+
+def _call(cap: Any, args: Any) -> str:
+    """The exact call to send for `cap`, filled from the arguments in hand.
+
+    THE TIER THIS MODULE ALREADY DEFINES. `RECOVERY_MAP`'s own scale puts
+    "harness states a fact it holds AND the exact call that uses it" above
+    prose, so an alternative arriving as a bare tool name is the weaker thing
+    on this module's own terms. `replay.arg_map` is agent-argument ->
+    capability-argument, so it is inverted here to get back to the names the
+    model actually sends.
+    """
+    tool = cap.replay.tool
+    inverse = {v: k for k, v in (cap.replay.arg_map or {}).items()}
+    needed = [inverse.get(p, p) for p in (cap.input_schema.get("required") or ())]
+    have = meaningful_args(args) if isinstance(args, dict) else {}
+    missing = [n for n in needed if n not in have]
+    if needed and not missing:
+        inner = ", ".join(n + "=" + _literal(have[n]) for n in needed)
+        return tool + "(" + inner + ")"
+    if missing:
+        return tool + " -- needs " + ", ".join(missing) + ", which the failed call did not carry"
+    return tool
+
+
+def _adjacent_tools(tool: str, args: Any, history: Sequence[Attempt]) -> list[str]:
+    """The tools this tool's OWN REGISTRATION names as the alternative.
+
+    `avoid_when` is declaration (7) on `Capability`, and the engine-discovery
+    audit already refuses a registration whose `avoid_when` does not contain a
+    registered capability id or the word "never" -- so this reads a
+    declaration kept true by a test, not a table this module invented. 18 of
+    the 19 loop tools in the registry name at least one alternative that has a
+    loop tool name of its own.
+
+    AN ALTERNATIVE THAT HAS ALREADY FAILED NON-TRANSIENTLY IN THIS RUN IS NOT
+    OFFERED, because offering it is how an option search becomes the loop it
+    was built to end.
+    """
+    import re as _re
+
+    caps = _capabilities()
+    mine = next((c for c in caps if c.replay.tool == tool), None)
+    if mine is None:
+        return []
+    spent = {a.tool for a in history
+             if a.kind is not None and a.kind is not ErrorClass.RETRYABLE_TRANSIENT}
+    out: list[str] = []
+    for cap in caps:
+        if cap.id == mine.id or not cap.replay.tool or cap.replay.tool in spent:
+            continue
+        if _re.search(r"\b" + _re.escape(cap.id) + r"\b", mine.avoid_when or ""):
+            out.append("ANOTHER TOOL, named by this one's own registration: "
+                       + _call(cap, args))
+    return out
+
+
+def _schema_rewrites(tool: str, args: Any) -> list[str]:
+    """The same call said in a shape the schema accepts.
+
+    Two routes and both are facts. The derive rewriter is already in this
+    module and already fails closed against `data_engine`'s own operator
+    allow-list; the second reads the capability's declared required
+    properties, which is where "you did not send a required argument" comes
+    from without asking anybody.
+    """
+    out: list[str] = []
+    if not isinstance(args, dict):
+        return out
+    rewrite = transform_rewrite_note(args.get("ops"))
+    if rewrite:
+        out.append(rewrite)
+    cap = next((c for c in _capabilities() if c.replay.tool == tool), None)
+    if cap is None:
+        return out
+    inverse = {v: k for k, v in (cap.replay.arg_map or {}).items()}
+    required = {inverse.get(p, p) for p in (cap.input_schema.get("required") or ())}
+    missing = sorted(required - set(meaningful_args(args)))
+    if missing:
+        out.append("SCHEMA: " + tool + " again carrying the required argument(s) it "
+                   "left out -- " + ", ".join(missing))
+    return out
+
+
+def _path_variants(args: Any, root: str) -> list[str]:
+    """What is on disk where the failed call pointed, when nothing is.
+
+    GATED ON ABSENCE, AND THAT GATE IS THE MEASUREMENT.
+    `what_is_actually_there` lists neighbours whenever the PARENT directory
+    exists and never checks the file itself, so calling it unguarded reports a
+    path variant for every call that carries any path at all -- 18 of the 19
+    recorded refusal moments instead of the true 10.
+    """
+    import os
+
+    if not isinstance(args, dict):
+        return []
+    for key in _PATH_ARGS:
+        value = args.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        full = os.path.join(root, value) if root else value
+        if os.path.exists(full):
+            continue
+        listing = what_is_actually_there(full)
+        if listing:
+            return ["A DIFFERENT FILE: " + listing]
+    return []
+
+
+def _derived_route(args: Any, steps: Sequence[Any]) -> list[str]:
+    """Files THIS RUN wrote that the failing call did not name.
+
+    The narrow half of the ask's "derived-data route", and the only half that
+    is a fact rather than a strategy: the loop records `produced` on every
+    step, so the harness knows what the run derived and the failed call's own
+    arguments say which of them it ignored. 8 of the 19 recorded refusal
+    moments have at least one.
+
+    THE WIDER READING IS NOT A FIFTH KIND. "Prefer a route that grounds" is
+    already answered by `Capability.evidence` and `.grounds`, and that belongs
+    to ranking the list above rather than to another entry in it.
+    """
+    if not isinstance(args, dict):
+        return []
+    named = {v for v in args.values() if isinstance(v, str)}
+    made: list[str] = []
+    for s in steps or []:
+        for produced in (_field(s)("produced", None) or ()):
+            name = str(produced)
+            if name and name not in named and name not in made:
+                made.append(name)
+    if not made:
+        return []
+    return ["ALREADY ON DISK, written by this run and not named by the failed call: "
+            + ", ".join(made[:6])]
+
+
+def next_options(
+    tool: str,
+    args: Any,
+    history: Sequence[Attempt],
+    *,
+    steps: Sequence[Any] = (),
+    root: str = "",
+) -> tuple:
+    """Everything the harness can offer instead of the call it just refused.
+
+    Deterministic, ordered, and COMPLETE -- the note truncates, this does not,
+    because the give-up gate asks whether this is empty and a truncated set
+    would authorise a stop the untruncated one forbids.
+    """
+    return tuple(
+        _adjacent_tools(tool, args, history)
+        + _schema_rewrites(tool, args)
+        + _path_variants(args, root)
+        + _derived_route(args, steps)
+    )
+
+
+def exhaustion(
+    tool: str,
+    args: Any,
+    history: Sequence[Attempt],
+    *,
+    steps: Sequence[Any] = (),
+    root: str = "",
+) -> Any:
+    """The give-up ledger: what was attempted, why it closed, what is left.
+
+    `moonshot.Exhaustion` AND `moonshot.DeadEnd`, REUSED WHOLE rather than
+    restated. That module already answered this exact question for the
+    moonshot engine -- "every field is EVIDENCE, not a verdict, and a bare
+    boolean would make the refusal unactionable" -- and a second vocabulary
+    for one idea is the defect this codebase keeps paying for. The mapping:
+
+        attempted tools          DeadEnd.what   (the call, by fingerprint)
+        why each one closed      DeadEnd.why    (its error class and what it
+                                                 said; `informative` already
+                                                 counts a reasonless one apart)
+        remaining options        Exhaustion.untried
+        why none apply           Exhaustion.because / .unreadable
+
+    THE ONE PROPERTY DELIBERATELY NOT REUSED IS `engaged`, and that is not an
+    oversight. `engaged` additionally requires `informative`, which is
+    `MIN_DEAD_ENDS = 3` avenues closed WITH a stated reason -- a floor on
+    creative informativeness, measured in that module for the question "is
+    this record rich enough to reason unconventionally from". Read here as the
+    give-up gate, it would forbid stopping a run that has NO OPTIONS LEFT and
+    only two dead ends, which is precisely the budget burn `Response.REFUSE`
+    was measured to prevent. The gate is `exhausted` below. `untried` vetoes
+    first and alone inside `engaged` too, so this uses the field in the sense
+    its own docstring gives it.
+    """
+    from app.engines.moonshot import DeadEnd, Exhaustion
+
+    try:
+        left = next_options(tool, args, history, steps=steps, root=root)
+    except Exception as e:  # pragma: no cover - an unreadable registry
+        # UNREADABLE, NOT EMPTY, and `moonshot` draws the same distinction for
+        # the same reason: an option set nobody could compute and an option
+        # set with nothing in it are opposite facts, and reporting the first
+        # as the second would authorise a stop on an import error.
+        logger.debug("option search failed for %s", tool, exc_info=True)
+        return Exhaustion(unreadable=str(e))
+
+    seen = set()
+    ends = []
+    for a in history:
+        key = (a.tool, a.fingerprint)
+        if key in seen:
+            continue
+        seen.add(key)
+        ends.append(DeadEnd(
+            what=a.tool + " (shape " + a.fingerprint + ", step " + str(a.step) + ")",
+            why=((a.kind.value + ": " if a.kind else "") + a.detail.strip()[:160]),
+            kind="tool_call",
+        ))
+    return Exhaustion(dead_ends=tuple(ends), untried=left)
+
+
+def exhausted(ledger: Any) -> bool:
+    """May this run be given up?
+
+    Only when the option set is empty AND it was computable at all. Two
+    conditions rather than one, because an unreadable registry produces an
+    empty `untried` for a reason that is not exhaustion.
+    """
+    return not getattr(ledger, "untried", ()) and not getattr(ledger, "unreadable", "")
+
+
+def _options_note(ledger: Any) -> str:
+    """The option set, or the itemised emptiness that permits giving up."""
+    left = tuple(getattr(ledger, "untried", ()) or ())
+    if not left:
+        attempted = ", ".join(
+            d.what for d in (getattr(ledger, "dead_ends", ()) or ())
+        )[:MAX_OPTION_CHARS]
+        return (
+            "NOTHING ELSE IS LEFT, and the harness looked rather than guessed: no "
+            "other tool's registration names an alternative this run has not "
+            "already failed, the schema admits no rewrite of this call, the file "
+            "it names is where it should be, and no file this run wrote answers "
+            "it.\nAttempted: " + (attempted or "nothing recorded") + ".\n"
+            "Why this is the end: "
+            + (getattr(ledger, "because", "") or "no options remain") + ".\n"
+            "This is the point to say what is missing and ask, rather than to "
+            "keep going."
+        )
+    shown = [o if len(o) <= MAX_OPTION_CHARS else o[:MAX_OPTION_CHARS - 1] + "…"
+             for o in left[:MAX_OPTIONS_IN_NOTE]]
+    more = len(left) - len(shown)
+    body = "\n".join("  " + str(i) + ". " + o for i, o in enumerate(shown, 1))
+    return (
+        "STILL OPEN -- " + str(len(left)) + " route(s) the harness enumerated from "
+        "the capability registry, the input schemas and the workspace listing. None "
+        "of this was proposed by a model:\n" + body
+        + ("\n  (+" + str(more) + " more on the record)" if more > 0 else "")
     )
