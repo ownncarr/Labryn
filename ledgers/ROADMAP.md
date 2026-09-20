@@ -1528,3 +1528,29 @@ until the loop can pause and resume. `recovery_request` waits until a recovery
 route consumes it. `critique` waits until something stores or acts on a
 critique. Every one of those is the same rule: **an action type the harness
 cannot act on is worse than none.**
+
+### THE THREE TRUST TIERS (user) — AND WHY THEY ARE THE HONEST FORM OF THE TWO-BADGE MODEL
+
+    grounded       the value is in the cited evidence
+    slot_declared  the MODEL says this value answers this slot
+    slot_verified  a stronger objective/slot matcher confirms it   [NOT BUILT]
+
+Wave 4 item 16 asked for two badges, `Grounded` and `Answers Request`. **These
+three are that model with the second badge split**, and the split is the honest
+one: today **nothing can verify** that a value answers a slot. Collapsing
+`slot_declared` into `slot_verified` would print a verified badge for a model's
+own assertion -- which is how `F:8666.42` certified in the first place.
+
+The nearest precedent is `objective.check`'s `UNCHECKED`, which is first-class
+and never folded into satisfied. Follow it.
+
+**Validation is ADDITIVE this round and must not veto.** Check the ref exists ·
+the value appears in or is supported by that observation · the slot exists or is
+recorded as declared · store the result · surface mismatch as a DIAGNOSTIC.
+The reason is measured: `objective.check` coverage reads an abbreviation as an
+absence, so a veto would refuse a correct answer for a synonym.
+
+**Then measure before gating.** Persist declared bindings and report how often
+they are valid; that rate is what decides whether this ever becomes a gate. Same
+discipline as every noise floor here -- state the rate, then decide. Nothing in
+this project has earned a veto without a number first.
