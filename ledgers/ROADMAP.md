@@ -1554,3 +1554,62 @@ absence, so a veto would refuse a correct answer for a synonym.
 they are valid; that rate is what decides whether this ever becomes a gate. Same
 discipline as every noise floor here -- state the rate, then decide. Nothing in
 this project has earned a veto without a number first.
+
+### CORRECTION TO MASTER'S COST MODEL, AND THE ROOT CAUSE OF 2697 NAMED AT LAST
+
+**MASTER told builders "a new TOOL costs one branch, ~200 tokens".** That is
+right about the branch and misses a fixed charge underneath it. BUILDER-Z2
+measured, on the alpha fixture:
+
+    baseline                              9,244   (ceiling 9,280, headroom 36)
+    declared, NOT offered this turn       9,338   (+94)
+    declared AND offered this turn        9,483   (+239)
+
+**`reachable_tools` narrows what is DESCRIBED; it does not narrow the enum.**
+So +94 is unnarrowable even on a turn that never offers the tool: the enum
+member, the two property keys, the TOOLS headline `_clip` ships every turn, and
+`_as_union`'s `rest` branch carrying every property those tools own. **A new
+tool is not free on the turns that do not use it.**
+
+So `finish_with_claims` does NOT fit the 36 tokens, and the ceiling was not
+raised. It is env-gated and **default OFF**, which measures **9,244, the
+baseline to the token** (verified by MASTER). Turned on, the preamble test fails
+at 9,338 > 9,280 -- reported as the finding rather than hidden. The switch is
+the measurement instrument: turn it on, collect `LoopResult.bindings`, get the
+validity rate, then argue about 94 tokens with a number.
+
+**`caveats` was cut from the design** because nothing in the harness consumes a
+caveat -- the same rule holding back `escape`, `ask_user` and `critique`.
+
+### ON THE REAL 2697 ARTIFACT: ONE BOOLEAN BECAME THREE READS THAT DISAGREE
+
+    grounded: true · slotDeclared: true · slotVerified: null
+    slotInContract: false
+    uncitedContractFields: ["Authorization Characteristics Indicator","merchant","month"]
+
+Grounded stays true; the claim that it answers the requested quantity is now
+openly unverified; and the record shows no cite reached the merchant or the
+month the question fixed.
+
+**AND THE ACTUAL ROOT CAUSE IS NOW NAMED: `contract.aggregation` says
+`minimum` on 2697 and the run reported a TOTAL, and NO CHECK ANYWHERE IN THE
+REPO FIRES ON THAT** -- not the gate, not the objective coverage, not the
+binding. That is Wave 4 item 18's input, and it is the difference between
+`E:13.57` and `F:8666.42`.
+
+### A FALSE NEGATIVE REPORTED RATHER THAN HIDDEN
+`slotInContract: false` above is WRONG. `objective._phrase_covered` falls back
+to words of at least `_DISTINCTIVE_CHARS = 4`, and `fee` and `aci` are three.
+**A veto would have refused a correct answer for a three-letter column name** --
+the synonym trap, live on the artifact that motivated the whole wave. Lowering
+that floor needs its own measurement and belongs to item 2.
+
+### WHY CITING ONE OBSERVATION IS STRICTER THAN CITING THE LEDGER
+`8666.42` cited against `step-7:run_python` -- the step that WROTE the file,
+where step 8 READ it -- returns `grounded: false`, **though the same figure is
+in the ledger and `check()` passes both.** Per-observation citation is a
+strictly stronger claim than ledger membership.
+
+Double-judge: **1,766 paired judgements, ZERO differences** across verdict,
+reason, supporting_ref, unresolved, blocks, provenance, safe, certifiable,
+confidence, claims_checked, blocking_count and summary.
