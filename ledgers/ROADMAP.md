@@ -669,3 +669,27 @@ Token counts and test runs cannot be faked by a mock, so `preamble_tokens` and
 suite attribution remain valid in a worktree. X1's prompt-cost proof (9,044
 tokens in both trees, delta 0) is sound for that reason. Separate the two kinds
 of measurement before deciding where a number may be taken.
+
+## A FIELD FINDING MASTER REPORTED THAT WAS AN ARTEFACT OF THE WRITER
+
+MASTER reported, from the DABstep 2697 field run: *"`routeLog: None` and 0
+divergence entries -- the router produced nothing on a run with no filed plan."*
+**That was wrong, and it was wrong in the way this project keeps finding.**
+
+BUILDER-X2 checked the run rather than the artifact, and MASTER confirmed it:
+`dabstep-2697` / `loop-0971b94a24` carries a plan node reading **"7 planned
+step(s)"**, beginning `PlanStep(action='profile_dataset', ...)`. The run filed a
+plan. The `None` came from `scripts/benchmarks/run_dabstep.py::_write`, whose
+key list is dataset, task_id, level, question, guidelines, expected, status,
+stopped, detail, answer, health, gate, evidence_count, gate_refusals, usage,
+quarantined_endpoints, steps -- **no `routeLog`, no `divergence`, no
+`preRegistration`, no `partial`.**
+
+So the measurement was of the WRITER, not of the run. The `_route` gap named by
+item 5 is real; the evidence offered for it was not evidence of it.
+
+**The rule:** a field observation taken from a benchmark artifact is a
+measurement of that artifact's writer until someone checks the writer emits the
+field. An absent key and a null value are indistinguishable downstream, and this
+is now the second time in two days that reading a record has substituted for
+reading the thing recorded.
