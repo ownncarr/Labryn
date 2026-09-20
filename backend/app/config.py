@@ -1,6 +1,14 @@
+import logging
 import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+#: ADDED WITH `_migrate_state`, WHICH REFERENCED IT BEFORE IT EXISTED. This
+#: module had no logger, so the migration's `except` branch -- the one path that
+#: only runs when something has already gone wrong -- would have raised
+#: `NameError` on top of the failure it was trying to report. Caught by grepping
+#: for the name rather than by the tests, which never take that branch.
+logger = logging.getLogger("labrynn.config")
 
 
 class Settings(BaseSettings):
@@ -174,6 +182,59 @@ it, which is how every test gets its own database.
 """
 
 
+def _user_state_dir() -> Path:
+    """The per-user directory operational state belongs in, per platform.
+
+    `LABRYNN_STATE_DIR` overrides it, which is how an operator moves the store
+    to a bigger disk without repointing the workspace the agent reads.
+    """
+    override = os.environ.get("LABRYNN_STATE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    if local:  # Windows
+        return Path(local) / "Labrynn" / "state"
+    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
+    if xdg:
+        return Path(xdg) / "labrynn"
+    return Path.home() / ".local" / "state" / "labrynn"
+
+
+#: What the workspace is when nobody has said otherwise. Compared RESOLVED,
+#: because `WORKSPACE_ROOT` arriving from `.env` as "./workspace" is made
+#: absolute at import a few lines above, and a string comparison would miss it.
+_DEFAULT_WORKSPACE = (settings.BASE_DIR / "workspace").resolve()
+
+
+def _migrate_state(legacy: Path, target: Path) -> None:
+    """Carry an existing in-repo state directory to its new home, once.
+
+    Databases move through `store.migrate_out_of_workspace`, NOT `shutil.move`:
+    a SQLite database in WAL mode is three files, and moving `x.db` while
+    leaving `x.db-wal` behind loses every write still in the log. That function
+    exists because a three-line version of this had exactly that bug.
+
+    Anything still in the legacy directory afterwards is left alone. A
+    migration that deletes what it did not understand is how the corpus
+    incident happened, and this is the code path that incident produced.
+    """
+    if not legacy.exists() or legacy.resolve() == target.resolve():
+        return
+    try:
+        from app import store
+
+        target.mkdir(parents=True, exist_ok=True)
+        for db in sorted(legacy.glob("*.db")):
+            store.migrate_out_of_workspace(db, target / db.name)
+        for sub in ("artifacts",):
+            src, dst = legacy / sub, target / sub
+            if src.is_dir() and not dst.exists():
+                src.replace(dst)
+    except Exception:  # pragma: no cover - startup is never worth a crash
+        logger.warning("could not migrate state from %s to %s", legacy, target,
+                       exc_info=True)
+
+
 def state_root() -> Path:
     """Where operational state lives: the SQLite store, graph checkpoints.
 
@@ -181,17 +242,32 @@ def state_root() -> Path:
     the store moved out, "to put it beyond a sandboxed script's relative
     reach". Checkpoints were the one thing left behind.
 
-    NOT MOVED OUT OF THE REPOSITORY, and deliberately not. With the default
-    workspace this resolves inside `backend/`, which is what made an `rm -rf`
-    in that directory fatal -- but the expression cannot simply be repointed at
-    a user-level directory, because it must FOLLOW `WORKSPACE_ROOT`: that is
-    how every test pointing the workspace at a tmpdir gets its own database,
-    and the comment above records what happened last time that coupling was
-    broken. Relocating only the default is a real change with a real migration
-    (two WAL databases and an artifact store), and it is recorded in
-    `ledgers/ROADMAP.md` for a quiet tree rather than done under running work.
+    AND, FOR THE DEFAULT WORKSPACE, OUT OF THE REPOSITORY ENTIRELY. With the
+    in-repo default this used to resolve to `backend/.labrynn`, which is how
+    `rm -rf .labrynn` run from `backend/` to check whether a test had dirtied
+    the tree destroyed a 255-run corpus: gitignored, so git held no copy.
+
+    THE COUPLING TO `WORKSPACE_ROOT` IS PRESERVED WHERE IT MATTERS. A workspace
+    that has been REPOINTED still gets its sibling `.labrynn`, because that is
+    how every test pointing the workspace at a tmpdir gets its own database --
+    the comment above records the cascade-delete test that found three hundred
+    and twenty plans when the coupling was broken once before. Only the
+    UNTOUCHED DEFAULT moves, and it moves with a migration rather than by
+    starting a fresh database, because silent recreation looks exactly like
+    total data loss to anyone who had already used the product.
     """
-    root = settings.WORKSPACE_ROOT.parent / ".labrynn"
+    ws = settings.WORKSPACE_ROOT
+    try:
+        repointed = ws.resolve() != _DEFAULT_WORKSPACE
+    except OSError:  # pragma: no cover - unresolvable path, treat as repointed
+        repointed = True
+
+    if repointed:
+        root = ws.parent / ".labrynn"
+    else:
+        root = _user_state_dir()
+        _migrate_state(ws.parent / ".labrynn", root)
+
     root.mkdir(parents=True, exist_ok=True)
     marker = root / "WHAT_THIS_IS.txt"
     if not marker.exists():
