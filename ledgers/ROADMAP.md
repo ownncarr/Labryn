@@ -775,23 +775,44 @@ say "I need a tool you did not offer", and the harness must be able to widen
 and retry. Without one, item 6 reintroduces the 57.1% as a silent failure
 instead of a visible refusal.
 
-## WHAT THE COMPILER STILL IS NOT
-`prompt_compiler` is **not wired in**. `_next_action` still builds the prompt
-from inline strings; the compiler proves byte-identity against it and nothing
-calls it. Wiring it is the precondition for items 1-6 -- until then every
-upgrade would be a second prompt path, which is the defect the compiler exists
-to end. X4 wrote the replacement verbatim under `WIRING_FOR_X2`, including the
-ONE behavioural care point: `build_handoff(...).render()` must be hoisted into a
-local and passed as `handoff=`, with `handing_off=` kept as a SEPARATE guard --
-collapsing them into "is the handoff text non-empty" changes behaviour in the
-case where `render()` returns empty.
+### THE TRIGGER WAS COMPUTED AND IT IS EMPTY — item 6 NOT SHIPPED (BUILD_LEDGER)
+One sentence above is wrong and the arithmetic now says so: *"at 8k a narrow
+schema is the only way to run"* — it is not. **At 8k the FLOOR set misses by the
+same 3,837**, so slimming does not rescue a small model at all. The band of
+window sizes where narrowing is the only way to run is **11,838–15,251**, and no
+window this project ships or tests lands in it. Trigger frequency: **zero**.
 
-## ITEM 5 HAS A NAMED BLOCKER
-X4: recovery facts are **fused into an evidence block** -- the attempt ledger is
-concatenated into the FILES `Section`. `RecoveryFactBlock` maps to nothing
-today, and no placement policy can move recovery facts "near the end" without
-splitting that Section, which is a byte change. `recovery_reserve` is **0**
-today and was reported as zero rather than invented.
+So items 1, 2 and 5 shipped and item 6's mechanism did not. The escape hatch is
+the second reason: the only recoverable form costs a new `anyOf` branch on every
+turn at every window (BUILD_ROUTER priced that shape at +644 to +1,225 preamble
+tokens), and the free form is a `thought`-field convention whose success depends
+on the model complying — which LOOP rejects outright. `minimum_contract` and
+`slim_band` ship so the refusal carries a number and can be revisited the day a
+window lands in the band.
+
+## ~~WHAT THE COMPILER STILL IS NOT~~ — DONE, see BUILD_LEDGER
+`prompt_compiler` **is wired in.** `_next_action` appends no Sections of its own;
+it computes the same facts in the same order and hands them to `compile_prompt`.
+The hoist was done as specified — `handoff_text` is a local defaulting to `""`
+and `handing_off=` stayed a separate guard. X4's suite passes **17/17 unchanged**
+(one docstring corrected, no assertion touched), and the rendered prompt is
+character-identical over five turn shapes, verified by sha256 before and after.
+`WIRING_FOR_X2` has been removed from the bottom of `prompt_compiler.py` because
+it describes a state that no longer exists.
+
+## ~~ITEM 5 HAS A NAMED BLOCKER~~ — CLEARED, and it was free
+X4: recovery facts were **fused into an evidence block** -- the attempt ledger
+concatenated into the FILES `Section` -- so `RecoveryFactBlock` mapped to
+nothing and splitting it was thought to be a byte change.
+
+**It is not.** The concatenation used `"\n\n"`, which is exactly the separator
+`PromptPlan` joins Sections with, so the split moved a boundary and zero bytes:
+101 -> 102 parts on the covering turn, identical sha256. `recovery_reserve` is
+now measured (`estimate_tokens` of the block, taken off the top before
+evidence) rather than 0. **What it still does not do is bite:** `history_window`
+trims against a share of the whole window, not against the evidence remainder,
+so the reserve records a protection that already existed. That is the next step
+for item 5.
 
 ## ITEM 7 INHERITS A NOISE FLOOR AND AN UNBUILT PREDECESSOR
 Wave 4 item 20 (score groundedness, answer relevance, recovery use, router
@@ -799,3 +820,75 @@ obedience, duplicate-thrash rate) was never built. And the floor is measured
 twice independently: **3 of 10 tasks flip on identical code; 7 of 24 cells flip
 at n=3; band +-2.2 tasks.** The spread item 7 exists to narrow is **13.0 tasks**.
 Any profile comparison states its own noise before its first result.
+
+---
+
+# WAVE 5 TRACK D — THE CONTEXT DISTILLATION ENGINE (user, 2026-09-20)
+
+> *"A typed evidence/context distiller with references back to raw evidence --
+> not an LLM 'summary' blob."* And the boundary: **"Raw evidence remains in
+> SQLite/run graph/artifacts. Distillation is an index/view, not truth."**
+
+**Compresses:** old turns · long tool observations · document chunks · dataset
+profiles · failed attempts · recovery facts · evidence-graph neighbourhoods ·
+open obligations · prior hypotheses and verdicts.
+
+**Must preserve:** objective contract · answer-target slots · evidence IDs ·
+claim/evidence/provenance links · **numeric values as written** · units,
+filters, groups, timeframe · failed tool calls and recovery facts · open
+questions · contradictions and caveats · file paths and hashes.
+
+**Output is structured**, carrying `source_refs`, per-claim `metric/value/unit/
+filters/role/status`, `open_slots`, `caveats` -- not prose.
+
+**Fits at:** after each tool call (observation -> typed evidence) · after each
+turn (volatile history -> durable state) · before prompt compile (the compiler
+pulls distilled blocks, not raw transcript) · before the KV cache (stable
+distilled blocks become cacheable prefixes) · in partial reports.
+
+## ONE STATED REASON DOES NOT HOLD — DISTILLATION DOES NOT FIX 8k
+
+The user lists *"8k models currently cannot run Labrynn"* as a motivation.
+BUILDER-X4 measured why they cannot, and it is not evidence volume: fixed
+overhead is **11,837 tokens with only the five always-reachable tools** (13,044
+alpha, 15,251 all-tools) and **the evidence remainder is already 0 at every
+reachability set**. That overhead is output reserve + wire schema + rules.
+Distillation compresses none of them. **Compressing evidence harder cannot help
+when the evidence budget is already zero.**
+
+8k belongs to Wave 5 items 2 and 6 -- the minimum contract and budget-driven
+tool-set slimming, because the wire schema is 3,888 tokens, 44% of the invariant
+prefix. Distillation pays at 32k and above, where evidence actually competes.
+The other five motivations stand.
+
+## THE CANONICAL FAILURE MODE OF THIS EXACT IDEA, ALREADY PAID FOR
+
+`_reading_ledger` once told the agent that **45 KB it was HOLDING was UNREAD**.
+A summary that misrepresents what the agent actually has is worse than the full
+text. That is why `demote_finished_reads` compresses **only `read_file`**: that
+tool addresses its bytes by offset, so the exact re-reading call can be named,
+and tools whose re-issue is not byte-deterministic are REFUSED. The user's
+"references back to raw evidence" rule is that discipline generalised, and the
+existing implementation is the precedent to absorb rather than sit beside --
+two engines compressing the same history differently is the defect this project
+has found at least nine times in two days.
+
+## ENFORCEMENT MUST BE STRUCTURAL, NOT A CONVENTION
+"An index/view, not truth" is the same boundary the KV cache was given, and X3
+enforced it by SHAPE -- no field can hold source text, the cache has exactly one
+exit and it is the provider call, it holds no blocks so it cannot rebuild a
+prompt, and `tokens_saved` is the provider's own number so it cannot report an
+unmeasured saving. Each rule had a mutant that broke it. **Distillation needs
+the same treatment**: a distilled block must be structurally incapable of
+becoming a source a claim can cite, and every `source_ref` it emits must
+resolve -- an ID the agent cannot resolve is a dead reference this codebase has
+already shipped.
+
+## DEPENDENCIES THE EXAMPLE OUTPUT ALREADY HAS
+The user's sample carries `role: "candidate_answer"` and
+`status: "grounded_but_unmatched"`. Those are Wave 4 items 7 (Measurement Role
+Labels, **not built**) and the objective contract (`app/engines/objective.py`,
+**landed today**, whose `check()` returns SATISFIED / VIOLATED / UNCHECKED and
+whose `aggregation` slot is UNCHECKED by design). Distillation should CONSUME
+`objective.check`, never re-derive a second notion of relevance, and should
+report the role field as absent until item 7 exists rather than inventing one.
