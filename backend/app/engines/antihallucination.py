@@ -942,12 +942,59 @@ class GateResult:
         a time an unsupported sentence yields no verdicts and cannot certify,
         which is why the gate scored recall 0.945 on isolated sentences and
         0.618 on the same sentences inside a paragraph.
+
+        AND THE GROUNDED CLAIM MUST PREDICATE SOMETHING. A bare ENTITY is a
+        MENTION -- this name exists in the data -- and every other kind is a
+        statement ABOUT the data. Grounding a mention says the noun is real; it
+        never says the sentence around it is. MEASURED on a live run
+        (`meta-llama/llama-3.1-8b-instruct`, working tree at `b8c1877`, the
+        answer read back out of the run graph): the whole answer was
+
+            "We need to summarise the results to find the number of cycles that
+             ran the 'delicates' program."
+
+        which is the question restated and contains no answer, and the gate
+        returned certifiable with `claims_checked=1, blocking_count=0` on the
+        single word `delicates`, grounded as an observed value of column
+        `program`. **Every question contains a noun from its own data**, so
+        before this clause any run that narrated its objective certified, and
+        `certified` came out INVERTED against correctness across three models.
+
+        This is the third costume of one defect -- `Not Applicable` certified
+        until `ABSTENTIONS`, then narration certified past it -- and the reason
+        it is closed here rather than with a fourth phrase list is that the
+        buyable thing was never the phrase. It was the CLAIM KIND.
+
+        WHICH WAY A NEW KIND SHOULD DEFAULT, stated because someone will add a
+        tenth. Everything except `ENTITY` counts, so a new kind certifies by
+        default. The other default would let an unrelated addition start
+        REFUSING certification to answers that hold it today, and quietly
+        losing a certification is the expensive direction here.
+
+        NOTHING ABOUT THIS BLOCKS. `blocks`, `safe`, `unresolved`,
+        `confidence`, every verdict, reason and `supporting_ref` are unmoved;
+        an answer carrying 248 traced figures loses none of them. The one thing
+        that changes is whether a text with nothing predicated in it may wear
+        the badge.
         """
         return (
             self.safe
-            and any(v.verdict is Verdict.GROUNDED for v in self.verdicts)
+            and any(v.verdict is Verdict.GROUNDED and v.claim.kind is not ClaimKind.ENTITY
+                    for v in self.verdicts)
             and not any(v.unresolved for v in self.verdicts)
         )
+
+    @property
+    def mentions_only(self) -> bool:
+        """Something grounded, and all of it was a NAME rather than a claim.
+
+        The refusal reason this file has twice found invisible (`unresolved`,
+        then `provenance`) arriving declared instead: without it a reader sees
+        "All 1 checkable claim(s) traced to recorded evidence" beside
+        `certifiable: false` and has nothing that says why.
+        """
+        grounded = [v for v in self.verdicts if v.verdict is Verdict.GROUNDED]
+        return bool(grounded) and all(v.claim.kind is ClaimKind.ENTITY for v in grounded)
 
     @property
     def unresolved(self) -> list[ClaimVerdict]:
@@ -1024,13 +1071,25 @@ class GateResult:
             return "no checkable claims found in this text"
         if self.safe and not self.unverifiable:
             base = f"All {len(self.verdicts)} checkable claim(s) traced to recorded evidence."
-            return base + self._reproduction_clause()
+            return base + self._reproduction_clause() + self._mention_clause()
         parts = []
         if self.blocking:
             parts.append(f"{len(self.blocking)} unsupported claim(s)")
         if self.unverifiable:
             parts.append(f"{len(self.unverifiable)} unverifiable claim(s)")
-        return ("; ".join(parts) or "no checkable claims found") + self._reproduction_clause()
+        return (("; ".join(parts) or "no checkable claims found")
+                + self._reproduction_clause() + self._mention_clause())
+
+    def _mention_clause(self) -> str:
+        """Why a text that traced everything it said still did not certify.
+
+        Same terms as `_reproduction_clause`: EMPTY unless the case is live, so
+        every other summary string is unchanged to the byte.
+        """
+        if not self.mentions_only:
+            return ""
+        return (" Every claim traced here is a NAME that exists in the data and not a "
+                "statement about it, so there is nothing here to certify.")
 
     def _reproduction_clause(self) -> str:
         """The sentence "traced to recorded evidence" leaves out.

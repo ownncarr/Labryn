@@ -501,3 +501,142 @@ def from_adjudication(adjudication: dict[str, Any], ledger: EvidenceLedger,
         caveats += (f"mismatch: {adjudication['mismatch_kind']}",)
     return Conclusion(ConclusionKind.ADJUDICATION, verdict, statement, tuple(figures), None,
                       _settled(ConclusionKind.ADJUDICATION, verdict), caveats, tuple(refs))
+
+
+# ======================================================================
+# THE EVIDENCE SUFFICIENCY GATE — Wave 3 item 7, a QUERY over the above
+# ======================================================================
+#: What a caller that supplies no open items is told, so an empty answer can
+#: never be mistaken for a resolved one. An empty `unresolved` on a run that
+#: adjudicated nothing would read as "nothing is open", which is the opposite of
+#: the truth.
+_NOTHING_ADJUDICATED = (
+    "No producing engine has adjudicated anything in this run, so there is no "
+    "conclusion to state and nothing here has been settled."
+)
+
+
+@dataclass(frozen=True)
+class Note:
+    """One line, and the CODE that produced it.
+
+    Deliberately the same shape as `partial_report.Item`, and deliberately not
+    imported from it: `partial_report` imports this module, so the dependency
+    only runs one way. Two three-field records is cheaper than a cycle.
+    """
+
+    text: str
+    source: str
+    refs: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"text": self.text, "source": self.source, "refs": list(self.refs)}
+
+
+@dataclass(frozen=True)
+class Sufficiency:
+    """Have we got enough to answer, what may be said, and what is still open.
+
+    THE THREE QUESTIONS THE ITEM ASKS, and the one it does not get.
+
+        answerable    do we already have enough evidence to answer
+        statable      what claim can be safely stated
+        unresolved    what remains unresolved
+
+    **`answerable` IS A NECESSARY CONDITION ON FINISHING AND NEVER A SUFFICIENT
+    ONE.** A caller may use it to REFUSE a finish. A caller may not use it to
+    COMMAND one, and the reason is measured rather than cautious:
+
+    * `BUILD_EVAL` Finding 2: the weak model took 36 steps against a requested
+      budget of 8 because `step_budget` counts ledger items as progress, so a
+      run can accumulate evidence indefinitely without ever getting nearer an
+      answer. "Enough to stop looking" is therefore NOT "enough has happened".
+    * `BUILD_EVAL`'s shape table: the strong model's single correct step was an
+      honest REFUSAL. A rule that prefers finishing whenever something is
+      statable would have talked it out of the one answer it got right.
+
+    What is missing is not a threshold. It is that nothing in this system can
+    decide whether a statable claim is the claim the OBJECTIVE asked for.
+    Pairing a claim to a question by shared words is the heuristic
+    `BUILD_PROVENANCE` §4c refused for figures, and it is no better here. So
+    this gate answers "is there something we could say" and refuses "is there
+    anything left worth doing"; §7 of `BUILD_SUFFICIENCY.md` states the gap
+    rather than closing it with a guess.
+
+    AND `answerable` IS NOT `not unresolved`. They are computed from different
+    things and both are routinely true at once: a certified statement beside a
+    caveat the producing engine emitted is the ordinary case, not a
+    contradiction. `BUILD_CONCLUDE` §8.4 and `BUILD_HANDOFF` §4 both record the
+    version of this mistake made from the other side -- "open" computed as "not
+    settled" -- and two tests here hold the line in both directions.
+    """
+
+    answerable: bool
+    statable: tuple[Note, ...] = ()
+    unresolved: tuple[Note, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "answerable": self.answerable,
+            "statable": [n.to_dict() for n in self.statable],
+            "unresolved": [n.to_dict() for n in self.unresolved],
+        }
+
+
+def sufficiency(conclusions: Sequence[Conclusion], ledger: EvidenceLedger,
+                *, open_items: Sequence[Note] = ()) -> Sufficiency:
+    """Do we already have enough to answer, and what is still open.
+
+    `open_items` are quoted verbatim -- they are `partial_report`'s five records
+    of things that HAPPENED (an abandoned plan step, a refused claim, a file
+    that moved, a step that failed, an engine's caveat), and re-deriving them
+    here would be the second copy this codebase keeps paying for. A caller with
+    no run graph passes none and gets a quieter answer, never a falser one.
+
+    A claim is STATABLE when the gate that judges the model CERTIFIES it. Not
+    "the statement is non-empty", not "the ledger carries its figures" -- the
+    same `AntiHallucinationEngine.check` the answer will face, through
+    `Conclusion.survives`, because a sufficiency gate that used a looser test
+    than the certifier would declare an answer available that the certifier
+    then refuses. That is `carried()`'s rule one layer out.
+    """
+    statable: list[Note] = []
+    # `partial_report.Item` is accepted as-is: it carries the same three fields
+    # and normalising here keeps a two-line conversion out of every caller.
+    unresolved: list[Note] = [Note(str(i.text), str(i.source), tuple(i.refs))
+                              for i in open_items]
+    for c in conclusions:
+        where = f"conclude.from_{c.kind.value}"
+        gate = c.survives(ledger)
+        if c.statement and gate.certifiable:
+            statable.append(Note(c.statement, f"{where}: statement, certified by "
+                                              "antihallucination.AntiHallucinationEngine.check",
+                                 c.refs))
+        elif c.statement:
+            unresolved.append(Note(
+                f"A conclusion was reached ({c.verdict}) and its sentence cannot be stated: "
+                f"{gate.summary()}",
+                f"{where}: statement, refused by "
+                "antihallucination.AntiHallucinationEngine.check", c.refs))
+        else:
+            unresolved.append(Note(
+                f"A conclusion was reached ({c.verdict}) and nothing about it can be put in "
+                "prose: every figure it holds was derived for presentation or is not carried "
+                "by this run's evidence.",
+                f"{where}: empty statement", c.refs))
+        for caveat in c.caveats:
+            unresolved.append(Note(caveat, f"{where}: caveats (quoted from the producing engine)",
+                                   c.refs))
+        if not c.settled:
+            # LAST, WEAKEST, AND LABELLED AS THE VERDICT WORD IT IS. `settled`
+            # is a property of the word the producing engine chose, not of the
+            # strength of the evidence behind it -- a SUPPORTED adjudication on
+            # 12 rows settles exactly as one on 12,000 does.
+            unresolved.append(Note(
+                f"The producing engine's verdict is {c.verdict!r}, which is not a terminal "
+                "verdict for this evidence type.",
+                f"{where}: conclude._UNSETTLED (the verdict WORD, not the evidence strength)",
+                c.refs))
+    if not conclusions:
+        unresolved.append(Note(_NOTHING_ADJUDICATED, "conclude.sufficiency: no conclusions given"))
+    return Sufficiency(bool(statable), tuple(statable), tuple(unresolved))
