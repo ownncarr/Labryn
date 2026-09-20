@@ -599,3 +599,25 @@ modified in `git status` in the shared tree and **none of that is mine** — I
 watched another builder's `run_graph.py` patch land in the shared scratchpad
 while this round ran, which is exactly why every measurement above was taken in
 a detached worktree at `f60cc1f`.
+
+**A NOTE ON HEAD.** Every measurement above names `f60cc1f`. HEAD moved to
+`bd7886d` while this round was in flight -- BUILDER-W12's engine-lifecycle round,
+which reached §3b's finding independently and from the other side ("the engines
+are not blurry or dead, they are wired one call wide"). `git diff f60cc1f
+bd7886d` touches only `ledgers/BUILD_LIFECYCLE.md` and
+`tests/test_every_conclusion_kind_has_a_producer.py`: **no file under `app/`
+changed**, so the baseline is valid at both, and that is stated rather than
+assumed. Confirmed in a fourth detached worktree at `22ac8cb`, with W12's file
+present:
+
+```
+test_an_engine_output_declares_what_the_judge_grounded      (mine)
+test_every_conclusion_kind_has_a_producer                   (W12's)
+test_a_conclusion_survives_the_gate_that_judges_the_model   (W3's)
+test_a_name_in_the_data_is_not_an_answer                    (W9's)
+test_a_partial_report_needs_no_model_and_survives_the_gate  (W4's)
+test_no_benchmark_vocabulary_reaches_the_model              (Gate 1)
+                                                            ------------
+                                                            150 passed
+```
+
