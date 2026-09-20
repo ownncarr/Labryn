@@ -1613,3 +1613,55 @@ strictly stronger claim than ledger membership.
 Double-judge: **1,766 paired judgements, ZERO differences** across verdict,
 reason, supporting_ref, unresolved, blocks, provenance, safe, certifiable,
 confidence, claims_checked, blocking_count and summary.
+
+## THE WIRING LANDED — AND "IMPORTED" IS NOT "REACHED"
+
+`distill` and `objective` now have importers and
+`test_reachability::test_no_new_engine_module_becomes_unreachable` is green for
+the first time since they landed.
+
+**BUILDER-Z3 did not stop at the import, and that instinct is the finding.**
+`objective` ALREADY read as imported to that audit, via a function-local
+`from app.engines.objective import _phrase_covered` inside `_declared_bindings`
+-- so the audit could only ever see `distill` as missing. An import satisfies
+the reachability test and proves nothing about use. So a second test parses
+`agent_loop`'s source and requires `distil_history`, `figures_in`, `parse` and
+`check` to appear as **CALLS** -- parsed, not string-matched, because this round
+wrote several mentions of those names in comments.
+
+**That is the same trap that has now bitten four times in two days**: a comment
+satisfying a source-text check (the `reversal` XPASS), prose satisfying a
+superlative judge, a stale panel string, and now an import standing in for a
+call. A source-text proxy measures the FILE, and everything in the file is
+inside the measurement.
+
+Preamble **9,244 both sides** through the ceiling's own fixture, delta 0
+structurally: no tool, no top-level property, `ACTION_SCHEMA` byte-identical.
+
+**The duplicate rendering is collapsed.** `_withheld_figures` is now a 4-line
+call into `distill.figures_in`; `_FIGURE` and `_DIGEST_FIGURES_CHARS` are
+deleted, verified by sha256 over five turn shapes (5 of 5 identical), and a test
+asserts the deleted cap has not come back -- because a surviving copy of the
+constant is exactly how the two would drift apart again.
+
+### A DEVIATION WORTH MORE THAN THE PATCH: `append_step` ALMOST NEVER FIRES
+The distill seam prefers the store resolver and falls back to an in-memory map,
+and the reason is measured: **the corpus holds 16 `steps` rows from 4 runs out
+of 87**, because `append_step` fires only through `workflows.py::on_step`.
+Without the fallback the patch would have been a **no-op on every path the field
+measurements were taken on** -- correct, tested, and inert.
+
+In-memory refs are correct but not durable, and that is written down rather than
+smoothed over.
+
+### STILL UNWIRED, RANKED — AND #3 IS THE SAME DEFECT ONE LEVEL OUT
+1. **`contract.aggregation` is checked by nobody** -- Z2's real root cause of
+   2697. An aggregation check invented in a wiring round would be a second
+   notion of relevance.
+2. `_DISTINCTIVE_CHARS = 4` untouched; `fee` and `aci` are three characters.
+3. **Nothing consumes `result.objective` yet.** Items 2, 3, 7 and 16 do not
+   exist. Z3 named this itself as *"the same defect one level further out"* --
+   the contract is now computed, recorded, and read by nobody.
+4. `read_step` not built. 5. In-memory refs not durable. 6.
+   `finish_with_claims` still OFF. 7. `escape`/`ask_user`/`critique`/
+   `recovery_request` not wired.
