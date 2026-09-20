@@ -2456,3 +2456,83 @@ figure a "mean difference" and the cited evidence records
 both halves already and can say so. That is one comparison over fields that
 exist today, it fires on t3h, and it does not fire on the 18 of 19 answers
 that name their controls. Frequency unmeasured -- measure before building.
+
+## THE ORDER AFTER THE T3h CORRECTION (user, 2026-09-20)
+
+The user accepted H4's refusal -- *"do not build population consistency from
+the current signal. It would create false positives and miss the real t3h
+failure"* -- and reordered:
+
+    1. `_cited_observations`                  H1 IN FLIGHT (agent_loop.py)
+    2. composition engine                     H3 IN FLIGHT (new module)
+    3. statistic-name consistency             H5 IN FLIGHT (new module)
+    4. evidence instrumentation parity        QUEUED behind H1
+    5. synonym resolution                     H2 IN FLIGHT (objective.py)
+
+Population/cohort consistency is **dropped, not deferred**, on H4's numbers:
+0 of 234, precision 0.00 on all three candidate signals, and blind by
+construction to the saturated adjustment that is the only real case.
+
+### ITEM 3 -- WHAT IT IS, AND THE TRAP IN IT
+The user's target semantics: if cited evidence has
+`effect_measure=coefficient` and `controls` is non-empty, the answer must not
+call it *"mean difference"*, *"raw difference"*, *"unadjusted difference"* or
+*"average difference"*; it should say *"adjusted coefficient"*, *"controlled
+estimate"*, *"OLS coefficient"*, or *"coefficient adjusting for X"*.
+
+That intent is right and the shape of it is dangerous: **a phrase list is a
+lexicon**, and this codebase has deleted two of those already (`choices` at
+0.4%, `regimes` at 54/54 empty). The brief requires H5 to find an
+evidence-property formulation or argue explicitly why a short list of
+statistical terms of art is the honest implementation.
+
+One real distinction in its favour, and it must be argued rather than
+assumed: these are **statistical** terms with stable meanings, not domain
+nouns. Gate 1 forbids benchmark/domain vocabulary reaching the model;
+"coefficient" is not that.
+
+Two numbers H5 must produce before designing, because H4's 1-in-234 may
+undercount the real population:
+  - **"names a control but still calls the figure crude"** -- an answer can
+    say *"adjusting for X"* and still call the result a mean difference. 18
+    of 19 name a control; how many of those 18 also mislabel?
+  - the **naive-matcher false-positive count**: *"the adjusted mean
+    difference is X"* is correct English and a substring match flags it.
+
+### ITEM 4 -- EVIDENCE INSTRUMENTATION PARITY, AND WHY IT IS NOT COSMETIC
+H4's real deliverable. **The store and the evidence file disagree in
+richness, and the evidence file is what a checker reads.** So today's zero
+is partly a zero of instrumentation, and every future checker inherits it.
+
+Three gaps, measured:
+  1. a `statistical_test` evidence item **records no input path** -- two
+     tests over two different files are indistinguishable in the artifact.
+     Only `run_nodes.attrs.inputs.path` in the store has it.
+  2. a `transform_data` evidence item **records no ops and no row count**;
+     its `meta` is `{columns, derivedFrom}`. My earlier entry claimed every
+     `transform_data` records its ops -- **true of the store, false of the
+     evidence file.**
+  3. nothing records a row-set **identity**. `n` is a cardinality, and H4's
+     whole result is that a cardinality cannot answer this question.
+
+Minimum fix, verbatim in `BUILD_COHORT.md` §4: `rowCount` / `rowsIn` / `ops`
+(**op KINDS only -- never the query string, which is a Gate 1 exposure**) on
+the transform_data evidence item, and `source_path=path` on `add_test` in
+**all four** `test_hypothesis` exits.
+
+Queued behind H1 because all of it lives in `agent_loop.py`. Note the shape
+of the fix: G1 landed `measured_columns` on the bivariate exit today and
+chose the BRANCH over the shared exit, because the temporal branch
+deliberately declines to ground a refused fit. Whoever lands item 4 faces the
+same four exits and should read `BUILD_LEDGERMETA.md` §3 before choosing.
+
+### THE PATTERN THIS ROUND ESTABLISHED
+Two builders in a row now have refused their brief and been right, on
+measurement, against my framing:
+  - **D2**: the gate did not split scientific notation; it was U+2011.
+  - **H4**: t3h was not a population mismatch; it was a saturated adjustment
+    described in the wrong words.
+
+Both found it by reading the code and the artifact rather than building to
+the brief. **Standing Order 2 is now the highest-yield rule in this file**,
+and a brief should be written as a hypothesis to be refuted, not a spec.
