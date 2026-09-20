@@ -47,7 +47,9 @@ for f in desc.get("fields", []):
     lines.append("".join(bits))
 (ws / "codebook.md").write_text("\n".join(lines), encoding="utf-8")
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'benchmarks'))
 from app.engines.agent_loop import AgentLoop
+from run_artifact import result_fields  # the one spelling of a result
 
 loop = AgentLoop(project, max_steps=MAX_STEPS, save_pipeline=False,
                  dataset_path=f"data/{NAME}.csv")
@@ -78,19 +80,17 @@ def _steps_from(result=None):
 
 
 def _write(result=None, *, interrupted: str = ""):
+    """One artifact. The LoopResult half is `run_artifact.result_fields`.
+
+    See that module: this used to be a hand-copied dict that silently dropped
+    `route_log`, `divergence`, `pre_registration` and `partial`, and a reader
+    cannot tell a field the writer never wrote from a field the run never
+    filled. Only the BLADE-specific keys are spelled here now.
+    """
     steps = _steps_from(result)
     out.write_text(json.dumps({
         "dataset": NAME, "question": question,
-        "status": "interrupted" if interrupted else getattr(result, "run_status", None),
-        "stopped": "interrupted" if interrupted else getattr(result, "stopped_reason", ""),
-        "detail": interrupted or getattr(result, "stopped_detail", "") or "",
-        "answer": "" if result is None else (result.answer or ""),
-        "health": result.health() if hasattr(result, "health") else {},
-        # The gate's own verdict, for the reason run_dabstep.py states.
-        "gate": getattr(result, "gate", None),
-        "evidence_count": getattr(result, "evidence_count", 0),
-        "gate_refusals": getattr(result, "gate_refusals", 0),
-        "usage": getattr(result, "usage", {}) or {},
+        **result_fields(result, interrupted=interrupted),
         # Per-PROCESS state, so it cannot be read from the corridor.
         "quarantined_endpoints": list(_quarantined()),
         "steps": steps,

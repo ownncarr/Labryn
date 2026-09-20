@@ -24,6 +24,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, os.getcwd())
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # `run_artifact`, the one spelling of a result
 DAB = pathlib.Path(os.environ.get("DABSTEP_DIR", "_dab"))
 
 #: The context every DABstep task is given. Copied whole, because deciding
@@ -68,6 +69,7 @@ for name in CONTEXT:
         shutil.copy(src, ws / name)
 
 from app.engines.agent_loop import AgentLoop  # noqa: E402
+from run_artifact import result_fields  # noqa: E402
 
 # `payments.csv` as the dataset: it is the transaction table every question is
 # ultimately about, and the others are lookups beside it.
@@ -110,6 +112,14 @@ def _steps_from(result=None):
 
 
 def _write(result=None, *, interrupted: str = ""):
+    """One artifact. The LoopResult half is `run_artifact.result_fields`.
+
+    IT USED TO BE A HAND-COPIED DICT AND THAT COST A FIELD FINDING: it emitted
+    no `route_log`, no `divergence`, no `pre_registration` and no `partial`, and
+    "routeLog: None" was then reported as evidence about a run that had filed a
+    seven-step plan. An absent key and a null value are indistinguishable
+    downstream. Only the DABstep-specific keys are spelled here now.
+    """
     steps = _steps_from(result)
     out.write_text(json.dumps({
         "dataset": f"dabstep-{TASK_ID}",
@@ -119,26 +129,11 @@ def _write(result=None, *, interrupted: str = ""):
         "guidelines": task.get("guidelines", ""),
         # Written AFTER the run, never handed to it.
         "expected": task.get("answer", ""),
-        "status": "interrupted" if interrupted else getattr(result, "run_status", None),
-        "stopped": "interrupted" if interrupted else getattr(result, "stopped_reason", ""),
-        "detail": interrupted or getattr(result, "stopped_detail", "") or "",
-        "answer": "" if result is None else (result.answer or ""),
-        "health": result.health() if hasattr(result, "health") else {},
-        # THE GATE'S OWN VERDICT, not just the boolean derived from it. A live
-        # certification bug survived four stored runs because nothing on disk
-        # said what the gate decided -- `answer_certified` reads a key the gate
-        # does not emit, and no artifact carried the gate to contradict it.
-        "gate": getattr(result, "gate", None),
-        "evidence_count": getattr(result, "evidence_count", 0),
-        "gate_refusals": getattr(result, "gate_refusals", 0),
-        "usage": getattr(result, "usage", {}) or {},
+        **result_fields(result, interrupted=interrupted),
         # WHICH ENDPOINTS THIS RUN ROUTED AROUND. Captured HERE and not by the
         # corridor, because the quarantine is per-PROCESS state and the corridor
         # runs every attempt as a subprocess -- it can never see this from the
-        # outside. PULSE grepped every stored log and jsonl in the repo for the
-        # quarantine firing and got zero hits, so nobody can say whether it ever
-        # fires. Thirty empty rows answers that with data; a non-empty one means
-        # the payoff he declined to build for is real.
+        # outside.
         "quarantined_endpoints": list(_quarantined()),
         "steps": steps,
     }, indent=2, default=str), encoding="utf-8")

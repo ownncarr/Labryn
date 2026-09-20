@@ -84,6 +84,8 @@ if str(BACKEND) not in sys.path:
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from run_artifact import result_fields  # noqa: E402  the one spelling of a result
+
 #: The surviving corpus, in the shape corridor.py already writes. Overridable
 #: for the reason corridor allows it: a measurement taken in a worktree must be
 #: able to point its rows back at the real log.
@@ -325,6 +327,12 @@ def run_once(model: str, task: Task, tag: str) -> Path:
     steps = [s.to_dict() for s in (getattr(result, "steps", None)
                                    or getattr(loop.state, "steps_so_far", [])
                                    or [])]
+    # THE LOOPRESULT HALF IS `run_artifact.result_fields`, and it is not a
+    # tidy-up. This dict used to drop `route_log`, `divergence`,
+    # `pre_registration` and `partial` -- the producers of two of the five
+    # metrics below -- and a metric whose producer never reaches the artifact
+    # reads as a zero rather than as an absence. Only the task-specific keys
+    # are spelled here.
     out.write_text(json.dumps({
         "dataset": project,
         "task_id": task.id,
@@ -336,18 +344,7 @@ def run_once(model: str, task: Task, tag: str) -> Path:
         # Written AFTER the run, never handed to it.
         "expected": task.gold if task.gold is not None else "",
         "expectsRefusal": task.gold is None,
-        "status": "interrupted" if interrupted else getattr(result, "run_status", None),
-        "stopped": "interrupted" if interrupted else getattr(result, "stopped_reason", ""),
-        "detail": interrupted or getattr(result, "stopped_detail", "") or "",
-        "answer": "" if result is None else (result.answer or ""),
-        "health": result.health() if hasattr(result, "health") else {},
-        "gate": getattr(result, "gate", None),
-        "evidence_count": getattr(result, "evidence_count", 0),
-        "gate_refusals": getattr(result, "gate_refusals", 0),
-        "usage": getattr(result, "usage", {}) or {},
-        # The run's own facts. `run_dabstep` drops these, and they are where a
-        # refusal, a clash and a routed-around endpoint are recorded.
-        "state": getattr(result, "state", {}) or {},
+        **result_fields(result, interrupted=interrupted),
         "wallSec": round(time.perf_counter() - started, 1),
         "steps": steps,
     }, indent=2, default=str), encoding="utf-8")
@@ -434,6 +431,7 @@ def _correct(run: dict[str, Any]) -> tuple[bool, str]:
 
 def summarise(artifact: Path) -> dict[str, Any]:
     """One corpus row for one attempt. EXTENDS `qa_report.summarise`."""
+    import eval_metrics
     import qa_report
 
     run = json.loads(artifact.read_text(encoding="utf-8"))
@@ -479,6 +477,13 @@ def summarise(artifact: Path) -> dict[str, Any]:
         "groundRefusals": int(state.get("ground_refusals") or 0),
         "quarantinedEndpoints": list(state.get("quarantined_endpoints") or []),
     })
+    # WAVE 4 ITEM 20 -- groundedness, answer relevance, recovery use, router
+    # obedience, duplicate thrash. `eval_metrics` owns every definition and
+    # names the producer of each; none of the five is defined here or there.
+    # `relevance` is `None` unless a contract is supplied, because parsing one
+    # costs a model call: score it afterwards with `--relevance`, over the
+    # artifacts the sweep already wrote.
+    row.update(eval_metrics.score(run))
     return row
 
 
