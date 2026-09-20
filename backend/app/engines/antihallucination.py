@@ -3218,6 +3218,55 @@ def _printed_in(name: str, text: str) -> bool:
                      text, re.I) is not None
 
 
+def text_carries(text: str, value: str) -> bool:
+    """Does THIS ONE piece of text carry `value`? The declared-binding predicate.
+
+    A cite says *this figure, from this observation, answers this slot*. Two
+    of those three are checkable here and the third is not checkable by
+    anything today; this answers the middle one, and it answers it with the
+    JUDGE'S OWN TESTS rather than a third copy of "does the text say it".
+
+    Numeric first, through `_is_grounded_number` over the numbers in this
+    item's content: that is the same predicate, at the same written precision,
+    that `check()` applies to an extracted figure -- so a declared binding and
+    an extracted claim cannot disagree about whether an observation carries
+    8666.42. Non-numeric falls to `_printed_in`, which is the predicate
+    `supporting_ref` already uses to decide WHICH observation carries a word.
+
+    SCOPED TO ONE TEXT, and that is the whole difference from the gate. The
+    gate asks whether ANY grounding evidence carries the figure; a cite names
+    ONE observation, so this asks that one. A figure the run measured at step 3
+    does not make a cite to step 8 true, and the failure this exists to catch
+    is exactly a figure attached to the wrong thing.
+
+    It takes TEXT and not an `Evidence`, because the caller asks it twice about
+    two different things -- does the cited observation carry this value, and
+    does the ANSWER. A second function for the second question is how a
+    citation starts meaning something slightly different from the prose it is
+    attached to.
+
+    It does not filter on `can_ground` either, because it cannot see the
+    kind. A cite pointing at a non-grounding observation is a real finding and
+    the caller reports it as its own note; answering False here would render
+    "you cited something that grounds nothing" as "that observation does not
+    contain your number", which are different facts with different fixes.
+
+    AND IT SEES WHAT `_IDENT_RE` CANNOT. That pattern caps an identifier at 48
+    characters, so a 64-char sha256 in an answer is not extracted, the gate
+    reports `claims_checked=0, safe=True`, and an attestation passes BY BEING
+    INVISIBLE -- worse than a refusal, because it looks like a pass. A
+    declared `value` is never extracted from prose: it arrives as its own
+    field and is checked at whatever length it is. `_printed_in` has no upper
+    bound.
+    """
+    token = str(value or "").strip()
+    if not token:
+        return False
+    if _normalize_number(token) is not None:
+        return _is_grounded_number(token, _numbers_in(text))
+    return _printed_in(token, text)
+
+
 class AntiHallucinationEngine:
     """Checks claims against recorded evidence. Never asks a model to self-assess."""
 

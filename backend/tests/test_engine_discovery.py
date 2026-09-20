@@ -81,7 +81,13 @@ APP = pathlib.Path(agent_loop.__file__).resolve().parents[1]
 #: Loop control rather than capabilities: these end a turn, they do no work,
 #: and they are the one part of the tool surface a capability would be wrong
 #: to own. Same exemption `test_reachability` grants, and for the same reason.
-CONTROL = {"finish", "summarise"}
+#:
+#: `finish_with_claims` is the third because it is the SAME DOOR: the loop
+#: rewrites it to `finish` through `_FINISH_ALIASES` before any gate runs, so
+#: it has no branch of its own to find and no work for a capability to replay.
+#: Classifying it here is not a widened exemption -- it is this class gaining a
+#: member that meets the definition written above.
+CONTROL = {"finish", "summarise", "finish_with_claims"}
 
 #: DECLARED, REASONED EXEMPTIONS from the promotion gap — the nine of the
 #: thirteen that were argued and REFUSED, each with the reason written beside

@@ -58,6 +58,7 @@ import uuid
 from concurrent import futures
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import Any, Callable, Collection, Iterable, Optional
 
 from app.engines import recovery as _recovery
@@ -65,7 +66,7 @@ from app.engines import replay as _replay
 from app.engines import step_budget as _budget
 from app.engines.graph_recorder import GraphRecorder
 from app.engines.antihallucination import (
-    AntiHallucinationEngine, ClaimKind, Evidence, EvidenceKind,
+    AntiHallucinationEngine, ClaimKind, Evidence, EvidenceKind, text_carries,
 )
 # `ran=False is not passed=True`, already typed once. A second three-field
 # named tuple meaning the same thing is the drift this codebase keeps paying for.
@@ -1550,6 +1551,11 @@ ACTION_SCHEMA: dict[str, Any] = {
                 # costs the preamble nothing in a run with no paper in it.
                 "reproduce",
                 "summarise", "finish",
+                # THE SAME EXIT, WITH THE BINDING DECLARED RATHER THAN
+                # EXTRACTED. `finish` stays exactly as it was -- this is a
+                # stricter door beside it, not a replacement, and nothing
+                # about a prose-only finish changes because of it.
+                "finish_with_claims",
             ],
             "description": "The tool to invoke, or 'finish' when the objective is answered.",
         },
@@ -1986,6 +1992,45 @@ ACTION_SCHEMA: dict[str, Any] = {
         "answer": {
             "type": "string",
             "description": "For 'finish': the answer, citing only figures present in observations.",
+        },
+        # THE DECLARED BINDING. Three properties, owned by ONE tool, so they
+        # ride on one branch of `_as_union` rather than on all 31 -- measured,
+        # a top-level property costs +644 to +1,225 preamble tokens and a tool
+        # branch costs ~200.
+        #
+        # `ref` is an EVIDENCE ref and not a claim id, and that is not a
+        # preference. `run_graph._bind_claims` runs inside `record_result` at
+        # the end of the run and takes the GATE'S VERDICTS as input, which the
+        # gate produces by judging the answer -- so a claim node is derived
+        # FROM the answer and a model citing one inside finish would cite
+        # something that does not exist until its own answer has been judged.
+        # `step-{i}:{tool}` exists the moment the observation is recorded.
+        "cites": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "slot": {"type": "string"},
+                    "ref": {"type": "string"},
+                    "value": {"type": "string"},
+                },
+            },
+            "description": (
+                "For finish_with_claims: one entry per figure in the answer, as "
+                "{slot, ref, value} -- what the figure IS, the step it came from, "
+                "and the figure as you wrote it. For example "
+                "[{\"slot\":\"monthly_cost\",\"ref\":\"step-8:inspect_rows\","
+                "\"value\":\"8666.42\"}]. `ref` is the step marker on the "
+                "observation, never a claim id."
+            ),
+        },
+        "unanswered_slots": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": (
+                "For finish_with_claims: parts of the question you did NOT answer, "
+                "by name. An empty list asserts you answered all of it."
+            ),
         },
     },
     "required": ["thought", "tool"],
@@ -2549,6 +2594,17 @@ SYSTEM_RULES = [
     "because a replay must re-read what it just computed",
     "  summarise(answer)             — the same thing as finish(answer), under the name "
     "the plan uses for its last step. There is no reason to prefer it: call finish",
+    # THE SIGNATURE IS WHAT GIVES THIS TOOL ITS PROPERTIES. `_property_owners`
+    # parses this line, so `cites`/`unanswered_slots`/`caveats` belong to this
+    # tool and to no other, and `_as_union` puts them on this branch alone. A
+    # tool declared in the enum with no line here owns nothing and falls into
+    # the `design_pipeline` catch-all, which is how a property comes to ride on
+    # a branch that cannot use it.
+    "  finish_with_claims(answer, cites, unanswered_slots) — finish, saying which figure "
+    "answers what. Each cite is {slot, ref, value}: the quantity, the step marker of the "
+    "observation it came from, and the figure as you wrote it. The harness re-reads that "
+    "observation and checks it carries the value, so a figure attached to the wrong "
+    "measurement is caught. unanswered_slots names what you did not answer",
     "",
     "USE transform_data FOR CLEANING AND RESHAPING, not hand-written pandas. It records "
     "what it did and — unlike a script — it can be re-run next month against a different "
@@ -2565,6 +2621,63 @@ SYSTEM_RULES = [
     "working directory is the project workspace, so a file you wrote with write_file "
     "opens at its plain relative path.",
 ]
+
+
+#: WHETHER THE STRICTER FINISH DOOR IS DECLARED AT ALL, and it is OFF by
+#: default for a measured reason rather than a cautious one.
+#:
+#: MEASURED on the alpha fixture (`test_prompt_compression.alpha_reachable`,
+#: one real CSV, the affordance block the loop actually builds):
+#:
+#:     baseline                                   9,244   ceiling 9,280
+#:     declared, NOT offered this turn            9,338   (+94)
+#:     declared and offered                       9,483   (+239)
+#:
+#: Headroom is 36 tokens. **It does not fit, and the ceiling is not moved for
+#: it.** The +94 is the part `reachable_tools` cannot narrow away: an enum
+#: member, two property keys in the flat schema, the same two on `_as_union`'s
+#: catch-all branch, and the one-line TOOLS headline every declared tool gets.
+#: A tool the model may NAME is a tool whose contract it has been SHOWN, and
+#: that is the right rule -- it is simply not free.
+#:
+#: So "a tool only some profiles offer" is made true at the SCHEMA, which is
+#: the only place it can be true. Off: this module is byte-identical to the
+#: day before, `preamble_tokens` returns 9,244, and every ceiling assertion in
+#: the suite holds. On: the door exists and every binding it declares is
+#: validated and persisted.
+#:
+#: THE POINT OF THE SWITCH IS THE MEASUREMENT, not the caution. Nothing here
+#: can say how often a declared binding is VALID, and the standing discipline
+#: on this project is that a rate comes before a gate -- 2-3 memorable failures
+#: is the measured noise floor. Turn it on, collect `LoopResult.bindings`,
+#: report the rate, and then argue about the 94 tokens with a number in hand.
+OFFER_FINISH_WITH_CLAIMS = (
+    os.environ.get("LABRYNN_FINISH_WITH_CLAIMS", "").strip().lower()
+    in ("1", "true", "yes", "on")
+)
+
+#: The declaration, withdrawn in ONE place when the switch is off.
+#:
+#: Both halves together, because they are one fact. `_tool_catalogue` keys the
+#: TOOLS block off the enum and files a line whose head is not a known tool
+#: under the tool ABOVE it -- so removing the enum member alone would have
+#: silently handed `finish_with_claims`'s headline to `summarise`, and the
+#: prompt would advertise the door while the schema refused it.
+#:
+#: Placed here, after SYSTEM_RULES and before `_TOOLS_START`, `_tool_catalogue`
+#: and `_property_owners`, all of which read these two structures.
+if not OFFER_FINISH_WITH_CLAIMS:
+    ACTION_SCHEMA["properties"]["tool"]["enum"].remove("finish_with_claims")
+    for _prop in ("cites", "unanswered_slots"):
+        ACTION_SCHEMA["properties"].pop(_prop, None)
+    SYSTEM_RULES = [
+        line for line in SYSTEM_RULES if "finish_with_claims(" not in line
+    ]
+    # AND THE HAND-KEPT TABLE, which `test_engine_discovery` cross-checks
+    # against the enum and caught within the hour: an argument contract for a
+    # tool the schema does not declare is a promise about a door that is not
+    # there. `REQUIRED_ARGS` is defined below, so the withdrawal is completed
+    # where the table is -- see the line after it.
 
 
 # ======================================================================
@@ -2601,6 +2714,24 @@ SYSTEM_RULES = [
 #: rather than a headline. A capability the model cannot see costs its whole
 #: implementation instead, which is the worse bill.
 _ALWAYS_REACHABLE = frozenset({"run_python", "read_file", "write_file", "finish", "delegate"})
+
+#: THE FINISH DOOR'S OTHER NAMES, rewritten to `finish` before any gate runs.
+#:
+#: `summarise` because `planner.PLANNABLE` calls the last step that, and a
+#: plannable action with no handler was silently SKIPPED. `finish_with_claims`
+#: because it is the same door with the binding declared.
+#:
+#: DERIVED FROM THE ENUM, and that is the load-bearing part rather than tidiness.
+#: A door the schema withdrew must not be walkable by a model that names it
+#: anyway, and `test_engine_discovery` cross-checks the dispatch branches
+#: against the enum in BOTH directions -- a `tool == "finish_with_claims"`
+#: literal would be a branch on a name the schema does not declare whenever the
+#: switch is off, which is the dead-route defect that check exists to catch.
+#: One tuple, filtered once, and the two tables cannot disagree in either state.
+_FINISH_ALIASES = tuple(
+    t for t in ("summarise", "finish_with_claims")
+    if t in ACTION_SCHEMA["properties"]["tool"]["enum"]
+)
 
 #: The measurement spine: tools that need rows in front of them, and that a
 #: dataset alone makes actionable. Fully specified only when this run actually
@@ -3535,8 +3666,18 @@ REQUIRED_ARGS: dict[str, tuple[str, ...]] = {
     # unconditionally needed.
     "reproduce": (),
     "finish": ("answer",),
+    # `cites` is required, because a finish door whose binding is optional
+    # is the prose door under a second name -- and the prose door already
+    # exists and keeps working. A run with nothing to bind calls `finish`.
+    "finish_with_claims": ("answer", "cites"),
     "summarise": ("answer",),
 }
+# THE SECOND HALF OF THE WITHDRAWAL. `test_engine_discovery` cross-checks this
+# table against the schema enum and caught the gap within the hour: an argument
+# contract for a tool the schema does not declare is a promise about a door
+# that is not there.
+if not OFFER_FINISH_WITH_CLAIMS:
+    REQUIRED_ARGS.pop("finish_with_claims", None)
 
 
 def schema_properties(schema: dict[str, Any]) -> dict[str, Any]:
@@ -4247,6 +4388,22 @@ class LoopResult:
     #: the whole time. Empty is a real answer: no plan, or nothing pending was
     #: reachable on any turn.
     route_log: list[dict[str, Any]] = field(default_factory=list)
+    #: THE DECLARED BINDINGS, and what the harness made of each one.
+    #:
+    #: None where the run never declared any -- which is every `finish` run and
+    #: is a different fact from "declared nothing", exactly as `partial: None`
+    #: means "could not be built" and not "empty report".
+    #:
+    #: THREE TIERS, KEPT APART. `grounded` is the harness's own finding: the
+    #: cited observation carries that value. `slotDeclared` is the MODEL'S
+    #: assertion that the value answers that slot. `slotVerified` is the third
+    #: and is always None, because nothing in this repository can confirm it
+    #: today -- the same discipline `objective.check` applies to `UNCHECKED`,
+    #: which is first-class there and never folded into satisfied. Collapsing
+    #: the second into the first is precisely the failure this closes: a run
+    #: that is grounded and does not answer the question reads identically to
+    #: one that does.
+    bindings: Optional[dict[str, Any]] = None
     #: WHICH PROMPT PROFILE THIS RUN WAS COMPILED UNDER, by name.
     #
     #: Without it an eval cannot tell two runs apart: `prompt_compiler.PROFILES`
@@ -4384,6 +4541,7 @@ class LoopResult:
             "divergence": self.divergence,
             "routeLog": self.route_log,
             "promptProfile": self.prompt_profile,
+            "bindings": self.bindings,
             # BUILT ON EVERY DOOR AND SERIALISED BY NOTHING. `partial` is
             # assigned at the one return, `record_result` does not persist it
             # and the benchmark writer does not read it, so the only reader it
@@ -5046,6 +5204,11 @@ class AgentLoop:
         # hard limit and broken by the current one. `self.max_steps` stays the
         # ceiling every existing reader reports; it is now allowed to move.
         self._budget_notes = []
+        # WHAT THE MODEL DECLARED AT THE FINISH DOOR, reset for the reason
+        # `_budget_notes` is: a second `run` on one loop must not inherit the
+        # first run's account of what answered what.
+        self._cites = []
+        self._unanswered_slots = []
         # THIS RUN'S FLOW RECORD, and a RESET for the same reason `budget_notes`
         # is one: a second `run` on one loop must not inherit the first's
         # account of what happened to its data. It is POINTED AT per tool call,
@@ -5192,8 +5355,31 @@ class AgentLoop:
             # `summarise` is what `finish` does. The planner can plan it, so the
             # loop must be able to execute it — a plannable action with no
             # handler was silently SKIPPED, and the plan quietly lost a step.
-            if tool == "summarise":
+            # THE STRICTER DOOR IS THE SAME DOOR, and so is the plan's name for
+            # it. Both aliases are rewritten to `finish` before anything else
+            # looks at the action, so every gate below -- the grounding gate,
+            # the ten adjudications, the rate clash, the anti-hallucination
+            # gate -- runs on exactly the code path it ran on yesterday. A
+            # second finish branch would be a second place for those refusals
+            # to drift out of agreement, and this file has paid for that shape
+            # before.
+            #
+            # THE DECLARATION IS STASHED, NOT VALIDATED HERE. A refused finish
+            # bounces and the model gets another turn, so the binding that
+            # counts is the one attached to the answer that SURVIVES;
+            # validating on every attempt would file the bindings of answers
+            # that were never given. Re-assigned rather than extended for the
+            # same reason: a `summarise` after a refused `finish_with_claims`
+            # declared nothing, and it must not inherit the refused turn's
+            # cites.
+            if tool in _FINISH_ALIASES:
                 tool = "finish"
+                self._cites = [c for c in (action.get("cites") or [])
+                               if isinstance(c, Mapping)]
+                self._unanswered_slots = [
+                    str(s).strip() for s in (action.get("unanswered_slots") or [])
+                    if str(s).strip()
+                ]
 
             # AFTER the `summarise` rewrite, so a plan step the run satisfied
             # by summarising is not counted as a departure from itself.
@@ -6298,6 +6484,14 @@ class AgentLoop:
         result.pre_registration = self.pre_registration_report()
         result.divergence = self.divergence_report(result.steps)
         result.route_log = list(self._route_log)
+        # THE DECLARED BINDINGS, settled at the ONE return, for the same reason
+        # `record_result` is here: every door -- finished, uncertified,
+        # unanswerable, the ceiling, a spent budget -- closes the durable
+        # record the same way. Computing it in the finish branch would file
+        # bindings for the answers that got past the gate and none for the
+        # answers that did not, which is precisely the population a validity
+        # rate needs both halves of.
+        result.bindings = self._declared_bindings(result.answer or "")
         # WHICH PACKET THIS RUN RAN. Empty when no prompt was ever built, which
         # is a different fact from "the default profile" and is reported as one.
         result.prompt_profile = self.prompt_profile
@@ -11579,6 +11773,104 @@ class AgentLoop:
             "are asking for, not just where you are asking it.",
             False, "ProducedNothing",
         )
+
+    def _declared_bindings(self, answer: str) -> Optional[dict[str, Any]]:
+        """What the model said each figure answers, and what the harness found.
+
+        REPORTS, BLOCKS NOTHING, and that is not caution -- it is the measured
+        position. BUILDER-Y2 scored this run's own coverage at 0.60 and named
+        the right slots for partly the wrong reason: a contract spells the
+        subject the way the QUESTION does and the data spells it the way the
+        COLUMN does, so an abbreviation reads as an absence. A relevance gate
+        wired to a veto would refuse a correct answer over a synonym. The rate
+        comes first; the gate comes after somebody holds the rate.
+
+        THREE TIERS, AND THE THIRD IS THE LOAD-BEARING ONE:
+
+          * ``grounded``     -- the harness re-read the cited observation and it
+            carries that value, by `text_carries`, which is the judge's own
+            pair of predicates rather than a third copy of them.
+          * ``slotDeclared`` -- the MODEL asserts this value answers this slot.
+            An assertion, recorded as one.
+          * ``slotVerified`` -- always None. Nothing here can confirm it, and
+            `objective.check` already settled how an unexaminable slot is
+            reported: UNCHECKED, first-class, never folded into satisfied.
+
+        `slotInContract` is a DIAGNOSTIC and is not the third tier wearing a
+        different name. It says only that the run's objective contract names a
+        field this slot's words reach -- through `objective._phrase_covered`,
+        the looser predicate, which is the one that survives an abbreviation.
+        It is None when no contract was filed, which is every run until the
+        contract's first seam is wired, and None is the honest answer there.
+
+        Returns None where nothing was declared. That is a different fact from
+        an empty declaration: `finish` declares nothing because it cannot, and
+        `finish_with_claims` with no cites cannot be emitted at all -- `cites`
+        is in REQUIRED_ARGS.
+        """
+        if not self._cites and not self._unanswered_slots:
+            return None
+        contract = getattr(self, "_objective_contract", None)
+        fields = tuple(getattr(contract, "fields", ()) or ()) if (
+            contract is not None and getattr(contract, "parsed", False)) else ()
+        from app.engines.objective import _phrase_covered
+
+        declared_slots: list[str] = []
+        rows: list[dict[str, Any]] = []
+        for raw in self._cites:
+            slot = str(raw.get("slot") or "").strip()
+            ref = str(raw.get("ref") or "").strip()
+            value = str(raw.get("value") or "").strip()
+            evidence = self.ledger.by_ref(ref)
+            notes: list[str] = []
+            if not ref:
+                notes.append("no ref: nothing to re-read")
+            elif evidence is None:
+                notes.append(f"ref {ref!r} resolves to no recorded observation")
+            elif not evidence.can_ground:
+                # NOT the same finding as "your number is not in there", and
+                # `evidence_carries` deliberately does not conflate them: one
+                # says the citation is misaddressed, the other says the source
+                # grounds nothing. They lead a reader to different fixes.
+                notes.append(
+                    f"cited a {evidence.kind.value} observation, which grounds nothing")
+            if slot and slot in self._unanswered_slots:
+                notes.append(
+                    f"slot {slot!r} is cited AND listed unanswered")
+            if value and answer and not text_carries(answer, value):
+                # A binding to a figure the prose never states is decoration:
+                # the reader sees one number and the record carries another.
+                notes.append("value does not appear in the answer text")
+            if slot:
+                declared_slots.append(slot)
+            rows.append({
+                "slot": slot,
+                "ref": ref,
+                "value": value,
+                "refResolved": evidence is not None,
+                "evidenceKind": evidence.kind.value if evidence is not None else None,
+                "grounded": bool(
+                    evidence is not None and value
+                    and text_carries(evidence.content, value)),
+                "slotDeclared": bool(slot),
+                "slotVerified": None,
+                "slotInContract": (
+                    None if not fields else _phrase_covered(slot, fields)),
+                "notes": notes,
+            })
+        return {
+            "cites": rows,
+            "unansweredSlots": list(self._unanswered_slots),
+            # The contract's own fields that no cite reached. A DIAGNOSTIC, by
+            # the same rule as `slotInContract`: None where no contract was
+            # filed, because "nothing was uncited" and "nothing was checkable"
+            # are different answers and only one of them is true.
+            "uncitedContractFields": None if not fields else [
+                f for f in fields if not _phrase_covered(f, declared_slots)
+            ],
+            "groundedCount": sum(1 for r in rows if r["grounded"]),
+            "citeCount": len(rows),
+        }
 
     def _dispatch(
         self, tool: str, action: dict[str, Any], step_index: int = 0

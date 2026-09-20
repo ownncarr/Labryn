@@ -40,7 +40,12 @@ APP = pathlib.Path(agent_loop.__file__).resolve().parents[1]
 TOOLS = [str(t) for t in ACTION_SCHEMA["properties"]["tool"]["enum"]]
 
 #: Loop control rather than capabilities: these end a turn, they do not do work.
-CONTROL = {"finish", "summarise"}
+#:
+#: `finish_with_claims` joins them because it IS `finish` -- `_FINISH_ALIASES`
+#: rewrites it before any gate looks at the action, exactly as `summarise` is
+#: rewritten, so it has no dispatch branch of its own by construction and a
+#: capability would be as wrong to own it as to own `finish`.
+CONTROL = {"finish", "summarise", "finish_with_claims"}
 
 
 def _sources() -> dict[pathlib.Path, str]:
