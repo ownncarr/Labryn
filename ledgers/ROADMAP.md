@@ -1750,3 +1750,70 @@ time.**
 
 `BUILD_WIRED` put the contract into `LoopResult.to_dict()` so it would not die
 on the loop, and it died one line later.
+
+---
+
+# WAVE 7 — ANSWER RELEVANCE, AND THE RESEARCH PIPELINE (user, 2026-09-20)
+
+> **"Labrynn can increasingly prove where a value came from. It still cannot
+> always prove that the value is the right answer to the question."**
+
+## A. NEXT FIX PRIORITY (user's order)
+1. **Narrow `finish_with_claims` protocol/profile** — the slot binding is built
+   and default OFF because it costs +94 preamble tokens against 36 of headroom.
+2. **Typed `read_step` / evidence-fetch tool** — distillation is an index, not
+   a fetchable interface.
+3. **Stop model-prose leakage in memory recall** — the transcript does not
+   travel, but ONE SENTENCE OF IT DOES.
+4. **Uniform step persistence** across API and direct-loop paths.
+5. **Wire Moonshot as a reachable harness capability**, not only a side door.
+
+## B. WHAT AN NP-HARD ATTEMPT STILL NEEDS (user)
+problem formalization engine · solver harness (exact / heuristic /
+approximation / randomized / learned) · instance generator (small / medium /
+hard, known or bounded answers) · evaluation loop (runtime, quality,
+optimality gap, memory, robustness) · search over algorithm IDEAS (generate,
+implement, test, mutate, discard) · proof-and-claim discipline ("works on
+tests" vs "new algorithmic result") · literature/prior-art grounding ·
+compute orchestration (long local runs, parallel experiments, resumable
+queues).
+
+> **The honest verdict, adopted:** Labrynn is moving toward being able to
+> ATTEMPT NP-hard optimisation research. It cannot credibly claim a
+> breakthrough. The next step is a deterministic
+> **Problem -> Baselines -> Instances -> Experiments -> Leaderboard ->
+> Hypotheses** pipeline.
+
+## WHAT IS ALREADY BUILT AGAINST (B), SO NOBODY REBUILDS IT
+`baselines.py` already holds a solver harness half (runnable `Approach`, a
+hash-based order-independent held-out split, repeats, per-run wall-clock
+budget, a domain validity flag, per-split aggregation) and an evaluation loop
+half (`Evaluation`, `score_on`, `weaknesses()`), plus the **promotion gate**
+that is item B-6's proof-and-claim discipline: five ANDed checks, a noise floor
+**re-measured per evaluation** rather than imported, and `repeats<2` meaning no
+floor and therefore no promotion. `novelty.py` is item B-7's foundation and its
+ceiling is stated: lexical, order-insensitive, corpus-bounded, and it REFUSES a
+verdict when nothing was read.
+
+**Genuinely absent:** the problem formalizer, the instance generator, idea
+search, and compute orchestration.
+
+## SEQUENCING, AND TWO ITEMS THAT MUST NOT BE BUILT NAIVELY
+**A-1 and A-2 both need `agent_loop.py`**, which is held. A-1 is also the
+precondition for the aggregation check being ACTIONABLE, so it is the hinge of
+the whole relevance frontier.
+
+**A-5 is not "add a tool".** `baselines` has no loop caller ON PURPOSE:
+*"approaches and instances must never come from the model -- a model that
+supplies its own baselines supplies its own bar."* A chat-loop tool that lets
+the model name its own baselines converts the promotion gate into a formality,
+and the gate's refusals are the only reason its acceptances mean anything
+(measured: the job-shop family promoted NOTHING, and every candidate leading
+the visible split was worse on held-out). Reopen it with an argument for WHERE
+THE BASELINES COME FROM, not for where the call goes.
+
+**B-3, the instance generator, is where "overfits visible cases" comes back.**
+Generated instances with known answers are also instances a search can be
+tuned against. The held-out discipline must extend to generation: the family
+that produced the visible split must not be the family that produced the
+held-out one, or the split stops being evidence.
