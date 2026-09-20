@@ -337,6 +337,314 @@ rather than defaulting to anything.
 
 ---
 
+# PART 3 — THE SWEEP, AND WHY IT WAS WORTH SPENDING ON
+
+**What it buys, stated before it was run:** three of the five metrics have NO
+recorded data anywhere. `route_log` was never written by any writer, so router
+obedience has no corpus at all; `provenance` reaches 2 of 17 artifacts, so
+groundedness has no repeated cell; and relevance needs an answer plus a
+contract. Without repeats at a pinned commit, **three of five may print a
+reading and may never print a delta** — and item 7 would have no admissible
+floor at either end of the 13.0-task spread it exists to narrow.
+
+**Pinned commit `4788aed`**, `appDirty: false` on every row, in a **detached
+worktree** — the shared working tree held BUILDER-Y1's in-flight edits to
+`agent_loop.py` and `prompt_compiler.py` for the whole of this build, and a
+measurement taken over another builder's uncommitted work names nothing.
+
+## THE ENVIRONMENT TRAPS, EACH CHECKED RATHER THAN ASSUMED
+
+- **`.env` is gitignored, so a worktree has no provider key and `get_llm()` does
+  not raise — it logs `USING MOCK LLM` and returns canned text.** Copied in, and
+  then *verified by making a real call first*, because `describe_active_model()`
+  reads `is_mock: True, reason: "not yet initialized"` in BOTH trees before the
+  first completion:
+
+```
+BEFORE any call : provider none   model None                 is_mock True
+                  reason "not yet initialized"
+AFTER one call  : provider openrouter  model openai/gpt-oss-120b  is_mock FALSE
+                  capability_provenance "openrouter-catalogue"
+```
+
+- **`WORKSPACE_ROOT` repointed at a tmpdir before anything ran.** `state_root()`
+  then hands the sweep its own sibling `.labrynn`. Verified during and after:
+
+```
+SHARED store : 87 runs 1304 nodes      (unchanged, before and after)
+SWEEP  store : its own sibling under the tmpdir
+```
+
+- **No junction, symlink or hardlink into `backend/.venv`.** The worktree has no
+  venv; the main tree's interpreter runs the worktree's code with
+  `cwd=<worktree>/backend`, which is what puts the worktree's `app/` on the path.
+- **`CORRIDOR_LOG` points back at the real `qa_log.jsonl`**, so the rows land in
+  the corpus rather than in a temporary directory that is about to be deleted.
+  Append-only; nothing rewritten.
+
+## THE SWEEP — 2 models x 8 tasks x 3 attempts = 48 runs, $0.356, at `4788aed`
+
+Two models, deliberately: the two ENDS of the 13.0-task spread item 7 exists to
+narrow. A floor measured on one model is that model's floor.
+`appDirty: false` on all 48 rows.
+
+```
+model                              runs  steps  grnd  meas  recUse routeOb  thrash  claims/run
+meta-llama/llama-3.1-8b-instruct     24    184  0.676 0.671  0.221   0.775   0.290       161.5
+openai/gpt-oss-120b                  24     41  0.513 0.128  0.500   0.361   0.000         1.1
+
+correctness 17% vs 62%   certified 8% vs 8%   $0.0077 vs $0.0072 per run
+stops: finished 22 | max_steps_partial 8 | unanswerable 7 | ungrounded 6
+       futile_loop_partial 2 | model_unavailable_partial 2 | schema_failure_partial 1
+```
+
+## FINDING A — ROUTER OBEDIENCE, LOGGED FOR THE FIRST TIME. IT REPRODUCES THE SIMULATION ON THE STRONG MODEL AND INVERTS ON THE WEAK ONE
+
+```
+model                    runs  steps  routes  obeyed next   steps after the LAST route
+meta-llama/llama-3.1-8b    24    184      55    43 (78%)                 5.4 per run
+openai/gpt-oss-120b        24     41      43    18 (42%)                 0.3 per run
+```
+
+**42% on the strong model.** `BUILD_ROUTER.md` simulated **42.9%** over the run
+graph, on a corpus it could not log. The logged number reproduces it — on the
+strong model only.
+
+**And the weak model obeys 78% of the time, which is not good news.** Read the
+last column. The 8B model runs an average of **5.4 more steps after the harness
+has said its last word**, and those are the steps where 45.9% of its calls are
+repeats and 41 of its 77 failures are re-sent byte-identically. The 120B model
+runs 0.3.
+
+**So the router is loud where the strong model does not want it, and silent
+through the whole of the weak model's thrash tail.** Obedience is high on the
+weak model precisely because the harness only speaks on the early, easy turns —
+while a plan step is still pending and reachable — and retires after one offer
+by design (`_route_passed`, and `BUILD_ROUTER.md`'s measured "retire after 1"
+rule). One of the 24 weak-model runs was offered **no route at all**, across its
+whole length.
+
+**This is the most useful thing the item produced**, and it is not a number
+about the model: an obedience rate read without "steps after the last route"
+beside it says the router is working, on a run that is about to spend most of
+its budget unattended.
+
+## FINDING B — `measuredShare` INVERTS AGAINST CORRECTNESS TOO, AND THE REASON IS THE DENOMINATOR
+
+`BUILD_EVAL.md` FINDING 1 showed `certified` reading backwards. A
+provenance-aware groundedness was meant to be the answer to that, and on these
+runs it reads backwards as well:
+
+```
+                          claims per run   measuredShare   correct
+meta-llama/llama-3.1-8b            161.5           0.671       17%
+openai/gpt-oss-120b                  1.1           0.128       62%
+```
+
+**The weak model produces a hundred and fifty times more checkable claims and
+two thirds of them trace to a measurement.** It is not cheating: those claims
+ARE grounded. It writes long, largely traceable answers to the wrong question,
+and the strong model writes one sentence or declines.
+
+**A RATE WHOSE DENOMINATOR IS THE MODEL'S OWN VERBOSITY IS NOT A QUALITY
+SIGNAL.** `measuredShare` answers "of what this run asserted, how much did it
+measure", and nothing more. It has to be read with `claimsChecked` beside it,
+which is why `score()` carries both, and it must not be compared across models
+without it. Reported rather than patched: normalising it would be inventing a
+definition of groundedness, and `eval_metrics` has none of its own.
+
+## FINDING C — ANSWER RELEVANCE DETECTS THE FAILURE THAT OPENED WAVE 4, ON THE ORIGINAL ARTIFACT, WITH NO RE-RUN
+
+`dabstep_2697_run.json` — the run whose answer is real, measured, traceable,
+**certified**, and the wrong quantity. Scored from the artifact on disk:
+
+```
+contract : answer: category | about Authorization Characteristics Indicator
+           | filter: store eq Belles_cookbook_store | filter: month eq January
+slots    : 3 satisfied, 2 violated, 3 unchecked   ->  relevanceShare 0.60
+violation: subject:<the thing asked about>: violated
+violation: filter:<the restriction>: violated
+```
+
+The gate said `certifiable: true`, `provenance: measured`, `groundedShare 1.0`.
+**Relevance says 0.60 and names the slot.** That is Wave 4's founding finding,
+detected mechanically, from a stored artifact, for the price of one extraction
+call.
+
+**AND THE REASON IS PARTLY WRONG, WHICH MATTERS MORE THAN THE SCORE.** The
+contract spells the subject the way the QUESTION does; the data spells it as a
+three-letter column, and the run touched that column. `objective.check`'s
+coverage therefore reports "nothing in the run or the answer mentions it" about
+something the run did mention. The verdict is right and the reason is not, and
+**a relevance gate wired to a veto would refuse that run for a synonym.**
+Reported against `app/engines/objective.py`; not fixed, it is held.
+
+Across the 17 stored artifacts: **13 score below 1.0**, and the violations are
+`output_format` 5, `answer_type` 5, `filter` 3, `subject` 3, `unit` 1,
+`timeframe` 1. All four BLADE artifacts score **1.00** — their asks are prose
+(`account` / `relationship`), where the shape checks are `UNCHECKED` by design.
+**Relevance discriminates on scalar, formatted asks and is near-blind on prose
+ones**, which is a property of what is decidable, not a defect.
+
+## THE NOISE FLOOR FOR ALL FIVE — MEASURED, PER METRIC, PER MODEL
+
+Cells are `(model, task)` with 3 attempts each, at one commit. `spread` = mean
+within-cell max-min. **These are the numbers a delta has to beat.**
+
+```
+metric                      model            cells  unstable       spread   worst
+groundednessMeasuredShare   llama-3.1-8b       7/8   6 ( 86%)        0.395   0.842
+groundednessMeasuredShare   gpt-oss-120b       5/5   1 ( 20%)        0.167   0.833
+relevanceShare              llama-3.1-8b       8/8   5 ( 62%)        0.213   0.500
+relevanceShare              gpt-oss-120b       8/8   2 ( 25%)        0.052   0.250
+recoveryUseShare            llama-3.1-8b       7/7   6 ( 86%)        0.293   1.000
+recoveryUseShare            gpt-oss-120b       0/4        n/a   UNMEASURED     n/a
+routerObedienceShare        llama-3.1-8b       8/8   5 ( 62%)        0.248   0.500
+routerObedienceShare        gpt-oss-120b       8/8   8 (100%)        0.542   1.000
+duplicateThrashShare        llama-3.1-8b       8/8   7 ( 88%)        0.207   0.400
+duplicateThrashShare        gpt-oss-120b       7/8   0 (  0%)        0.000   0.000
+```
+
+**Read that table before any other number in this ledger.**
+
+- **`recoveryUseShare` on the strong model is UNMEASURED and stays that way.**
+  Four cells, none with a repeat carrying a failure: the 120B model failed 8
+  times in 24 runs. A rate over zero failures is not 100%, and a floor over zero
+  repeated cells is not zero.
+- **`routerObedienceShare` on the strong model flips on 8 of 8 cells with a mean
+  spread of 0.542.** Its denominator is one to three routes per run, so a single
+  turn moves it by a third. The 42% above is a POOLED figure over 43 routes and
+  is the only form of it worth quoting; the per-run mean is not.
+- **`duplicateThrashShare` on the strong model has spread 0.000 — a FLOOR, not
+  stability.** It is 0.000 on every run. Zero variance and zero headroom: it can
+  only get worse.
+- **The two ends differ by up to 20x on the same metric.** One noise number per
+  metric would be wrong for at least one of the models it is read on.
+
+### RELEVANCE HAS A SECOND NOISE SOURCE, AND IT IS NOT THE RUN
+
+`objective.parse` is a model call, so the CONTRACT varies even when the run is a
+fixed file on disk. Measured by scoring the same 17 stored artifacts twice, with
+two independent extractions and the runs byte-identical:
+
+```
+artifacts whose relevanceShare changed when ONLY the contract was re-extracted : 3 of 17 (18%)
+mean |delta| over all 17                                                       : 0.018
+worst single artifact                                                          : 0.20
+```
+
+**Metric 2's floor is the sum of two variances** — the run's and the
+extraction's — and the second is present even on a corpus that cannot change. A
+before/after comparison must reuse ONE contract per question across both arms,
+which is what `score_files` caches for.
+
+### AND THE TRUNCATION KNOB IS NOT MANUFACTURING VIOLATIONS
+
+`run_terms` truncates each observation at `OBSERVATION_CHARS = 2000`, which sets
+how strict every coverage check is. Scored at 2,000 and at no limit over the
+same 17 artifacts: **16 of 17 identical, 1 moved** (0.20 to 0.40, a run whose
+observations are far longer than the cut). The default is honest for this
+corpus, and it is a knob rather than a constant so the next reader can vary it.
+
+---
+
+# GATE 2 — TWO DOMAINS SHARING NO VOCABULARY, ASSERTED MECHANICALLY
+
+`eval_metrics.demo()` scores the SAME synthetic run in two worlds and asserts
+the two score dictionaries are **equal**, field for field.
+
+| | domain A | domain B |
+|---|---|---|
+| subject | a print bindery's stitching runs | a seismograph station's drum changes |
+| file | `stitching.csv` | `drums.csv` |
+| entity | `binder` | `station` |
+| grouping | `stitch_type` | `drum_grade` |
+| the quantity | `sheets` | `traces` |
+| the value filtered on | `saddle` | `helical` |
+
+Neither is on the used-domain list (water-pressure/photometry,
+bicycle/vineyard, cold-chain/library, orchard/kiln, grain-elevator/dental,
+cormorant/obsidian, glacier/switchboard, tannery/snowpack, ferry/mushroom,
+launderette/choir, locksmith/bakery, cheese-cave/luthier, aviary/foundry,
+saltworks/puppet-theatre, saltpan/radiosonde, harbour-dredging/millinery,
+tram-depot/seed-bank, ropeway/cuneiform-archive, pyrotechnics/subtitling,
+peat-bog/orbital-debris).
+
+**The no-shared-noun claim is not trusted, it is asserted**: `demo()` intersects
+the two domains' word sets and fails if anything survives. It DID fail the first
+time, on `csv` — and `csv` is excluded by name, with the reason written down,
+because a guard that flags the container both worlds are stored in would flag
+every possible pair, and `LOOP.md`'s own argument for what Gate 1 does not ban
+applies: a guard that cries wolf is deleted by the next person it annoys.
+Nothing else is excluded.
+
+**And the real proof is not the synthetic pair.** All five metrics were run over
+**three unrelated corpora** — a payments benchmark, a statistics benchmark, and
+eight synthetic tasks in a launderette and a choir — with one code path and no
+per-corpus branch. `graph_runs(project_like=...)` is a parameter, not a
+hardcoded prefix. **The only behaviour that varies by corpus is which producers
+are present**, and that is reported as `producersPresent` rather than hidden.
+
+The live sweep's own Gate 2 line (`harness_eval --report`, 48 runs at
+`4788aed`) reads:
+
+```
+  shape               choir    launderette   verdict
+  count                 50%            50%   consistent across domains
+  derive                33%           100%   DOMAIN-DEPENDENT
+  recover                0%             0%   consistent across domains
+  refuse                17%            67%   DOMAIN-DEPENDENT
+```
+
+**Two shapes are flagged and neither is dismissed here.** `derive` and `refuse`
+both favour the launderette over the choir, by 2.0 and 1.5 attempts against a
+band of ±1.6 — `derive` clears it, `refuse` does not. That is a REPORTED
+difference at n=3 and the honest reading is that it needs more attempts, not
+that the shapes learned a domain: `BUILD_EVAL.md` measured the same two shapes
+at 72 runs and found both INSIDE the band. The line exists to surface this
+rather than average it away, and it did.
+
+# GATE 1 — THE VOCABULARY SCAN
+
+`tests/test_no_benchmark_vocabulary_reaches_the_model.py`: **7 passed**, before
+the build and after it.
+
+Green trivially, and that is worth saying: the scanner reads `app/` only, and
+nothing in this build touches `app/`. It was run anyway, because "I didn't touch
+app/" is exactly the belief a mechanical gate exists to stop anyone relying on.
+
+Checked by hand as well, since the scanner cannot see `scripts/`: the only
+benchmark nouns in the new files are in comments naming a FILE PATH
+(`run_dabstep.py`, `scripts/blade/run_task.py`) or the provenance of a finding.
+**No metric branches on a benchmark, no threshold is fitted to one, and nothing
+here speaks to a model** — the single model call in the whole build is
+`objective.parse`, handed the artifact's own recorded question.
+
+# THE CORPORA, AND THE INVARIANT MASTER VERIFIES
+
+```
+shared run-graph store (%LOCALAPPDATA%\Labrynn\state\labrynn.db)
+    before this build : 87 runs, 1,304 nodes
+    after  this build : 87 runs, 1,304 nodes      <- UNCHANGED
+```
+
+`WORKSPACE_ROOT` was repointed at a tmpdir before anything ran, so `state_root()`
+handed the sweep its own sibling `.labrynn` and the 48 runs landed there. The
+shared store was opened `mode=ro` for every read in this build.
+
+```
+qa_log.jsonl   130 lines before  ->  178 lines after
+               52 pre-existing (benchmark != "harness")   UNCHANGED
+               78 BUILD_EVAL harness rows                 UNCHANGED
+               48 appended by this sweep, sha 4788aed, appDirty false
+```
+
+Append-only. Nothing rewritten. `corridor.py --report` is unaffected — it still
+reads `5 attempts at 1 commit(s): fc166a5`, because it drops rows with no `load`
+field by a rule it already had.
+
+---
+
 # PART 4 — WAVE 5 ITEM 7, AND WHAT IT NEEDS FROM THE PROFILES
 
 **No profile comparison was run. The profiles do not exist.** Verified
@@ -435,53 +743,6 @@ these are the ones this build adds or changes.
    in a detached worktree at a pinned commit.
 7. **A sixth metric.** See Part 1: `answer usefulness` has no producer and is
    not here.
-
----
-
-# PART 3 — THE SWEEP, AND WHY IT WAS WORTH SPENDING ON
-
-**What it buys, stated before it was run:** three of the five metrics have NO
-recorded data anywhere. `route_log` was never written by any writer, so router
-obedience has no corpus at all; `provenance` reaches 2 of 17 artifacts, so
-groundedness has no repeated cell; and relevance needs an answer plus a
-contract. Without repeats at a pinned commit, **three of five may print a
-reading and may never print a delta** — and item 7 would have no admissible
-floor at either end of the 13.0-task spread it exists to narrow.
-
-**Pinned commit `4788aed`**, `appDirty: false` on every row, in a **detached
-worktree** — the shared working tree held BUILDER-Y1's in-flight edits to
-`agent_loop.py` and `prompt_compiler.py` for the whole of this build, and a
-measurement taken over another builder's uncommitted work names nothing.
-
-## THE ENVIRONMENT TRAPS, EACH CHECKED RATHER THAN ASSUMED
-
-- **`.env` is gitignored, so a worktree has no provider key and `get_llm()` does
-  not raise — it logs `USING MOCK LLM` and returns canned text.** Copied in, and
-  then *verified by making a real call first*, because `describe_active_model()`
-  reads `is_mock: True, reason: "not yet initialized"` in BOTH trees before the
-  first completion:
-
-```
-BEFORE any call : provider none   model None                 is_mock True
-                  reason "not yet initialized"
-AFTER one call  : provider openrouter  model openai/gpt-oss-120b  is_mock FALSE
-                  capability_provenance "openrouter-catalogue"
-```
-
-- **`WORKSPACE_ROOT` repointed at a tmpdir before anything ran.** `state_root()`
-  then hands the sweep its own sibling `.labrynn`. Verified during and after:
-
-```
-SHARED store : 87 runs 1304 nodes      (unchanged, before and after)
-SWEEP  store : its own sibling under the tmpdir
-```
-
-- **No junction, symlink or hardlink into `backend/.venv`.** The worktree has no
-  venv; the main tree's interpreter runs the worktree's code with
-  `cwd=<worktree>/backend`, which is what puts the worktree's `app/` on the path.
-- **`CORRIDOR_LOG` points back at the real `qa_log.jsonl`**, so the rows land in
-  the corpus rather than in a temporary directory that is about to be deleted.
-  Append-only; nothing rewritten.
 
 ---
 

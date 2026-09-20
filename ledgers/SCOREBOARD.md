@@ -336,3 +336,94 @@ An absent producer is never a zero — that is the defect this whole item is a f
 for, and the instrument committed it once itself (`measuredShare` printed 0.00
 for the fifteen artifacts whose gate predates `provenance`; fixed, and kept as a
 regression case).
+
+## THE MEASUREMENT — 48 runs, $0.356, at `4788aed`, `appDirty: false`
+
+2 models x 8 tasks x 3 attempts, in a detached worktree, with `WORKSPACE_ROOT`
+repointed at a tmpdir. Two models deliberately: the two ENDS of the 13.0-task
+spread. Provider confirmed live (`is_mock: False`) by making a real call FIRST —
+`describe_active_model()` reads `is_mock: True, "not yet initialized"` in every
+tree before the first completion.
+
+```
+model                              runs  steps  grnd  meas  recUse routeOb  thrash  claims/run  corr
+meta-llama/llama-3.1-8b-instruct     24    184  0.676 0.671  0.221   0.775   0.290       161.5   17%
+openai/gpt-oss-120b                  24     41  0.513 0.128  0.500   0.361   0.000         1.1   62%
+```
+
+### AND ITS OWN NOISE FLOOR, PER METRIC AND PER MODEL — read this first
+
+Cells are `(model, task)` with 3 attempts. `spread` = mean within-cell max-min.
+**Not the ±2.2-task correctness band: that was measured on correctness.**
+
+```
+metric                      llama-3.1-8b              gpt-oss-120b
+groundednessMeasuredShare   6/7 unstable  0.395        1/5 unstable  0.167
+relevanceShare              5/8 unstable  0.213        2/8 unstable  0.052
+recoveryUseShare            6/7 unstable  0.293        NO REPEATED CELL -> UNMEASURED
+routerObedienceShare        5/8 unstable  0.248        8/8 unstable  0.542
+duplicateThrashShare        7/8 unstable  0.207        0/8 unstable  0.000  (a FLOOR: always 0)
+```
+
+**The two ends differ by up to 20x on the same metric.** A single noise number
+per metric would be wrong for at least one model it is read on.
+
+Relevance has a SECOND variance that is not the run's: `objective.parse` is a
+model call, so re-extracting the contract over 17 byte-identical stored
+artifacts moved **3 of 17** scores, worst 0.20.
+
+## THE THREE FINDINGS
+
+**1. Router obedience, logged for the first time — and the number is not the
+point.** 42% on the strong model, which reproduces `BUILD_ROUTER.md`'s
+**simulated 42.9%**. 78% on the weak model, which sounds better and is not: the
+8B model runs **5.4 more steps after the harness has offered its last route**
+(the 120B runs 0.3), and those unrouted steps are where 45.9% of its calls are
+repeats. One of its 24 runs was offered no route at all. **The router is loud
+where the strong model does not want it and silent through the weak model's
+whole thrash tail.**
+
+**2. Groundedness inverts against correctness as well, and the denominator is
+why.** The 8B model emits **161.5 checkable claims per run** to the 120B's 1.1,
+and 67% of them trace to a measurement against the 120B's 13%. Those claims
+really are grounded — it writes long traceable answers to the wrong question.
+**A rate whose denominator is the model's own verbosity is not a quality
+signal.** `measuredShare` must be read with `claimsChecked` beside it, and
+`score()` carries both. `BUILD_EVAL.md` FINDING 1 stands, now with a number.
+
+**3. Answer relevance catches the failure that OPENED Wave 4 — from the stored
+artifact, with no re-run.** `dabstep_2697`: gate `certifiable: true`,
+`provenance: measured`, grounded 1.0, and the wrong quantity. Relevance scores
+**0.60** and names the two violated slots — the subject and the filter. 13 of
+the 17 stored artifacts score below 1.0. **But the REASON is partly wrong**: the
+contract spells the subject as the question does, the data spells it as a short
+column name the run did touch, and coverage reports it absent. A relevance gate
+wired to a veto would refuse that run for a synonym. Reported against
+`app/engines/objective.py`, which is held.
+
+## WAVE 5 ITEM 7 — NOT RUN, AND NOT FAKED
+
+`grep -rn "compact_harness\|single_tool\|full_harness" app/ tests/` returns
+**nothing**. `prompt_compiler.PROFILES` is keyed by MODEL ID and is a different
+object. **A comparison today would have compared `full_harness` to
+`full_harness`**, and writing my own profiles to have an arm would have been the
+second description of a profile — this project's dominant defect class.
+
+What item 7 needs when they land: a profile selectable from OUTSIDE a run (today
+it is derived from the model id inside `_next_action`, so an eval cannot hold
+the model fixed and vary the profile — which is the only comparison item 7 is);
+the profile name carried into the artifact; both models; and each metric read
+against the floor above for the model it is read on.
+
+**And an arithmetic for it to falsify:** 45.9% of the weak model's steps are
+calls it already made, and 41 of its 77 failures are re-sent byte-identically.
+Neither is a prompt-length failure. If a compact profile does not move
+`duplicateThrashShare` on the 8B model by more than **0.207**, it did not touch
+what is eating that model's runs.
+
+## CORPUS
+
+`qa_log.jsonl` 130 -> 178 lines: 52 pre-existing + 78 BUILD_EVAL + **48 new**,
+all `benchmark: "harness"`, `sha 4788aed`, append-only. The shared run-graph
+store reads **87 runs / 1,304 nodes** before and after — the sweep wrote to a
+tmpdir sibling. `corridor.py --report` unchanged.
