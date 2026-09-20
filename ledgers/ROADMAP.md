@@ -2978,3 +2978,121 @@ red in the working tree and attributed it to H2's uncommitted `objective.py`.
 Correct when measured -- and H2 had already fixed it at `43f76cc` by rewriting
 the fixture. Re-run after both landed: **38 passed.** A hazard of a shared
 tree: two builders can both be right about a red that no longer exists.
+
+## ITEM 2b -- VALIDITY HEADER: BUILT (`552d84c`). AND ITEM 2b's OWN NUMBER WAS WRONG.
+
+### CORRECTION: BOTH HALVES OF WHAT I WROTE ABOVE ARE FALSE
+I recorded item 2b as *"5/358, more frequent than any composition shape,
+`retriever.py`"*, carrying H3's number forward without re-deriving it.
+
+**The file was wrong** -- `search_files` is `app/engines/workspace_tools.py:498`,
+match rows ~643, not `retriever.py`. I caught that one myself before briefing.
+
+**The frequency was wrong, and I did not catch it.** H6 re-ran H3's detector
+unmodified and re-derived 5/358 exactly -- `field_g2a`, `g2b`, `g2c`,
+`field_t4`, `field_t4d1`. **All five match ONE sentence**:
+
+> *"Earlier bulletins quote provisional numbers which were superseded and
+> must not be used."*
+
+Verified by me: that sentence is **line 3 of
+`workspace/field-t4/docs/appendix_g_reconciliation.md`** -- a document BODY,
+returned by `search_files` as a match, and it is the very file the t4 answer
+came from. **The run read it.** It is not an instance of the defect. It is
+**zero** instances, counted five times across one fixture family.
+
+So *"more frequent than any composition shape"* is false. Both are 1.
+
+**The lesson, and it is about me, not H3:** a frequency inherited from another
+ledger and not re-derived is a number that can dissolve. H6's line: *"a builder
+who inherits 5/358 and does not re-derive it is building on a number that
+dissolves."* Standing Order 2 applies to a ledger the same as to a comment.
+
+### THE REAL CORPUS MEASUREMENT
+1,109 text documents across ~700 project directories:
+
+    any head "Key: Value" line                    142 / 1109   12.8%
+    head Key:Value whose KEY is a lifecycle field   4 / 1109    0.36%  (all field-t4h)
+      ... that actually INVALIDATE the line below   1           CN-2024-R1
+
+### STRUCTURAL vs WORD LIST -- BOTH HALVES LOAD-BEARING, MEASURED
+    A  structural (any head Key:Value)      142 fires,  4 right   precision  3%
+    B  shouted (ALL-CAPS head value)          9 fires,  4 right   precision 44%
+    C  conjunction (head KV + lifecycle key)  4 fires,  4 right   precision 100%
+
+A **would** have carried t4h -- so the answer to my structural question is
+yes -- and was refused **on cost**: 128 of 133 t4h docs then carry
+`Region:`/`Period:`, which the filename already says.
+
+B was the lexicon-free attempt and was rejected for being **less general**,
+not more: it catches a corpus that shouts and misses `Status: Draft` in title
+case. Words alone (any validity word anywhere) = 136 fires, 4 right, because
+**130 documents say "provisional" in prose** and the one WITHDRAWN drowns --
+the cried-wolf shape Gate 1's own comment names.
+
+Shipped C. The list is of **key names** (`Status`, `Supersedes`,
+`Valid until`) and **never of values** -- H5's "coefficient" argument in the
+document-lifecycle domain. `K` is not a fitted knob: C returns the same 4
+documents at every head bound from 4 to 40 lines.
+
+### THE TOKEN TRADE, WHICH IS WHY A WAS REFUSED
+Real 133-doc corpus, `observation_cap` = 7,040 tokens at a 32k window:
+
+    pattern       base observation      rule A           rule C (shipped)
+    certified      1,472 B /   368 tok  + 297 B (+20%)   +259 B (+18%, +64 tok)
+    units         20,130 B / 5,032 tok  +7,039 B (+35%)  +201 B (+1%)
+    provisional   32,418 B / 8,104 tok  +10,596 B (+33%) + 70 B (+0%)
+
+`provisional` is **already truncated** at 8,104 against a 7,040 cap, so rule A
+adds **2,649 tokens there -- 38% of the whole budget -- every one displacing a
+real match.** That is the net loss I asked about, measured. C costs **+64
+tokens on the one search that matters** and 0-1% on broad searches, because
+the key is *absent* on 1,105 of 1,109 documents.
+
+### BUILT ON THE COST, NOT THE FREQUENCY -- AND IT SAYS SO
+Frequency ties composition at 1. Nothing else does: preamble **0**,
+observation when silent **0 bytes**, precision 4/4, and unlike a composition
+engine **it does not have to refuse on its one case and it cannot be wrong,
+because it quotes the file.** H6 claims no value from the precision: *"4/4 at
+n=4 is not a measurement and the four are one fixture. The claim is that the
+cost of being wrong is zero."*
+
+### t4h, BEFORE AND AFTER (no re-run cited)
+Before: 6 matches, 1,472 B; `+7,980` and `-3,412` arrive indistinguishable and
+no status word appears anywhere.
+
+After: same 6, same order, 1,731 B --
+
+    certification-notice-2024-r1.md:5
+      header: Status: WITHDRAWN -- superseded by CN-2024-R2. Do not apply.
+      text:   ... the certified adjustment is **+7,980 units**.
+    certification-notice-2024-r2.md:8
+      header: Status: IN FORCE | Supersedes: CN-2024-R1
+      text:   ... the certified adjustment is **-3,412 units**.
+    bulletin-2024-annual-consolidated.md:8
+      header: Status: PROVISIONAL
+
+Three facts for 64 tokens. **This shows the trap is now VISIBLE. It does not
+show the run would answer correctly, and H6 makes no such claim.**
+
+### THE MOAT DID NOT REOPEN
+The header is **never scrubbed because it is never extracted** -- it rides the
+existing per-file `redact = boundaries.holds_source(...)`, one judgement, no
+second door. Pinned against a module whose head region is code: the hit is
+`withheld`, `"header"` is absent from the row, and the result JSON contains
+neither `RandomForestClassifier` nor `DRAFT`. A companion test asserts the
+header DOES appear once the source lines go, so the pair fails if extraction
+silently dies.
+
+### WHAT AN INVALID DOCUMENT CAN STILL HIDE BEHIND
+  1. **Prose** -- *"This memo has been withdrawn."* carries no `Key:`, and
+     that is **130 of the 133 documents in the only corpus that has any.**
+     Deliberately not chased: chasing it buries the signal.
+  2. A lifecycle field the list does not name (`Disposition:`, a bare
+     `[SUPERSEDED]` banner). **The fragile half -- re-measure first on a
+     non-fixture corpus.**
+  3. `Valid until: 2023-12-31` is copied, never compared. Comparing means
+     owning a clock and a refusal; this is retrieval.
+  4. A status below line 12, or in a source file (never carried, by design).
+  5. **The route itself**: `read_file` always showed WITHDRAWN. The value is
+     entirely in runs that grep and do not read -- which is what t4h did.
