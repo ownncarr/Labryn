@@ -93,7 +93,11 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"\ndead ends    : {len(ev.weaknesses())}")
     for dead in ev.weaknesses():
-        print(f"   {dead}")
+        # `what: why`, the spelling every other consumer uses. The dataclass
+        # repr printed here before, which buries the REASON -- and the reason
+        # is the whole point of a DeadEnd: `moonshot`'s moves operate on why
+        # things failed, not on the list of what failed.
+        print(f"   {dead.what}: {dead.why}")
 
     promoted = []
     for candidate in getattr(mod, "CANDIDATES", ()):
@@ -101,7 +105,13 @@ def main(argv: list[str] | None = None) -> int:
         ok = getattr(decision, "promoted", False)
         print(f"\ncandidate    : {candidate.name}")
         for check in getattr(decision, "checks", ()):
-            print(f"   [{'pass' if check.ok else 'FAIL'}] {check}")
+            # `passed`, not `ok`. `baselines.Check` has never had an `ok`, so
+            # this line raised AttributeError on EVERY problem file that
+            # defined CANDIDATES -- meaning the only human-driven door into
+            # the engine had never once been run past the dead-ends section.
+            # The promotion half of this script was unexecuted code.
+            print(f"   [{'pass' if check.passed else 'FAIL'}] "
+                  f"{check.name}: {check.detail}")
         nov = getattr(decision, "novelty", None)
         if nov is not None:
             print(f"   novelty     : {nov.verdict} (closest {nov.closest!r}, "
