@@ -781,7 +781,18 @@ class FactCheckerEngine:
                 # The annotated text marks every unsupported span inline, which
                 # is what makes a refusal explainable instead of merely final.
                 raw_snippet=(gate.annotated() if gate_blocking else claim_text)[:400].strip(),
-                is_verified=gate.safe,
+                # `certifiable`, NOT `safe`. They are different predicates and
+                # this site had the weaker one: `safe` means no verdict BLOCKS,
+                # and a text that produced NO verdicts at all trivially
+                # satisfies it. Measured: 50 of 50 zero-claim gates record
+                # `safe=True certifiable=False vacuous=True` -- so a bare
+                # categorical answer, which produces zero claims, was being
+                # written into the evidence chain as VERIFIED.
+                #
+                # `run_health.py` already states the rule this restores:
+                # certified has ONE definition, `gate['certifiable']`. Two
+                # spellings of one fact, and this was the one nobody read.
+                is_verified=gate.certifiable,
             ))
             # Per-claim verdicts, unsupported ones first, so the UI can show WHY
             # a finding was refused. Capped: a long finding emits one numeric
