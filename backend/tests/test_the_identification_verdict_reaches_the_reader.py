@@ -82,9 +82,30 @@ def _loop_source() -> str:
 
 
 def _method_source(name: str) -> str:
+    """The method's CODE, with comments stripped.
+
+    STRIPPED BECAUSE IT LIED ONCE, and the lie was the convincing kind. This
+    file asserts `"reversal" in _method_source("_finish_test")` to check that
+    the verdict is CARRIED on the row. A comment landed in that method saying
+    that `adjudicate` "reads only the PRESENCE of the `reversal` key and never
+    the verdict inside it" -- a true sentence ABOUT the defect, sitting inside
+    the method the defect is in. The raw-source assertion matched it, the
+    strict xfail turned into an XPASS, and the XPASS was read as "somebody
+    landed half the promotion; remove the marker". Removing it would have
+    closed a gap that is still open: `reversal` is nowhere in this method's
+    code, only in a sentence describing its absence.
+
+    This is the third time in one day that prose about a thing satisfied a
+    check that was looking for the thing -- see `BUILD_CONCLUDE` on the
+    harness's own vocabulary tripping its own judge, and
+    `test_robustness_reaches_the_answer`, whose guard strips comments for the
+    same reason. A source-text proxy has to be able to tell a call from a
+    sentence about a call.
+    """
     src = _loop_source()
     start = src.index(f"    def {name}(")
-    return src[start:src.index("\n    def ", start + 10)]
+    body = src[start:src.index("\n    def ", start + 10)]
+    return "\n".join(line.split("#", 1)[0] for line in body.splitlines())
 
 
 KILN = ("firing_hours", "glaze_gloss", "kiln_temp_c")
