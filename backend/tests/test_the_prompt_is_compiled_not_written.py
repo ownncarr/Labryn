@@ -20,10 +20,14 @@ the loop itself used on that turn. So a pass means "given the same computed
 pieces, the compiler emits the same bytes" -- which is the claim -- and not
 "both halves independently arrived at something similar".
 
-IT IS PERMANENT, NOT A ONE-OFF. Until the wiring in `prompt_compiler.
-WIRING_FOR_X2` lands, the block arrangement genuinely does exist in two places.
-This file is the mechanical guard that they cannot drift apart silently: add a
-block to `_next_action` and this fails on the next run.
+IT IS PERMANENT, NOT A ONE-OFF, AND WHAT IT PROVES HAS CHANGED ONCE. Before the
+wiring landed, the block arrangement existed in two places and this file was the
+guard that they could not drift apart silently. `_next_action` now CALLS the
+compiler, so the arrangement exists once -- and this file keeps its value
+because it builds `PromptState` from the ENGINES' own returns rather than from
+the loop's locals. It is therefore the check that the wiring handed each
+computed value to the right field: pass `read_ledger` where `attempt_ledger`
+belongs and it fails. Not one assertion changed when the wiring landed.
 """
 
 from __future__ import annotations
@@ -531,9 +535,19 @@ def test_the_compiler_does_not_raise_the_preamble_at_any_window():
     """The ceiling binds and the compiler may only REDUCE.
 
     Asserted against the loop's own `preamble_tokens`, not against a recorded
-    constant: a constant here would be a third copy of a number that has
-    already moved once (the ledgers say 9,244 for the alpha set; this tree
-    measures 9,044).
+    constant: a constant here would be a third copy of a number that has already
+    been got wrong once.
+
+    THE NUMBER, CORRECTED. An earlier revision of this docstring said the alpha
+    preamble was 9,044 and the ledgers' 9,244 was stale. It was the other way
+    round, and the reason is `_sets()` below: its "alpha" is a hand-written
+    `reachable_tools(...)` call reaching 16 tools, where the set the LOOP builds
+    -- `test_prompt_compression.alpha_reachable`, which is what `ALPHA_RUN_
+    CEILING` is pinned against -- reaches 17. One tool's specification is 200
+    tokens. Canonical: **9,244, ceiling 9,280, headroom 36**, measured through
+    that fixture in `test_the_prompt_has_a_budget_and_a_minimum.py`. Nothing
+    below asserts on the figure, so `_sets()` stays as it is: it is a spread of
+    reachability sets to measure ACROSS, not a definition of alpha.
     """
     from app.engines.agent_loop import compressed_rules, preamble_tokens
 

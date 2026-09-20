@@ -89,6 +89,7 @@ from app.engines.context_usage import (
 )
 from app.engines import affordances as _affordances
 from app.engines import consent
+from app.engines import prompt_compiler
 from app.engines import provenance
 from app.engines import reproduce as _reproduce
 from app.engines import run_graph as _run_graph
@@ -4246,6 +4247,17 @@ class LoopResult:
     #: the whole time. Empty is a real answer: no plan, or nothing pending was
     #: reachable on any turn.
     route_log: list[dict[str, Any]] = field(default_factory=list)
+    #: WHICH PROMPT PROFILE THIS RUN WAS COMPILED UNDER, by name.
+    #
+    #: Without it an eval cannot tell two runs apart: `prompt_compiler.PROFILES`
+    #: is keyed by MODEL ID and the profile used to be derived inside
+    #: `_next_action`, so holding the model fixed and varying the packet was not
+    #: expressible -- which is the only comparison that could ever show a
+    #: profile did anything. `AgentLoop(prompt_profile=...)` selects it and this
+    #: reports what was actually used, including when the selection was ignored
+    #: because the name is unknown. "default" is the honest answer for a model
+    #: nobody has measured, not a missing value.
+    prompt_profile: str = ""
     #: The harness's own account of the run, built from the run graph with no
     #: model call. `None` means it could not be built at all, which is not the
     #: same as an empty one. BUILDER-W4's wiring, taken here verbatim: it is
@@ -4371,6 +4383,7 @@ class LoopResult:
             "preRegistration": self.pre_registration,
             "divergence": self.divergence,
             "routeLog": self.route_log,
+            "promptProfile": self.prompt_profile,
             # BUILT ON EVERY DOOR AND SERIALISED BY NOTHING. `partial` is
             # assigned at the one return, `record_result` does not persist it
             # and the benchmark writer does not read it, so the only reader it
@@ -4694,6 +4707,22 @@ class AgentLoop:
         on_step: Optional[Callable[[Step], None]] = None,
         plan: Optional[Any] = None,
         run_id: Optional[str] = None,
+        # THE PROMPT PROFILE, SELECTABLE FROM OUTSIDE THE RUN.
+        #
+        # `prompt_compiler.PROFILES` is keyed by MODEL ID, and until this
+        # existed the profile was derived inside `_next_action` from
+        # `self.llm.model`. So an eval could not hold the model fixed and vary
+        # the packet -- which is the ONLY comparison that could show a profile
+        # changes anything, and BUILDER-Y2 hit exactly that wall. Naming a
+        # profile here overrides the derivation; leaving it None keeps today's
+        # behaviour exactly. The name that was actually used is reported on
+        # `LoopResult.prompt_profile`, so an artifact records the arm.
+        #
+        # AN UNKNOWN NAME IS NOT SILENTLY THE DEFAULT. `profile_for` falls back
+        # for an unmeasured MODEL, which is honest; falling back for a
+        # misspelled EXPERIMENT ARM would silently run the control twice and
+        # report it as the treatment.
+        prompt_profile: Optional[str] = None,
         # DEFAULT OFF. Nothing that PERSISTS as an artifact — a dataset, a
         # model, a pipeline — may be created because a run felt like it.
         # MEASURED: 30 of the 31 pipelines in the store were auto-created from
@@ -4818,6 +4847,24 @@ class AgentLoop:
         # because the workspace changed after it was offered. One `|=` per
         # turn; see `divergence_report`, which is the only reader.
         self._ever_reachable: set[str] = set()
+        # THE MODEL MINIMUM CONTRACT, computed once on the first turn that
+        # builds a prompt and never again. Once, because it is a statement about
+        # a WINDOW and a rule set, and neither moves inside a run; and on the
+        # first turn rather than in `__init__` because the reachable set is not
+        # known until a prompt is built. `None` means no prompt has been built
+        # yet, which is honest -- unlike a default verdict nobody measured.
+        self._min_contract: Optional["prompt_compiler.MinimumContract"] = None
+        # The selected arm, validated once here rather than on every turn: a
+        # misspelling should fail where it was typed, not 40 turns later.
+        if prompt_profile is not None and prompt_profile not in prompt_compiler.PROFILES:
+            raise ValueError(
+                f"unknown prompt profile {prompt_profile!r}; known: "
+                f"{sorted(prompt_compiler.PROFILES)}"
+            )
+        self._prompt_profile_name = prompt_profile
+        #: What the LAST turn actually compiled under. Empty until a prompt is
+        #: built, because before that there is no answer rather than "default".
+        self.prompt_profile = ""
         # THE CAPABILITY THIS TURN, COMPUTED BY THE HARNESS. `None` when state
         # determines none. Written by `_route` inside `_next_action`, from the
         # same `reachable` set the prompt and the wire schema were built from
@@ -6251,6 +6298,9 @@ class AgentLoop:
         result.pre_registration = self.pre_registration_report()
         result.divergence = self.divergence_report(result.steps)
         result.route_log = list(self._route_log)
+        # WHICH PACKET THIS RUN RAN. Empty when no prompt was ever built, which
+        # is a different fact from "the default profile" and is reported as one.
+        result.prompt_profile = self.prompt_profile
         result.uncounted_tests = list(self.uncounted_tests)
         # A run-scoped bucket is finished with; leaving it in a process-wide
         # dict is a slow leak with no reader.
@@ -10436,9 +10486,16 @@ class AgentLoop:
         _kept_turns, handing_off = history_window(history, self._window_tokens())
         _kept_turns, _demoted_reads = demote_finished_reads(
             _kept_turns, self._steps_so_far, self._delivered_bodies)
-        volatile: list[Section] = [Section(CAT_OBJECTIVE, f"OBJECTIVE: {objective}")]
-        if dataset_path:
-            volatile.append(Section(CAT_OBJECTIVE, f"DATASET: {dataset_path}"))
+        # THE PROMPT IS COMPILED, NOT WRITTEN. Everything from here to the
+        # `compile_prompt` call below computes the SAME values it always did, in
+        # the same order, from the same engines; what changed is that they are
+        # now locals handed to `prompt_compiler` instead of strings appended to
+        # a list. The arrangement -- which block, in which order, under which
+        # category -- lives in ONE place now. It lived in two for one wave, which
+        # `tests/test_the_prompt_is_compiled_not_written.py` guarded and now
+        # checks the wiring with instead: it builds the compiler's input from the
+        # engines' own returns, so passing the wrong local into the wrong field
+        # fails it.
 
         # WHAT THIS WORKSPACE HOLDS. Objects with identity, state and
         # provenance, read from the store.
@@ -10452,8 +10509,6 @@ class AgentLoop:
         # refuted was invisible, and re-testing it cost a step that bought
         # nothing. The store held all of it the whole time.
         state = workspace_state.build(self.project_id, dataset_path=dataset_path or self.dataset_path)
-        if state:
-            volatile.append(Section(CAT_STATE, state))
 
         # Past `_HISTORY_KEEP` turns the window starts DROPPING turns, and what
         # they established leaves the prompt with no record that it existed.
@@ -10475,8 +10530,17 @@ class AgentLoop:
         # turn is dropped, because the truncation point IS where information
         # leaves -- a separate threshold would be a second, drifting answer to
         # the same question, and the two would disagree the moment either moved.
+        #
+        # HOISTED, AND THE FLAG STAYS A SEPARATE GUARD. `handing_off` is what
+        # suppresses the PLAN and PRE-REGISTERED blocks below -- not "the handoff
+        # rendered to something". Collapsing the two into "is this text
+        # non-empty" changes behaviour in the one case where `render()` comes
+        # back empty: today both blocks are suppressed anyway, and a collapsed
+        # version would emit them. So the text defaults to "" and travels beside
+        # the flag rather than instead of it.
+        handoff_text = ""
         if handing_off:
-            volatile.append(Section(CAT_HANDOFF, build_handoff(
+            handoff_text = build_handoff(
                 self.project_id, self.run_id,
                 # REQUIRED, not optional. Steps are persisted as they happen but
                 # the pre-registration ledger is written only when the run ENDS,
@@ -10485,30 +10549,24 @@ class AgentLoop:
                 # re-registers -- claims this run already committed to. Same key
                 # and shape `save_run_state` persists, so there is one spelling.
                 live={"preRegistration": self.pre_registration_report()},
-            ).render()))
+            ).render()
 
         # Skipped once the handoff is in: it already carries the plan with
         # per-step status and the untested pre-registrations, from the same
         # call. Three restatements of one fact cannot disagree, but they make
         # the prompt noisiest at exactly the point it is under most pressure.
+        #
+        # The plan is the spine: without it in the prompt, step 9 drifts off the
+        # question step 1 was asked, and the pre-registered hypotheses stop being
+        # the ones actually tested. The TEMPLATE moved to the compiler; the
+        # SUPPRESSION is expressed the same way it always was, by the guard that
+        # decides whether the body is computed at all.
+        plan_approach = ""
+        plan_progress = ""
         if self.plan_steps and not handing_off:
-            # The plan is the spine: without it in the prompt, step 9 drifts off
-            # the question step 1 was asked, and the pre-registered hypotheses
-            # stop being the ones actually tested.
-            volatile.append(Section(CAT_PLAN, "\n".join([
-                "PLAN (pre-registered before this run; it is the spine you execute against):",
-                f"  approach: {getattr(self.plan, 'approach', '')}",
-                self.plan_progress(),
-                "Work the PENDING steps in order. If the evidence makes one pointless, say so "
-                "in your `thought` and move on — the divergence is recorded either way, so "
-                "skipping silently gains you nothing and costs the reader the reason.",
-            ])))
+            plan_approach = getattr(self.plan, "approach", "")
+            plan_progress = self.plan_progress()
         registered = [r for r in self.registered.values() if not r.get("tested")]
-        if registered and not handing_off:
-            volatile.append(Section(CAT_PLAN, "\n".join(
-                ["PRE-REGISTERED AND NOT YET TESTED:"]
-                + [f"  • {r['hypothesis']}\n    falsified if: {r['falsifier']}" for r in registered]
-            )))
 
         # WHAT THIS WORKSPACE ALREADY ESTABLISHED that bears on THIS turn.
         #
@@ -10523,6 +10581,7 @@ class AgentLoop:
         # ladder drops anything that matched only on coinciding characters. A
         # turn that names no subject recalls nothing, which is the correct
         # amount for "hi".
+        memory = ""
         try:
             memory = _recall.recall(
                 self.project_id,
@@ -10532,8 +10591,6 @@ class AgentLoop:
                 # window rather than of the 32k conservative default.
                 llm=self.llm,
             ).render()
-            if memory:
-                volatile.append(Section(CAT_RECALL, memory))
         except Exception:  # recall must never be the reason a turn cannot run
             logger.debug("recall failed for %s", self.project_id, exc_info=True)
 
@@ -10553,14 +10610,19 @@ class AgentLoop:
         # THREE FACTS ABOUT THE SAME WORKSPACE, all rebuilt every turn so none
         # of them can scroll out of the history window: what EXISTS (and what
         # is in it), what has been READ, and what has been TRIED.
+        #
+        # AND THE THIRD IS NOW ITS OWN BLOCK. What has been TRIED is a RECOVERY
+        # fact, not a fact about files, and it was concatenated into this Section
+        # with the tree and the reading ledger -- so `RecoveryFactBlock` mapped to
+        # nothing, no placement policy could move recovery facts, and no budget
+        # could reserve for them. Splitting it costs NOTHING the model can see:
+        # `PromptPlan` joins Sections with the same "\n\n" this concatenation
+        # used, so the rendered prompt is byte-identical (proved by sha256 over
+        # five turn shapes, BUILD_LEDGER §2). One Section boundary moved; zero
+        # bytes moved.
         read_so_far = self._reading_ledger(self._steps_so_far, _demoted_reads)
         tried = self._attempt_ledger(self._steps_so_far)
-        volatile.append(Section(
-            CAT_STATE,
-            "FILES:\n" + wt.workspace_tree(self.project_id)
-            + (("\n\n" + read_so_far) if read_so_far else "")
-            + (("\n\n" + tried) if tried else ""),
-        ))
+        tree = wt.workspace_tree(self.project_id)
 
         # THE FACTS THE GATE WILL CHECK THE ANSWER AGAINST, shown to the model
         # that has to write it.
@@ -10577,8 +10639,6 @@ class AgentLoop:
         # differently". It is data the model provably lacks: the operands it is
         # permitted to cite. Rebuilt every turn, so it cannot scroll out.
         citable = self._citable_facts()
-        if citable:
-            volatile.append(Section(CAT_STATE, citable))
 
         # BESIDE the handoff, not inside it, and emitted on EVERY turn including
         # the ones before a handoff exists.
@@ -10611,27 +10671,13 @@ class AgentLoop:
             # dropping offers there was room for.
             llm=self.llm,
         )
-        if affordances:
-            volatile.append(Section(CAT_AFFORDANCES, affordances))
 
         standing = self._multiplicity_standing()
-        if standing:
-            volatile.append(Section(CAT_AFFORDANCES, standing))
 
-        if history:
-            # Most recent last: the tail is what the next decision depends on.
-            # KEPT BY BUDGET, not by count -- see `history_window`. The share is
-            # of the model's OWN window, so a bigger model keeps more turns
-            # instead of every model being trimmed to the same eight.
-            kept = _kept_turns
-            older = (
-                f" (the last {len(kept)} turns of {len(history)}; everything "
-                "older is in the handoff above)" if handing_off else ""
-            )
-            volatile.append(Section(
-                CAT_HISTORY, f"HISTORY{older}:\n" + "\n\n".join(kept)
-            ))
-        volatile.append(Section(CAT_INSTRUCTION, "Emit the next single action as JSON."))
+        # HISTORY: most recent last, the tail being what the next decision
+        # depends on. KEPT BY BUDGET, not by count -- see `history_window`, whose
+        # answer (`_kept_turns`) is computed once at the top of this method and
+        # read here. The header template and the join moved to the compiler.
 
         # THE STATIC PREAMBLE, derived for THIS turn rather than sent whole.
         # `affordances` is the input, which is why it is computed above and read
@@ -10716,8 +10762,59 @@ class AgentLoop:
         self.route = self._route(reachable, self._steps_so_far)
         if self.route is not None:
             self._route_log.append({**self.route, "turn": len(self._steps_so_far)})
-        prompt = PromptPlan(stable=compressed_rules(reachable), volatile=volatile)
-        schema = compressed_action_schema(reachable)
+        # THE COMPILE. Typed state in, prompt out. Nothing above was recomputed
+        # for this call and no engine call moved -- `affordances` is still
+        # computed before `reachable`, because reachability is read off its
+        # answer. What the compiler adds over the list of appends it replaces is
+        # that the arrangement is now addressable: every block carries a kind, a
+        # category and an anchor, so a budget can name a slice and a profile can
+        # order or omit one. The default profile emits exactly what the appends
+        # emitted.
+        compiled = prompt_compiler.compile_prompt(
+            prompt_compiler.PromptState(
+                objective=objective,
+                dataset_path=dataset_path or "",
+                workspace_state=state,
+                handing_off=bool(handing_off),
+                handoff=handoff_text,
+                plan_steps=bool(self.plan_steps),
+                plan_approach=plan_approach,
+                plan_progress=plan_progress,
+                untested=[(r["hypothesis"], r["falsifier"]) for r in registered],
+                recall=memory,
+                workspace_tree=tree,
+                read_ledger=read_so_far,
+                attempt_ledger=tried,
+                citable=citable,
+                affordances=affordances,
+                standing=standing,
+                history_kept=_kept_turns,
+                history_len=len(history),
+                reachable=frozenset(reachable),
+            ),
+            # THE ARM, IF ONE WAS SELECTED; otherwise derived from the model as
+            # before. Two ways in, one resolution, and the name it resolved to
+            # is recorded so a run artifact says which packet it ran.
+            prompt_compiler.PROFILES[self._prompt_profile_name]
+            if self._prompt_profile_name
+            else prompt_compiler.profile_for(getattr(self.llm, "model", "")),
+        )
+        prompt, schema = compiled.plan, compiled.schema
+        self.prompt_profile = (
+            self._prompt_profile_name
+            or prompt_compiler.profile_for(getattr(self.llm, "model", "")).name)
+        # THE MINIMUM CONTRACT, DECLARED ONCE AND EARLY. Arithmetic this harness
+        # could always have done and never did: subtract its own fixed overhead
+        # from the window it detected. A model that cannot hold the preamble
+        # fails somewhere downstream with a provider error that names none of
+        # this; the contract names the shortfall in tokens instead. Reported, not
+        # raised -- the provider is the authority on its own limit, and refusing
+        # a run on our own estimate would reject work that would have succeeded.
+        if self._min_contract is None:
+            self._min_contract = prompt_compiler.minimum_contract(
+                self._window_tokens(), reachable)
+            if not self._min_contract.runs:
+                logger.warning("model minimum contract: %s", self._min_contract.report())
 
         # What the finish turn will cost, measured on the prompt actually sent.
         # The client appends the wire schema to the stable prefix and charges

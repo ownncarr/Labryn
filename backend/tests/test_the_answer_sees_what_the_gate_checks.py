@@ -142,13 +142,35 @@ def test_every_figure_offered_is_one_the_gate_grounds():
 
 def test_the_block_is_rebuilt_on_every_turn():
     """Emitted as a volatile Section, so it cannot scroll out of the history
-    window -- which is the entire failure it exists to fix."""
+    window -- which is the entire failure it exists to fix.
+
+    THE MECHANISM MOVED; THE INVARIANT DID NOT. This used to look for a
+    `volatile.append` within 400 characters of `_citable_facts`. `_next_action`
+    no longer appends Sections at all -- it hands typed state to
+    `prompt_compiler.compile_prompt`, which owns the arrangement -- so that
+    scan now fails on a prompt that is still correct. Retargeted rather than
+    deleted: the two things that must hold are that the facts are computed on
+    THIS turn and handed to the compiler, and that the block they become is
+    VOLATILE. The second is the one that matters, and it is now asserted
+    against the compiled block instead of inferred from a nearby line.
+    """
     import inspect
+
+    from app.engines import prompt_compiler as pc
 
     src = inspect.getsource(AgentLoop._next_action)
     assert "_citable_facts" in src
-    assert "volatile.append" in src.split("_citable_facts")[1][:400], (
-        "it must ride in the volatile sections, rebuilt each turn")
+    assert "citable=citable" in src, (
+        "the facts must be handed to the compiler on this turn, not cached")
+
+    block = [b for b in pc.compile_prompt(pc.PromptState(
+        objective="anything", citable="MEASURED SO FAR\n  mean depth 0.42",
+        reachable=frozenset({"finish"}))).blocks if b.anchor == "measured-so-far"]
+    assert block, "the citable facts did not reach the prompt at all"
+    assert block[0].zone == "volatile", (
+        "it must ride in the volatile sections, rebuilt each turn -- a stable "
+        "block is paid once and cached, which is exactly the scrolling-out "
+        "failure this exists to fix")
 
 
 def test_columns_learned_without_grounding_are_not_advertised_as_citable(loop):

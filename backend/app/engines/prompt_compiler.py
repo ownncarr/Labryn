@@ -12,10 +12,14 @@ beside the first, which is this codebase's dominant defect (*a fact written in
 two places, one of which is the truth and the other what the system acts on*)
 at the largest scale it could occur. `tests/test_the_prompt_is_compiled_not_
 written.py` drives the real `_next_action` through a recorder and compares
-`PromptPlan.parts()` element by element. It is a PERMANENT regression test, not
-a one-off proof: until the wiring lands (see `WIRING_FOR_X2` at the bottom) the
-arrangement genuinely does exist in two places, and that test is the mechanical
-guard that they cannot drift apart silently.
+`PromptPlan.parts()` element by element.
+
+**THE WIRING HAS LANDED.** `_next_action` calls `compile_prompt` and appends no
+Sections of its own, so the arrangement lives here and only here. The suite did
+not change and did not need to: it builds the compiler's input from the ENGINES'
+own returns rather than from the loop's locals, so it now checks that the wiring
+handed the right value to the right field — pass `read_ledger` where
+`attempt_ledger` belongs and it fails. That is what it is for from here on.
 
 WHAT THIS COMPILER OWNS AND WHAT IT CALLS -- the "promote before you add" line,
 drawn once so nobody has to guess it again:
@@ -36,18 +40,25 @@ drawn once so nobody has to guess it again:
   Duplicating any of those templates here would be the second-copy defect at
   exactly the scale this track exists to prevent.
 
-  OWNED, because after the wiring lands nobody else renders them. These six
-  templates live inline in `_next_action` today and have no other owner:
-  the OBJECTIVE/DATASET lines, the PLAN block, the PRE-REGISTERED list, the
-  FILES join, the HISTORY header, and the closing instruction.
+  OWNED, because nobody else renders them any more. These six templates used to
+  live inline in `_next_action`: the OBJECTIVE/DATASET lines, the PLAN block,
+  the PRE-REGISTERED list, the FILES join, the HISTORY header, and the closing
+  instruction.
 
 WHAT IS NOT HERE, AND WHY.
-`max_tools_per_turn` is not implemented. Removing a tool from the menu is a
-constraint, and the measured cousin of that constraint -- the router -- is right
-42.9% of the time and would have overruled the run on 57.1% of the turns it
-fired (BUILD_ROUTER). A mis-ordered tool costs nothing; a tool that is not on
-the menu cannot be recovered from inside the turn. So this compiler varies
-ORDER and VERBOSITY and refuses to vary the SET.
+`max_tools_per_turn` is not implemented, and Wave 5 re-opened the question with
+a better trigger than the one X4 refused: slim on the BUDGET, not on the router.
+The trigger is now computed -- `minimum_contract` and `slim_band` below -- and
+the mechanism still is not, because the trigger is EMPTY. Measured: the band of
+window sizes where narrowing the set is the only way to run is 11,838-15,251
+tokens, and no window this project tests (8k, 32k, 131k, 200k, 1M) lands in it.
+Below the band even the five always-reachable tools miss by 3,837, so slimming
+does not rescue a small model; above it every set has room, so slimming is the
+router's 57.1% reintroduced as an unrecoverable in-turn failure in exchange for
+nothing. A mis-ordered tool costs nothing; a tool that is not on the menu cannot
+be recovered from inside the turn. So this compiler still varies ORDER and
+VERBOSITY and refuses to vary the SET -- now with the arithmetic that says when
+that refusal would stop being right.
 """
 
 from __future__ import annotations
@@ -333,15 +344,21 @@ def window_budget(
     reachable: Iterable[str],
     *,
     output_reserve: Optional[int] = None,
+    recovery_tokens: int = 0,
 ) -> WindowBudget:
     """Name every slice of the window, by calling the code that already sets it.
 
-    `recovery_reserve` is 0 and that is not an oversight: nothing in this
-    harness reserves room for recovery or failure notes today -- reroute
-    notices and the attempt ledger are paid out of the evidence remainder like
-    any other block. Naming it as zero is the honest report. Inventing a
-    reserve would be a second reservation scheme beside `ALPHA_RUN_CEILING`,
-    which is the one thing this was told not to do.
+    `recovery_reserve` IS NOT A SHARE. Every other slice here is computed by
+    calling its owner, and recovery has one too now that the attempt ledger is
+    its own block: the reserve is the size of the recovery block this turn
+    actually holds, measured with `estimate_tokens`, and it is subtracted
+    BEFORE the evidence remainder rather than paid out of it -- which is the
+    whole of Wave 5 item 5. Picking a fraction of the window instead would have
+    been the second reservation scheme this track was told not to build, and it
+    would have been a number with nothing behind it.
+
+    It is 0 when no block is passed, and that is still the honest answer for a
+    caller asking what a WINDOW costs rather than what a TURN costs.
     """
     from app.engines.agent_loop import (
         compressed_action_schema,
@@ -374,16 +391,145 @@ def window_budget(
     # over a reporting bug would end research that was going fine.
     system = estimate_tokens("\n\n".join(compressed_rules(reachable)))
     compaction = compaction_buffer(window_tokens)
+    recovery = max(0, int(recovery_tokens))
     return WindowBudget(
         total=window_tokens,
         output_reserve=out,
         schema_reserve=schema_tokens,
         system_reserve=system,
         compaction_reserve=compaction,
-        recovery_reserve=0,
+        recovery_reserve=recovery,
         observation_cap=observation_cap(window_tokens),
-        evidence=max(0, window_tokens - out - schema_tokens - system - compaction),
+        evidence=max(
+            0, window_tokens - out - schema_tokens - system - compaction - recovery),
     )
+
+
+# ---------------------------------------------------------------------------
+# THE MODEL MINIMUM CONTRACT
+#
+# Arithmetic this harness could always have done and never did: subtract its own
+# fixed overhead from the window it detected, and SAY SO before the run rather
+# than failing somewhere downstream with a provider error that names none of it.
+# It computes nothing new -- `window_budget` above is the whole of it -- and its
+# only job is to turn a remainder into a sentence with a number in it.
+# ---------------------------------------------------------------------------
+RUNS = "RUNS"
+#: Room only if the offered tool set is narrowed. This is the ONLY condition
+#: under which Wave 5 item 6's slimming would be justified, and see `slim_band`
+#: below for the measurement that says it is empty at every window this project
+#: tests.
+SLIM_ONLY = "SLIM_ONLY"
+CANNOT_RUN = "CANNOT_RUN"
+
+
+@dataclass(frozen=True)
+class MinimumContract:
+    window: int
+    verdict: str
+    #: Tokens the window is SHORT BY. 0 when it is not short. Under
+    #: `CANNOT_RUN` this is measured against the smallest set the harness can
+    #: offer, so it is the shortfall no configuration change can close.
+    shortfall: int
+    #: What is left for research at the set this turn actually offered.
+    evidence: int
+    #: Same, with only the always-reachable tools -- the floor.
+    evidence_at_floor: int
+    fixed_overhead: int
+
+    @property
+    def runs(self) -> bool:
+        return self.verdict == RUNS
+
+    def report(self) -> str:
+        if self.verdict == RUNS:
+            return (f"{self.window:,}-token window: runs; {self.evidence:,} tokens "
+                    f"left for evidence after {self.fixed_overhead:,} of fixed overhead")
+        if self.verdict == SLIM_ONLY:
+            return (f"{self.window:,}-token window: CANNOT RUN FULL LABRYNN MODE. "
+                    f"Fixed overhead is {self.fixed_overhead:,} tokens at this turn's "
+                    f"tool set, short by {self.shortfall:,}. It would fit with only "
+                    f"the always-reachable tools ({self.evidence_at_floor:,} tokens "
+                    f"left), so a narrower schema is the only way to run here.")
+        # ASCII ONLY, and on purpose: this string is the argument to a
+        # `logger.warning` that lands on a Windows console encoded cp1252, where
+        # an em-dash raises `UnicodeEncodeError` and the refusal nobody would
+        # otherwise see becomes a traceback instead.
+        return (f"{self.window:,}-token window: CANNOT RUN LABRYNN AT ALL. Fixed "
+                f"overhead is {self.fixed_overhead:,} tokens with only the "
+                f"always-reachable tools (output reserve, wire schema, rules and "
+                f"compaction buffer), so the window is short by {self.shortfall:,} "
+                f"tokens before one byte of research. No tool-set change closes "
+                f"this; the model needs a larger context window.")
+
+
+def minimum_contract(
+    window_tokens: int,
+    reachable: Iterable[str],
+    *,
+    recovery_tokens: int = 0,
+) -> MinimumContract:
+    """Can this model run this harness, and if not, short by how many tokens?
+
+    Three verdicts, and the middle one is the trigger Wave 5 item 6 asked for:
+    slim on the BUDGET, never on the router. It fires only where the full set
+    does not fit and the floor does -- the one situation where a narrow schema
+    is not a risk trade but the only way to run.
+    """
+    from app.engines.agent_loop import _ALWAYS_REACHABLE
+
+    here = window_budget(window_tokens, reachable, recovery_tokens=recovery_tokens)
+    floor = window_budget(window_tokens, set(_ALWAYS_REACHABLE),
+                          recovery_tokens=recovery_tokens)
+    if here.evidence > 0:
+        verdict, short = RUNS, 0
+    elif floor.evidence > 0:
+        verdict, short = SLIM_ONLY, _fixed(here) - window_tokens
+    else:
+        verdict, short = CANNOT_RUN, _fixed(floor) - window_tokens
+    return MinimumContract(
+        window=window_tokens,
+        verdict=verdict,
+        shortfall=max(0, short),
+        evidence=here.evidence,
+        evidence_at_floor=floor.evidence,
+        fixed_overhead=_fixed(floor) if verdict == CANNOT_RUN else _fixed(here),
+    )
+
+
+def _fixed(b: WindowBudget) -> int:
+    """Everything that is spoken for before research gets a byte."""
+    return (b.output_reserve + b.schema_reserve + b.system_reserve
+            + b.compaction_reserve + b.recovery_reserve)
+
+
+def slim_band(reachable: Iterable[str]) -> tuple[int, int]:
+    """The window sizes where narrowing the tool set is the ONLY way to run.
+
+    Returns (lo, hi): `SLIM_ONLY` for a window w with lo <= w <= hi, and empty
+    when lo > hi. THIS IS THE MEASUREMENT THAT REFUSED WAVE 5 ITEM 6. At 8k the
+    floor set misses by thousands, so slimming does not rescue a small model; at
+    32k and above every set has room, so slimming buys nothing and costs the
+    57.1% of turns a wrong narrowing would have overruled unrecoverably. The
+    band between is real arithmetic and is not a window size anything ships.
+    """
+    from app.engines.agent_loop import _ALWAYS_REACHABLE
+
+    # A window is in the band when it clears the FLOOR's overhead and not this
+    # set's. `compaction_buffer` varies with the window, so the smallest fitting
+    # window is found by bisection rather than by rearranging an equation whose
+    # right-hand side moves with its own left-hand side.
+    def first_fit(reach) -> int:
+        lo_, hi_ = 1, 1_000_000
+        while lo_ < hi_:
+            mid = (lo_ + hi_) // 2
+            if window_budget(mid, reach).evidence > 0:
+                hi_ = mid
+            else:
+                lo_ = mid + 1
+        return lo_
+
+    return (first_fit(set(_ALWAYS_REACHABLE)), first_fit(set(reachable)) - 1)
 
 
 # ---------------------------------------------------------------------------
@@ -530,18 +676,30 @@ def _volatile_blocks(state: PromptState) -> list[Block]:
     # the manifest can name whichever one a profile drops, and joins them here
     # -- the join is arrangement, which is this function's job.
     #
-    # AND IT IS THE CLEAREST THING THAT CANNOT BE COMPILED FROM TYPED STATE
-    # TODAY: the attempt ledger is a RecoveryFactBlock fused into an
-    # EvidenceSummaryBlock, so no placement policy can move recovery facts
-    # without splitting this Section, and splitting it is a byte change. The
-    # kind below is therefore EVIDENCE_SUMMARY, honestly, rather than a label
-    # that claims a separation the bytes do not have.
     add(EVIDENCE_SUMMARY,
         CAT_STATE,
         "FILES:\n" + state.workspace_tree
-        + (("\n\n" + state.read_ledger) if state.read_ledger else "")
-        + (("\n\n" + state.attempt_ledger) if state.attempt_ledger else ""),
+        + (("\n\n" + state.read_ledger) if state.read_ledger else ""),
         "files")
+
+    # THE RECOVERY SPLIT, AND IT COST NOTHING THE MODEL CAN SEE.
+    #
+    # The attempt ledger used to be concatenated onto the Section above with a
+    # "\n\n", which is EXACTLY the separator `PromptPlan` joins Sections with.
+    # So promoting it to its own Section moves a boundary and not one byte:
+    # `stable_text`, `volatile_text` and `full_text` are identical before and
+    # after, proved by sha256 over five turn shapes (BUILD_LEDGER §2). The
+    # category stays CAT_STATE so `ContextUsage`'s per-category totals are
+    # unchanged too.
+    #
+    # WHAT IT BUYS is everything the fusion blocked: `RecoveryFactBlock` now maps
+    # to something, `AS_SPECIFIED` can move recovery facts late because they are
+    # addressable, and `window_budget` can price them -- a reserve cannot be
+    # computed for a thing that has no boundary. It was named as the blocker on
+    # Wave 5 item 5 and it was a three-line change; the expensive part was
+    # proving the bytes did not move.
+    if state.attempt_ledger:
+        add(RECOVERY_FACT, CAT_STATE, state.attempt_ledger, "tried")
     if state.citable:
         add(EVIDENCE_SUMMARY, CAT_STATE, state.citable, "measured-so-far")
     if state.affordances:
@@ -613,59 +771,25 @@ def compile_prompt(
         stable=[Section(b.category, b.text) for b in blocks if b.zone == "stable"],
         volatile=[Section(b.category, b.text) for b in blocks if b.zone == "volatile"],
     )
+    budget = None
+    if window_tokens:
+        from app.engines.context_engine import estimate_tokens
+
+        # RESERVED BEFORE EVIDENCE, which is the whole of item 5. The reserve is
+        # the size of the recovery blocks THIS PROMPT holds -- measured, not a
+        # share -- and `window_budget` subtracts it from the remainder rather
+        # than letting them compete with history for what is left.
+        budget = window_budget(
+            window_tokens, state.reachable,
+            recovery_tokens=estimate_tokens("\n\n".join(
+                b.text for b in blocks if b.kind == RECOVERY_FACT)),
+        )
     return Compiled(
         plan=plan,
         schema=compressed_action_schema(state.reachable),
         blocks=blocks,
         manifest=manifest,
-        budget=window_budget(window_tokens, state.reachable) if window_tokens else None,
+        budget=budget,
     )
 
 
-# ---------------------------------------------------------------------------
-# WIRING_FOR_X2 -- `agent_loop.py` is not mine to edit.
-#
-# In `_next_action`, everything from `volatile: list[Section] = [...]` down to
-# `prompt = PromptPlan(...)` / `schema = compressed_action_schema(reachable)`
-# is replaced by building a `PromptState` from the SAME calls that are already
-# there and compiling it. Nothing is recomputed; the engine calls keep their
-# current positions (affordances must still be computed BEFORE `reachable`).
-#
-#     from app.engines import prompt_compiler as pc
-#     ...
-#     compiled = pc.compile_prompt(
-#         pc.PromptState(
-#             objective=objective,
-#             dataset_path=dataset_path or "",
-#             workspace_state=state,
-#             handing_off=bool(handing_off),
-#             handoff=handoff_text,          # "" unless handing_off
-#             plan_steps=bool(self.plan_steps),
-#             plan_approach=getattr(self.plan, "approach", ""),
-#             plan_progress=self.plan_progress(),
-#             untested=[(r["hypothesis"], r["falsifier"]) for r in registered],
-#             recall=memory,
-#             workspace_tree=wt.workspace_tree(self.project_id),
-#             read_ledger=read_so_far,
-#             attempt_ledger=tried,
-#             citable=citable,
-#             affordances=affordances,
-#             standing=standing,
-#             history_kept=_kept_turns if history else [],
-#             history_len=len(history),
-#             reachable=frozenset(reachable),
-#         ),
-#         pc.profile_for(getattr(self.llm, "model", "")),
-#     )
-#     prompt, schema = compiled.plan, compiled.schema
-#
-# Two notes X2 will need:
-#   * `handoff_text` must be hoisted: today the `build_handoff(...).render()`
-#     call is inline inside the `if handing_off:` append. Compute it into a
-#     local (defaulting to "") and pass it; the `handing_off` flag stays the
-#     guard, so behaviour is unchanged even if the render comes back empty.
-#   * `registered` and `memory` are already locals with those names.
-#
-# `tests/test_the_prompt_is_compiled_not_written.py` proves the replacement is
-# byte-identical BEFORE the wiring lands, and keeps proving it after.
-# ---------------------------------------------------------------------------
