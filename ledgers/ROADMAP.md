@@ -323,3 +323,119 @@ the junction was still in place.
 shared venv.** Build a separate venv under scratch. A teardown that walks a
 link into shared state can delete it, and the failure presents as every test in
 the repo breaking at import -- which looks exactly like your own change.
+
+---
+
+# WAVE 4 — THE OBJECTIVE CONTRACT (user, 2026-09-20, after the field run)
+
+> **The finding that opened it:** DABstep 2697 answered `F:8666.42` against a gold
+> of `E:13.57` and the gate **certified it** — one claim, `kind: numeric`,
+> `verdict: grounded`, `provenance: measured`, `supporting_ref: step-8:inspect_rows`.
+> Nothing malfunctioned. The figure is real and traceable. It is the wrong
+> QUANTITY.
+>
+> **The user's diagnosis, verbatim:** *"That is not a grounding failure. It is an
+> objective alignment failure: Labrynn proved 'this value came from data', not
+> 'this value answers the user's question.'"*
+
+This is the limit `BUILD_SUFFICIENCY.md` wrote down when it refused the second
+half of item 7 — *"nothing can decide whether a statable claim is the claim the
+objective asked for"* — arriving as a field result. Wave 4 is that refusal
+turned into a build.
+
+## HIGHEST PRIORITY
+
+1. **Typed Objective Contract** — parse every request into `answer_type`, target
+   entity, metric, filters, grouping, timeframe, units, output format and
+   exclusion rules, BEFORE tools run.
+2. **Answer Relevance Gate** — split `grounded` from `answers_question`. A
+   measured number may certify as grounded and still fail relevance.
+3. **Claim-to-Objective Binding** — the final answer cites which objective slot
+   each claim satisfies; unmatched measured facts stay *related evidence*.
+4. **Conclusion Wiring** — `conclude.py` output into `partial_report.build` and
+   the final answer path.
+5. **Planless Router Bootstrap** — with no filed plan, derive a minimal goal from
+   objective + workspace instead of returning `routeLog: None`.
+
+## CORE HARNESS
+
+6. **Answer Contract Preflight** — state "I need to compute X under Y filters
+   from Z data" before executing; if ambiguous, ask or run a clarifying inspect.
+7. **Measurement Role Labels** — every figure labelled `candidate_answer`,
+   `supporting_context`, `diagnostic`, `reported_source` or `derived_check`.
+8. **Final Answer Assembler** — deterministic selection of `candidate_answer`
+   claims satisfying the contract; the model phrases, it does not choose facts.
+9. **Negative Evidence Contract** — "not enough data", "not identified" and "not
+   applicable" require explicit evidence targets, not prose refusal.
+10. **Duplicate Hypothesis Guard** — a re-registered adjudicated hypothesis
+    returns the existing verdict; suppress repeat tests unless controls or data
+    changed.
+
+## RELIABILITY
+
+11. **Route Log Always-On** — every turn records selected/considered capability,
+    reason, refusal, and whether it was followed.
+12. **Recovery Handoff Channel** — structured recovery facts into next-turn
+    context, not only observations.
+13. **Thrash Budget Per Intent** — count repeated hypothesis/test INTENT, not
+    only exact tool args.
+14. **State Root Relocation** — `.labrynn` outside the repo, with migration.
+15. **Run Snapshot Freezing** — record code SHA, config, provider/model, state DB
+    path and active migrations on every benchmark/QA run.
+
+## PRODUCT MOAT
+
+16. **Two-Badge Trust Model** — `Grounded` vs `Answers Request`.
+17. **Evidence Target Graph** — nodes for `objective`, `answer_target`,
+    `candidate_claim`; edges `satisfied_by`, `related_to`, `insufficient_for`.
+18. **Objective Drift Detector** — flag when the run starts measuring a different
+    quantity.
+19. **Partial Report Upgrade** — established facts, candidate answers, REJECTED
+    candidates, unresolved objective slots.
+20. **Harness Eval Upgrade** — score groundedness, answer relevance, recovery
+    use, router obedience and duplicate-thrash rate, not only correctness.
+
+## SEQUENCING — the constraints Wave 3 measured, so nobody rediscovers them
+
+**1 IS THE FOUNDATION AND 2, 3, 7, 8, 16, 17, 18 ALL CONSUME IT.** Build the
+contract type first and let everything else read it. A second description of an
+objective is the defect class this project has paid for at least six times.
+
+**THE CONTRACT MUST NOT LIVE IN THE PROMPT.** Headroom under
+`ALPHA_RUN_CEILING` is **36 tokens**. BUILDER-W8 measured a structured
+top-level field at **+644 to +1,225** because `_as_union` builds one branch per
+tool of the 31-member enum; MASTER measured the cheapest possible always-present
+property (`thought`, no enum) at **325 tokens = 10.5 x 31**. So the objective
+contract is a HARNESS artifact that the harness computes and checks. Anything
+that needs to reach the model must be priced first and is probably unaffordable.
+
+**ITEM 4 IS THE CHEAPEST ON THE BOARD AND IS ONE ARGUMENT.** BUILDER-W11
+established that at `agent_loop.py:6199` the `Conclusion` objects are ALREADY
+BUILT from `self.tests_run`, `.statement` is taken and the objects are thrown
+away, 68 lines above `_build_partial(self.project_id, self.run_id)` — which
+takes `conclusions: Sequence[Conclusion] = ()` and is called without it. Keep
+the objects; do not rebuild them. Of the five kinds only `from_robustness` has a
+live input at that seam, and inventing producers for the other four is not the
+job.
+
+**ITEM 2 TOUCHES THE GATE, SO THE DOUBLE-JUDGE DISCIPLINE BINDS IT.** The
+standard set by `BUILD_SUFFICIENCY.md`: load the baseline module from a detached
+worktree into the same process and make every judgement the gate suite makes
+TWICE — 1,190 paired judgements, **zero differences** in verdict, reason,
+supporting_ref, unresolved, blocks, safe, confidence, claims_checked or
+blocking_count. An answer with 248 grounded figures and 3 unsupported spans must
+not start losing all 248.
+
+**ITEM 5 INHERITS A MEASUREMENT.** The router is right **42.9%** of the time (91
+of 212 turns); constraining would have overruled the run on **57.1%**. A
+planless bootstrap does not change that arithmetic, so the bootstrap must stay
+advisory too until someone re-measures.
+
+**ITEM 10 EXTENDS SOMETHING THAT ALREADY SHIPPED AND FIRED IN PRODUCTION.**
+`_repeat_of_an_earlier_step` caught a repeat at step 25 of the BLADE field run.
+It is POST-DISPATCH and keys on exact `(tool, args)`; item 13 asks for INTENT,
+which is the widening — build it as a widening, not a second guard.
+
+**ITEM 20 HAS A NOISE FLOOR.** Measured twice independently: 3 of 10 tasks flip
+on identical code; 7 of 24 cells flip at n=3; band **+-2.2 tasks**. Any new
+metric states its own noise before its first result.
