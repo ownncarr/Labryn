@@ -145,13 +145,58 @@ settings.WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
 # database. Binding it once at import silently broke that: the store went on
 # reading the real `.labrynn/labrynn.db`, and a cascade-delete test that
 # expected one plan found three hundred and twenty.
+#: What `state_root()` drops beside the database the first time it is asked.
+#:
+#: IT EXISTS BECAUSE THE DIRECTORY WAS DELETED. On 2026-09-20 an agent ran
+#: `rm -rf .labrynn` from `backend/` to check whether a test run had left a
+#: state directory in the repo. With the DEFAULT workspace, `state_root()` IS
+#: `backend/.labrynn`, so that directory was the run corpus: ~255 runs and
+#: 2,813 steps, gone. It is in `.gitignore`, so git held no copy.
+#:
+#: A file cannot stop `rm -rf`, and this one does not pretend to. What it stops
+#: is the step BEFORE: anyone who lists the directory to decide whether it is
+#: scratch now reads that it is not. The docstring below was already right that
+#: state belongs outside the workspace -- it is outside the WORKSPACE and still
+#: inside the REPO, and nothing said so where a reader would look.
+_STATE_MARKER = """\
+This directory is Labrynn's OPERATIONAL STATE, not scratch or cache.
+
+It holds the run corpus -- every recorded run, step, evidence node and gate
+result -- in `labrynn.db`, plus graph checkpoints and registered artifacts.
+
+IT IS GITIGNORED. Deleting it is NOT recoverable from git, and it is how a
+~255-run corpus was destroyed once already. Every measured frequency this
+project quotes ("N of M runs did X") is computed from this file.
+
+To test cleanliness, LIST this directory; do not delete it. To get a throwaway
+state root, point WORKSPACE_ROOT at a temp directory -- `state_root()` follows
+it, which is how every test gets its own database.
+"""
+
+
 def state_root() -> Path:
     """Where operational state lives: the SQLite store, graph checkpoints.
 
     Beside the workspace, never inside it -- `.gitignore` records the reason
     the store moved out, "to put it beyond a sandboxed script's relative
     reach". Checkpoints were the one thing left behind.
+
+    NOT MOVED OUT OF THE REPOSITORY, and deliberately not. With the default
+    workspace this resolves inside `backend/`, which is what made an `rm -rf`
+    in that directory fatal -- but the expression cannot simply be repointed at
+    a user-level directory, because it must FOLLOW `WORKSPACE_ROOT`: that is
+    how every test pointing the workspace at a tmpdir gets its own database,
+    and the comment above records what happened last time that coupling was
+    broken. Relocating only the default is a real change with a real migration
+    (two WAL databases and an artifact store), and it is recorded in
+    `ledgers/ROADMAP.md` for a quiet tree rather than done under running work.
     """
     root = settings.WORKSPACE_ROOT.parent / ".labrynn"
     root.mkdir(parents=True, exist_ok=True)
+    marker = root / "WHAT_THIS_IS.txt"
+    if not marker.exists():
+        try:
+            marker.write_text(_STATE_MARKER, encoding="utf-8")
+        except OSError:  # pragma: no cover - a marker is never worth a crash
+            pass
     return root
