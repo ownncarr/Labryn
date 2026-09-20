@@ -3096,3 +3096,138 @@ silently dies.
   4. A status below line 12, or in a source file (never carried, by design).
   5. **The route itself**: `read_file` always showed WITHDRAWN. The value is
      entirely in runs that grep and do not read -- which is what t4h did.
+
+# THE QA ROUND (user, 2026-09-20) -- MODES, PERSISTENCE, AND THE SELECTION VERDICT
+
+QA loop without benchmarks, reported by the user: **275 passed** on the
+selection/citation/arithmetic/statname/inspection/model-switch shard; **81
+passed, 4 xfailed** on recovery/repeat/clarify/tool-contract/finish-gate;
+**117 passed** on reachability/engine-discovery/step-persistence/capability-use;
+`run_health: ok`; tree unchanged but for old untracked benchmark artifacts.
+
+## THE ARCHITECTURAL BLOCKER, MEASURED BEFORE BRIEFING
+```
+field_t5h   answer='D'   claims_checked: 0   verdicts: 0   safe: True   certifiable: False
+field_t5    answer='E'   claims_checked: 0   verdicts: 0   safe: True   certifiable: False
+```
+**A bare categorical answer produces ZERO claims. It is never judged, and the
+gate reports `safe=True` over it.** H1 proved the consequence: no numeric
+claim -> no verdict -> no `supporting_ref` -> `_cited_observations` has
+nothing to hand the arithmetic checks. The `select`/`measure` slots are
+structurally blindest on the group-then-select family they were built for.
+
+### AND THE CAPABILITY MAY ALREADY HALF-EXIST
+**`ClaimKind.SUPERLATIVE` and `_judge_superlative` are already there**
+(`antihallucination.py:3758`). That judge already requires the ledger to hold
+`meta["ranking"]` or `meta["ranked_features"]`, already refuses a run-wide
+`any()`, and already checks a named candidate against the recorded order --
+its docstring records two measured false-groundings it exists to stop.
+
+So J1's first deliverable is **which gap this actually is**, by execution:
+  (a) a bare label produces no claim, so no judge runs -- an EXTRACTION gap
+  (b) the ranking is never recorded, so the judge refuses honestly -- an
+      INSTRUMENTATION gap
+  (c) the judge is right and only the REF is missing
+  (d) some combination
+
+**If (a), a new ClaimKind is the wrong fix.** Promote before you add has bitten
+four times today. And `safe=True` over **zero claims checked** is its own
+defect -- a `vacuous` field already exists and is False here; find out why.
+
+On the user's five things a selection verdict should carry (label, source
+observation, selection rule, candidate set, decisive value): J1 must split
+what the harness can **verify** from what it merely **records**. A selection
+rule the model asserted, recorded as evidence, has moved the problem. The rule
+has to come from what the run DID -- a `transform_data` op, a recorded
+ranking -- or be marked declared.
+
+## THE PERSISTENCE ITEM, AND WHY RAISING THE THRESHOLD IS NOT THE DESIGN
+`CIRCLING_SHAPES_BEFORE_REFUSAL = 2` at `recovery.py:75`, fires at `:344`.
+Its own comment records the measurement:
+
+> replaying the 65 recorded steps of the BLADE corpus: at 2 this refuses 13
+> doomed tool executions and destroys ZERO successes. **At 3 it refuses
+> nothing**, because `meaningful_args` collapses the corpus's argument
+> variants to exactly two shapes per tool.
+
+Two consequences, both in K1's brief:
+  - **The number does nothing at 3 and everything at 2**, so persistence mode
+    must change the RESPONSE, not the count.
+  - `RETRYABLE_TRANSIENT` shapes are **already exempt**, so iterating on a
+    failing `run_python` script is already untouched. K1 must measure how much
+    of "blocks too early" is already exempt before designing around it.
+
+And the danger the refusal exists for stands: **a doomed retry is not
+persistence, it is a loop.** So the refusal of the failed SHAPE is kept in
+both modes; what `persistence_mode` changes is that the run receives
+enumerated alternatives instead of a stop, and **stopping requires the option
+set to be empty and itemised.**
+
+**The enumeration must be harness-computed, not model-proposed** -- the rule
+measured seven-plus times, most recently as *when two doors return the same
+bytes, the harness may not price them differently.* A "next alternatives"
+list the model writes is advice, and advice has failed every time it was
+measured here. K1 is asked which of the six alternative kinds (adjacent tools,
+schema rewrites, path variants, derived-data route, fallback engine,
+ask-user) are computable without a model, and to **name the ones that are
+not** rather than guess them.
+
+The exhaustion ledger reuses `moonshot.Exhaustion`'s shape, whose docstring
+already settles the design: *"Every field is EVIDENCE, not a verdict... A bare
+boolean would make the refusal unactionable: 'not yet' is useless where
+'there are two pre-registered steps you never ran' is a next move."*
+
+## THE MODES
+`discuss` / `plan` / `execute` / `persistent_execute`. The user notes both
+halves already exist -- a warm composer in `converse.py` and a structured
+clarify with buttons at `projects.py:2458` -- so this is a state machine and a
+routing decision, not new prose. There is already a `"plan" not in suppressed`
+guard at `projects.py:2194`; **K2 must find out whether `discuss` is partly
+implemented under another name** before adding a fifth spelling.
+
+**The one hard guarantee: in `discuss`, never create a run** -- across every
+exit, proved by counting store rows before and after, not by reasoning about
+code paths.
+
+Two questions K2 must answer before designing:
+  - **How many real recorded asks actually want discussion first?** If 95% are
+    clear instructions, a mandatory discuss step is a tax on the common case,
+    and the right design is a mode the user selects.
+  - **Who chooses the mode?** A model that picks `discuss` when it should
+    execute has learned to stall; one that picks `execute` when it should
+    discuss is today's behaviour. If the harness cannot choose reliably, the
+    user must.
+
+And one boundary that is already live: **assistant chat messages cross a run
+boundary**, labelled `[said in this workspace]`, left deliberately as a
+product call. **A `discuss` transcript is exactly that kind of content**, so
+K2 must say where discussion turns land and whether a later run can recall
+them. Discussion prose must not become evidence.
+
+`persistent_execute` is **routing only** for K2; the behaviour is K1's.
+
+## THE FOUR STRICT XFAILS -- QUEUED BEHIND J2 (all `agent_loop.py`)
+`tests/test_reread_is_not_progress.py` :161, :287, :304, :355.
+
+The load-bearing one is **:161** -- *"five tool handlers apply
+`[:MAX_OBSERVATION_CHARS]` inside `_execute`, so they cut BEFORE `delivered`
+can see a cut to announce."* `delivered` sits at `history.append`, downstream
+of **18 `_dispatch` return sites that already slice themselves**. That is the
+two-places defect in its purest form: the cut happens in one place and the
+announcement is computed somewhere that cannot see it.
+
+The warning that travels with it, from the file's own earlier note: **a "fix"
+that made reads smaller would close the loop by breaking reading** -- a
+22,126-character file came back whole, in one call, untruncated, and that is
+correct. The fix is ONE announcer, not more truncation.
+
+**These are now more valuable than when they were written**: the 20B default
+caps observations at **7,040 tokens at 32k** against 28,835 at 131k, so
+truncation fires far more often. Any measurement of how often handlers cut
+must be taken at the 20B window, not inherited.
+
+## IN FLIGHT
+    J1  categorical selection verdict        antihallucination.py
+    J2  statname wiring + evidence parity    agent_loop.py  (+ the 4 xfails)
+    K1  persistence mode + option search     recovery.py
+    K2  discuss/plan/execute modes           api/projects.py + converse.py
