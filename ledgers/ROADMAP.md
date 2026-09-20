@@ -1243,3 +1243,26 @@ BUILDER-Y2 found `prompt_compiler.PROFILES` is keyed by MODEL ID and resolved
 INSIDE `_next_action`. A mid-run switch is the same requirement arriving from
 the product side -- the profile must be selectable and recorded per turn, not
 derived per model. One fix serves the eval and the switch.
+
+## THE FOUNDATION DEPENDENCY CHAIN (user, adopted)
+
+    1. per-turn prompt profile selection + persistence
+    2. observed window learning from successes and refusals
+    3. typed context distillation
+    4. recompile prompts from typed state on model switch
+    5. THEN small-model / large-context profiles become MEASURABLE
+
+**Active probing is optional and manual only.** Step 2 learns from traffic the
+product already generates:
+
+- on every successful call, record prompt tokens as an accepted LOWER bound for
+  `(provider, model, endpoint, profile)`;
+- on `context_length_exceeded`, record the rejected size as an UPPER bound and
+  shrink the safe budget immediately;
+- store `largest_accepted_prompt_tokens`, `smallest_rejected_prompt_tokens`,
+  `safe_input_budget`, `source = catalogue | override | observed | fallback`,
+  plus timestamp and profile.
+
+Step 1 is the unified fix: it serves the eval (same model, different profiles),
+SaaS switching (same run, different model), the tiny packet protocol, the
+large-context profile, AND gives step 2 its fourth key component.
