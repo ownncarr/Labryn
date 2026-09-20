@@ -6092,6 +6092,44 @@ class AgentLoop:
         if unreported:
             result.answer = (result.answer or "") + "\n\n---\n" + unreported
 
+        # COMPUTED SIX TIMES, DELIVERED ZERO TIMES. A conditioning/reversal
+        # pass runs unasked inside `test_hypothesis` and it works: across the
+        # four BLADE artifacts at `e3feaa3` it printed six REVERSAL verdicts
+        # into step observations and reached zero answers. An observation is
+        # model context and nothing else, so whether a robustness finding ever
+        # reached a reader depended on the model choosing to copy it out --
+        # the charter's own reject condition, "depends on one LLM behaving
+        # nicely", sitting inside the check meant to defend against it.
+        #
+        # `conclude.from_robustness`, NOT `sensitivity.report()`. The patch
+        # specified in `tests/test_robustness_reaches_the_answer.py` names the
+        # raw renderer, and that spec was overtaken by a measurement taken
+        # after it was written: BUILD_CONCLUDE §2 put `sensitivity.report()`
+        # through this run's own gate at 6 claims, 2 BLOCKING, because it
+        # prints a refit COUNT that no observation carries. The conclusion
+        # quotes the same verdict word and moves that figure out of the prose,
+        # so what the reader is shown is a block this gate certifies. Wiring
+        # the renderer would have shipped harness-authored text that our own
+        # verification panel marks unsupported -- which `walkforward` and
+        # `reproduce` already do, and which is the defect, not the precedent.
+        #
+        # Like `_unreported_output` above: blocks nothing, certifies nothing,
+        # changes no stop reason, and runs AFTER the gate for the same reason.
+        try:
+            from app.engines import conclude as _conclude
+
+            robustness_blocks = [
+                _conclude.from_robustness(t["robustness"], self.ledger).statement
+                for t in self.tests_run if t.get("robustness")
+            ]
+            robustness_blocks = [b for b in robustness_blocks if b]
+        except Exception:  # pragma: no cover - never worth the run
+            logger.debug("could not report the run's robustness verdicts", exc_info=True)
+            robustness_blocks = []
+        if robustness_blocks:
+            result.answer = ((result.answer or "") + "\n\n---\n"
+                             + "\n\n".join(robustness_blocks))
+
         result.usage = LEDGER.totals(self.scope).as_dict()
         if result.stopped_detail:
             # The API reads `usage["note"]` for its error frame's `detail`. The
@@ -7655,6 +7693,12 @@ class AgentLoop:
         self.tests_run.append({
             "feature": feature, "target": target, "p_value": p_value,
             "source": "test_hypothesis",
+            # CARRIED, because this row was the whole reason the verdict died.
+            # `tests_run` kept feature/target/p_value/source, `adjudicate` reads
+            # only the PRESENCE of the `reversal` key and never the verdict
+            # inside it, and the finish seam had nothing to append. The block
+            # was computed and then dropped on the floor one statement later.
+            "robustness": result.get("robustness"),
         })
         # EVERY STRATUM IS A COMPARISON, and each one was counted as zero.
         #

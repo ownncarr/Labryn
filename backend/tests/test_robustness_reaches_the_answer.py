@@ -86,33 +86,69 @@ def test_the_producer_attaches_a_robustness_block_unasked():
     assert sensitivity.report(res["robustness"]).startswith("ROBUSTNESS")
 
 
-@pytest.mark.xfail(
-    reason="THE PROMOTION GAP. agent_loop belongs to another builder; the patch "
-           "is written out in this module's docstring. Remove this marker when "
-           "it lands.",
-    strict=True,
-)
 def test_the_run_records_the_robustness_verdict_it_computed():
-    """RED. `tests_run` is the only run-level record of a test, and it drops it.
+    """GREEN since the wiring landed. `tests_run` now carries the block.
 
-    This is the `computed, then discarded` shape this codebase keeps
-    producing, on the one field a robustness layer exists to deliver.
+    Was RED: `tests_run` is the only run-level record of a test and it dropped
+    the one field a robustness layer exists to deliver -- the `computed, then
+    discarded` shape this codebase keeps producing.
     """
     src = inspect.getsource(agent_loop.AgentLoop._finish_test)
     assert "robustness" in src
 
 
-@pytest.mark.xfail(
-    reason="THE PROMOTION GAP, second half -- see this module's docstring.",
-    strict=True,
-)
 def test_the_harness_appends_the_robustness_block_to_the_answer():
-    """RED. Three harness blocks reach `result.answer`; robustness is not one.
+    """GREEN since the wiring landed, AT A DIFFERENT SEAM THAN THIS FILE ASKED.
 
-    Measured at `e3feaa3`: 6 reversal verdicts in step observations across the
-    four BLADE artifacts, 0 in the four answers.
+    Was RED: measured at `e3feaa3`, 6 reversal verdicts in step observations
+    across the four BLADE artifacts and 0 in the four answers.
+
+    THE SEAM MOVED, AND THE ASSERTION MOVED WITH IT -- upward, not sideways.
+    The docstring above asks for the block "beside the reproduction report,
+    the rate-clash note and the adjudication refusal". Those three sit on a
+    branch; the block went instead to the seam `agent_loop` itself labels
+    "THE ONE PLACE EVERY DOOR ROUTES THROUGH", whose own comment records that
+    "the three measured instances of this defect came out of three different
+    ones -- so a hook on the abstention branch would have covered one of
+    them". A robustness verdict should reach a reader whichever door the run
+    leaves by, so pinning the narrower seam would have pinned the weaker
+    placement. This asserts the wider one.
     """
     src = inspect.getsource(agent_loop)
-    seam = src[src.index("THE REPRODUCTION VERDICT GOES ON THE ANSWER"):]
-    seam = seam[:seam.index("break")]
-    assert "sensitivity" in seam or "robustness" in seam
+    seam = src[src.index("THE ONE PLACE EVERY DOOR ROUTES THROUGH"):]
+    seam = seam[:seam.index("result.usage = LEDGER.totals")]
+
+    assert "robustness" in seam, "the all-doors seam does not mention robustness"
+    assert "result.answer" in seam, "the block is built but never reaches the answer"
+
+
+def test_the_block_is_the_conclusion_and_not_the_raw_renderer():
+    """The renderer this file's own docstring named does NOT survive our gate.
+
+    `BUILD_CONCLUDE.md` measured `sensitivity.report()` through the same gate
+    that judges the model: 6 claims, 2 BLOCKING, because it prints a refit
+    COUNT no observation carries. `conclude.from_robustness` quotes the same
+    verdict word and moves that figure out of the prose.
+
+    Wiring the renderer would have shipped harness-authored text that our own
+    verification panel marks unsupported -- which `walkforward.moat_sentence`
+    (13 of 13 figures blocking) and `reproduce.report` already do. That is the
+    defect, not the precedent, so this holds the line against "fixing" the
+    promotion gap by reintroducing it.
+    """
+    src = inspect.getsource(agent_loop)
+    seam = src[src.index("THE ONE PLACE EVERY DOOR ROUTES THROUGH"):]
+    seam = seam[:seam.index("result.usage = LEDGER.totals")]
+
+    # CODE ONLY. The first version of this assertion failed on the COMMENT
+    # beside the wiring, which names `sensitivity.report()` in the course of
+    # explaining why it is not wired. That is the same shape `BUILD_CONCLUDE`
+    # reported from the other side -- the harness's own vocabulary tripping
+    # its own judge -- and a test that cannot tell a call from a sentence
+    # about a call would have forced the explanation out of the file.
+    code = "\n".join(line.split("#", 1)[0] for line in seam.splitlines())
+
+    assert "from_robustness" in code
+    assert "sensitivity.report(" not in code, (
+        "the raw renderer is wired; it blocks 2 of its 6 claims at the gate"
+    )
