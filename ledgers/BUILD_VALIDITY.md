@@ -21,7 +21,8 @@
 > choose, derive or refuse; it quotes a line that is already in the file three
 > lines above the line the tool already returns.
 
-Tree: `backend/`, shipped as `e306ef9` on `main` (not pushed -- the tree is shared and other builders are in flight). The brief named HEAD `ea56c8f`;
+Tree: `backend/`, shipped as `552d84c` on `main`. Not pushed: the tree is
+shared and other builders are in flight. The brief named HEAD `ea56c8f`;
 **H1 landed `_cited_observations` mid-round and HEAD is `6756135`** — every
 number in §4, §5, §6 and §7 was re-run on that tree and `git diff --stat` is
 `workspace_tools.py | 93 ++++`, 93 insertions and 0 deletions, one file — of
