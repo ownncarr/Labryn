@@ -2860,3 +2860,121 @@ a provenance RULE, not a synonym mechanism**, and its §2.3 refuses the
 synonym class explicitly. H5 should not read this round as covering it.
 That exchange is the right shape -- a builder declining to let another's
 open item be marked closed by adjacency.
+
+## ITEM 1 (PRIORITY ZERO) -- `_cited_observations` SHIPPED. `bbd6b6b`.
+
+`agent_loop.py` +85/-13, one new test file, `objective.py` untouched. Gate 3
+and the ref-coverage rate were committed **before** the code, at `b3b5081`.
+
+### THE RATE, STATED FIRST, AND IT IS SMALL
+268 triples under `backend/workspace/` (F1 had 230; the corpus grew today).
+
+    gate verdicts, total                                7,404
+      carrying a non-empty supporting_ref                 154   2.1%
+    runs with >= 1 supporting_ref                          14   5.2%
+    runs where a ref RESOLVES to observation text          14   5.2%
+
+**5.2%.** F1's "~95% resolve nothing", re-measured on a 17% larger corpus, is
+**94.8%**. H1 said it plainly: *"this method changes nothing on 254 of 268
+recorded runs."* The 14 matter because that is where a wrong answer gets
+certified **with a citation attached** -- but nobody should read this as
+widening reach.
+
+### THE FALLBACK WAS REFUSED, AND THE DOCSTRING THAT NAMED IT IS WRONG
+`objective.check`'s own docstring lists a third route: *"the run's last
+observations."* Standing Order 2 applied to a docstring: bounded over 268
+triples, that fallback buys **1 true violation (`field-t5`) and 1 false one
+(`dab-batch-1`) -- 50% precision on a check whose whole claim is 0/230** --
+plus **19 extra SATISFIED rows computed off tables the answers never pointed
+at**, which is false reassurance printed beside a certification.
+
+And it got worse today: at a 32k window `observation_cap` is 7,040 tokens
+against 28,835, so the fallback would now guess at a **fragment** of the wrong
+table.
+
+### THE DEFECT IN D3's VERBATIM SNIPPET, CAUGHT BY EXECUTION
+`EvidenceLedger.by_ref` returns the **first** item at a ref -- and one step
+files more than one. On `dabstep-2697`, ref `step-8:inspect_rows` addresses a
+53-char blurb *and*, behind it, the six-row table the answer rests on. Wiring
+the snippet as written scored **0** non-UNCHECKED rows in the faithful regime
+where F1 measured 1.
+
+Resolving the **whole address** -- every ledger item whose `ref_for` matches --
+fixes it, stays strictly ref-resolved, and restores F1's number. `by_ref`
+itself untouched: **it is the singular that is wrong, not the function**, and
+it lives in another file.
+
+### FALSE POSITIVES 0 / 268, AND THE ROUTE-DISAGREEMENT QUESTION IS UNANSWERABLE
+2,083 paired slot judgements, both modules in ONE process, baseline
+`agent_loop.py` loaded by path with `hasattr(_cited_observations) == False`
+asserted. **3 differences, NONE of them a violation** -- one UNCHECKED ->
+SATISFIED, two details that now name the real absence.
+
+I asked whether the routes ever disagree about which observation the answer
+rests on. **It is unanswerable on this corpus and H1 refused to invent a
+number**: `finish_with_claims` produced **zero** bindings in every recorded
+artifact (0 of 32 run JSONs), and `result.bindings` **is never written to
+`findings.labrynn` at all** (0 of 268 bodies carry the key). That is a
+persistence gap in a file H1 does not own.
+
+### THE BRIEF'S t5 REQUIREMENT WAS NOT ACHIEVABLE, AND F1 SAID SO IN WRITING
+I required `field-t5` to become VIOLATED once wired. It cannot:
+
+    field-t5     0 verdicts, 0 refs, bindings null   -> unchecked
+    field-t5h    0 verdicts                          -> unchecked (SATISFIED at ceiling)
+    field-t3     9 verdicts / 3 refs                 -> unchecked
+    field-t1c    7 verdicts / 2 refs                 -> unchecked
+    dabstep-2697 1 verdict / 1 ref -> 2 observations -> aggregation SATISFIED
+
+A **CATEGORY answer carries no numeric claim, so no verdict, so no ref**, so
+the carrier has nothing to hand over. `BUILD_SELECTMEASURE` §9 item 3 says
+exactly this and D3 §1 said it first -- **I set a requirement two ledgers had
+already recorded as impossible.**
+
+There is a second, independent blocker: t5's RECORDED contract has
+`select=''`/`measure=''` because it ran before the slots existed. Re-extracted
+live, F1's violation reproduces verbatim ("10 decimals against 2"). And the
+only wiring that fires t5 is the fallback that falsely fires `dab-batch-1` in
+the same pass -- so, per the brief's own instruction, the ref-resolved path
+shipped alone.
+
+**`field-t5h` is not violated: no stop-ship.** UNCHECKED wired, SATISFIED even
+at the ceiling, because 3.44 sits at the source column's two-decimal grain.
+
+### THE ARCHITECTURAL FINDING, AND IT IS THE NEXT BUILD
+> **A CATEGORY answer can never carry a ref, by construction -- and that is
+> exactly the shape the group-then-select frontier is about. So both
+> arithmetic slots are structurally blindest on the family they were built
+> for.**
+
+No wiring in `agent_loop.py` can reach these runs. What is needed is **a gate
+verdict kind for "this name is the argmin of that column"** -- a verdict that
+a categorical answer can carry. Until one exists, `_cited_observations` cannot
+help the cases that motivated it.
+
+### MODEL NOTE THAT MATTERS BEYOND THIS ITEM
+Every headline number is a replay over stored artifacts and is
+model-independent. The one place the 120B -> 20B switch shows is **contract
+extraction**: `dabstep-2697`'s shape comes back `(none, none)` under 20B where
+F1's 120B gave `(min, sum)`. H1 isolated the extractor from the carrier by
+applying F1's recorded shape explicitly. **First measured evidence that the
+20B default degrades slot extraction on a real case** -- unquantified, and
+worth a round of its own.
+
+### STILL OPEN
+  1. **94.8% of runs point at nothing.** Everything else is a rounding error
+     beside it.
+  2. The categorical verdict kind (above).
+  3. Route A (declared bindings) has never fired in production.
+  4. `result.bindings` is dropped before disk, so its rate cannot be measured.
+  5. `by_ref` is still singular for every other consumer, e.g.
+     `antihallucination.py:2540`. Unmeasured.
+  6. SATISFIED still means the column *could* hold selected values, not
+     that it does.
+
+### THE RED IT REPORTED WAS STALE
+H1 flagged `test_a_violated_slot_changes_nothing_about_how_the_run_is_filed`
+red in the working tree and attributed it to H2's uncommitted `objective.py`.
+Correct when measured -- and H2 had already fixed it at `43f76cc` by rewriting
+the fixture. Re-run after both landed: **38 passed.** A hazard of a shared
+tree: two builders can both be right about a red that no longer exists.
