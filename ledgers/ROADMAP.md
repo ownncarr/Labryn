@@ -1817,3 +1817,40 @@ Generated instances with known answers are also instances a search can be
 tuned against. The held-out discipline must extend to generation: the family
 that produced the visible split must not be the family that produced the
 held-out one, or the split stops being evidence.
+
+## WAVE 7 — TWO DECISIONS TAKEN BY THE USER, AND THE ORDER
+
+**MOONSHOT BASELINES (decided).** *"Baselines must come from deterministic
+sources first: known libraries, existing papers, user-provided code, or
+harness-generated baseline families. The model may propose CANDIDATES, but not
+define the evaluation bar."*
+
+That is the rule `baselines.py` was built around, now stated as policy rather
+than as one builder's refusal. It makes A-5 buildable: a chat-loop tool is
+allowed to let the model **propose a candidate**, and must never let it supply
+the **approaches** or the **instances**. The gate's acceptances are worth
+exactly as much as its refusals, and the job-shop family promoted NOTHING while
+every candidate leading the visible split was worse on held-out.
+
+**INSTANCE GENERATION (decided).** *"Split generated cases into visible/dev and
+hidden/held-out immediately, with generator seed/version recorded. Otherwise
+Labrynn will overfit its own tests."*
+
+The seed and version are the part that makes this checkable rather than
+aspirational: without them a held-out split is a claim, and with them it is
+reproducible. Note the existing split is a **hash of the instance id**, order
+independent -- generation must not reuse the same function on ids it also
+chose, or the "split" becomes a property of the generator.
+
+## THE ORDER (user)
+    1. finish D1 / D2 / E1                    [in flight]
+    2. narrow `finish_with_claims`            [blocked on agent_loop]
+    3. typed `read_step`                      [blocked on agent_loop]
+    4. `select` / `measure` objective slots   [ready -- objective.py is free]
+    5. problem formalizer                     [ready -- new module]
+    6. instance generator, held-out first     [ready -- new module]
+    7. Moonshot as a chat-loop tool           [last, and only after 5 and 6]
+
+7 is last for a reason now written down: until a formalizer and a generator
+exist, the only baselines available to a loop tool would be ones the model
+named -- which is precisely what the decision above forbids.
