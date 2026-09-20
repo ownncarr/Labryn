@@ -1034,10 +1034,27 @@ class CapabilityRegistry:
         unmet = env.unmet(cap.requires)
         if unmet is not None:
             requirement, reason = unmet
+            # THE MESSAGE NAMED WHAT IS ABSENT AND NEVER WHAT IS PRESENT.
+            #
+            # MEASURED, BUILD_EVAL Finding 4: the `recover` shape scored 0 of 18
+            # across three models -- the only shape in that sweep with zero
+            # spread between the strongest and the weakest, which is what makes
+            # it the harness's problem rather than the model's. All ten
+            # `capability_unavailable` failures in the corpus are one missing
+            # dataset path sitting one token away from a file that IS there,
+            # and this line is where the harness had the directory and said
+            # nothing about it.
+            #
+            # Deferred import: `recovery` imports `ErrorClass` from this module.
+            from app.engines import recovery as _recovery
+
+            extra = _recovery.note(f"{ErrorClass.CAPABILITY_UNAVAILABLE.value}/{requirement}",
+                                   path=_dataset_arg(kwargs))
             raise EnvironmentUnavailable(
                 f"{cap.id} requires {requirement}, which is not available: {reason}",
                 capability_id=cap.id,
-                remediation=_REMEDIATION.get(requirement, "Attach the missing resource."),
+                remediation=(_REMEDIATION.get(requirement, "Attach the missing resource.")
+                             + (f"\n{extra}" if extra else "")),
                 details={"unmet_requirement": requirement},
             )
 
@@ -1512,9 +1529,23 @@ def _data_transform(
     except TransformError as e:
         # The op list is wrong, not the environment: a corrected op list is
         # exactly the retry that succeeds.
+        #
+        # AND THE HARNESS CAN OFTEN WRITE THAT CORRECTED OP ITSELF. 13 of the
+        # 20 `retryable_modified` failures in the run-graph corpus are a
+        # `derive` expression spelling a duration with `.total_seconds()`,
+        # `.astype('timedelta64[m]')` or `pd.to_datetime(...)`. The subtraction
+        # in them is already right -- `_as_days` reads a date column as FLOAT
+        # DAYS -- so only the unit is wrong, and the unit is a fact about this
+        # harness that no model can infer from the schema. The rewrite is shown
+        # and NOT run; see `recovery.rewrite_derive_expression`.
+        from app.engines import recovery as _recovery
+
+        extra = _recovery.note(f"{ErrorClass.RETRYABLE_MODIFIED.value}/data_transform",
+                               ops=ops)
         raise InvalidArguments(
             str(e), capability_id="data_transform",
-            remediation="Fix the operation that failed and re-send the whole op list.",
+            remediation=("Fix the operation that failed and re-send the whole op list."
+                         + (f"\n{extra}" if extra else "")),
         )
     except ImportError as e:
         # A `.parquet` output needs pyarrow, which this install does not have.

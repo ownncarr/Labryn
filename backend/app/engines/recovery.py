@@ -45,11 +45,13 @@ turn would be planned on a false picture of what the tools accept.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Any, Iterable, Optional, Sequence
 
 from app.engines.capabilities import ErrorClass
@@ -605,3 +607,418 @@ def restated(
                "somewhere else.")
         )
     return ""
+
+
+# ---------------------------------------------------------------------------
+# THE FAILURE-TO-RECOVERY MAP
+# ---------------------------------------------------------------------------
+# WAVE 3 ITEM 8. The ask names five recoveries and one constraint: "table-driven,
+# not ad hoc prompt advice."
+#
+# THE CONSTRAINT IS THE HARD PART, because this project has measured six times
+# that telling the model what to do does not work. So a row whose whole content
+# is a longer sentence in an error message is the failure mode, not the feature.
+# The distinction every row below is held to:
+#
+#     SUPPLYING A FACT THE HARNESS HOLDS     works
+#     ADVISING A STRATEGY                    does not
+#
+# and the three tiers, best first:
+#
+#   harness-recovers        the harness performs the recovery; nothing is asked
+#   harness-names-the-fact  the harness states a fact it holds AND the exact
+#                           call that uses it; the model re-sends
+#   prose                   a sentence. Present only where measurement says the
+#                           class does not occur, so no code is owed it yet.
+#
+# NO SECOND TAXONOMY. Every `trigger` below is a value some existing producer
+# already computes, named with its producer. `CompletionResult.kind`,
+# `ErrorClass`, `EnvironmentUnavailable.details["unmet_requirement"]`,
+# `Capability.id` and `check_sign_reversal`'s `verdict` are all pre-existing and
+# none of them is redefined here. A list beside the thing it describes is the
+# defect class this codebase has paid for at least four times; this is a list of
+# POINTERS to those things.
+#
+# FREQUENCY, MEASURED BEFORE CAPABILITY, which `LOOP.md` says outranks the other
+# three gates. Counted over the run-graph corpus BUILDER-W6's sweep rebuilt --
+# `run_nodes` where `kind='tool_call'` and `project_id LIKE 'harness-%'`, 85 runs,
+# 287 tool calls, 102 of them failed:
+#
+#     RefusedAsFutile           48   (derivative: this module refusing a repeat
+#                                     of one of the failures below)
+#     retryable_modified        20   of which 13 are an unsupported call or
+#                                    attribute inside a `derive` expression
+#     ExecutionFailed           13
+#     capability_unavailable    10   ALL TEN a dataset path that does not exist
+#     NotApplicableHere          5
+#     InvalidArguments           3
+#     ProducedNothing            3
+#
+# Two rows are frequency-justified (13 and 10). Three are not, and say so.
+
+
+@dataclass(frozen=True)
+class RecoveryRow:
+    """One error class and what the harness does about it.
+
+    `handler` is None when the recovery is already performed somewhere else;
+    `performed_by` then names where, so the row records a fact rather than
+    duplicating a mechanism. A row with a handler is consulted by `note`.
+    """
+
+    trigger: str            # the value, exactly as its producer computes it
+    producer: str           # where that value is computed
+    action: str             # the recovery, in the ask's own words
+    tier: str               # harness-recovers | harness-names-the-fact | prose
+    occurrences: int        # measured, W6's run-graph corpus. -1 = not countable there
+    handler: Optional[Any] = None
+    performed_by: str = ""
+
+
+def _rewrite_note(**facts: Any) -> str:
+    return transform_rewrite_note(facts.get("ops"))
+
+
+def _missing_path_note(**facts: Any) -> str:
+    return what_is_actually_there(facts.get("path"))
+
+
+RECOVERY_MAP: tuple[RecoveryRow, ...] = (
+    RecoveryRow(
+        trigger="transport",
+        producer="llm/client.py CompletionResult.kind, from _CallError.kind",
+        action="reroute and retry once, then report the FIRST failure",
+        tier="harness-recovers",
+        occurrences=-1,          # an llm_call property; not on tool_call nodes
+        handler=None,
+        performed_by="llm/client.py:695 (BUILDER-W1). False-positive rate 0/12. "
+                     "Endpoint quarantine at llm/client.py:1022.",
+    ),
+    RecoveryRow(
+        trigger="retryable_modified/data_transform",
+        producer="capabilities.data_transform -> InvalidArguments, raised from "
+                 "data_engine._safe_arithmetic's allow-list walk",
+        action="rewrite the transform op",
+        tier="harness-names-the-fact",
+        occurrences=13,
+        handler=_rewrite_note,
+    ),
+    RecoveryRow(
+        trigger="capability_unavailable/dataset",
+        producer="capabilities.Environment.unmet('dataset'), filled by "
+                 "probe_environment's Path(...).exists()",
+        action="inspect what the workspace actually holds",
+        tier="harness-names-the-fact",
+        occurrences=10,
+        handler=_missing_path_note,
+    ),
+    RecoveryRow(
+        trigger="not_binary",
+        producer="NONE -- agent_loop.py:10006 is a bare string with no classified "
+                 "error behind it. That is the finding, not an omission here.",
+        action="derive a binary target",
+        tier="prose",
+        occurrences=0,
+        handler=None,
+        performed_by="agent_loop.py:10006 already names the correction, and "
+                     "`derive` already accepts int(col > x) and col == 'v'. "
+                     "SPECULATIVE: zero occurrences in the corpus.",
+    ),
+    RecoveryRow(
+        trigger="not_identified",
+        producer="multivariate.check_sign_reversal -> reversal['verdict']",
+        action="report confounding, not no-effect",
+        tier="harness-recovers",
+        occurrences=0,
+        handler=None,
+        performed_by="multivariate.identification_note builds the block and "
+                     "contradicts a no-effect sentence naming the same pair. "
+                     "NOT WIRED: zero callers in app/; the seam is written out "
+                     "verbatim and RED in tests/"
+                     "test_the_identification_verdict_reaches_the_reader.py:354.",
+    ),
+)
+
+_BY_TRIGGER = {row.trigger: row for row in RECOVERY_MAP}
+
+
+def note(trigger: str, **facts: Any) -> str:
+    """The recovery for `trigger`, as a fact the caller can append. "" if none.
+
+    THE TABLE IS THE DISPATCH, not a document beside one. A caller names the
+    classification its producer already computed and gets back either the fact
+    or nothing; it never branches on the class itself. Adding a recovery is
+    adding a row.
+    """
+    row = _BY_TRIGGER.get(trigger)
+    if row is None or row.handler is None:
+        return ""
+    try:
+        return str(row.handler(**facts) or "")
+    except Exception:  # a recovery hint must never replace the real error
+        logger.debug("recovery handler for %s failed", trigger, exc_info=True)
+        return ""
+
+
+# --- ROW: capability_unavailable/dataset ------------------------------------
+
+#: How many neighbouring names to print. A directory listing is a fact and a
+#: 400-line one is a fact nobody reads; the closest names by spelling come
+#: first so the cap cannot hide the file that was meant.
+NEIGHBOURS_SHOWN = 12
+
+
+def what_is_actually_there(given: Optional[str]) -> str:
+    """The files that ARE at the path that is not -- or "".
+
+    MEASURED, BUILD_EVAL Finding 4: the `recover` shape scored 0 of 18 -- every
+    model, every domain, every attempt, and the only shape in that sweep with
+    ZERO spread between the strongest and weakest model. The question named a
+    file one token different from the run's own attached dataset;
+    `probe_environment` reported "dataset path does not exist: <the missing
+    one>" and named nothing that was present. The strong model quit honestly in
+    one step, the weak one repeated the byte-identical call until this module's
+    futility guard stopped it, and all ten `capability_unavailable` failures in
+    the corpus are this.
+
+    THE PRECEDENT, AND IT IS THIS REPOSITORY'S OWN. `agent_loop.py:5645-5670`
+    records the identical defect being closed for the `run_python` lane:
+    "three steps for a fact the harness had in `_written` the whole time ...
+    the side that wrote the file is the only one that knows where it went, so
+    telling the caller is its job, not the model's to infer." Same sentence,
+    different lane. Here the harness holds a directory listing.
+
+    IT NAMES, IT DOES NOT SUBSTITUTE. No file is opened in place of the one
+    asked for. This module's header says why, about its own refusals, and the
+    argument does not stop applying because the fix is mine: a harness that
+    silently redirected a read would leave the next turn planned on a false
+    picture of what the workspace contains.
+
+    THE SPELLING IS THE CALLER'S. Candidates are built by swapping the basename
+    of the path as it was PASSED, so an absolute argument gets absolute
+    candidates and a relative one gets relative -- and both are accepted by
+    `workspace_tools.resolve_in_project`, which admits an absolute path that is
+    already inside the project. A candidate the caller cannot send verbatim is
+    not a recovery.
+    """
+    import difflib
+    import os
+
+    path = str(given or "").strip()
+    if not path:
+        return ""
+    directory, wanted = os.path.dirname(path), os.path.basename(path)
+    try:
+        # The first ancestor that exists. A wrong directory and a wrong file
+        # name are the same mistake to a caller and want the same answer.
+        probe = Path(path).parent
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        if not probe.is_dir():
+            return ""
+        names = sorted(p.name for p in probe.iterdir() if p.is_file())
+    except OSError:
+        return ""
+    same_dir = probe == Path(path).parent
+    if not names:
+        return (f"NOTHING IS THERE: {probe} holds no files at all, so no spelling "
+                f"of {wanted!r} will find anything. The file has to be written or "
+                "attached before it can be read.")
+
+    close = difflib.get_close_matches(wanted, names, n=3, cutoff=0.5)
+    shown = close + [n for n in names if n not in close]
+    more = len(shown) - NEIGHBOURS_SHOWN
+    shown = shown[:NEIGHBOURS_SHOWN]
+
+    lines = [
+        "WHAT IS ACTUALLY THERE (the harness looked; this is a listing, not a guess): "
+        f"{probe} holds {len(names)} file(s): " + ", ".join(shown)
+        + (f", and {more} more." if more > 0 else ".")
+    ]
+    if same_dir:
+        pick = close[0] if close else shown[0]
+        # NOT `!r`. A Windows path through `repr` comes out with every separator
+        # doubled -- `'C:\\Users\\...'` -- and a caller copying that verbatim
+        # sends a path that is not the one on disk. Caught by execution: the
+        # test asserting the exact call appears in the message failed on it.
+        lines.append(
+            "Re-send the same call with one of those names in place of "
+            f"{wanted!r}. The path to send, exactly as written:\n    "
+            + os.path.join(directory, pick)
+            + "\nNothing was opened on your behalf."
+        )
+    else:
+        lines.append(
+            f"The directory {directory!r} does not exist either; the listing above is "
+            f"its nearest existing ancestor. Re-send with a path under {probe}."
+        )
+    return "\n".join(lines)
+
+
+# --- ROW: retryable_modified/data_transform ---------------------------------
+
+#: Unsupported ways of spelling a duration, and the multiplier that says the
+#: same thing in the operators `derive` accepts.
+#:
+#: WHY A MULTIPLIER IS THE WHOLE ANSWER. `data_engine._as_days` reads a date
+#: column as FLOAT DAYS SINCE AN EPOCH -- a convention chosen in that function
+#: for a measured reason (a real 275-row file reported a 15.47-day mean as
+#: 1,336,215,272,727.27 before it existed). So the subtraction the model already
+#: wrote is correct and complete; only the unit is wrong, and the unit is a fact
+#: about THIS HARNESS that no model could infer from the schema. That is the
+#: line between supplying a fact and advising a strategy.
+_DAYS_PER = {
+    "total_seconds": 86400.0,
+    "days": 1.0,
+    "timedelta64[s]": 86400.0, "timedelta64[m]": 1440.0,
+    "timedelta64[h]": 24.0, "timedelta64[D]": 1.0,
+}
+
+#: Calls whose whole job is a conversion `derive` has already done.
+#: `to_datetime` and friends are redundant because `_as_days` parses the column;
+#: `int`/`float` around arithmetic is redundant because the result is already
+#: numeric. Dropped, not translated -- there is nothing to translate them into.
+_REDUNDANT_CALLS = {"to_datetime", "to_timestamp", "to_date", "float", "int", "astype"}
+
+
+def _scaled(value: "ast.AST", factor: float) -> "ast.AST":
+    """`value` in days, expressed in the unit `factor` counts per day."""
+    if factor == 1.0:
+        return value
+    return ast.BinOp(left=value, op=ast.Mult(), right=ast.Constant(value=factor))
+
+
+class _Rewriter(ast.NodeTransformer):
+    """Unsupported spellings -> the same quantity in `derive`'s own operators."""
+
+    def visit_Call(self, node):  # noqa: N802
+        # THE RECEIVER IS VISITED BY HAND, and `generic_visit` deliberately is
+        # not called first. `generic_visit` descends into `node.func`, where
+        # `visit_Attribute` sees `.total_seconds` and rewrites it to a BinOp --
+        # leaving a Call whose callee is `(a - b) * 86400.0`, which unparses to
+        # `((a - b) * 86400.0)()` and is refused by the allow-list below. The
+        # rewrite then silently produced nothing on the single most common
+        # failing expression in the corpus. Caught by execution, not by reading.
+        func = node.func
+        # int(col > x) is the ONE call shape derive admits. Leave it alone.
+        if (isinstance(func, ast.Name) and func.id == "int"
+                and len(node.args) == 1 and isinstance(node.args[0], ast.Compare)):
+            node.args = [self.visit(node.args[0])]
+            return node
+        if isinstance(func, ast.Attribute):
+            inner = self.visit(func.value)
+            unit = _DAYS_PER.get(func.attr)
+            if unit is not None and not node.args:
+                return _scaled(inner, unit)
+            if func.attr == "astype" and len(node.args) == 1:
+                arg = node.args[0]
+                key = arg.value if isinstance(arg, ast.Constant) else getattr(arg, "id", "")
+                unit = _DAYS_PER.get(str(key))
+                if unit is not None:
+                    return _scaled(inner, unit)
+                return inner                # .astype(int) / .astype(float)
+            if func.attr in _REDUNDANT_CALLS and len(node.args) == 1:
+                return self.visit(node.args[0])   # pd.to_datetime(col)
+            func.value = inner
+            node.args = [self.visit(a) for a in node.args]
+            return node
+        if isinstance(func, ast.Name) and func.id in _REDUNDANT_CALLS and len(node.args) == 1:
+            return self.visit(node.args[0])       # to_timestamp(col)
+        return self.generic_visit(node)
+
+    def visit_Attribute(self, node):  # noqa: N802
+        node = self.generic_visit(node)
+        unit = _DAYS_PER.get(node.attr)
+        if unit is not None:
+            return _scaled(node.value, unit)
+        if node.attr == "dt":
+            return node.value               # col.dt.days -> col
+        return node
+
+
+def rewrite_derive_expression(expression: Any) -> str:
+    """The same expression in operators `derive` accepts, or "".
+
+    FAILS CLOSED, and that is the refusal this row carries. The rewrite is
+    re-parsed and walked against `derive`'s OWN allow-list -- `_ARITH_OPS` and
+    `_COMPARE_OPS` are imported from `data_engine` rather than restated, because
+    a second copy of an operator table is how the enumerations in this codebase
+    start disagreeing. Anything that does not come out inside that grammar
+    produces nothing at all and the original error stands unchanged.
+
+    It never RUNS the rewrite. Column names are not checked (there is no frame
+    here), so this claims only "this is the same expression in the grammar
+    `derive` reads" -- never "this will succeed".
+    """
+    from app.engines.data_engine import _ARITH_OPS, _COMPARE_OPS
+
+    text = str(expression or "").strip()
+    if not text:
+        return ""
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError:
+        return ""
+    try:
+        out = ast.fix_missing_locations(_Rewriter().visit(tree))
+        rewritten = ast.unparse(out).strip()
+    except Exception:
+        return ""
+    if rewritten == text:
+        return ""
+
+    def admitted(node) -> bool:
+        if isinstance(node, ast.Expression):
+            return admitted(node.body)
+        if isinstance(node, ast.BinOp):
+            return (type(node.op) in _ARITH_OPS
+                    and admitted(node.left) and admitted(node.right))
+        if isinstance(node, ast.UnaryOp):
+            return isinstance(node.op, (ast.UAdd, ast.USub)) and admitted(node.operand)
+        if isinstance(node, ast.Compare):
+            return (len(node.ops) == 1 and type(node.ops[0]) in _COMPARE_OPS
+                    and admitted(node.left)
+                    and isinstance(node.comparators[0], (ast.Name, ast.Constant)))
+        if isinstance(node, ast.Call):
+            return (isinstance(node.func, ast.Name) and node.func.id == "int"
+                    and len(node.args) == 1 and isinstance(node.args[0], ast.Compare)
+                    and not node.keywords and admitted(node.args[0]))
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, (int, float)) and not isinstance(node.value, bool)
+        return isinstance(node, ast.Name)
+
+    try:
+        return rewritten if admitted(ast.parse(rewritten, mode="eval")) else ""
+    except SyntaxError:  # pragma: no cover - unparse produced something unparseable
+        return ""
+
+
+def transform_rewrite_note(ops: Any) -> str:
+    """Every `derive` in this op list that can be said in `derive`'s grammar.
+
+    Reads the OP LIST, not the error message. `TransformError` for an
+    unsupported node does not quote the expression it refused
+    (`data_engine.py:550`), so recovering it from the text is impossible -- and
+    the op list is right there in the arguments the caller already passed.
+    """
+    lines: list[str] = []
+    for op in (ops if isinstance(ops, (list, tuple)) else ()):
+        if not isinstance(op, dict) or str(op.get("op") or "") != "derive":
+            continue
+        fixed = rewrite_derive_expression(op.get("expression"))
+        if fixed:
+            lines.append(
+                f"  {str(op.get('expression')).strip()!r}"
+                f"  ->  {{'op':'derive','name':{str(op.get('name') or 'value')!r},"
+                f"'expression':{fixed!r}}}"
+            )
+    if not lines:
+        return ""
+    return (
+        "THE SAME MEASUREMENT IN THE OPERATORS `derive` ACCEPTS (the harness "
+        "rewrote it; it did NOT run it):\n" + "\n".join(lines)
+        + "\nSubtracting two date columns here yields FLOAT DAYS -- that is what "
+        "this harness does to a date column before any arithmetic, so the "
+        "multipliers above are the unit conversion and nothing else was changed. "
+        "Re-send the whole op list with those expressions."
+    )
