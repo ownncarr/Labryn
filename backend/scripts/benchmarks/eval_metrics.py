@@ -164,6 +164,52 @@ def run_terms(run: dict[str, Any], chars: int = OBSERVATION_CHARS) -> list[str]:
     return [t for t in out if t.strip()]
 
 
+def relevance_filed(run: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The relevance the RUN ITSELF filed -- read, never recomputed.
+
+    THE ARTIFACT NOW CARRIES IT AND THIS SCORER WAS IGNORING IT. `relevance()`
+    below re-runs `objective.check`, which needs a contract, which needs a
+    model call -- so `--relevance` was the only way to get a number and every
+    ordinary row reported `relevanceShare: None`. Meanwhile
+    `run_graph.record_result` and `run_artifact.result_fields` both carry the
+    findings the run was actually JUDGED under.
+
+    Reading those is free, and it is a different and better measurement: a
+    re-check scores the answer against a contract extracted LATER, from a
+    second model call, with `known_fields` gone. `objective.py` is explicit
+    that a contract is a pre-registration rebuilt via `from_dict` and never
+    re-parsed -- so the re-check is not the same question the run answered.
+
+    `UNCHECKED` stays out of the denominator, exactly as below: `aggregation`
+    is UNCHECKED by design on every run, and counting it would report a
+    ceiling no answer can reach.
+    """
+    filed = run.get("objective")
+    if not isinstance(filed, dict):
+        return None
+    checks = filed.get("checks")
+    if not isinstance(checks, list):
+        return None
+    status = [str((c or {}).get("status") or "").lower()
+              for c in checks if isinstance(c, dict)]
+    sat = status.count("satisfied")
+    vio = status.count("violated")
+    unc = status.count("unchecked")
+    return {
+        "contractParsed": bool((filed.get("contract") or {}).get("parsed")
+                               if isinstance(filed.get("contract"), dict)
+                               else filed.get("parsed")),
+        "answerType": ((filed.get("contract") or {}).get("answer_type")
+                       if isinstance(filed.get("contract"), dict) else None),
+        "slotsSatisfied": sat,
+        "slotsViolated": vio,
+        "slotsUnchecked": unc,
+        "violations": [str(v) for v in (filed.get("violations") or [])][:8],
+        "relevanceShare": (sat / (sat + vio)) if (sat + vio) else None,
+        "relevanceSource": "filed",
+    }
+
+
 def relevance(run: dict[str, Any], contract: Any = None, *,
               chars: int = OBSERVATION_CHARS) -> Optional[dict[str, Any]]:
     """Does the answer answer the QUESTION. Producer: `objective.check`.
@@ -398,7 +444,13 @@ SHARES = ("groundednessMeasuredShare", "relevanceShare", "recoveryUseShare",
 def score(run: dict[str, Any], contract: Any = None) -> dict[str, Any]:
     """All five, flattened into corpus-row keys. `None` where a producer is absent."""
     g = groundedness(run)
-    r = relevance(run, contract)
+    # FILED FIRST, RE-CHECK SECOND, AND THE PRECEDENCE IS STATED.
+    # The run's own findings are the measurement it was judged under and
+    # cost nothing; a re-check needs a live call and answers a slightly
+    # different question. Two sources for one number must have an order or
+    # they become two numbers -- so this prefers, never merges, and the row
+    # carries which one answered.
+    r = relevance_filed(run) or relevance(run, contract)
     v = recovery_use(run)
     o = router_obedience(run)
     d = duplicate_thrash(run)
@@ -412,6 +464,7 @@ def score(run: dict[str, Any], contract: Any = None) -> dict[str, Any]:
         "relevanceSlotsChecked": (None if r is None
                                   else r["slotsSatisfied"] + r["slotsViolated"]),
         "relevanceViolations": (r or {}).get("violations"),
+        "relevanceSource": (r or {}).get("relevanceSource", "recheck" if r else None),
         "recoveryUseShare": (v or {}).get("recoveryUseShare"),
         "recoveryFailures": (v or {}).get("failures"),
         "recoveryFactOffered": (v or {}).get("factOffered"),
