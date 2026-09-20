@@ -4371,6 +4371,19 @@ class LoopResult:
             "preRegistration": self.pre_registration,
             "divergence": self.divergence,
             "routeLog": self.route_log,
+            # BUILT ON EVERY DOOR AND SERIALISED BY NOTHING. `partial` is
+            # assigned at the one return, `record_result` does not persist it
+            # and the benchmark writer does not read it, so the only reader it
+            # could ever have had was whoever holds the `LoopResult` object --
+            # and `app/api/workflows.py` and `app/api/projects.py` both answer
+            # by spreading THIS dict, which did not carry it. A report the
+            # harness composes without a model, on every run, reaching no
+            # reader, is the same defect as the conclusions that never reached
+            # the report; it was simply one level further out.
+            #
+            # None keeps its meaning: "could not be built at all", which is not
+            # an empty report.
+            "partial": self.partial,
             "uncountedTests": self.uncounted_tests,
             "gateRefusals": self.gate_refusals,
             # The context panel. Present from the first model call onward; None
@@ -5772,9 +5785,15 @@ class AgentLoop:
             # refusal paths converge here, which is why it is here and not
             # inside either branch.
             if not ok and self.route and tool != self.route["action"]:
+                # NAMED FOR WHAT IT IS. A planless bootstrap route has no plan
+                # step, and interpolating the missing number produced "planned
+                # step None", which is both false and the kind of sentence a
+                # reader stops trusting the rest of.
+                where = (f"planned step {self.route['planStep']} "
+                         f"({self.route['action']})" if self.route.get("planStep")
+                         else self.route["action"])
                 observation = (
-                    f"{observation}\n\nSTILL OPEN: planned step "
-                    f"{self.route['planStep']} ({self.route['action']}) is "
+                    f"{observation}\n\nSTILL OPEN: {where} is "
                     f"available on this turn. {self.route['purpose']}".rstrip()
                 )
             step = Step(
@@ -6192,14 +6211,29 @@ class AgentLoop:
         #
         # Like `_unreported_output` above: blocks nothing, certifies nothing,
         # changes no stop reason, and runs AFTER the gate for the same reason.
+        # KEPT, NOT REBUILT. `.statement` used to be taken off each conclusion
+        # here and the CONCLUSION ITSELF dropped one expression later -- and 68
+        # lines below, `partial_report.build` was called without the
+        # `conclusions=` argument it declares, so the report's three conclusion
+        # branches (`_established`'s verdicts, `_open`'s caveats, `_open`'s
+        # unsettled line) ran over an empty tuple on every run this system has
+        # ever done. The objects were already in hand at the moment the call
+        # that needed them was made.
+        #
+        # A SECOND CONSTRUCTION WOULD BE THE COPY THAT DRIFTS: building them
+        # again at the call site means two places decide which tests have a
+        # robustness block and which ledger judges their figures, and this
+        # codebase has paid for that shape at least six times. One list, built
+        # once, read twice.
+        conclusions: list[Any] = []
         try:
             from app.engines import conclude as _conclude
 
-            robustness_blocks = [
-                _conclude.from_robustness(t["robustness"], self.ledger).statement
+            conclusions = [
+                _conclude.from_robustness(t["robustness"], self.ledger)
                 for t in self.tests_run if t.get("robustness")
             ]
-            robustness_blocks = [b for b in robustness_blocks if b]
+            robustness_blocks = [c.statement for c in conclusions if c.statement]
         except Exception:  # pragma: no cover - never worth the run
             logger.debug("could not report the run's robustness verdicts", exc_info=True)
             robustness_blocks = []
@@ -6264,7 +6298,14 @@ class AgentLoop:
             # the structured payload, which is what items 7 and 14 read. The
             # API's own calls to `build` have no live ledger either, so this is
             # the mainstream path, not a special case.
-            result.partial = _build_partial(self.project_id, self.run_id).to_dict()
+            # THE ARGUMENT THAT WAS NEVER PASSED. `build` declares
+            # `conclusions: Sequence[Conclusion] = ()` and its docstring says
+            # what they add -- "the adjudicated verdicts, which the graph does
+            # not hold" -- and every call in this repository took the default.
+            # These are the objects built 68 lines above from `self.tests_run`,
+            # handed on rather than remade.
+            result.partial = _build_partial(self.project_id, self.run_id,
+                                            conclusions=conclusions).to_dict()
         except Exception:  # pragma: no cover - a report must never fail a run
             logger.debug("could not build the partial report", exc_info=True)
         return result
@@ -9680,10 +9721,10 @@ class AgentLoop:
         Returns the plan's own row, so nothing downstream re-derives the step
         number or the purpose from the action name.
         """
-        if not self.plan_steps:
-            return None
         reachable = set(reachable)
         failed = {s.tool for s in steps if not s.ok}
+        if not self.plan_steps:
+            return self._bootstrap_route(reachable, failed)
         for ps in self.plan_steps:
             action = ps["action"]
             if ps["executed_at_step"] is not None:
@@ -9697,6 +9738,64 @@ class AgentLoop:
                 "source": "plan",
                 "planStep": ps["index"] + 1,
                 "purpose": ps["purpose"],
+            }
+        return None
+
+    def _bootstrap_route(self, reachable: set[str],
+                         failed: set[str]) -> Optional[dict[str, Any]]:
+        """The route for a run that filed no plan. STILL ADVISORY, STILL ONE SOURCE.
+
+        `_route` used to return None the moment `plan_steps` was empty, so on a
+        planless run the router was not wrong, it was OFF -- and everything
+        downstream went off with it: the STILL-OPEN line after a failed call,
+        the departure record, and `routeLog`, which came back empty for a
+        structural reason that reads exactly like "the harness considered this
+        run and had nowhere to send it". Those are different facts and a reader
+        could not tell them apart.
+
+        THE STATE GOAL IS NOT DERIVED HERE, IT IS READ. `ledger.has_grounding`
+        and the narrowing in `_next_action` already express it: a run that has
+        admitted no grounded evidence has exactly one thing it must do, and the
+        prompt and the wire schema are already narrowed to the set that does it.
+        This reports the same judgement rather than making a second one. Once
+        `has_grounding` is true there is no plan to sequence against, so there
+        is nothing honest left to say and it returns None -- the bootstrap
+        cannot propose an analysis, only the precondition for having one.
+
+        THE OBJECTIVE AND THE WORKSPACE ARE ALREADY IN `reachable`.
+        `reachable_tools(..., dataset_path=..., affordance_block=...,
+        objective=...)` consumed both one call above `_route`. Re-reading the
+        objective here would be a second opinion about the same workspace, and
+        the ORDER is `_GROUNDING_TOOLS`'s own, not a new list: profiling before
+        testing is already written down there, and a fourth spelling of "what to
+        do first" is the drift this file has paid for repeatedly.
+
+        IT INHERITS AN ARITHMETIC AND DOES NOT CHANGE IT. The plan route is
+        right 42.9% of the time on 212 of 301 measured turns, and constraining
+        would have overruled the run on 57.1%. Nothing here is more accurate
+        than that by assertion: `source` is `"bootstrap"` so a later measurement
+        can separate the two populations, and until that measurement exists this
+        binds nothing -- no enum narrowed, no call blocked, no finish withheld.
+        `planStep` is None because there is no plan; every reader of that field
+        must cope with its absence rather than print "planned step None".
+        """
+        if self.ledger.has_grounding:
+            return None
+        for action in _GROUNDING_TOOLS:
+            if action not in _LOCAL_GROUNDING or action not in reachable:
+                continue
+            # The same two exclusions the plan route makes, for the same two
+            # measured reasons: a tool that failed belongs to `recovery`, and
+            # the router's opinion is worth exactly one turn.
+            if action in failed or action in self._route_passed:
+                continue
+            return {
+                "action": action,
+                "source": "bootstrap",
+                "planStep": None,
+                "purpose": ("This run filed no plan and has admitted no grounded "
+                            f"evidence yet; {action} is reachable now and produces "
+                            f"{_GROUNDING_TOOLS[action].value} evidence."),
             }
         return None
 

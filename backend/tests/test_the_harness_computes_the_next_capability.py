@@ -42,6 +42,7 @@ from app.engines.agent_loop import (
     compressed_action_schema,
     compressed_rules,
 )
+from app.engines.antihallucination import Evidence, EvidenceKind
 from app.engines.planner import Plan, PlanStep
 
 # --- the two domains -------------------------------------------------------
@@ -116,16 +117,42 @@ def test_the_route_is_the_first_pending_plan_step_that_is_reachable(domain):
 
 
 @pytest.mark.parametrize("domain", DOMAIN_IDS)
-def test_a_run_with_no_plan_is_routed_nowhere(domain):
-    """No selection channel, so no selection. Coverage is the planner's.
+def test_a_run_with_no_plan_is_routed_by_state_and_only_to_its_precondition(domain):
+    """REWRITTEN BY WAVE 4 ITEM 5, and the disagreement is recorded rather than
+    quietly resolved.
 
-    *Mutant:* fall back to "the first grounding tool" and the router invents a
-    selection the run never made -- which is the prose detector with a
-    different face.
+    This was `test_a_run_with_no_plan_is_routed_nowhere`, and its docstring
+    named the change that replaced it AS ITS OWN MUTANT: *"fall back to 'the
+    first grounding tool' and the router invents a selection the run never made
+    -- which is the prose detector with a different face."* The user's Wave 4
+    item 5 asks for exactly that fallback, so the specification moved and this
+    test moved with it. What the old objection got right is kept:
+
+    * NOT PROSE. `_bootstrap_route` reads `ledger.has_grounding` and the turn's
+      `reachable` set -- the same two facts `_next_action` already narrows the
+      prompt and the wire schema on -- and no answer, thought or observation.
+      `test_no_route_comes_from_the_answer_text` below holds that line.
+    * NOT A SELECTION THE RUN MADE. `routeLog` records what the HARNESS offered,
+      `source` is `"bootstrap"` so the two populations can be told apart by a
+      later measurement, and nothing binds: no enum narrowed, no call blocked,
+      no finish withheld.
+    * IT STOPS AT THE PRECONDITION. Once the run has grounded evidence the
+      bootstrap has nothing to say, because with no plan there is nothing to
+      sequence against -- which is where inventing a selection would start.
+
+    `tests/test_a_conclusion_reaches_a_reader.py` is the full treatment.
     """
     loop = AgentLoop(f"proj-route-{domain}-noplan")
-    assert loop._route(WIDE, []) is None
+    route = loop._route(WIDE, [])
+    assert route is not None, "a planless run was switched off rather than judged"
+    assert route["source"] == "bootstrap" and route["planStep"] is None
+    assert route["action"] == "profile_dataset"
     assert loop.divergence_report([]) == []
+
+    loop.ledger.add(Evidence(EvidenceKind.DATASET_PROFILE, "col: 40 rows", "step-0"))
+    assert loop._route(WIDE, []) is None, (
+        "the bootstrap kept talking after the state goal it exists for was met"
+    )
 
 
 @pytest.mark.parametrize("domain", DOMAIN_IDS)
@@ -370,7 +397,12 @@ def test_no_route_comes_from_the_answer_text(domain):
               "inspect_rows.\n\nUnavailable / blocked paths: train_model, "
               "fetch_source, reproduce, publish_signal.")
     loop.answer_text = answer  # nothing reads it; that is the point
-    assert loop._route(WIDE, []) is None
+    # The planless bootstrap now answers here (Wave 4 item 5), so "is None" no
+    # longer states this guard. The guard is that the route is the one STATE
+    # names -- unchanged by the prose sitting beside it -- and that not one of
+    # the eight tool names in that text moved it.
+    assert loop._route(WIDE, [])["action"] == "profile_dataset"
+    assert loop.answer_text == answer  # untouched, and unread
     assert loop._route_passed == {}
 
 
