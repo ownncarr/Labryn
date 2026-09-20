@@ -40,6 +40,14 @@ from app.engines.llm.client import (
     reset_breaker,
     unavailable,
 )
+from app.engines.llm.kvcache import (
+    CacheStats,
+    KVCacheProvider,
+    NullPrefixCache,
+    PrefixCache,
+    PrefixHandle,
+    prefix_cache,
+)
 from app.engines.llm.schema import (
     extract_json,
     to_wire_schema,
@@ -48,10 +56,15 @@ from app.engines.llm.schema import (
 
 __all__ = [
     "Budget",
+    "CacheStats",
     "CompletionResult",
     "LEDGER",
+    "KVCacheProvider",
     "LabrynnLLM",
     "ModelCapabilities",
+    "NullPrefixCache",
+    "PrefixCache",
+    "PrefixHandle",
     "PromptPlan",
     "Section",
     "TokenLedger",
@@ -59,6 +72,7 @@ __all__ = [
     "capabilities_for",
     "estimate_tokens",
     "extract_json",
+    "prefix_cache",
     "record_supported",
     "record_unsupported",
     "reset_breaker",
