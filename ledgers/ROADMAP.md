@@ -1665,3 +1665,88 @@ smoothed over.
 4. `read_step` not built. 5. In-memory refs not durable. 6.
    `finish_with_claims` still OFF. 7. `escape`/`ask_user`/`critique`/
    `recovery_request` not wired.
+
+---
+
+# RETRACTION: THE 2697 "AGGREGATION MISMATCH" DOES NOT REPRODUCE
+
+MASTER relayed, from `BUILD_FINISH` through this roadmap and `BUILD_WIRED` §7,
+that **"`contract.aggregation` says `minimum` on 2697 and the run reported a
+total, and no check anywhere in the repo fires on that"** — and called it the
+actual root cause of the failure that opened three waves.
+
+**It does not reproduce.** BUILDER-A1 re-extracted six times at HEAD and got
+`aggregation: none` 6/6. MASTER re-extracted three more times against a live
+provider (`is_mock: False`, openrouter / openai/gpt-oss-120b) and got
+`aggregation: 'none'` 3/3. **The contract records no aggregation at all**, and
+the extractor is defensible: the question asks WHICH option, so "lowest" is a
+**selection criterion**, and that answer type has no slot for one.
+
+So the asked-for check could not have fired on that artifact even if it existed.
+This is the third claim in two days that travelled through several ledgers on
+one builder's reading, and the second MASTER passed on without re-measuring.
+
+## AND AGGREGATION IS NOT CHECKABLE AGAINST THE RUN'S OPERATIONS EITHER
+
+MASTER's lead — check it against what the run DID, not the answer text — was
+measured over **93 real (contract, run) pairs** and is wrong for two structural
+reasons, neither a property of this corpus:
+
+    contract carries an aggregation                72 of 93 (77%)
+      contracted operation evidenced               21
+      no operation evidenced at all                41
+      ONLY A DIFFERENT operation evidenced         10   <- would have fired
+        TRUE disagreements                          0
+        CORRECT runs it would have failed          10
+
+1. **Selection is not a named operation.** "which unit has the longest AVERAGE
+   loss" contracts to `max`; the run computes the mean, sorts, and reads the top
+   row. `min`/`max` are performed by LOOKING and leave no trace — and they are
+   exactly the two the motivating failure is about. All ten false violations
+   were this.
+2. **Aggregations compose.** `count` answered by `derive` + `sum` is correct.
+   The contract names the aggregation of the ANSWER; the run records the
+   aggregations of its STEPS, and a bag of intermediates cannot settle the final
+   one.
+
+**Nothing was built.** The negative result is written into the `AGGREGATIONS`
+comment with its corpus and both confounds — because *the comment is the
+specification and it was half-written*: it said the answer text could not settle
+it and said nothing about the operations, which is why three rounds reached for
+them.
+
+Where a decidable version lives, named for later: **arithmetic over the cited
+observation** — is this figure the minimum of that column, or its total? No
+vocabulary, no model, survives both confounds. It needs a declared
+`(slot, ref, value)` binding, i.e. `finish_with_claims`, which is built and OFF.
+
+## `_DISTINCTIVE_CHARS` STAYS AT 4, AND THAT BLAME ALSO DID NOT REPRODUCE
+
+"A veto would have refused a correct answer for a three-letter column name" is
+**not reproducible at HEAD**: every word of that subject is ≥9 characters, and
+`_covered` confirms the abbreviation IS in the run's terms.
+
+    829 distinct real column names: 27 (3.3%) under 4 chars, 6 (0.7%) under 3
+    floor 4: 52/109 violated · floor 3: 51/109 · floor 2: 51/109
+    subjects a 3-char FUNCTION word alone would have carried: 0 of 109
+    `set` as a substring matches 74 of 93 run-term bags; `for` 46; `are` 39
+
+0.9% recovery is under the noise floor. **The 14x larger lever is elsewhere:**
+`agent_loop._run_terms` keeps only `str/int/float` argument values and discards
+the structured arguments where `transform_data` records the grouped column, the
+filtered field AND the aggregation. Flattening them moves subject violations
+**48%→41%** and constraint fields **53%→41%** — 14 false violations removed by
+one line.
+
+# AND THE CONTRACT WAS BEING OVERWRITTEN ON THE WAY TO THE DATABASE
+
+BUILDER-A2 found the disclosure defect one level further out again, and MASTER
+confirmed it: `app/api/workflows.py:1158` persists
+`{**result.to_dict(), ..., "objective": objective, ...}` where `objective` is
+the question STRING. **Later key wins, so the contract was overwritten every
+time.**
+
+    runs: 87 | carrying a DICT objective: 0
+
+`BUILD_WIRED` put the contract into `LoopResult.to_dict()` so it would not die
+on the loop, and it died one line later.
