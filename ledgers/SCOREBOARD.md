@@ -301,3 +301,38 @@ exists to move, not a verdict on any change.
   4x the evidence and cost 60% more per run than the strongest.
 - Rows live in `qa_log.jsonl` with `benchmark: "harness"`. `corridor.py
   --report` is unaffected — it already drops rows with no `load` field.
+
+---
+
+# WAVE 4 ITEM 20 — HARNESS EVAL UPGRADE (BUILDER-Y2, 2026-09-20)
+
+Full ledger: `BUILD_EVAL2.md`. Instrument:
+`backend/scripts/benchmarks/eval_metrics.py`, with
+`backend/scripts/benchmarks/run_artifact.py` as the one spelling of a
+`LoopResult` on disk.
+
+## FIRST, THE WRITER — because two of the five metrics had no data for no reason
+
+Three benchmark runners hand-copied the `LoopResult` fields into their own dict
+and **all three dropped `route_log`, `divergence`, `pre_registration` and
+`partial`.** That is how *"routeLog: None, 0 divergence entries"* came to be
+reported as a fact about a run that **had filed a seven-step plan** — the
+measurement was of the writer. Verified across the 17 artifacts on disk: **not
+one carries a `route_log` key.** `result_fields` now owns the shape, all three
+writers call it, and `artifact: 2` keeps an ABSENT key and an EMPTY one apart.
+
+## THE FIVE, EACH READING AN EXISTING PRODUCER
+
+| metric | producer | not re-derived here |
+|---|---|---|
+| groundedness | `LoopResult.gate` (`AntiHallucinationEngine.check`) | `claims_checked`, per-verdict `verdict` + `provenance` |
+| answer relevance | `objective.parse` + `objective.check` | `UNCHECKED` never folded into satisfied |
+| recovery use | `recovery.fingerprint`, `RECOVERY_MAP` | the map is the denominator, read not restated |
+| router obedience | `LoopResult.route_log` | `source: "bootstrap"` separates the planless route |
+| duplicate thrash | byte-identical `(tool, args)` | `BUILD_READPATH.md`'s definition |
+
+**Every metric returns `None` when its producer did not reach the artifact.**
+An absent producer is never a zero — that is the defect this whole item is a fix
+for, and the instrument committed it once itself (`measuredShare` printed 0.00
+for the fifteen artifacts whose gate predates `provenance`; fixed, and kept as a
+regression case).

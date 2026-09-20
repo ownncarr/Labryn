@@ -377,7 +377,7 @@ description of a profile, which is this project's dominant defect class.
 3. **`--models` must stay both ends.** The spread item 7 exists to narrow is
    **13.0 tasks** between `llama-3.1-8b` (4% correct) and `gpt-oss-120b` (58%).
    A profile arm run on one model measures that model, not the spread.
-4. **Every metric it reports must carry the floor from Part 3 for the model it
+4. **Every metric it reports must carry the floor from Parts 2 and 3 for the model it
    is read on.** The floors are metric-specific AND model-specific and two of
    them differ by 20x between models.
 5. **Do not raise `--n` before there is a second commit to compare.**
@@ -435,3 +435,102 @@ these are the ones this build adds or changes.
    in a detached worktree at a pinned commit.
 7. **A sixth metric.** See Part 1: `answer usefulness` has no producer and is
    not here.
+
+---
+
+# PART 3 — THE SWEEP, AND WHY IT WAS WORTH SPENDING ON
+
+**What it buys, stated before it was run:** three of the five metrics have NO
+recorded data anywhere. `route_log` was never written by any writer, so router
+obedience has no corpus at all; `provenance` reaches 2 of 17 artifacts, so
+groundedness has no repeated cell; and relevance needs an answer plus a
+contract. Without repeats at a pinned commit, **three of five may print a
+reading and may never print a delta** — and item 7 would have no admissible
+floor at either end of the 13.0-task spread it exists to narrow.
+
+**Pinned commit `4788aed`**, `appDirty: false` on every row, in a **detached
+worktree** — the shared working tree held BUILDER-Y1's in-flight edits to
+`agent_loop.py` and `prompt_compiler.py` for the whole of this build, and a
+measurement taken over another builder's uncommitted work names nothing.
+
+## THE ENVIRONMENT TRAPS, EACH CHECKED RATHER THAN ASSUMED
+
+- **`.env` is gitignored, so a worktree has no provider key and `get_llm()` does
+  not raise — it logs `USING MOCK LLM` and returns canned text.** Copied in, and
+  then *verified by making a real call first*, because `describe_active_model()`
+  reads `is_mock: True, reason: "not yet initialized"` in BOTH trees before the
+  first completion:
+
+```
+BEFORE any call : provider none   model None                 is_mock True
+                  reason "not yet initialized"
+AFTER one call  : provider openrouter  model openai/gpt-oss-120b  is_mock FALSE
+                  capability_provenance "openrouter-catalogue"
+```
+
+- **`WORKSPACE_ROOT` repointed at a tmpdir before anything ran.** `state_root()`
+  then hands the sweep its own sibling `.labrynn`. Verified during and after:
+
+```
+SHARED store : 87 runs 1304 nodes      (unchanged, before and after)
+SWEEP  store : its own sibling under the tmpdir
+```
+
+- **No junction, symlink or hardlink into `backend/.venv`.** The worktree has no
+  venv; the main tree's interpreter runs the worktree's code with
+  `cwd=<worktree>/backend`, which is what puts the worktree's `app/` on the path.
+- **`CORRIDOR_LOG` points back at the real `qa_log.jsonl`**, so the rows land in
+  the corpus rather than in a temporary directory that is about to be deleted.
+  Append-only; nothing rewritten.
+
+---
+
+# WHAT I CHANGED, AND WHAT I DID NOT
+
+**Changed (all mine, all under `scripts/` or `tests/`):**
+
+- `backend/scripts/benchmarks/run_artifact.py` — **new.** `result_fields`, the
+  one spelling of a `LoopResult` on disk, plus an offline `demo()`.
+- `backend/scripts/benchmarks/eval_metrics.py` — **new.** The five metrics,
+  `noise()`, `graph_runs()`, `score_files()`, and an offline `demo()` whose
+  Gate-2 assertion is mechanical.
+- `backend/scripts/benchmarks/run_dabstep.py`, `backend/scripts/blade/run_task.py`,
+  `backend/scripts/benchmarks/harness_eval.py` — each `_write`/`run_once` now
+  calls `result_fields`; only the task-specific keys are spelled locally.
+- `backend/scripts/benchmarks/harness_eval.py` — `summarise` adds
+  `eval_metrics.score(run)`; `report()` prints the five **beside each one's own
+  measured floor**, never the correctness band.
+- `backend/tests/test_a_benchmark_artifact_carries_the_whole_result.py` — **new.**
+  Guards the NEXT writer, not the three that had the bug.
+- `backend/scripts/benchmarks/qa_log.jsonl` — rows appended, append-only.
+- `ledgers/BUILD_EVAL2.md`, `ledgers/SCOREBOARD.md`.
+
+**NOT changed: nothing under `app/`.** `objective.py`, `recovery.py`,
+`antihallucination.py`, `agent_loop.py`, `prompt_compiler.py`, `conclude.py`,
+`partial_report.py`, `run_graph.py` and `llm/*` are all read and none is
+written. Every defect below is reported, not fixed.
+
+## REPORTED, NOT FIXED — three, each naming the file that would have to change
+
+**1. `recovery.attempts_from_steps` cannot classify a dict.** Its docstring says
+it "accepts either `Step` objects or plain dicts so the harness and the tests
+can both feed it", and it reads `error_class` — but `Step.to_dict()` emits
+`errorClass`. Every dict fed to it therefore gets `error_class=None`, so
+`Attempt.kind` is `None` and the whole `ErrorClass` taxonomy is inert on that
+path. `eval_metrics` reads `errorClass` itself rather than routing through it.
+*File: `app/engines/recovery.py`.*
+
+**2. `objective.check` coverage reads an abbreviation as an absence.** On the
+DABstep artifact that OPENED Wave 4, the contract's subject is
+`Authorization Characteristics Indicator` (the question's words) and the data's
+column is `aci`. The run touched `aci`; the coverage check reports
+*"the question is about this and nothing in the run or the answer mentions it"*.
+The finding is right and the reason is wrong, and a relevance gate wired to a
+veto would refuse that run for a synonym. Same shape for
+`filter:transaction_type`, whose real column is `has_fraudulent_dispute`.
+*File: `app/engines/objective.py` — `_covered` / `_phrase_covered`.*
+
+**3. `provenance` reaches the gate on 2 of 17 stored artifacts.** Not a bug;
+a recent addition. It is recorded because `measuredShare` is the only
+groundedness number that survives BUILD_EVAL FINDING 1, and it cannot be
+computed for any run recorded before it landed.
