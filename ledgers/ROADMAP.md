@@ -495,3 +495,76 @@ caching is provider-dependent. So the abstraction can be built and unit-tested,
 and an END-TO-END saving cannot be demonstrated here without a local server.
 Build the interface and a local provider, measure what is measurable, and say
 plainly what could not be measured rather than projecting it.
+
+---
+
+# WAVE 4 TRACK C — THE PROMPT COMPILER (user, 2026-09-20)
+
+> *"Labrynn should not 'write prompts' directly in random strings. It should
+> compile from typed blocks."* And the goal: **"Same research state. Different
+> compiled prompt. Same harness guarantees."**
+
+Compiles Labrynn's internal STRUCTURED STATE -- never raw prose -- into the best
+prompt shape for the selected model, keeping the task contract stable when the
+model changes.
+
+## Typed blocks
+`ObjectiveBlock` · `ToolContractBlock` · `EvidenceSummaryBlock` ·
+`RecoveryFactBlock` · `OpenObligationBlock` · `OutputSchemaBlock` ·
+`SafetyBoundaryBlock`. The compiler chooses which to include and how verbose.
+
+## Outputs
+System prompt · task prompt · tool-use instructions · context packet · strict
+output schema · **omitted-context manifest: what was left out and why.**
+
+## Model Capability Profile
+context window · tool_call_reliability · json_reliability · reasoning_depth ·
+latency · cost · prompt_style · max_tools_per_turn · needs_examples.
+
+## THE ACCEPTANCE GATE, AND IT IS NOT NEGOTIABLE
+**Phase 1 must emit BYTE-IDENTICAL output to what `agent_loop` produces today**
+for the current default profile. A compiler that cannot reproduce the existing
+prompt exactly is not a compiler, it is a SECOND PROMPT-ASSEMBLY PATH beside the
+first -- this codebase's dominant defect (*a fact written in two places; one is
+the truth, the other is what the system acts on*) at the largest scale it could
+occur. Per-profile variation is layered on only after that equality holds.
+
+## MEASURED CONSTRAINTS
+
+**THE PROFILES ARE SEEDED FROM MEASUREMENT, NOT GUESSED.** `BUILD_EVAL.md` ran
+three models over eight tasks: llama-3.1-8b 4% correct / 7.1 valid tool calls /
+3.3 invalid; gpt-oss-20b 29% / 1.7 / 0.7; gpt-oss-120b 58% / 1.9 / 0.3. And
+`BUILD_READPATH.md`: repeat-execution rate 39.7% / 1.6% / 0.0% by the same
+ordering. A profile field with no measurement behind it is a guess wearing a
+schema.
+
+**"FEWER TOOLS FOR WEAK MODELS" IS A CONSTRAINT AND CONSTRAINTS HAVE A MEASURED
+COST HERE.** `max_tools_per_turn: 1-3` requires the harness to choose WHICH
+tools. The router's own accuracy is 42.9% and constraining on it would have
+overruled the run on 57.1% of the turns it fired. Narrowing the offered set is
+the same bet with a worse failure mode: a route the model cannot take because
+the tool is not on the menu. **Measure the narrowing against the corpus before
+shipping it**, and prefer ordering and verbosity -- which cost nothing if wrong
+-- over removal, which cannot be recovered from inside the turn.
+
+**THE OMITTED-CONTEXT MANIFEST IS THE FIX FOR A MEASURED DEFECT.**
+`_reading_ledger` once told the agent that 45 KB it was holding was UNREAD. A
+summary that misrepresents what the agent actually has is worse than the full
+text. So the manifest is not a nicety: anything the compiler drops must be
+named, and anything it references must be resolvable.
+
+**THE PREAMBLE CEILING STILL BINDS.** Headroom is 36 tokens; a structured
+top-level field costs +644 to +1,225 because `_as_union` emits one branch per
+reachable tool; the cheapest always-present property measures 325. The compiler
+may REDUCE the preamble and must not silently raise it.
+
+**PROMOTE BEFORE YOU ADD.** `reachable_tools` already narrows the offered set
+per turn, `SYSTEM_RULES` and the STABLE/VOLATILE split already exist,
+`demote_finished_reads` already shrinks history, and `affordances` already
+orders what the model is told. The compiler should ABSORB these, not sit beside
+them -- and where it cannot absorb one yet, it must call it rather than restate
+it.
+
+**INTERACTS WITH TRACK B.** A per-profile prompt shape changes the cacheable
+prefix. Whatever the compiler emits as STABLE is what a KV prefix can hold, so
+the two tracks share one boundary and must agree on it.
