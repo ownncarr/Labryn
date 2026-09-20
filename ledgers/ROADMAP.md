@@ -693,3 +693,37 @@ measurement of that artifact's writer until someone checks the writer emits the
 field. An absent key and a null value are indistinguishable downstream, and this
 is now the second time in two days that reading a record has substituted for
 reading the thing recorded.
+
+## A CORRECTION THAT WAS ITSELF WRONG — THE ALPHA PREAMBLE IS 9,244 AND HEADROOM IS 36
+
+BUILDER-X4 reported: *"The alpha preamble is 9,044, not 9,244. Headroom is 236
+tokens, not 36. Every restatement of '36 tokens of headroom' is stale."* and
+cited BUILDER-X1 arriving at 9,044 independently.
+
+**MASTER re-measured through the ceiling test's OWN fixture** -- the
+authoritative definition, because `ALPHA_RUN_CEILING` is pinned against exactly
+that set -- reproducing `alpha_reachable` step for step (a real workspace with
+one CSV, `affordances.build`, then `reachable_tools`):
+
+    alpha reachable tools : 17
+    alpha preamble        : 9244
+    ALPHA_RUN_CEILING     : 9280
+    HEADROOM              : 36
+
+**9,244 and 36 stand.** The 9,044 figure is a different reachable set wearing
+the name "alpha". Nothing in ROADMAP or BUILD_BUDGET is stale.
+
+**The lesson is the interesting part: two builders agreed independently and
+were both wrong.** Independent agreement is not independence when both parties
+use the same non-canonical helper; it only multiplies confidence when the
+methods differ. The canonical definition here is the fixture the ceiling is
+derived against, and any preamble figure that does not come through it is
+measuring a different prompt.
+
+The consequence for sequencing is nil either way: the structured `next` field
+costs +644 to +1,225, which exceeds 236 as comfortably as it exceeds 36.
+
+**X4's OTHER correction is real and worth keeping:** `preamble_tokens` measures
+the WIRE schema via `client._prepare_schema`, and measuring the raw dict instead
+comes out **128 tokens light at every reachability set**. Found only because it
+measured both sides.
