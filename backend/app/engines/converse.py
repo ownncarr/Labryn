@@ -86,6 +86,78 @@ SYSTEM = [
     "the blocks above.",
 ]
 
+#: WHAT ONE TURN IS FOR — per turn, and NOT `engines.modes`.
+#:
+#: `modes.MODES` is ("build", "execute"), lives on `projects.mode`, and there
+#: `execute` means THE AGENT DOES NOT TAKE PART. The conversational states here
+#: are the opposite axis — how far this ONE message should be carried — so they
+#: are a separate field at a separate scope and deliberately do not reuse that
+#: word. A workspace in build mode can hold a discuss turn and an ordinary turn
+#: one after the other, which is the actual shape: talk this one through, then
+#: run the next one.
+#:
+#: `plan` is here as an accepted spelling of what the route already does, not
+#: as a second behaviour. Drafting a plan the user confirms IS today's default;
+#: naming it changes nothing and forcing one onto a turn the classifier said
+#: needed none would invent a failure to give an existing path a second name.
+TURN_DISCUSS = "discuss"
+TURN_PLAN = "plan"
+TURN_MODES: tuple[str, ...] = (TURN_DISCUSS, TURN_PLAN)
+
+#: What `discuss` withholds, in the channel vocabulary the chat route already
+#: computes for refusals (`Part.suppresses`). Both are COMMITMENT AFFORDANCES
+#: rather than prose: a plan card asking to be run, and a probed shortlist
+#: asking to be downloaded. "Answer, ask, explain tradeoffs" is neither — and
+#: probing is the slowest thing that route does, which is a poor way to spend
+#: a turn whose point is to talk first. Not a new shape: the ethics refusal
+#: already suppresses both of these plus prose.
+DISCUSS_SUPPRESSES = frozenset({"plan", "sources"})
+
+#: Handed to the composer as a fact about what the harness did, not as a rule
+#: added to SYSTEM. It is volatile context on one composition, so it costs the
+#: agent-loop preamble ceiling nothing — SYSTEM is what `prompt_overhead_tokens`
+#: measures and it is untouched.
+DISCUSS_BRIEF = (
+    "they asked to TALK THIS THROUGH rather than have it run: no plan was filed "
+    "and nothing was fetched. Answer what they asked, lay out the options and "
+    "what each one would cost or miss, and say what you would still need to "
+    "know. Do not claim you have started anything and do not promise to."
+)
+
+
+def turn_mode(raw: Any) -> str:
+    """A requested turn mode, lowercased, or "" for none.
+
+    Unknown values come back UNCHANGED rather than falling to a default, which
+    is the opposite of `modes.normalise` and is the right way round here.
+    There, a strange value is a stored row a later build wrote and must not
+    make a workspace unopenable. Here it is something a caller just asked for
+    this second, and answering it with the default would tell them their switch
+    worked. The route turns a non-empty non-member into a 400.
+    """
+    return str(raw or "").strip().lower()
+
+
+def unknown_turn_mode(raw: Any) -> str:
+    """Why a turn mode was refused, naming the two that exist and the two that don't."""
+    asked = turn_mode(raw)
+    known = ", ".join(TURN_MODES)
+    if asked == "execute":
+        return (
+            "'execute' is not a chat turn mode. Answering a message never starts a "
+            "run — a plan is filed for you to confirm, and running it is a separate "
+            "step. The word also already means something else here: a WORKSPACE in "
+            f"execute mode is one the agent does not take part in. Turn modes are: {known}."
+        )
+    if asked == "persistent_execute":
+        return (
+            "'persistent_execute' is not wired to this route. Recovery behaviour "
+            "belongs to a run, and this route does not start runs. Turn modes are: "
+            f"{known}."
+        )
+    return f"Unknown turn mode {raw!r}. It is one of: {known} — or omit it."
+
+
 _WORDS = re.compile(r"\w+")
 
 

@@ -1410,6 +1410,15 @@ class ChatDto(BaseModel):
     #: the index server-side, so a reference the caller could not read resolves
     #: to nothing and is reported rather than acted on.
     resources: list[dict] = Field(default_factory=list, max_length=12)
+    #: WHAT THIS ONE TURN IS FOR. `None` — the field absent entirely — is
+    #: today's behaviour byte for byte, and that is the point: a caller that
+    #: names no mode must take exactly the path it takes now.
+    #:
+    #: Per TURN, not per workspace, and not `projects.mode`. The real shape is
+    #: "talk this one through, then run the next one"; a sticky switch makes
+    #: forgetting to flip it back a silent behaviour change. See
+    #: `converse.TURN_MODES` for why `execute` is not one of these.
+    mode: Optional[str] = None
 
 
 #: Figures `verification_engine.cross_check_measurement` is CAPABLE of
@@ -1862,6 +1871,7 @@ async def chat(project_id: str, req: ChatDto):
     from app.engines.context_engine import (
         estimate_tokens, render_dataset, render_finding, render_ruled_out,
     )
+    from app.engines import converse as converse_modes
     from app.engines.converse import reply as compose_reply
     from app.engines.style import measure as measure_style
     from app.engines.planner import plan as build_plan
@@ -1871,6 +1881,15 @@ async def chat(project_id: str, req: ChatDto):
     message = (req.message or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="message is required")
+
+    # BEFORE THE TURN IS PERSISTED. A mode nobody recognises is a caller bug,
+    # and 200 would tell that caller its switch worked — the same call
+    # `set_project_mode` makes thirty lines up, for the same reason. Raising
+    # here rather than after `append_message` keeps a rejected turn out of the
+    # transcript entirely.
+    turn_mode = converse_modes.turn_mode(req.mode)
+    if turn_mode and turn_mode not in converse_modes.TURN_MODES:
+        raise HTTPException(status_code=400, detail=converse_modes.unknown_turn_mode(req.mode))
 
     row = store.get_project(project_id)
     if not row:
@@ -2164,6 +2183,18 @@ async def chat(project_id: str, req: ChatDto):
     suppressed: set[str] = set()
     for p in parts:
         suppressed |= p.suppresses
+    # DISCUSS IS A PROMOTION, NOT A NEW BRANCH. The guard below is already
+    # `"plan" not in suppressed`; the set it reads was reachable only from the
+    # route's own refusal parts, so the capability existed and no caller could
+    # get at it — this codebase's most common defect, and the reason this is
+    # one line rather than a second state machine.
+    #
+    # It suppresses affordances, never prose: the reply, the refusals, the
+    # clarify buttons, the degraded note and the gate all still run. What the
+    # user does not get is a card asking them to run something and a shortlist
+    # asking them to download something.
+    if turn_mode == converse_modes.TURN_DISCUSS:
+        suppressed |= converse_modes.DISCUSS_SUPPRESSES
 
     the_plan = None
     offered: list[dict[str, Any]] | None = None
@@ -2177,6 +2208,12 @@ async def chat(project_id: str, req: ChatDto):
         )
     if ethics_decision.question:
         brief.append(f"ask them this before doing the work: {ethics_decision.question}")
+    if turn_mode == converse_modes.TURN_DISCUSS:
+        # A FACT ABOUT WHAT THE HARNESS DID, in the same channel every other
+        # fact reaches the composer through. Not a line added to
+        # `converse.SYSTEM`: this is volatile per-turn context, so it costs the
+        # preamble ceiling nothing.
+        brief.append(converse_modes.DISCUSS_BRIEF)
 
     # A question that needs a time axis, asked of data that has none, cannot be
     # answered by any plan — so no plan is offered and the composer is told why.

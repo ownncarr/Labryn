@@ -1506,15 +1506,31 @@ export async function setProjectModeAPI(
   if (!res.ok) throw await failure(res, 'The mode could not be changed');
 }
 
+/** What this ONE turn is for. Per turn, not per workspace -- the real shape is
+ *  "talk this one through, then run the next one", and a sticky switch makes
+ *  forgetting to flip it back a silent behaviour change.
+ *
+ *  NOT `setProjectModeAPI`'s 'build' | 'execute'. That is a different field at
+ *  a different scope, and there 'execute' means THE AGENT DOES NOT TAKE PART --
+ *  the opposite of what the word suggests here. Two scopes, two vocabularies,
+ *  and the collision is why no 'execute' turn mode exists.
+ *
+ *  Omit it for today's behaviour. */
+export type ChatTurnMode = 'discuss' | 'plan';
+
 export async function sendChatAPI(
   projectId: string,
   message: string,
-  resources: ResourceRef[] = []
+  resources: ResourceRef[] = [],
+  mode?: ChatTurnMode
 ): Promise<ChatResult> {
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, resources }),
+    // The conditional is load-bearing: an unset mode must put the SAME BYTES on
+    // the wire as before this field existed, which is what the default-path
+    // test on the server asserts.
+    body: JSON.stringify(mode ? { message, resources, mode } : { message, resources }),
   });
   if (!res.ok) throw await failure(res, 'The harness could not answer that message');
   // The transcript is the product's primary surface and was the one boundary in
