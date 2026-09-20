@@ -568,3 +568,49 @@ it.
 **INTERACTS WITH TRACK B.** A per-profile prompt shape changes the cacheable
 prefix. Whatever the compiler emits as STABLE is what a KV prefix can hold, so
 the two tracks share one boundary and must agree on it.
+
+## TRACK C ADDENDUM — CONTEXT WINDOW BUDGET AND ATTENTION BUDGET (user)
+
+> **The rule the whole addendum rests on:** *"A 1M token model should not simply
+> receive 1M tokens... context window size controls capacity, but attention
+> policy controls quality."*
+
+**Context Window Budget**: total available · reserve for model output · reserve
+for tool schema · reserve for hidden/system instructions · reserve for
+recovery/failure notes · remainder for evidence.
+
+**Attention Budget**: what must be near the end · what can be summarised · what
+should be repeated · what should be excluded · what needs anchors/IDs so the
+model can refer back reliably.
+
+**Placement**: front = stable identity, rules, tool contract; middle = durable
+summaries and previous evidence; near end = objective contract, unresolved slot,
+selected capability, recovery facts; final lines = exact output schema and "do
+only this next."
+
+### PROMOTE BEFORE YOU ADD — HALF OF THIS EXISTS AND IS UNNAMED
+- `ALPHA_RUN_CEILING = int(DEFAULT_WINDOW_TOKENS * PREAMBLE_WINDOW_SHARE)` is
+  already a **share-based reservation**: a Context Window Budget in embryo, with
+  one named slice (the preamble, 0.29). The addendum is mostly giving the other
+  slices names and a single owner.
+- `observation_cap` is already a FUNCTION of the window -- 6,000 @ 8k · 7,040 @
+  32k · 28,835 @ 131k · 40,000 @ 200k -- which is already sub-linear, i.e. the
+  "do not simply receive 1M tokens" rule half-implemented and unlabelled.
+- `demote_finished_reads` is already "what can be summarised", with the
+  resolvable-anchor rule already enforced: it demotes ONLY `read_file`, because
+  that tool addresses its bytes by offset and the exact re-reading call can be
+  named. Tools whose re-issue is not byte-deterministic are refused.
+
+### THE CONSTRAINT ON PLACEMENT CLAIMS
+"What must be near the end" is an empirical claim about a given model, not a
+law. This project's standard is that a measurement names the code it ran --
+so a placement policy ships with the measurement that chose it, or ships
+labelled as unmeasured. A reordering that is free to try is not free to
+BELIEVE.
+
+### THE ANCHOR RULE IS ALREADY PAID FOR
+"needs anchors/IDs so the model can refer back reliably" is the
+`_reading_ledger` defect from the other side: it once told the agent that 45 KB
+it was HOLDING was unread. An ID the agent cannot resolve is a dead reference
+this project has shipped before. Every anchor the compiler emits must resolve,
+and the omitted-context manifest must name what was dropped.
