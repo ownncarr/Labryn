@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
-from app.config import settings
+from app.config import state_path
 
 logger = logging.getLogger("labrynn.llm.capabilities")
 
@@ -218,8 +218,16 @@ def active_window_tokens() -> tuple[Optional[int], str]:
 
 
 def _observed_path():
-    # Resolved per call: tests repoint WORKSPACE_ROOT.
-    return settings.WORKSPACE_ROOT / "llm_observed_capabilities.json"
+    # OUT OF THE WORKSPACE, WHICH IS THE ROOM THE AGENT IS STANDING IN. This
+    # was `WORKSPACE_ROOT / ...`, a sibling of every project directory the
+    # agent lists, and the sandbox runs generated scripts with cwd set there --
+    # so `Path(".").glob("*.json")` in a script the model wrote reached it.
+    # `state_path` moves an existing file once rather than starting fresh.
+    #
+    # Resolved per call, exactly as before: tests repoint WORKSPACE_ROOT, and
+    # `state_root()` deliberately follows it, so this still lands in the test's
+    # own directory (test_a_repointed_workspace_still_gets_its_own_sibling_state).
+    return state_path("llm_observed_capabilities.json")
 
 
 def _load_observed() -> dict[str, dict[str, Any]]:
@@ -430,8 +438,14 @@ def record_supported(provider: str, model: Optional[str], feature: str) -> None:
 
 
 def _windows_path():
-    # Resolved per call: tests repoint WORKSPACE_ROOT.
-    return settings.WORKSPACE_ROOT / "llm_observed_windows.json"
+    # OUT OF THE WORKSPACE, and this store is the one that had to move. A lost
+    # capability row is re-learned on the next rejection; a lost or poisoned
+    # `smallest_rejected_prompt_tokens` is FOREVER, because the ceiling only
+    # ever comes down (PART 9.5: no TTL) -- so a generated script writing 4096
+    # into a file beside its own project silently downgrades every later run on
+    # that endpoint. See `_observed_path`. Resolved per call; tests repoint
+    # WORKSPACE_ROOT and `state_root()` follows it.
+    return state_path("llm_observed_windows.json")
 
 
 def _endpoint_id(provider: str) -> str:

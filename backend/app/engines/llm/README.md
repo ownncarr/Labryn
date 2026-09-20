@@ -162,7 +162,10 @@ Resolution order, never name-sniffing:
 1. vendored registry → provenance `"registry"`
 2. unknown → tri-state `UNKNOWN` (`None`), provenance `"default"`
 3. observed downgrade → provenance `"observed"`, persisted to
-   `WORKSPACE_ROOT/llm_observed_capabilities.json`, and it wins over 1 and 2.
+   `state_root()/llm_observed_capabilities.json` -- BESIDE the workspace, not
+   inside it, because the agent runs generated scripts with cwd set to the
+   workspace and a relative glob there reached this file; and it wins over 1
+   and 2.
 
 Why tri-state instead of bool:
 

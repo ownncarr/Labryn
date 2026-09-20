@@ -1,5 +1,6 @@
 import logging
 import os
+import shutil
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -235,6 +236,73 @@ def _migrate_state(legacy: Path, target: Path) -> None:
                        exc_info=True)
 
 
+#: Reasons already logged, so a degraded start says it once rather than on
+#: every `connect()`. Keyed on the reason string: a machine whose per-user
+#: directory comes back a second time with a DIFFERENT error still says so.
+_WARNED_STATE_REASONS: set[str] = set()
+
+
+def resolve_state_root() -> tuple[Path, str]:
+    """`state_root()`, and WHY that directory -- the value and its source.
+
+    Same shape as `context_engine.detect_window`, deliberately: a resolver that
+    picks between layers returns the layer it picked, because a caller that can
+    only see the answer cannot tell a configured value from a fallback.
+
+    THE PER-USER DIRECTORY CAN FAIL TO EXIST, AND THAT MUST NOT BE FATAL.
+    `_user_state_dir()` ends at `~/.local/state/labrynn`, and a service account
+    with no writable HOME, or a container with a read-only `/root`, cannot
+    create it. This used to `mkdir(parents=True)` it unguarded, so the
+    exception came out of `store.connect()` and the product did not start --
+    over a directory it wanted for a cache of its own.
+
+    So it degrades to the sibling `.labrynn` beside the workspace, which is
+    where state lived before the move and is still outside `WORKSPACE_ROOT`.
+    AND IT SAYS SO, at WARNING and in the returned reason. With the default
+    workspace that sibling is inside the repository, which is the arrangement
+    an `rm -rf` destroyed a 255-run corpus in; a fallback that arrived there
+    silently would rebuild those conditions and tell nobody.
+
+    `ponytail: creatability is the probe -- an EXISTING but read-only directory
+    still passes and fails later at the database. Probe with a real write if
+    that is ever measured.`
+    """
+    ws = settings.WORKSPACE_ROOT
+    try:
+        repointed = ws.resolve() != _DEFAULT_WORKSPACE
+    except OSError:  # pragma: no cover - unresolvable path, treat as repointed
+        repointed = True
+
+    sibling = ws.parent / ".labrynn"
+    if repointed:
+        root, why = sibling, "sibling of the repointed workspace"
+    else:
+        user = _user_state_dir()
+        try:
+            user.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            root = sibling
+            why = (
+                f"per-user state directory {user} could not be created "
+                f"({type(e).__name__}: {e}); degraded to the workspace sibling"
+            )
+            if why not in _WARNED_STATE_REASONS:
+                _WARNED_STATE_REASONS.add(why)
+                logger.warning("Labrynn state: %s -- state is now at %s", why, root)
+        else:
+            root, why = user, "per-user state directory"
+            _migrate_state(sibling, root)
+
+    root.mkdir(parents=True, exist_ok=True)
+    marker = root / "WHAT_THIS_IS.txt"
+    if not marker.exists():
+        try:
+            marker.write_text(_STATE_MARKER, encoding="utf-8")
+        except OSError:  # pragma: no cover - a marker is never worth a crash
+            pass
+    return root, why
+
+
 def state_root() -> Path:
     """Where operational state lives: the SQLite store, graph checkpoints.
 
@@ -255,24 +323,39 @@ def state_root() -> Path:
     UNTOUCHED DEFAULT moves, and it moves with a migration rather than by
     starting a fresh database, because silent recreation looks exactly like
     total data loss to anyone who had already used the product.
+
+    `resolve_state_root()` is this and the REASON it chose that directory; most
+    callers only want the path, and this is that call.
     """
-    ws = settings.WORKSPACE_ROOT
+    return resolve_state_root()[0]
+
+
+def state_path(name: str) -> Path:
+    """A named file in the state root, MIGRATED out of the workspace once.
+
+    THE WORKSPACE IS NOT A PLACE OPERATIONAL STATE MAY LIVE. It is what the
+    agent lists, reads, writes and runs generated scripts inside, with cwd set
+    to it -- so a file here is reachable by a relative path from code the model
+    wrote. A capability row lost that way costs one wasted call; a learned
+    window bound lost that way is permanent, because the ceiling only ever
+    comes down and nothing in the product will raise it again.
+
+    MOVE, NEVER COPY, and never overwrite. Two copies means one silently
+    becomes the truth while the other rots into a plausible-looking lie; and if
+    something is already at the destination it WINS and the legacy file is left
+    exactly where it is for a human to look at. `shutil.move` rather than
+    `os.replace` because the state root can be on another filesystem
+    (`LABRYNN_STATE_DIR` exists so an operator can put it on a bigger disk).
+
+    Resolved per call, like `state_root()` itself: tests repoint
+    `WORKSPACE_ROOT` and both the source and the destination follow.
+    """
+    target = state_root() / name
+    legacy = settings.WORKSPACE_ROOT / name
     try:
-        repointed = ws.resolve() != _DEFAULT_WORKSPACE
-    except OSError:  # pragma: no cover - unresolvable path, treat as repointed
-        repointed = True
-
-    if repointed:
-        root = ws.parent / ".labrynn"
-    else:
-        root = _user_state_dir()
-        _migrate_state(ws.parent / ".labrynn", root)
-
-    root.mkdir(parents=True, exist_ok=True)
-    marker = root / "WHAT_THIS_IS.txt"
-    if not marker.exists():
-        try:
-            marker.write_text(_STATE_MARKER, encoding="utf-8")
-        except OSError:  # pragma: no cover - a marker is never worth a crash
-            pass
-    return root
+        if legacy.is_file() and not target.exists():
+            shutil.move(str(legacy), str(target))
+            logger.info("Moved %s out of the workspace to %s", legacy, target)
+    except Exception:  # pragma: no cover - a stranded file is not worth a crash
+        logger.warning("could not move %s to %s", legacy, target, exc_info=True)
+    return target

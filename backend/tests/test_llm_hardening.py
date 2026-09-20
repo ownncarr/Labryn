@@ -46,7 +46,13 @@ MALFORMED = {
 
 
 def _write(root, body: str) -> None:
-    (root / "llm_observed_capabilities.json").write_text(body, encoding="utf-8")
+    # `root` is the temp WORKSPACE; the store now lives in the state root
+    # BESIDE it, out of reach of the sandbox. Ask the module where its own file
+    # is rather than rebuilding the path -- a second definition of it here is
+    # how a test goes on asserting against a location the product left.
+    path = _observed_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
