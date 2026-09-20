@@ -674,7 +674,7 @@ recorded artifacts are referred to by their SHAPE.
   `service_park`; rows Kestrel / Vanta / Orbis / Tarn; **tenths, grain 1**
 
 Neither is on the excluded list, no shared noun, no shared column, no shared
-row label. **All 34 behaviours run in both, 68 tests, green.** The two grains
+row label. **All 20 behaviours run in both, 68 tests, green.** The two grains
 differ on purpose: this check's whole content is a precision, so a check that
 had absorbed the first domain's grain would fail the second rather than agree
 with it. Gate 2 is load-bearing here rather than decorative.
@@ -744,7 +744,7 @@ tree.**
    *The comment is the specification.*
 
 `tests/test_a_selected_value_is_an_element_of_its_column.py` — 68 tests,
-34 behaviours, each asserted in both domains.
+20 behaviours, every one asserted in both domains.
 
 `tests/test_the_objective_contract.py` — two enum assertions and the `required`
 pin, updated with the reason.
