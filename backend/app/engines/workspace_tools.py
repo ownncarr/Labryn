@@ -458,6 +458,77 @@ MAX_SEARCH_LINE = 4_000
 #: window rather than closing it.
 _NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*][^)]*\)\s*[+*{]")
 
+#: A document's VALIDITY HEADER, carried with a hit that falls below it.
+#:
+#: MEASURED, field-t4h: `certification-notice-2024-r1.md` says
+#: `Status: WITHDRAWN -- superseded ... Do not apply.` on line 3 and states its
+#: figure on line 5. A search returns line 5. The run received the figure off a
+#: rescinded notice and the word WITHDRAWN reached nothing -- verified absent
+#: from every step observation in that run's artifact. Same shape for any user
+#: grepping a policy repo, a standards registry or a contract store: the tool
+#: shows the clause and eats the banner three lines above it.
+#:
+#: TWO HALVES, AND THE MEASUREMENT SAYS BOTH ARE LOAD-BEARING. Over 1,109
+#: corpus documents: the STRUCTURE alone (any head `Key: Value`) fires 142
+#: times for 4 right -- 128 of them `Region:`/`Period:` lines the FILENAME
+#: already carries, at +19% to +35% of the observation on a broad search. The
+#: WORDS alone (a validity word anywhere in the document) fire 136 times for 4
+#: right, because 130 documents say "provisional" in ordinary prose and the one
+#: WITHDRAWN drowns in them. Conjoined: 4 fires, 4 right, and 0 bytes added to
+#: a hit in any of the other 1,105 documents.
+#:
+#: THE LIST IS OF KEY NAMES, NEVER OF VALUES. `Status`, `Supersedes`,
+#: `Valid until` are metadata FIELD names that a document-management system, a
+#: standards registry and a CHANGELOG all have; the value is copied verbatim and
+#: never matched against anything. A lexicon-free variant was measured and
+#: rejected -- keying on a shouted ALL-CAPS value catches this corpus and misses
+#: a `Status: Draft` written in title case, which is less general, not more.
+#:
+#: WHAT IT REFUSES: to judge. `WITHDRAWN` and `IN FORCE` are carried
+#: identically, no hit is filtered, reordered or suppressed, and a `Valid until`
+#: date is copied rather than compared -- comparing means owning a clock and a
+#: refusal, and this is retrieval.
+#:
+#: CEILING: the HEADER form only. A validity statement written as prose carries
+#: no `Key:` and is invisible here -- that is 130 of the 133 documents in the
+#: one corpus that has any, and chasing it is what buries the signal.
+_VALIDITY_FIELD = re.compile(
+    r"^(?:status|state|validity|supersed(?:es|ed[ _-]?by)|replaces|replaced[ _-]?by|"
+    r"revision|revoked|rescinded|withdrawn|retracted|effective|expires?|"
+    r"valid[ _-]?(?:until|to|from)|disposition)$", re.I)
+#: A `Key: Value` metadata line, and the bound on where one may live. Rule C
+#: returns the SAME 4 documents at every head bound from 4 to 40 lines, so 12 is
+#: not a fitted knob: it is large enough for a YAML front-matter block and small
+#: enough that a hit never becomes a read.
+_HEADER_FIELD_LINE = re.compile(r"^\s{0,3}([A-Za-z][A-Za-z0-9 _/-]{0,24}):\s+(\S.*)$")
+_HEADER_SCAN_LINES = 12
+_HEADER_FIELDS_SHOWN = 3
+_HEADER_VALUE_CHARS = 200
+#: A FIFTH ceiling, in the spirit of the four above it. `text` is up to 2MB and
+#: `text.split("\n", 12)` copies the whole remainder into its last element --
+#: once per scanned file, for twelve lines. A prefix costs nothing, and a
+#: document whose first 4,000 characters hold no newline has no header region
+#: to find.
+_HEADER_SCAN_CHARS = 4_000
+
+
+def _validity_header(text: str) -> list[tuple[int, str]]:
+    """`(line number, "Key: Value")` for each lifecycle field in the head region.
+
+    Callers must not reach this for a file `boundaries.holds_source` claims --
+    see `search_files`, which computes it only on the non-redacted branch so
+    that a header can never become a second door into pipeline source.
+    """
+    out: list[tuple[int, str]] = []
+    head = text[:_HEADER_SCAN_CHARS].split("\n")[:_HEADER_SCAN_LINES]
+    for n, line in enumerate(head, 1):
+        m = _HEADER_FIELD_LINE.match(line.rstrip("\r"))
+        if m and _VALIDITY_FIELD.match(m.group(1).strip()):
+            out.append((n, f"{m.group(1).strip()}: {m.group(2).strip()}"[:_HEADER_VALUE_CHARS]))
+        if len(out) >= _HEADER_FIELDS_SHOWN:
+            break
+    return out
+
 
 def _contained(project_id: str, path: Path, root: Path) -> bool:
     """Is `path` REALLY inside the project, after following every link?
@@ -512,6 +583,15 @@ def search_files(
 
     Returns line-level hits with line numbers, so the model can `read_file` the
     one file that matters instead of all of them.
+
+    A hit also carries `header` when the document's head region declares a
+    document-lifecycle field ABOVE it -- `Status: WITHDRAWN`, `Supersedes:`,
+    `Valid until:`. See `_VALIDITY_FIELD` for what that costs and refuses; the
+    short version is that a line-level hit off a rescinded notice used to look
+    exactly like one off a live notice, and the key is absent (not empty) on the
+    1,105 of 1,109 corpus documents that declare no such field. It is computed
+    only on the non-redacted branch below, so it never becomes a second door
+    into the source this tool's moat exists to hold.
 
     THE MOAT. A hit line is a FRAGMENT, and the redactor every route calls
     (`scrub` -> `is_generated_source`) is a whole-string AST shape test: it asks
@@ -633,14 +713,27 @@ def search_files(
             # is the pipeline leaving the harness.
             redact = True
 
+        # ON THE NON-REDACTED BRANCH ONLY. The moat above makes ONE judgement,
+        # about the FILE, and this rides on it rather than making a second:
+        # a file that holds source yields no header at all, so there is nothing
+        # for the whole-string AST test to be handed a fragment of.
+        header = [] if redact else _validity_header(text)
+
         for n, line in enumerate(text.splitlines(), 1):
             if len(matches) >= limit:
                 break
             if not rx.search(line[:MAX_SEARCH_LINE]):
                 continue
+            # Only what sits ABOVE the hit: a hit ON the status line already
+            # carries it, and repeating it would be the same fact twice.
+            above = [h for ln, h in header if ln < n]
             matches.append({
                 "path": rel,
                 "line": n,
+                #: ABSENT, not empty, when the document has no such field --
+                #: which is 1,105 of 1,109 corpus documents, so a broad search
+                #: pays 0-1% and nothing is displaced from the observation.
+                **({"header": above} if above else {}),
                 "text": (
                     "[withheld — this file holds pipeline source, which does not "
                     "leave the harness. The location is above; read it with a tool "
