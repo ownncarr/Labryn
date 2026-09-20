@@ -1854,3 +1854,61 @@ chose, or the "split" becomes a property of the generator.
 7 is last for a reason now written down: until a formalizer and a generator
 exist, the only baselines available to a loop tool would be ones the model
 named -- which is precisely what the decision above forbids.
+
+## D2 LANDED (`0b84d27`) -- AND CORRECTED THE BRIEF
+
+The P0 "the gate splits scientific notation" diagnosis **was wrong**, and
+D2 refused it by execution before building to it. At `2922f51`, with no
+edit, `1.59e-39`, `1.59E-39`, `1.59e+39`, `2.5e3`, `9.34 \times 10^{-46}`
+and `8.43x10^-104` all already parsed as ONE figure.
+
+What actually failed was the **dash**. The field answer wrote
+`1.5984772475166925e(U+2011)39` -- a NON-BREAKING HYPHEN, what an editor
+substitutes so a figure does not wrap a line. Two lines wide: `_UNICODE_MINUS`
+held seven dashes and not that one, and `_NUM_RE`'s exponent was written
+`[-+]?` and **did not read that set at all** -- the same fact in two places,
+one the truth and one what the code acts on. Thirteenth sighting.
+
+Had the builder built to my brief it would have added a second exponent
+pattern beside the one that already worked, which `_normalize_number`'s own
+comment forbids. **This is Standing Order 2 paying for itself: the brief was
+the comment, and the code underneath said otherwise.**
+
+3,306 paired judgements, 14 differences, all in D2's own new file; 1,773
+pre-existing judgements moved by zero on every field. Six of the fourteen are
+the fix (the ASCII spelling in the same parametrisation is the control); eight
+are wrong figures whose verdict, `safe`, `certifiable` and `blocks` are all
+**unmoved** -- only the refusal now quotes the whole figure instead of
+inventing a second refusal about `38`.
+
+Field t3: blocking 2 -> 0, `safe` False -> True, and the `uncertified` branch
+in `agent_loop` is no longer reached.
+
+### THE NEXT THING ON THAT TRACE IS NOT NUMERIC
+t3 still does not certify, and the reason is the opening sentence being
+`unresolved`: *"no test in this run measured two or more columns together."*
+The `step-6:test_hypothesis` evidence item **carries no meta at all**, so
+`_judge_relational` cannot see the Welch ANOVA over `arm x yield_kg` that the
+same run ran. Both statistical_test items have empty meta. Reproduced
+identically in the live run.
+
+That is the disclosure boundary again, in its purest form yet: *the engine is
+right and the fact dies before the reader sees it.* The engine ran the test.
+The ledger did not carry that it had.
+
+## QUEUED BEHIND D1 (all in `agent_loop.py`, one owner at a time)
+  - statistical_test evidence items carry empty meta -> `_judge_relational`
+    cannot see a test the same run ran. **Highest value on the t3 trace.**
+  - `_run_terms` (line 12238) keeps only `str`/`int`/`float` argument values
+    and drops structured args -- 14 false violations, one line. `objective.py`
+    line 492 already documents the behaviour it depends on, so the two move
+    together.
+  - narrow `finish_with_claims` (order item 2)
+  - typed `read_step` (order item 3)
+
+## KNOWN, NOT FIXED, NOW PINNED BY EXECUTION
+  - `1.5k` / `2.3M` yield the figure `1.5` / `2.3`: the magnitude is silently
+    dropped, so a claimed `1.5k` grounds against a measured 1.5. A **wrong
+    read**, not a missed one -- a different defect shape from the dash.
+  - `_IDENT_RE`'s 48-char cap is exactly where it was, now pinned so the next
+    person who widens a pattern finds out whether they moved it.
