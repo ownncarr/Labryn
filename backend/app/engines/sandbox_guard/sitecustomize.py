@@ -86,6 +86,36 @@ def _install() -> None:
             if x
         ) if p
     )
+
+    #: DENIED DIRECTORIES, as prefixes. A deny entry naming a DIRECTORY must
+    #: cover what is inside it, or the parent has to enumerate every file and
+    #: the guard protects only what somebody remembered. The state root holds
+    #: the ledger, the checkpoints, the artifact store, the prefix cache and
+    #: two JSON files recording learned provider windows -- and a poisoned
+    #: window bound is a number the harness LEARNS and then trusts, so a script
+    #: that writes one shrinks every future prompt on that endpoint with
+    #: nothing in the run looking wrong.
+    deny_dirs = tuple(d.rstrip("/") + "/" for d in deny)
+
+    #: THE CHEAP GATE, DERIVED RATHER THAN HARDCODED -- and it was hardcoded,
+    #: and that silently disarmed this guard.
+    #:
+    #: `blocked` used to return False immediately unless the path contained
+    #: ".env" or ".labrynn". That held while operational state lived at
+    #: `backend/.labrynn/`. The day it moved to a per-user directory
+    #: (`.../Local/Labrynn/state/`) the marker stopped appearing -- "Labrynn"
+    #: without the leading dot -- so EVERY path under it took the early exit
+    #: and the deny set below was never consulted. MEASURED: the ledger was
+    #: BLOCKED at its old path and READABLE at its new one, by a move that
+    #: touched nothing in this file.
+    #:
+    #: So the markers come from the deny list the parent actually sent. A new
+    #: protected location arrives with its own marker and cannot be forgotten
+    #: here. ".env" stays as a literal because it is matched by SHAPE below
+    #: (any `.env.*`), not by being in the list.
+    deny_markers = tuple({
+        seg for path in deny for seg in path.split("/")[-2:] if seg
+    } | {".env"})
     try:
         max_sockets = int(os.environ.get("LABRYNN_SANDBOX_MAX_SOCKETS") or 128)
     except ValueError:
@@ -148,7 +178,11 @@ def _install() -> None:
         if not isinstance(raw, str):
             return False
         low = norm(raw)
-        if ".env" not in low and ".labrynn" not in low:
+        # The cheap gate, now derived from what the parent actually denied.
+        # `.labrynn` is kept as a literal so a workspace-sibling state root
+        # (the degraded fallback when the per-user directory is unwritable) is
+        # still caught by shape, not only by being in the list.
+        if ".labrynn" not in low and not any(m in low for m in deny_markers):
             return False
         parts = low.split("/")
         if ".labrynn" in parts:
@@ -156,10 +190,11 @@ def _install() -> None:
         name = parts[-1] if parts else ""
         if name == ".env" or name.startswith(".env."):
             return True
-        if low in deny:
+        if low in deny or low.startswith(deny_dirs):
             return True
         try:
-            return norm(abspath(raw)) in deny
+            full = norm(abspath(raw))
+            return full in deny or full.startswith(deny_dirs)
         except Exception:
             return False
 

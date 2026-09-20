@@ -75,14 +75,39 @@ _GUARD_DIR = Path(__file__).resolve().parent / "sandbox_guard"
 def deny_paths() -> list[str]:
     """The absolute paths generated code may not open. Resolved at CALL time.
 
-    Both are named explicitly rather than left to the guard's name matching, so
-    a `.env` or a database that has been moved is still covered.
+    The secrets are named explicitly rather than left to the guard's name
+    matching, so a `.env` that has been moved is still covered.
+
+    THE STATE ROOT IS NAMED AS A DIRECTORY, NOT AS THE FILES INSIDE IT, and the
+    difference is the whole repair. This list used to enumerate three paths --
+    `.env`, `.env.example` and `store.db_path()` -- which meant it protected
+    the store and nothing else that lives beside it. By the time BUILDER-B1
+    moved the provider stores out of the workspace, the directory already held
+    `checkpoints.db`, the prefix cache, the artifact store and two JSON files
+    recording learned provider windows and capabilities, and the guard covered
+    none of them.
+
+    A poisoned `llm_observed_windows.json` is the sharp case: it is a number
+    the harness LEARNS and then trusts, so a script that writes one
+    permanently shrinks every future prompt on that endpoint, and nothing in
+    the run would look wrong. An enumeration protects what somebody remembered;
+    a directory protects what the directory holds, including the next store
+    nobody has written yet.
+
+    `state_root()` and `db_path()` are both resolved per call -- the store's
+    location follows `WORKSPACE_ROOT`, which is how every test that repoints
+    the workspace gets its own database -- so this must not be cached either.
+    `db_path()` is kept alongside rather than dropped: it is normally inside
+    the state root, but an operator who has repointed only the database would
+    otherwise lose the cover this list already gave them.
     """
     from app import store
+    from app.config import state_root
 
     return [
         str(settings.BASE_DIR / ".env"),
         str(settings.BASE_DIR / ".env.example"),
+        str(state_root()),
         str(store.db_path()),
     ]
 
