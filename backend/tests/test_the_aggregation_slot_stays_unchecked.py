@@ -23,6 +23,15 @@ re-measure it:
      the run is correct. The contract names the aggregation of the ANSWER; the
      run records the aggregations of its STEPS.
 
+WHAT THIS SUITE STILL PINS, NOW THAT THE SLOT IS SOMETIMES CHECKED. A later
+round added arithmetic over the CITED OBSERVATION -- `check(..., cited=[...])`
+-- which is a different comparison and does not touch the route this file
+refutes. Every test here calls `check` with NO cited observation, so the
+invariant it holds is the exact one it always held and the one the loop falls
+back to: **with no observation to do arithmetic over, `aggregation` is
+UNCHECKED, always, and never reaches `violations()`.** The operation bag is
+still not a route, for the two structural reasons above.
+
 GATE 2 -- THE SECOND-DOMAIN TEST. Every behaviour is asserted twice over two
 domains sharing no vocabulary: a **lighthouse watch roster** (lamps, keepers,
 beam rotations) and a **taxidermy studio ledger** (mounts, preparators, bench

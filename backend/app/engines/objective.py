@@ -90,7 +90,9 @@ this item was warned against.
 from __future__ import annotations
 
 import logging
+import math
 import re
+import statistics
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional, Sequence
 
@@ -168,11 +170,41 @@ ANSWER_TYPES = (
 #: no incidental sum or count produces -- occurred 0 times in 95 real
 #: questions. A check for a mismatch that never occurs is debt.
 #:
-#: So the slot stays recorded and unchecked, and `check` now says which of the
-#: two kinds of unchecked it is. What would make it decidable is arithmetic
-#: over the CITED OBSERVATION -- is this figure the minimum of that column, or
-#: its total -- which needs a declared (slot, ref, value) binding and belongs
-#: wherever that lands, not here: this module reads nothing.
+#: THE ROUTE THAT DOES WORK, BUILT AND MEASURED THE ROUND AFTER: arithmetic
+#: over the CITED OBSERVATION. Hand :func:`check` the TEXT of the observation
+#: the answer rests on and it computes `min`, `max`, `sum`, `mean`, `median`
+#: and `count` of each column and asks which one the reported figure is. It
+#: survives both confounds above, because it asks about the ANSWER'S VALUE
+#: rather than about the operation bag, and it keeps this module reading
+#: nothing: the CALLER resolves the ref. See :func:`_check_aggregation`.
+#:
+#: WHERE IT IS DECIDABLE AND WHERE IT IS NOT -- measured against the live
+#: provider on two domains sharing no vocabulary, 8 triples and 10 pairs:
+#:
+#:   * **The answer is a FIGURE.** "the lowest X", "the total X" and "the
+#:     average X" contracted to three DISTINCT aggregations in 8 of 8 triples,
+#:     `sum` 8/8 and `mean` 8/8. Here the slot names the aggregation of the
+#:     answer's own value and the arithmetic settles it.
+#:   * **The answer is a LABEL** -- "WHICH unit has the lowest X". Here the
+#:     slot records the SUPERLATIVE, not the quantity: 6 of 10 questions
+#:     contracted IDENTICALLY with and without the word "average" in them, and
+#:     the four that differed only dropped to `none`. So `min` on a category
+#:     answer means "a superlative was asked", never "the minimum of the raw
+#:     column", and the direction (`min` vs `max`) was right 9/9. The check
+#:     therefore verifies only what that supports: the answer must name the
+#:     extreme ROW of the cited table. Whether the TABLE holds the right
+#:     quantity is a question this contract cannot pose, and inferring it from
+#:     the word "average" would fire on every correct lowest-average answer.
+#:
+#: SO THIS DOES NOT CATCH THE GROUP-THEN-SELECT FAILURE, and that is worth
+#: stating plainly because two recorded artifacts are exactly it: a run groups
+#: rows, aggregates each group with the WRONG function, then correctly selects
+#: the extreme of what it built. Arithmetic over the cited observation reports
+#: SATISFIED on both -- correctly, because the answer IS the extreme of the
+#: cited column. The error is one level up, in a table the record does not
+#: contain, and separating it from the correct answer to the same-contracting
+#: question would need a slot for the per-group measure that the contract does
+#: not have. That slot gets MEASURED before it is built, the way `choices` was.
 AGGREGATIONS = (
     "none", "count", "sum", "mean", "median", "min", "max",
     "share", "rate", "difference", "trend",
@@ -514,6 +546,118 @@ def _polarity(answer: str) -> Optional[bool]:
 
 
 # ======================================================================
+# THE CITED OBSERVATION, AS ARITHMETIC
+# ======================================================================
+#: A table declared by an observation, e.g. ``rows[6]{unit,hours}:`` followed by
+#: its rows. Every tool in this project that returns rows writes this header,
+#: and a markdown pipe table and a bare CSV block are normalised into the same
+#: shape by :func:`_tables`. Deliberately not a parser for arbitrary prose: a
+#: table this cannot read is UNCHECKED, which is the honest status for it.
+_TABLE_HEADER = re.compile(r"\{([^{}\n]{2,400})\}\s*:\s*$")
+#: One figure in an answer. Thousands separators survive; a trailing period does
+#: not, because "the total is 47." is a sentence and 47 is the figure.
+_FIGURE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+_RULE_CELL = re.compile(r"^:?-{2,}:?$")
+
+
+def _as_float(cell: str) -> Optional[float]:
+    text = str(cell).strip().replace(",", "")
+    if not text or not _DIGIT.search(text):
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _tables(text: str) -> list[dict[str, tuple[str, ...]]]:
+    """Every column-per-name table this observation text declares.
+
+    THREE WRITTEN SHAPES, ONE SCANNER, because they are one shape once the
+    delimiters are normalised: a tool's ``name[n]{a,b}:`` block, a markdown pipe
+    table, and a bare comma-separated block whose first line is its header. A
+    fourth shape is not added speculatively -- an unreadable observation is
+    UNCHECKED and says so, which costs a miss and never a false alarm.
+    """
+    tables: list[dict[str, tuple[str, ...]]] = []
+    cols: Optional[list[str]] = None
+    rows: list[list[str]] = []
+
+    def close() -> None:
+        nonlocal cols, rows
+        if cols and rows:
+            tables.append({name: tuple(r[i] for r in rows)
+                           for i, name in enumerate(cols)})
+        cols, rows = None, []
+
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if line.startswith("|") and line.endswith("|") and len(line) > 2:
+            line = ",".join(p.strip() for p in line[1:-1].split("|"))
+        header = _TABLE_HEADER.search(line)
+        if header:
+            close()
+            names = [c.strip() for c in header.group(1).split(",")]
+            if len(names) > 1 and len(set(names)) == len(names) and all(names):
+                cols, rows = names, []
+            continue
+        cells = [c.strip() for c in line.split(",")]
+        if all(_RULE_CELL.match(c or "-") for c in cells):
+            continue  # a markdown rule row
+        if cols is not None and len(cells) == len(cols):
+            rows.append(cells)
+            continue
+        close()
+        # A bare CSV header: several distinct non-numeric names on one line.
+        if (len(cells) > 1 and len(set(cells)) == len(cells)
+                and all(c and _as_float(c) is None and len(c) <= 64 for c in cells)):
+            cols, rows = cells, []
+    close()
+    return tables
+
+
+#: The members of `AGGREGATIONS` that are a function of ONE column, so the
+#: only ones arithmetic over a cited table can settle. `share`, `rate`,
+#: `difference` and `trend` each need a denominator, a second column or an
+#: order the table does not carry, and asking for one of them is UNCHECKED.
+_COLUMN_FUNCTIONS = frozenset({"min", "max", "sum", "mean", "median", "count"})
+
+
+def _aggregates(values: Sequence[float]) -> dict[str, float]:
+    """Every aggregation of one column that is a function of the column alone.
+
+    `share`, `rate`, `difference` and `trend` are absent because none of them is:
+    each needs a second column, a denominator or an order the table does not
+    carry. Asked for one of those, the check reports UNCHECKED rather than
+    computing something adjacent to it.
+    """
+    return {
+        "min": min(values),
+        "max": max(values),
+        "sum": math.fsum(values),
+        "mean": math.fsum(values) / len(values),
+        "median": float(statistics.median(values)),
+        "count": float(len(values)),
+    }
+
+
+def _states(reported: float, printed: str, computed: float) -> bool:
+    """Is `computed` the figure the answer printed, at the precision it printed?
+
+    THE TOLERANCE IS THE ANSWER'S OWN PRECISION, not a constant. A run that
+    records 8666.418300000001 and writes "8666.42" has stated the same figure to
+    fewer digits, and a check that called that a different quantity would fire
+    on every correctly rounded answer in the corpus. The gate's own grounding
+    judgement says the same thing in the same words, so this agrees with it by
+    construction rather than by coincidence.
+    """
+    places = len(printed.split(".")[1]) if "." in printed else 0
+    return abs(reported - computed) <= max(0.5 * 10 ** (-places),
+                                           abs(reported) * 1e-9)
+
+
+# ======================================================================
 # THE CHECKS
 # ======================================================================
 def check(
@@ -521,6 +665,7 @@ def check(
     answer: str,
     *,
     run_terms: Iterable[str] = (),
+    cited: Iterable[str] = (),
 ) -> tuple[SlotCheck, ...]:
     """Compare a finished answer against the contract filed before the run.
 
@@ -536,6 +681,11 @@ def check(
     * **coverage**, over `run_terms` -- `subjects`, every `Constraint`,
       `grouping`. These ask whether the run touched the field the question
       committed it to, and without `run_terms` they are `UNCHECKED`, not passed.
+    * **arithmetic**, over `cited` -- `aggregation`. `cited` is the TEXT of the
+      observations the answer rests on, resolved by the caller (the gate's
+      `supporting_ref`, a declared binding, or the run's last observations).
+      Without it the slot is `UNCHECKED`, not passed, exactly as before. The
+      caller resolves refs so this module still reads nothing.
 
     Nothing here blocks. The return is findings; deciding what a finding means
     for certification belongs to the relevance gate, which has its own
@@ -554,31 +704,149 @@ def check(
     out.append(_check_unit(contract, text))
     out.append(_check_output_format(contract, text))
     out.extend(_check_coverage(contract, text, terms))
-    out.append(_check_aggregation(contract))
+    out.append(_check_aggregation(
+        contract, text, [str(c) for c in cited if str(c or "").strip()]))
     return tuple(out)
 
 
-def _check_aggregation(contract: ObjectiveContract) -> SlotCheck:
-    """UNCHECKED, in two distinguishable ways. See `AGGREGATIONS` for why.
+def _check_aggregation(
+    contract: ObjectiveContract, text: str, cited: Sequence[str],
+) -> SlotCheck:
+    """Is the figure the answer reports the aggregation the contract asked for?
 
-    THE TWO ARE SEPARATED BECAUSE A RATE NEEDS A DENOMINATOR. "the question
-    fixed no aggregation" and "an aggregation was fixed and nothing here can
-    verify it" print the same status and are not the same fact, and anybody
-    measuring how often this slot is examinable has to count the second
-    population without the first. Measured over 95 real questions from four
-    corpora, 53.7% carry one -- so the two are roughly half the traffic each,
-    and folding them together would halve every rate computed off this slot.
+    ARITHMETIC OVER THE CITED OBSERVATION, and the two words carry the design.
+    *Arithmetic*: the check computes `min`, `max`, `sum`, `mean`, `median` and
+    `count` of a column and compares numbers. No lexicon, no model, nothing that
+    can learn a domain. *The cited observation*: the table the answer rests on,
+    handed in by the caller -- this module still reads nothing.
+
+    WHY NOT THE RUN'S OPERATIONS, which is where the last three rounds looked.
+    Measured over 93 real (contract, run) pairs: 10 firings, 0 true. Selection
+    leaves no trace (a minimum is performed by LOOKING at a sorted table) and
+    aggregations compose (a count answered by a derive and a sum is correct).
+    See :data:`AGGREGATIONS` for the full record.
+
+    THE TWO UNCHECKED KINDS SURVIVE, and they are still not the same fact:
+    "the question fixed no aggregation" and "one was fixed and nothing here
+    could verify it". Anybody measuring how often this slot is examinable needs
+    the second population without the first, and at roughly half the traffic
+    each, folding them together halves every rate computed off this slot. The
+    second kind now says WHICH thing was missing -- no cited observation, no
+    readable table, no single figure in the answer -- because those are
+    different fixes for whoever reads it.
+
+    FIRING IS DELIBERATELY NARROW, because a false positive here is worse than
+    a miss: this is the slot a relevance gate would be wired to, and the first
+    correct answer it refuses is the last time anybody trusts it. It fires ONLY
+    when no column's contracted aggregation reproduces the reported figure AND
+    some other aggregation of one column reproduces it exactly. Anything
+    ambiguous is UNCHECKED.
     """
     if contract.aggregation == "none":
         return SlotCheck("aggregation", UNCHECKED,
                          "the question fixed no aggregation, so there is "
                          "nothing to check")
-    return SlotCheck(
+    unchecked = (lambda why: SlotCheck(
         "aggregation", UNCHECKED,
-        f"recorded as {contract.aggregation!r} and NOT checked: it is not "
-        "decidable from the answer text, and the run's operations are a bag of "
-        "intermediates that cannot settle a claim about the final one",
-    )
+        f"recorded as {contract.aggregation!r} and NOT checked: {why}"))
+
+    if contract.aggregation not in _COLUMN_FUNCTIONS:
+        return unchecked(f"{contract.aggregation!r} is not a function of one "
+                         "column -- it needs a denominator, a second column or "
+                         "an order the table does not carry")
+    if not cited:
+        return unchecked("no cited observation was supplied, so there is no "
+                         "column to take it over")
+    tables = [t for chunk in cited for t in _tables(chunk)]
+    columns = [(name, vals) for t in tables for name, cells in t.items()
+               if len(cells) > 1
+               and (vals := [v for v in map(_as_float, cells) if v is not None])
+               and len(vals) == len(cells)]
+    if not columns:
+        return unchecked("the cited observation carries no readable table with "
+                         "a numeric column")
+
+    figures = _FIGURE.findall(text)
+    if len(set(figures)) != 1:
+        # A LABEL IS ALSO AN ANSWER, and `min`/`max` are the two aggregations
+        # that name a row rather than produce a number. "which unit" is
+        # answered by a name, and the arithmetic that settles it is argmin.
+        return _check_selection(contract, text, tables, columns, unchecked)
+    printed = figures[0]
+    reported = _as_float(printed)
+    if reported is None:  # pragma: no cover - _FIGURE only matches numbers
+        return unchecked("the answer's figure could not be read as a number")
+
+    asked_for: list[tuple[str, float]] = []
+    instead: list[tuple[str, str, float]] = []
+    for name, values in columns:
+        aggs = _aggregates(values)
+        if _states(reported, printed, aggs[contract.aggregation]):
+            return SlotCheck("aggregation", SATISFIED,
+                             f"the answer reports {printed}, which is the "
+                             f"{contract.aggregation} of {name!r} in the cited "
+                             "observation")
+        asked_for.append((name, aggs[contract.aggregation]))
+        for other, value in aggs.items():
+            if other != contract.aggregation and _states(reported, printed, value):
+                instead.append((other, name, value))
+    if not instead:
+        return unchecked("the answer's figure is no aggregation of any column "
+                         "in the cited observation, so this compares nothing")
+    other, name, _ = instead[0]
+    want = dict((n, v) for n, v in asked_for)[name]
+    return SlotCheck(
+        "aggregation", VIOLATED,
+        f"the answer reports {printed}, which is the {other} of {name!r} in the "
+        f"cited observation; the question asked for the "
+        f"{contract.aggregation}, which is {want:g}")
+
+
+def _check_selection(
+    contract: ObjectiveContract,
+    text: str,
+    tables: Sequence[dict[str, tuple[str, ...]]],
+    columns: Sequence[tuple[str, list[float]]],
+    unchecked,
+) -> SlotCheck:
+    """The label route: `min` and `max` answered by naming a row, not a figure.
+
+    Only these two, and that is not an omission. A sum has no row and a mean
+    has no row; `min` and `max` are the aggregations whose result is an ELEMENT
+    of the column, so they are the only two a label can be checked against.
+    """
+    if contract.aggregation not in ("min", "max"):
+        return unchecked("the answer states no single figure, and "
+                         f"{contract.aggregation!r} does not name a row")
+    label = str(text or "").strip()
+    if not label or len(label) > 64:
+        return unchecked("the answer states no single figure and is not one "
+                         "label either")
+    hits: list[tuple[str, str]] = []
+    for table in tables:
+        numeric = {n: v for n, v in columns if n in table}
+        if len(numeric) != 1:
+            continue  # which column the label ranks on is undetermined
+        name, values = next(iter(numeric.items()))
+        for other, cells in table.items():
+            if other == name or _key(label) not in {_key(c) for c in cells}:
+                continue
+            row = [_key(c) for c in cells].index(_key(label))
+            best = (min if contract.aggregation == "min" else max)(values)
+            hits.append((cells[row], "" if values[row] == best else
+                         f"{cells[row]}={values[row]:g}, and the "
+                         f"{contract.aggregation} of {name!r} is {best:g} at "
+                         f"{cells[values.index(best)]!r}"))
+    if len(hits) != 1:
+        return unchecked("the cited observation does not carry this label in "
+                         "exactly one ranked table")
+    named, wrong = hits[0]
+    if not wrong:
+        return SlotCheck("aggregation", SATISFIED,
+                         f"the answer names {named!r}, which is the "
+                         f"{contract.aggregation} row of the cited observation")
+    return SlotCheck("aggregation", VIOLATED,
+                     f"the answer names {wrong}")
 
 
 def _check_shape(contract: ObjectiveContract, text: str) -> SlotCheck:
