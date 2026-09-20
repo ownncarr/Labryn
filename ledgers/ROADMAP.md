@@ -727,3 +727,75 @@ costs +644 to +1,225, which exceeds 236 as comfortably as it exceeds 36.
 the WIRE schema via `client._prepare_schema`, and measuring the raw dict instead
 comes out **128 tokens light at every reachability set**. Found only because it
 measured both sides.
+
+---
+
+# WAVE 5 — COMPILED RESEARCH STATE FOR THE RECEIVING MODEL (user, 2026-09-20)
+
+> *"Labrynn is moving from 'prompt with tools' to compiled research state for
+> the receiving model."*
+
+1. **Prompt Budget Ledger** — fixed overhead · tool schema · recovery reserve ·
+   evidence reserve · output reserve.
+2. **Model Minimum Contract** — declare "this model cannot run full Labrynn
+   mode" instead of letting an 8k model fail mysteriously.
+3. **Prompt Profiles** — `full_harness` · `compact_harness` · `single_tool` ·
+   `no_tool_readonly` · `local_small_model`.
+4. **Attention Policy** — decide placement and order, **kept off until measured.**
+5. **Recovery Reserve** — reserve tokens for recovery facts BEFORE evidence and
+   history.
+6. **Tool Set Slimming** — compile a narrow schema rather than every reachable
+   tool.
+7. **Harness Eval Phase 2** — test whether compact/single-tool profiles narrow
+   the weak-vs-strong spread.
+
+## THE REFRAME ITEM 6 NEEDS, AND IT COMES FROM ITEM 2
+
+BUILDER-X4 **refused** `max_tools_per_turn` on measurement: the router is right
+**42.9%** of the time and constraining would have overruled the run on
+**57.1%** of the turns it fired. A narrow schema is strictly worse than a bad
+ranking, because with structured output **the model cannot emit a call for a
+tool that is not in the schema** -- a wrong slim is unrecoverable inside the
+turn, where a wrong ranking costs nothing.
+
+And slimming is simultaneously the ONLY lever that makes a small model viable:
+the wire schema is **3,888 tokens, 44% of the invariant prefix**, and fixed
+overhead is **11,837** with only the five always-reachable tools against an 8k
+window -- the smallest possible configuration misses by 3,837 and the evidence
+remainder is 0 at every reachability set.
+
+**So the trigger is the BUDGET, not the router.** Slim when the budget ledger
+says the prompt does not fit, never because a 42.9%-accurate route thinks it
+knows what comes next. At 8k a narrow schema is not a risk trade, it is the
+only way to run; at 200k it is pure risk with no benefit. Item 2's minimum
+contract is what computes that trigger, which is why 1 and 2 precede 6.
+
+**And it needs an escape hatch.** A slimmed turn must leave the model a way to
+say "I need a tool you did not offer", and the harness must be able to widen
+and retry. Without one, item 6 reintroduces the 57.1% as a silent failure
+instead of a visible refusal.
+
+## WHAT THE COMPILER STILL IS NOT
+`prompt_compiler` is **not wired in**. `_next_action` still builds the prompt
+from inline strings; the compiler proves byte-identity against it and nothing
+calls it. Wiring it is the precondition for items 1-6 -- until then every
+upgrade would be a second prompt path, which is the defect the compiler exists
+to end. X4 wrote the replacement verbatim under `WIRING_FOR_X2`, including the
+ONE behavioural care point: `build_handoff(...).render()` must be hoisted into a
+local and passed as `handoff=`, with `handing_off=` kept as a SEPARATE guard --
+collapsing them into "is the handoff text non-empty" changes behaviour in the
+case where `render()` returns empty.
+
+## ITEM 5 HAS A NAMED BLOCKER
+X4: recovery facts are **fused into an evidence block** -- the attempt ledger is
+concatenated into the FILES `Section`. `RecoveryFactBlock` maps to nothing
+today, and no placement policy can move recovery facts "near the end" without
+splitting that Section, which is a byte change. `recovery_reserve` is **0**
+today and was reported as zero rather than invented.
+
+## ITEM 7 INHERITS A NOISE FLOOR AND AN UNBUILT PREDECESSOR
+Wave 4 item 20 (score groundedness, answer relevance, recovery use, router
+obedience, duplicate-thrash rate) was never built. And the floor is measured
+twice independently: **3 of 10 tasks flip on identical code; 7 of 24 cells flip
+at n=3; band +-2.2 tasks.** The spread item 7 exists to narrow is **13.0 tasks**.
+Any profile comparison states its own noise before its first result.
