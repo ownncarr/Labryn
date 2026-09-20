@@ -97,6 +97,7 @@ from app.engines import provenance
 from app.engines import reproduce as _reproduce
 from app.engines import run_graph as _run_graph
 from app.engines import selfcontradiction as _selfcontradiction
+from app.engines import statname as _statname
 from app.engines import subagent as _subagent
 from app.engines import model_session as _model_session
 from app.engines.handoff import build as build_handoff
@@ -4502,6 +4503,13 @@ class LoopResult:
     #: as a contract nobody could parse -- that one is present, with
     #: `contract["parsed"] is False` and exactly one UNCHECKED row.
     objective: Optional[dict[str, Any]] = None
+    #: Sentences that gave an ADJUSTED figure a CRUDE figure's name -- "the
+    #: mean difference is 3.91" where 3.91 is the coefficient with a covariate
+    #: held fixed and the mean difference is 2.86. FINDINGS, never a veto; it
+    #: travels exactly as `objective["violations"]` does and `detail` is
+    #: already written as a sentence to a human. See `app/engines/statname.py`
+    #: and `ledgers/BUILD_STATNAME.md`.
+    statistic_names: list[dict[str, Any]] = field(default_factory=list)
     #: How many times the finish gate sent the answer back. Carried out of the
     #: process because nothing else could: a refusal is handled inside the loop
     #: (`continue`), so it builds no Step, and a reader of the persisted run
@@ -4639,6 +4647,14 @@ class LoopResult:
             # measured precedent: built on every door and carried by nothing,
             # because `app/api` answers by spreading THIS dict.
             "objective": self.objective,
+            # AND THE SAME REASON AGAIN, one field later. H5's handover patch
+            # (`BUILD_STATNAME.md` §4) names the import, the dataclass field
+            # and the call site and stops there -- which would have computed
+            # `statistic_names` on every run and handed it to nobody, because
+            # `app/api` answers by spreading THIS dict. Caught by execution,
+            # not by reading: the call site compiles and the field is
+            # populated, and the defect is only visible one level out.
+            "statisticNames": self.statistic_names,
             "gateRefusals": self.gate_refusals,
             # The context panel. Present from the first model call onward; None
             # before it, because "no call has been made" and "a call used zero
@@ -6303,11 +6319,26 @@ class AgentLoop:
             # block below gives — plus one of its own: the observation is the
             # tool's real output and must arrive intact, or the model reads a
             # blanked result as a request that failed and retries it.
-            _restated_note = (
-                _recovery.restated(
-                    tool, measured, result.steps[:-1],
-                    cap=MAX_OBSERVATION_CHARS, window=_HISTORY_KEEP,
-                ) if ok else "")
+            # THE CALL ITSELF MOVED DOWN, past the grounding block, and the
+            # reason is that it was comparing two different things.
+            #
+            # It hashed `measured` -- the raw observation, captured HERE -- and
+            # compared it against `result.steps[:-1]`'s `.observation`. For
+            # `run_python` those are not the same string: sixty lines below,
+            # `step.observation` becomes `step.observation[:room] + note`, and
+            # `_ground_sandbox_result` returns a non-empty note on EVERY path.
+            # So the current step's key was built from the body alone and every
+            # prior step's from body-plus-note, the two could never hash equal,
+            # and for `run_python` the restatement check ran on every step and
+            # was **structurally unable to fire** -- computed and discarded,
+            # this file's dominant defect class, in the function that exists to
+            # catch a repeated step. MEASURED: three identical scripted
+            # `run_python` steps and no prompt in the run carried the note; the
+            # read_file case passed throughout, which is what hid it.
+            #
+            # `step.observation` is what a prior step carries, so it is what
+            # this step must be judged as. See `test_the_loop_sees_a_repeated_
+            # script_too`, whose strict xfail this deletes.
             # The workspace files follow the conversation, not the run
             # boundary. `persist` is a no-op unless something changed, so this
             # costs nothing on the steps that taught the graph nothing.
@@ -6616,6 +6647,13 @@ class AgentLoop:
             # route, matching the entry by position, is already wrong: `history`
             # takes appends that are not steps (the last-step notice, the gate
             # refusals), so index N of one list is not index N of the other.
+            # DID THIS STEP LEARN ANYTHING? Computed here, on the SAME string
+            # a prior step carries -- see the note at `measured` above.
+            _restated_note = (
+                _recovery.restated(
+                    tool, step.observation, result.steps[:-1],
+                    cap=MAX_OBSERVATION_CHARS, window=_HISTORY_KEEP,
+                ) if ok else "")
             _delivered_body = delivered(
                 step.observation, tool, int(action.get('offset') or 0),
                 str(action.get('path') or ''),
@@ -6827,6 +6865,38 @@ class AgentLoop:
             }
         except Exception:  # pragma: no cover - a finding is never worth the run
             logger.debug("could not check the answer against the contract", exc_info=True)
+        # DID THE ANSWER CALL THIS FIGURE BY ITS OWN NAME. Distinct again from
+        # both lines above: `gate` asks whether the number is real and
+        # `objective` asks whether it answers the question — neither asks
+        # whether the NOUN attached to it is the noun the harness recorded for
+        # it. When `_adjusted_note` fits a second model the run did not ask
+        # for, the answer holds two readings of one association and may quote
+        # the adjusted figure under the crude one's name.
+        #
+        # **FINDINGS ONLY, AND IT BLOCKS NOTHING.** `answer`, `gate`,
+        # `stopped_reason`, `run_status` and `completed` are all settled above
+        # this line and none is touched below it. 1 fire in 234 recorded runs;
+        # a veto at that rate would be a gate resting on a single observation.
+        #
+        # AT THE ONE RETURN, beside `bindings` and `objective`, for the reason
+        # they are here: every door -- finished, uncertified, unanswerable, the
+        # ceiling, a spent budget -- must file the same row, or a rate computed
+        # off this field is measured over the answers that got past the gate
+        # only. See `ledgers/BUILD_STATNAME.md` §4 and `BUILD_WIRESTAT.md`.
+        #
+        # `ref` is merged in by the CALLER rather than reached for by the
+        # module, which is why `statname` imports no ledger and its tests need
+        # none. It does not mutate the metas it is handed (pinned in its own
+        # suite by a deep-copy comparison), so the evidence filed after this
+        # line is the evidence that would have been filed without it.
+        try:
+            result.statistic_names = _statname.findings(
+                result.answer or "",
+                [{**(e.meta or {}), "ref": self.ledger.ref_for(e)}
+                 for e in self.ledger.items],
+            )
+        except Exception:  # pragma: no cover - a finding is never worth the run
+            logger.debug("could not check the answer's statistic names", exc_info=True)
         # WHICH PACKET THIS RUN RAN. Empty when no prompt was ever built, which
         # is a different fact from "the default profile" and is reported as one.
         result.prompt_profile = self.prompt_profile
@@ -8342,6 +8412,50 @@ class AgentLoop:
         if isinstance(own, (int, float)):
             said += f"; this term's own p is {own:.4g}"
         return said + "]"
+
+    def _stamp_source_path(self, ref_id: str, path: str) -> None:
+        """WHICH FILE the rows a test just filed came from.
+
+        `add_test` records `measured_columns` — WHICH columns — and `n` — HOW
+        MANY rows — and nothing at all about WHICH rows, so **two tests over
+        two different files are indistinguishable in the evidence artifact**.
+        Only `run_nodes.attrs.inputs.path` in the store has it, and the store
+        is not what a checker reads. `BUILD_COHORT.md` §4, gap 1.
+
+        NOT A KWARG ON `add_test`, WHICH IS WHERE IT BELONGS, and the reason is
+        scheduling rather than design: `antihallucination.py` is held by another
+        builder this round and a one-word signature change inside someone else's
+        in-flight edit is the collision this project keeps paying for. Stamping
+        the meta dict in place is exactly what `disclose_provenance` does to the
+        same rows, one call later, so the mechanism is not new — only the
+        caller. **When that file is free, this becomes
+        `add_test(..., source_path=path)` and this method is deleted**; a test
+        in `test_an_evidence_file_says_where_its_rows_came_from.py` pins the FACT
+        and not the route, so the move costs nothing.
+
+        THE REF IS CHECKED RATHER THAN ASSUMED. `add_test` returns early on a
+        falsy result, and a blind `items[-1]` would then stamp whatever the
+        PREVIOUS tool filed — attributing one step's input file to another
+        step's observation, which is worse than recording nothing.
+
+        SAFE FOR THE GROUNDING POOL, and this is measured, not asserted:
+        `_measured_scalars` walks every non-underscore meta value on a
+        STATISTICAL_TEST and admits anything `float()` accepts. A path is a
+        string that `float()` refuses, so it enters no pool. Pinned
+        DIFFERENTIALLY rather than by inspection, in
+        `test_the_new_meta_keys_contribute_nothing_to_the_grounding_pools`:
+        the pools are computed over the same items with and without this
+        round's keys and compared, because `rowsIn` is 160 and so is the
+        test's `n` and a coincidence is not an invariant.
+        """
+        if not path or not ref_id:
+            return
+        try:
+            items = self.ledger.items
+            if items and items[-1].ref_id == ref_id and items[-1].meta is not None:
+                items[-1].meta["source_path"] = str(path)
+        except Exception:  # pragma: no cover - a provenance note is never worth the run
+            logger.debug("could not record the test's input path", exc_info=True)
 
     @staticmethod
     def _why_not_ordered(order_why: str) -> str:
@@ -13193,7 +13307,49 @@ class AgentLoop:
                         content=(f"{out['readBackAs']} has columns: "
                                  + ", ".join(derived)),
                         ref_id=f"step-{step_index}:transform_data",
-                        meta={"columns": derived, "derivedFrom": path},
+                        # WHAT THIS TRANSFORM DID, not only what it produced.
+                        #
+                        # THE STORE AND THE EVIDENCE FILE DISAGREED IN RICHNESS,
+                        # AND THE EVIDENCE FILE IS WHAT A CHECKER READS.
+                        # `run_nodes.attrs` in the store carries the op log; this
+                        # item carried `{columns, derivedFrom}`, so **a filter
+                        # that halved the data and a `derive` that added a column
+                        # were the same artifact row**. A ROADMAP entry claimed
+                        # "every `transform_data` records its ops" — true of the
+                        # store, false here, which is how a zero measured off this
+                        # file can be a zero of instrumentation rather than of
+                        # the class. See `ledgers/BUILD_COHORT.md` §4.
+                        #
+                        # OP KINDS ONLY, NEVER THE QUERY STRING, AND THIS IS A
+                        # GATE 1 CONSTRAINT RATHER THAN A STYLE ONE. A filter
+                        # query is the user's own column names and cell values
+                        # ("region == 'panda_nuts'"), and an evidence item is on
+                        # a path that reaches a persisted artifact and can reach
+                        # a model. `OP_NAMES` is a closed vocabulary of eleven
+                        # verbs the harness owns; `detail` and the raw `args`
+                        # beside it in the log are not, and are not taken.
+                        #
+                        # READ OFF `out["operations"]`, WHICH IS WHAT RAN, not
+                        # off `action["ops"]`, which is what was ASKED FOR. The
+                        # two differ whenever an op is dropped or rewritten, and
+                        # an instrument that records the request is measuring the
+                        # model, not the harness.
+                        #
+                        # `rowsIn` / `rowsOut` ARE THE PRODUCER'S OWN SPELLING
+                        # (`data_engine.transform_dataset` returns both) rather
+                        # than a `rowCount` retyped here. Deliberate twice over:
+                        # a second name for one fact is this project's dominant
+                        # defect class, and `rowCount` on a DATASET_PROFILE is
+                        # the ONE meta key `_measured_scalars` admits to the
+                        # derivation-operand pool — so spelling it that way would
+                        # have moved the gate in a round whose whole contract is
+                        # that the gate does not move. See BUILD_WIRESTAT §3.
+                        meta={"columns": derived, "derivedFrom": path,
+                              "rowsIn": out.get("rowsIn"),
+                              "rowsOut": out.get("rowsOut"),
+                              "ops": [str(o.get("op")) for o in
+                                      (out.get("operations") or [])
+                                      if isinstance(o, dict) and o.get("op")]},
                     ))
                 # A GROUPED AGGREGATE IS A RANKING OVER CANDIDATES, and until
                 # this line the harness would compute one and then refuse to let
@@ -13641,6 +13797,13 @@ class AgentLoop:
                             ref_id=f"step-{step_index}:test_hypothesis:adjusted",
                             columns=[feature, target, *offered],
                         )
+                        # AND WHICH FILE IT READ. All FOUR exits, for the reason
+                        # `_finish`'s findings block is at the one return: a checker that
+                        # can tell two tests apart on three doors and not the fourth
+                        # measures the door, not the class. `_stamp_source_path` says why
+                        # this is not a kwarg on `add_test` yet.
+                        self._stamp_source_path(
+                            f"step-{step_index}:test_hypothesis:adjusted", path)
                         return (
                             "\n\nADJUSTED READING — the harness ran this; you did not ask "
                             "for it. The test above holds nothing fixed. These columns "
@@ -13774,6 +13937,13 @@ class AgentLoop:
                             ref_id=f"step-{step_index}:test_hypothesis",
                             columns=[feature, target, *controls],
                         )
+                        # AND WHICH FILE IT READ. All FOUR exits, for the reason
+                        # `_finish`'s findings block is at the one return: a checker that
+                        # can tell two tests apart on three doors and not the fourth
+                        # measures the door, not the class. `_stamp_source_path` says why
+                        # this is not a kwarg on `add_test` yet.
+                        self._stamp_source_path(
+                            f"step-{step_index}:test_hypothesis", path)
                     return self._finish_test(
                         result=view, feature=feature, target=target,
                         # A differenced fit the model may act on is a test
@@ -13827,6 +13997,13 @@ class AgentLoop:
                         columns=[feature, target, *controls]
                         + ([stratify_by] if stratify_by else []),
                     )
+                    # AND WHICH FILE IT READ. All FOUR exits, for the reason
+                    # `_finish`'s findings block is at the one return: a checker that
+                    # can tell two tests apart on three doors and not the fourth
+                    # measures the door, not the class. `_stamp_source_path` says why
+                    # this is not a kwarg on `add_test` yet.
+                    self._stamp_source_path(
+                        f"step-{step_index}:test_hypothesis", path)
                     return self._finish_test(
                         result=mv, feature=feature, target=target, p_value=p_value,
                         n_used=n_used, step_index=step_index,
@@ -13948,6 +14125,13 @@ class AgentLoop:
                     columns=[feature, target, *controls]
                     + ([stratify_by] if stratify_by else []),
                 )
+                # AND WHICH FILE IT READ. All FOUR exits, for the reason
+                # `_finish`'s findings block is at the one return: a checker that
+                # can tell two tests apart on three doors and not the fourth
+                # measures the door, not the class. `_stamp_source_path` says why
+                # this is not a kwarg on `add_test` yet.
+                self._stamp_source_path(
+                    f"step-{step_index}:test_hypothesis", path)
                 if not controls and not stratify_by:
                     from app.engines import multivariate as _mv_probe
 

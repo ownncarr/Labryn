@@ -284,17 +284,17 @@ def test_two_short_identical_observations_are_coincidence():
                     cap=MAX_OBSERVATION_CHARS, window=_HISTORY_KEEP) != ""
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "KNOWN GAP: the restatement notice can name a step the pruned history no longer shows, which points a reader at something they cannot see."))
 def test_no_prior_turn_is_visible_when_the_window_holds_only_this_one():
-    """STILL RED. The visible-window guard is `steps[-max(0, window - 1):]`, and
-    at `window == 1` that is `[-0:]` — the WHOLE list, not an empty one. The
-    `max(0, ...)` was written for this case and does the opposite of its job.
+    """FIXED, marker deleted. The visible-window guard was
+    `steps[-max(0, window - 1):]`, and at `window == 1` that is `[-0:]` — the
+    WHOLE list, not an empty one. The `max(0, ...)` was written for this case
+    and did the opposite of its job.
 
-    MEASURED: with one prior step and window=1, the note fires and says step 1
-    is "still in the HISTORY above" when the prompt carries no prior turn at
-    all. Latent while only `_HISTORY_KEEP` is passed, but a hand-written guard
-    that never guards is one tuning away from lying.
+    MEASURED before the fix: with one prior step and window=1, the note fired
+    and said step 1 was "still in the HISTORY above" when the prompt carried no
+    prior turn at all. Latent while only `_HISTORY_KEEP` is passed, and one
+    tuning away from lying. `recovery.restated` now computes `keep` and returns
+    an EMPTY list at zero rather than slicing with it.
     """
     body = MANUAL[:1_000]
     assert restated("read_file", body, [_step(1, body)],
@@ -352,20 +352,22 @@ def test_a_loop_that_reads_two_different_files_is_told_nothing(
     assert not any("ALREADY IN FRONT OF YOU" in p for p in llm.prompts)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "KNOWN GAP: restatement is detected for reads and not for a repeated run_python, which is one of the five steps DABstep 2697 burned."))
 def test_the_loop_sees_a_repeated_script_too(temp_workspace, monkeypatch):
-    """STILL RED, and it is one of the five steps 2697 burned — a `run_python`
+    """FIXED, marker deleted. One of the five steps 2697 burned — a `run_python`
     whose only job was to print part of a file the run had already read.
 
-    The loop hashes `measured`, captured BEFORE the grounding note, while the
-    prior step it compares against carries `observation[:room] + note` — and
+    The loop hashed `measured`, captured BEFORE the grounding note, while the
+    prior step it compared against carries `observation[:room] + note` — and
     `_ground_sandbox_result` returns a non-empty note on every path. The two
-    sides can never hash equal, so for `run_python` the restatement check is
-    computed on every step and structurally unable to fire.
+    sides could never hash equal, so for `run_python` the restatement check ran
+    on every step and was structurally unable to fire.
 
-    MEASURED: three identical scripted `run_python` steps; no prompt in the run
-    carries the note. The read_file test above proves the wiring itself works.
+    MEASURED before the fix: three identical scripted `run_python` steps and no
+    prompt in the run carried the note. The read_file test above passed
+    throughout, which is what hid it. The call now runs AFTER the grounding
+    block and is handed `step.observation` — the same string a prior step
+    carries — so the two sides are comparable for every tool rather than for
+    the tools that happen to add nothing.
     """
     script = {"thought": "print the manual", "tool": "run_python",
               "code": "print(open('manual.md').read())"}
