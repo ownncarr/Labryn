@@ -962,3 +962,66 @@ run.** BUILDER-Y2 found `prompt_compiler.PROFILES` is keyed by MODEL ID and
 chosen inside `_next_action`, so an eval cannot hold the model fixed and vary
 the packet -- which is the only comparison that could prove any of this. Until
 that exists, the north star has no experiment.
+
+---
+
+# WAVE 6 — `local_small_model` AS A DIFFERENT EXECUTION PROTOCOL (user, 2026-09-20)
+
+> *"For tiny models, Labrynn should not ask 'Act as the full autonomous
+> researcher.' It should ask 'Perform this one bounded operation, or return
+> escape.'"*
+
+**Labrynn handles:** state · memory · plan · retry · tool choice · evidence
+graph · recovery · stopping condition · claim verification.
+**The tiny model handles:** fill a tool call · rewrite one expression · pick
+from two options · extract one answer slot · explain one measured result.
+
+**Escape vocabulary:** `need_more_context` · `wrong_tool` ·
+`ambiguous_objective` · `cannot_answer_from_packet` · `tool_failed_needs_replan`.
+
+**Required first fix:** a prompt profile selectable EXTERNALLY, not only by model
+id; the profile name persisted into run artifacts; the eval able to hold the
+model fixed and vary the packet (full / compact / one-tool). Without it no
+profile can be proven to have helped.
+
+**Acceptance (Y2's, adopted):** primary -- reduce `duplicateThrashShare` on the
+weak model by more than its own floor of **0.207**. Secondary -- fewer
+byte-identical retries, fewer checkable-but-irrelevant claims, fewer post-route
+steps, equal or better answer relevance, **no increase in certified-wrong
+finishes.**
+
+## MEASURED BY MASTER: A NARROWED SCHEMA DOES NOT GET SMALL. A PURPOSE-BUILT ONE DOES.
+
+The obvious implementation -- keep `ACTION_SCHEMA` and hand `_as_union` one tool
+-- **does not work, and the numbers say so plainly:**
+
+    reachable tools          wire schema tokens
+      all 31                            11,681
+      5 always-reachable                 9,283
+      2 (one tool + escape)              8,973
+      1 (single tool)                    8,897
+
+Thirty-one tools down to ONE saves 24%. There is an ~8,900-token floor that is
+not per-tool branches at all. Its source: the flat `ACTION_SCHEMA` carries **53
+properties** (`ops` alone is 1,435 tokens), and the union repeats the shared
+ones on every branch.
+
+**A purpose-built narrow schema -- one tool, one args object, the five escape
+values -- is 73 TOKENS.** 8,897 -> 73, a factor of 122.
+
+**So `local_small_model` must not reuse `ACTION_SCHEMA` or `_as_union` at all.**
+The user's "different execution protocol" is not a stylistic choice; it is the
+only arithmetic that reaches a 1k packet. A profile that narrows the existing
+union will look like it is working and will still be 8,900 tokens.
+
+And it is now clear the 1k target is comfortable rather than heroic: 73 tokens
+of schema leaves ~900 for the objective slot, the recovery fact, the file name
+and the instruction -- close to the user's own worked example.
+
+## ONE TAXONOMY, NOT TWO
+The escape vocabulary IS the escape hatch Wave 5 item 6 was made conditional on,
+AND it is a concrete form of Wave 4 item 9 (Negative Evidence Contract:
+"not enough data", "not identified", "not applicable" must require explicit
+evidence targets rather than prose refusal). **Build one refusal vocabulary, not
+two.** `recovery.py`'s `ErrorClass` and `agent_loop`'s `STOP_REASONS` already
+exist -- census them before minting a third.
