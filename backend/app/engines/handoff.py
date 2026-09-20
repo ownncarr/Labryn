@@ -50,16 +50,32 @@ line to it saying what went and how to get it back. An unread list and an empty
 list are different: `files_written is None` means nobody could read it, `[]`
 means it was read and there were none.
 
-NOT WIRED UP YET
-----------------
-Nothing in production builds one. `orchestrator` assembles its prompt context
-without a `handoff=`, and the agent loop has no context-clear event to build one
-at -- it windows `history[-8:]` instead. So this module and
-`assemble_prompt_context`'s `handoff` parameter are exercised from tests only,
-and the claim "the handoff carries a cleared context" is true of the artifact and
-not yet of the product. Wiring it is two edits in files this module does not own:
-a clear-context path in `agent_loop` that calls `build`, and `handoff=` at
-`orchestrator.py`'s `assemble_prompt_context` call.
+TYPED, NOT PROSE -- AND THIS IS WHY IT MATTERS MOST AT A MODEL SWITCH
+--------------------------------------------------------------------
+This artifact was built before the engines it should read. `objective: str` was
+prose while `objective.py` holds the typed contract; `open_question` was prose
+while `run_graph.obligations` holds the typed one; `files_written` was paths
+while the run graph addresses a file as `file:<path>@<sha256[:12]>`. Evidence
+refs, recovery facts, the harness's own recommended next capability and the
+prompt profile in force were absent entirely. Each of those has a typed producer
+that landed after this module did, and none of their output reached the one
+artifact that carries a run across a change of model.
+
+They are here now, and a MODEL SWITCH is the case that makes the difference
+load-bearing rather than cosmetic. A switch is the one event where carrying the
+transcript is not merely expensive but WRONG: the new model would be reading
+another model's voice, reasoning and mistakes as though they were its own
+memory. What it must read instead is exactly what this artifact now carries --
+the objective contract, the open obligations, the evidence refs and the file
+hashes -- because those are facts about the INVESTIGATION and not about whoever
+was answering. `model_session` records the switch; this is what continues across
+it; `distill` is what turns the older observations into refs rather than prose.
+
+EVERY REF CARRIED HERE RESOLVED AT BUILD TIME. `distill`'s rule, adopted whole:
+the resolver runs before the artifact is constructed, and a ref with no row
+behind it is not carried and is named in `not_included`. A handoff that hands a
+fresh model a citation pointing at nothing is worse than one that admits it lost
+it -- the model spends the run acting as though the evidence were in hand.
 
 Bounded
 -------
@@ -91,6 +107,16 @@ HANDOFF_HEADER = (
 #: five above cost a re-run or cannot be recovered at all.
 _REDUCTIONS: tuple[tuple[str, str], ...] = (
     (
+        "file_hashes",
+        "the content hash beside each file -- the paths are still here, and hashing the "
+        "file again re-derives it (which also tells you whether the bytes still match)",
+    ),
+    (
+        "evidence_refs",
+        "the index of this run's recorded observations -- each is one store read away by "
+        "its own id, and the figures established from them are in the findings above",
+    ),
+    (
         "files_written",
         "the list of files this workspace's runs wrote -- list the workspace to re-derive it",
     ),
@@ -113,6 +139,9 @@ _REDUCTIONS: tuple[tuple[str, str], ...] = (
 _ALWAYS_OMITTED: tuple[str, ...] = (
     "the transcript of the context this replaces -- every prompt, thought and reply in it is "
     "gone and cannot be recovered from here. Anything that mattered is above or it is lost.",
+    "the previous model's reasoning, IF THE MODEL CHANGED. Nothing above is another model's "
+    "voice: every line of it was derived from the store. You are not continuing someone "
+    "else's conversation, you are continuing this investigation.",
     "the raw output of each step -- persisted as the run's steps; read the ones you need by id.",
     "any code that was generated -- this product never shows it, on any path.",
     "the dataset's rows -- reference the file and profile it if you need the schema.",
@@ -143,6 +172,16 @@ class Handoff:
     run_id: str
     run_status: str
     objective: str
+    #: THE TYPED CONTRACT, as `objective.ObjectiveContract.to_dict()` filed it --
+    #: answer type, subjects, aggregation, unit, output format, constraints and
+    #: grouping. `objective` above is the question in PROSE and stays, because
+    #: the question is what a reader recognises; this is what the answer has to
+    #: BE, and it is the half a summary loses first.
+    #:
+    #: None means no contract was filed for this run, which is a different fact
+    #: from one filed with `parsed: false` (no provider for the extraction). Both
+    #: render as what they are; neither is smoothed into the other.
+    contract: Optional[dict[str, Any]] = None
     #: The project's own bounds (RAM, time, hardware), as stored.
     constraints: dict[str, Any] = field(default_factory=dict)
     #: What the user said, in their words: constraints, preferences, corrections.
@@ -163,6 +202,40 @@ class Handoff:
     #: None means the index could not be read -- which is NOT the same fact as
     #: an empty list, and must not render as one.
     files_written: Optional[list[str]] = None
+    #: path -> `sha256[:12]`, for the files the run graph has a content hash
+    #: for. THE HASH IS THE POINT: a path says which file, a hash says which
+    #: BYTES, and a fresh context told "you wrote report.csv" cannot tell the
+    #: file it is looking at from a later overwrite of it. `file:<path>@<sha>`
+    #: is the run graph's own address for a file and this is the same one.
+    #: A path with no hash is simply absent from here and still present above.
+    artifacts: dict[str, str] = field(default_factory=dict)
+    #: `{ref, tool}` per recorded observation whose ref RESOLVED when this was
+    #: built. Not the observations themselves -- an index, `distill`'s rule:
+    #: the block can never become the place the evidence lives.
+    evidence_refs: list[dict[str, Any]] = field(default_factory=list)
+    #: `{slot, ref, value}` per figure an ANSWER in this workspace cited, where
+    #: the ref still resolves. This is the provenance a final write-up would
+    #: otherwise lose when the model that established the figures is gone.
+    cited: list[dict[str, Any]] = field(default_factory=list)
+    #: `{planStep, action, reason}` per obligation the run took on and did not
+    #: discharge -- `run_graph.obligations`, typed, rather than prose in
+    #: `open_question`. Outside the reduction ladder: an obligation nobody
+    #: carries is one nobody discharges.
+    obligations: list[dict[str, Any]] = field(default_factory=list)
+    #: What has already been TRIED AND FAILED, per `recovery.Attempt`. Never
+    #: dropped, for `ruled_out`'s reason one level down: a fresh context that
+    #: re-issues the call that already failed has drifted exactly as far as one
+    #: that re-ran a closed avenue, and it costs a step to find out.
+    recovery: list[str] = field(default_factory=list)
+    #: The capability the HARNESS routed to on the last turn, if any. Carried
+    #: because `_route` computes it from state the fresh context no longer has,
+    #: and an empty string means the harness recommended nothing rather than
+    #: that it recommended waiting.
+    recommended: str = ""
+    #: `model_session.ModelSessionState.to_dict()` for the model that will read
+    #: this, plus the switch that brought it here. None when nothing recorded a
+    #: session -- which is every handoff on a run that never changed model.
+    session: Optional[dict[str, Any]] = None
     #: What this artifact never carries, stated so it cannot read as complete.
     #: Defaulted, not filled in by `build`, so the promise belongs to the
     #: ARTIFACT and not to one derivation of it.
@@ -231,6 +304,18 @@ class Handoff:
             render_objective(self.objective, self.constraints),
         ]
 
+        # WHO IS READING THIS, AND WHAT THEY CAN HOLD. First, because a reader
+        # that has just been handed an investigation should know in the first
+        # screen whether the model it is running on can hold the harness at all
+        # -- and because a switch that nobody recorded is indistinguishable
+        # afterwards from a run that never switched.
+        if self.session:
+            lines.append("")
+            lines.extend(_session_lines(self.session))
+
+        lines.append("")
+        lines.append(_contract_block(self.contract))
+
         lines.append("")
         lines.append(
             "STANDING INSTRUCTIONS FROM THE USER (their words; these outrank your own judgement):"
@@ -274,6 +359,17 @@ class Handoff:
         else:
             lines.append("  nothing has been ruled out yet -- every avenue is still open.")
 
+        # NEVER IN THE LADDER. The same argument as ALREADY RULED OUT, one level
+        # down: a call that already failed costs a step to re-discover and the
+        # step is the expensive unit here. `recovery.attempts_from_steps` owns
+        # the judgement; this only renders it.
+        if self.recovery:
+            lines.append("")
+            lines.append(
+                "ALREADY TRIED AND FAILED -- DO NOT RE-ISSUE THESE (the call failed once "
+                "and the workspace has not changed in the way that would fix it):")
+            lines.extend(f"  - {r}" for r in self.recovery)
+
         lines.append("")
         if "findings" in dropped:
             lines.append(
@@ -300,6 +396,25 @@ class Handoff:
                 "ESTABLISHED SO FAR: no finding has been recorded. Nothing here is measured yet."
             )
 
+        # THE PROVENANCE OF WHAT IS ABOVE. An index, never a source: the
+        # observation behind each ref is one store read away by that id, and it
+        # resolved when this was built or it is not here.
+        if self.cited and "evidence_refs" not in dropped:
+            lines.append("")
+            lines.append(
+                f"FIGURES ALREADY CITED FROM THIS WORKSPACE ({len(self.cited)}) -- cite the "
+                "same ref if you restate one, or the answer loses its provenance:")
+            for c in self.cited:
+                slot = f"{c['slot']}: " if c.get("slot") else ""
+                lines.append(f"  - {slot}{c.get('value', '')}   [{c.get('ref', '')}]")
+        if self.evidence_refs and "evidence_refs" not in dropped:
+            lines.append("")
+            lines.append(
+                f"RECORDED OBSERVATIONS YOU CAN STILL READ ({len(self.evidence_refs)}; every "
+                "one of these resolved when this handoff was built):")
+            lines.append("  " + ", ".join(
+                f"{e['ref']}" for e in self.evidence_refs))
+
         # When this rung has been taken the block is absent HERE and named in
         # NOT IN THIS HANDOFF below, with how to get it back.
         if "files_written" not in dropped:
@@ -310,9 +425,17 @@ class Handoff:
                     "list is missing, not empty. Assume files may exist; look before you write."
                 )
             elif self.files_written:
+                # WITH THE HASH WHERE THERE IS ONE. A path says which file; a
+                # hash says which bytes, which is the difference between "you
+                # wrote this" and "this is still what you wrote".
+                shown = [
+                    f"{name}@{self.artifacts[name]}"
+                    if name in self.artifacts and "file_hashes" not in dropped else name
+                    for name in self.files_written
+                ]
                 lines.append(
                     f"FILES WRITTEN BY THIS WORKSPACE'S RUNS ({len(self.files_written)}): "
-                    + ", ".join(self.files_written)
+                    + ", ".join(shown)
                 )
             else:
                 lines.append("FILES WRITTEN BY THIS WORKSPACE'S RUNS: none recorded.")
@@ -326,12 +449,99 @@ class Handoff:
                 "  nothing is outstanding: every pre-registered hypothesis has a verdict and "
                 "every planned step ran. Report, or ask the user what to do next."
             )
+        # TYPED, from `run_graph.obligations`, beside the prose ones rather than
+        # merged into them: these are capabilities the run SELECTED and did not
+        # use, which is a stronger fact than an unanswered question and the
+        # reason is recorded per row. Absent rather than guessed when the record
+        # was written by an older loop -- see `run_graph._obligations`.
+        if self.obligations:
+            lines.append("")
+            lines.append(
+                f"OBLIGATIONS THIS RUN TOOK ON AND DID NOT DISCHARGE ({len(self.obligations)}):")
+            for o in self.obligations:
+                why = o.get("reason") or "no reason recorded"
+                step = f"step {o['planStep']}: " if o.get("planStep") is not None else ""
+                lines.append(f"  - {step}{o.get('action', '')} ({why})")
+        if self.recommended:
+            lines.append("")
+            lines.append(
+                f"THE HARNESS ROUTED TO `{self.recommended}` ON THE LAST TURN. That is a "
+                "recommendation computed from state, not an instruction, and the previous "
+                "model may have had a reason to go past it that is not recorded here.")
 
         lines.append("")
         lines.append("NOT IN THIS HANDOFF (so you do not read it as the whole record):")
         lines.extend(f"  - {n}" for n in self.not_included)
         lines.extend(f"  - {why}" for _, why in reductions)
         return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------
+# THE TWO TYPED BLOCKS THAT ARE RENDERED RATHER THAN QUOTED
+# ----------------------------------------------------------------------
+def _contract_block(contract: Optional[dict[str, Any]]) -> str:
+    """The typed objective contract, or the honest absence of one.
+
+    THREE STATES, NOT TWO, and collapsing any pair of them is the misreading
+    this block exists to prevent: no contract filed at all; a contract filed
+    that nobody could parse (no provider for the extraction, `parsed: false`);
+    and a contract with slots. The first two both mean "code cannot check the
+    answer against the ask" and they mean it for different reasons, and the fix
+    is different -- one is a wiring gap, the other is a missing API key.
+    """
+    if contract is None:
+        return (
+            "WHAT THE ANSWER HAS TO BE: no objective contract was filed for this run, so "
+            "there is no typed target to check an answer against. The question above is "
+            "all there is; read it as the whole specification.")
+    if not contract.get("parsed"):
+        notes = "; ".join(str(n) for n in (contract.get("notes") or [])) or "no reason recorded"
+        return (
+            "WHAT THE ANSWER HAS TO BE: a contract was filed and NOT PARSED "
+            f"({notes}). Nothing below was extracted, so no slot can be checked -- that is "
+            "UNCHECKED, which is not the same as satisfied and must not be reported as it.")
+    bits = [f"  answer type: {contract.get('answerType')}"]
+    for name, label in (("subjects", "about"), ("grouping", "per")):
+        values = [str(v) for v in (contract.get(name) or []) if str(v)]
+        if values:
+            bits.append(f"  {label}: " + ", ".join(values))
+    if contract.get("aggregation") and contract.get("aggregation") != "none":
+        bits.append(f"  aggregation: {contract['aggregation']}")
+    if contract.get("unit"):
+        bits.append(f"  unit: {contract['unit']}")
+    if contract.get("outputFormat"):
+        bits.append(f"  output format: {contract['outputFormat']}")
+    for c in contract.get("constraints") or []:
+        bits.append(
+            f"  {c.get('kind', 'filter')}: {c.get('field', '')} {c.get('op', '')} "
+            f"{c.get('value', '')}".rstrip())
+    return "WHAT THE ANSWER HAS TO BE (filed before any evidence existed):\n" + "\n".join(bits)
+
+
+def _session_lines(session: dict[str, Any]) -> list[str]:
+    """Which model is reading this, what it can hold, and whether it switched.
+
+    THE SHORTFALL IS SPELLED OUT IN TOKENS when there is one, because that is
+    the difference between a run that dies with a provider error naming none of
+    this and one that was told before it started. `MinimumContract` computes it;
+    nothing here recomputes it.
+    """
+    lines = [f"YOU ARE RUNNING ON {session.get('key') or 'an unrecorded model'}."]
+    switch = session.get("switch") or {}
+    if switch:
+        lines.append(
+            f"  THE MODEL CHANGED: {switch.get('previousKey')} -> {switch.get('newKey')} "
+            f"(reason: {switch.get('reason')}). Nothing above came from that model's "
+            "transcript; all of it was re-derived from the store.")
+    fit = session.get("fit") or ""
+    if fit:
+        lines.append(f"  {fit}")
+    unmeasured_fields = session.get("unmeasured") or []
+    if unmeasured_fields:
+        lines.append(
+            "  UNMEASURED for this model, so do not plan against them: "
+            + ", ".join(str(f) for f in unmeasured_fields))
+    return lines
 
 
 # ----------------------------------------------------------------------
@@ -497,6 +707,167 @@ def _files_written(project_id: str) -> Optional[list[str]]:
     return sorted({name for (pid, name) in written if pid == project_id})
 
 
+def _artifacts(project_id: str) -> dict[str, str]:
+    """path -> `sha256[:12]`, newest version per path, from the run graph.
+
+    THE GRAPH ALREADY HOLDS THE HASH. A file node's id IS
+    `file:<path>@<sha256[:12]>` and its attrs carry the full digest, so hashing
+    anything here would be a second answer to a question the graph settled --
+    and it would disagree the moment the bytes on disk moved on, which is
+    exactly the case the hash exists to detect.
+
+    Rows come back oldest first (`run_graph_nodes` orders by created_at, rowid),
+    so the last write wins, which is what `supersedes` means.
+    """
+    out: dict[str, str] = {}
+    try:
+        from app.engines import run_graph
+
+        for kind in (run_graph.FILE, run_graph.DATASET):
+            for node in store.run_graph_nodes(project_id, kind):
+                attrs = node.get("attrs") or {}
+                path, digest = attrs.get("path"), attrs.get("sha256")
+                if isinstance(path, str) and isinstance(digest, str) and digest:
+                    out[path] = digest[:12]
+    except Exception:  # pragma: no cover - a view must never fail a resume
+        logger.debug("Could not read artifact hashes for %s", project_id, exc_info=True)
+    return out
+
+
+def _evidence_refs(run_id: str) -> list[dict[str, Any]]:
+    """Every recorded observation of this run whose ref RESOLVES, as an index.
+
+    Through `distill.observations`, which is the one function that knows where a
+    step's bytes actually live (`stdout`, or `agentAction.observation`, and
+    asking all of them rather than guessing which execution path wrote the row).
+    A second reader walking fewer of those keys is the defect this codebase pays
+    for most often.
+
+    Resolution is the ADMISSION TEST, not a later check: what is listed here
+    resolved when this was built, so a fresh context is never sent to a ref that
+    points at nothing.
+    """
+    if not run_id:
+        return []
+    try:
+        from app.engines import distill
+
+        rows = distill.observations(run_id)
+    except Exception:  # pragma: no cover - a view must never fail a resume
+        logger.debug("Could not index this run's observations", exc_info=True)
+        return []
+    out = []
+    for ref, body in rows.items():
+        if not body:
+            continue
+        tool = ref.split(":", 1)[1] if ":" in ref else ""
+        out.append({"ref": ref, "tool": tool})
+    return out
+
+
+def _cited(project_id: str, run_ids: set[str]) -> list[dict[str, Any]]:
+    """Figures answers in this workspace cited, where the ref still resolves.
+
+    THIS IS THE PROVENANCE A SWITCH WOULD OTHERWISE DESTROY. A final write-up
+    run restates the figures earlier runs established; if it cannot see which
+    ref each one came from it either re-derives them (paying twice, and getting
+    a second answer when the sample differs) or states them with no citation at
+    all. `_declared_bindings` already wrote the rows; nothing read them across a
+    run boundary.
+
+    Only rows the harness itself GROUNDED are carried. A row the model declared
+    and the harness could not re-read is an assertion, and passing an assertion
+    forward as a citation is how an ungrounded figure acquires a provenance it
+    never had.
+    """
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    try:
+        from app.engines import distill
+
+        for run in store.project_runs(project_id):
+            rid = str(run.get("id") or run.get("run_id") or "")
+            state = run.get("state") if isinstance(run.get("state"), dict) else {}
+            for row in ((state or {}).get("bindings") or {}).get("cites") or []:
+                if not isinstance(row, dict) or not row.get("grounded"):
+                    continue
+                ref, value = str(row.get("ref") or ""), str(row.get("value") or "")
+                key = f"{ref}|{value}"
+                if not ref or key in seen:
+                    continue
+                # Resolved NOW, not when it was written. A ref that grounded in
+                # a run whose steps were never persisted is a ref this handoff
+                # cannot honour, and carrying it would be the dangling link
+                # every refusal in this module exists to prevent.
+                if distill.resolve(rid, ref) is None:
+                    continue
+                seen.add(key)
+                out.append({"slot": str(row.get("slot") or ""), "ref": ref, "value": value})
+    except Exception:  # pragma: no cover - a view must never fail a resume
+        logger.debug("Could not read cited figures for %s", project_id, exc_info=True)
+    return out
+
+
+def _recovery(run_id: str) -> list[str]:
+    """What has already been tried and failed, from `recovery`'s own reading.
+
+    `attempts_from_steps` is the function the attempt ledger already uses, so
+    what counts as a failure is decided once. It is fed `agentAction` -- the
+    loop's `Step.to_dict()` as `api.workflows._loop_step_record` persists it --
+    and NOT the outer store row: the outer row is shaped like an
+    `InvestigationStep` for the API's validator, and `ok` is absent from it, so
+    every attempt would read as having succeeded and the block would be
+    permanently empty.
+
+    `errorClass` IS RESPELLED HERE, and that is a gap rather than a preference.
+    `Step.to_dict()` writes `errorClass`; `attempts_from_steps` reads
+    `error_class`, which is right for the live `Step` objects the loop hands it
+    and silently None for every persisted row. Fixing it in `recovery` would be
+    the smaller diff and it is one line in a module three other tracks are
+    reading this wave, so it is respelled at this one call site and named.
+    `ponytail: one-site respelling; move it into recovery._field when that
+    module is next open.`
+    """
+    if not run_id:
+        return []
+    try:
+        from app.engines import recovery
+
+        actions = []
+        for row in store.run_steps(run_id) or []:
+            action = row.get("agentAction") if isinstance(row, dict) else None
+            if isinstance(action, dict):
+                actions.append({**action, "error_class": action.get("errorClass")})
+        attempts = recovery.attempts_from_steps(actions)
+    except Exception:  # pragma: no cover - a view must never fail a resume
+        logger.debug("Could not read recovery facts for %s", run_id, exc_info=True)
+        return []
+    out = []
+    for a in attempts:
+        why = f" [{a.error_class}]" if a.error_class else ""
+        detail = " ".join(str(a.detail or "").split())[:200]
+        out.append(f"{a.tool}{why}: {detail or 'failed, with no detail recorded'}")
+    return out
+
+
+def _obligations(project_id: str, run_id: str) -> list[dict[str, Any]]:
+    """`run_graph.obligations`, read and not re-derived.
+
+    The judgement is `AgentLoop.divergence_report`'s and the record is the run
+    graph's; a second opinion here would disagree first on the failure path,
+    which is where it matters.
+    """
+    if not run_id:
+        return []
+    try:
+        from app.engines import run_graph
+
+        return list(run_graph.obligations(project_id, run_id))[:20]
+    except Exception:  # pragma: no cover - a view must never fail a resume
+        logger.debug("Could not read obligations for %s", run_id, exc_info=True)
+        return []
+
+
 def build(
     project_id: str,
     run_id: Optional[str] = None,
@@ -557,12 +928,26 @@ def build(
         })
 
     tested = ledger.get("tested") or []
+    this_run = str(ledger.get("workflowId") or "")
+    # THE CONTRACT THE RUN FILED, never re-extracted. `ObjectiveContract
+    # .from_dict` carries `planner.Plan.from_dict`'s warning word for word: a
+    # second extraction from the same question produces a DIFFERENT contract
+    # under the same run and quietly voids the pre-registration. The live run's
+    # own is preferred while it is in flight, for `preRegistration`'s reason --
+    # the persisted one is written when the run ENDS.
+    contract = (live or {}).get("objectiveContract")
+    if not isinstance(contract, dict):
+        contract = state.get("objectiveContract")
+        contract = contract.get("contract") if isinstance(contract, dict) and "contract" in contract else contract
+    contract = contract if isinstance(contract, dict) else None
+
     return Handoff(
         project_id=project_id,
-        run_id=str(ledger.get("workflowId") or ""),
+        run_id=this_run,
         run_status=str(ledger.get("status") or "idle"),
         # The run's own objective; the project's only if there has been no run.
         objective=str(ledger.get("objective") or project.get("objective") or ""),
+        contract=contract,
         constraints=project.get("constraints") or {},
         standing=_standing(mem),
         plan_approach=str(plan.get("approach") or ""),
@@ -572,4 +957,15 @@ def build(
         ruled_out=_ruled_out(tested, pre_reg, mem),
         open_question=_open_question(tested, pre_reg, plan_steps, mem),
         files_written=_files_written(project_id),
+        artifacts=_artifacts(project_id),
+        evidence_refs=_evidence_refs(this_run),
+        cited=_cited(project_id, {this_run}),
+        obligations=_obligations(project_id, this_run),
+        recovery=_recovery(this_run),
+        # FROM THE LIVE RUN ONLY. `_route`'s answer is computed from the turn's
+        # reachable set and does not survive into the store, so a handoff built
+        # off the store alone has no honest way to state it -- and inventing one
+        # here would be a second router reading fewer sources.
+        recommended=str((live or {}).get("recommended") or ""),
+        session=(live or {}).get("session") if isinstance((live or {}).get("session"), dict) else None,
     )

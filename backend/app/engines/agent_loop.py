@@ -98,6 +98,7 @@ from app.engines import reproduce as _reproduce
 from app.engines import run_graph as _run_graph
 from app.engines import selfcontradiction as _selfcontradiction
 from app.engines import subagent as _subagent
+from app.engines import model_session as _model_session
 from app.engines.handoff import build as build_handoff
 from app.engines.run_state import RunState
 from app.engines import workspace_tools as wt
@@ -4417,6 +4418,13 @@ class LoopResult:
     #: because the name is unknown. "default" is the honest answer for a model
     #: nobody has measured, not a missing value.
     prompt_profile: str = ""
+    #: WHICH MODEL ANSWERED THIS RUN, and the switch that brought it here.
+    #: `model_session.ModelSessionState.to_dict()` plus a `switch` key when the
+    #: model moved. `None` means no session could be described, which is a
+    #: different fact from a run that never switched -- that one is present with
+    #: no `switch` key. Without this an artifact cannot tell two runs of one
+    #: project apart by model, which is the whole of the eval this unblocks.
+    model_session: Optional[dict[str, Any]] = None
     #: The harness's own account of the run, built from the run graph with no
     #: model call. `None` means it could not be built at all, which is not the
     #: same as an empty one. BUILDER-W4's wiring, taken here verbatim: it is
@@ -4556,6 +4564,7 @@ class LoopResult:
             "divergence": self.divergence,
             "routeLog": self.route_log,
             "promptProfile": self.prompt_profile,
+            "modelSession": self.model_session,
             "bindings": self.bindings,
             # BUILT ON EVERY DOOR AND SERIALISED BY NOTHING. `partial` is
             # assigned at the one return, `record_result` does not persist it
@@ -4885,6 +4894,18 @@ class AgentLoop:
         # misspelled EXPERIMENT ARM would silently run the control twice and
         # report it as the treatment.
         prompt_profile: Optional[str] = None,
+        # WHICH MODEL THIS RUN TALKS TO, selectable from outside the run.
+        #
+        # `LabrynnLLM` already takes a `model=`; this loop never passed one, so
+        # every run in the product used whatever `DEFAULT_MODEL` resolved to and
+        # a caller could not run the same project on two models. That is the
+        # whole of "a user switches model because the credits ran out", and it
+        # was a keyword argument away. None keeps today's behaviour exactly.
+        model: Optional[str] = None,
+        # WHY the model moved, when the caller knows: credits / cost /
+        # user_choice / provider_issue. Anything else, including nothing, is
+        # recorded as `unstated` rather than guessed -- `model_session._reason`.
+        switch_reason: str = "",
         # DEFAULT OFF. Nothing that PERSISTS as an artifact — a dataset, a
         # model, a pipeline — may be created because a run felt like it.
         # MEASURED: 30 of the 31 pipelines in the store were auto-created from
@@ -4972,7 +4993,25 @@ class AgentLoop:
             max_calls=math.ceil(max_steps * MEASURED_CALLS_PER_STEP) + FINISH_CALLS,
             scope=self.scope,
         )
-        self.llm = LabrynnLLM(scope=self.scope, temperature=0.0)
+        self.llm = LabrynnLLM(scope=self.scope, model=model, temperature=0.0)
+        # A NAMED MODEL BUDGETS AS ITSELF FROM TURN 1.
+        #
+        # `detect_window` resolves through `describe_active_model()`, which
+        # reports what `get_llm` last CONSTRUCTED in this process -- provider
+        # "none" before the first call has landed. So a run pointed at a
+        # 131,072-token model was told 32,000 until its first completion
+        # returned, and every sub-budget on that turn was a fraction of the
+        # wrong number. Setting layer 1 on the client is that function's own
+        # documented remedy: "a caller holding a configured client is the
+        # authority on that client."
+        #
+        # ONLY WHEN A MODEL WAS NAMED. `model=None` is every caller that
+        # existed before this parameter, and they keep today's resolution byte
+        # for byte.
+        if model:
+            _named = self._window_for(model)
+            if _named:
+                self.llm.max_input_tokens = _named
         # Where the window went on the LAST call. Rebuilt every turn by
         # `_next_action`; None before the first one, which is honest rather
         # than an empty panel implying a measured zero.
@@ -5027,6 +5066,32 @@ class AgentLoop:
         #: What the LAST turn actually compiled under. Empty until a prompt is
         #: built, because before that there is no answer rather than "default".
         self.prompt_profile = ""
+        # WHICH MODEL THIS RUN IS TALKING TO, AND WHETHER THAT CHANGED.
+        #
+        # "The model never owns continuity. Labrynn owns continuity." A user who
+        # runs this project on a cheaper model tomorrow does not TELL the harness
+        # they switched -- the harness notices, because it wrote down what today
+        # was. `open_session` compares `provider/model@endpoint` against the
+        # project's last session and records a switch when it moved.
+        #
+        # AGAINST THE FLOOR SET, deliberately: "can this model run the harness at
+        # all" is a question about the five always-reachable tools, which is the
+        # same set `MinimumContract`'s CANNOT_RUN verdict is measured against.
+        # The turn's own set is not known until a prompt is built and would give
+        # a shortfall a configuration change could close, which is a different
+        # claim from the one this reports.
+        self._session, self._switch = self._open_session(switch_reason)
+        #: The turns dropped by a switch, as fingerprints. Consumed by the first
+        #: prompt built afterwards and then cleared -- once per switch, not once
+        #: per turn, because by the second turn the list it guards is gone.
+        self._switch_probes: tuple[str, ...] = ()
+        #: True until the first prompt after a switch has been built. It forces
+        #: the handoff, which is the whole mechanism: a switched run continues
+        #: from the store, and `handing_off` is already the flag that says so.
+        self._switch_pending = self._switch is not None
+        #: Where in `history` the switch happened. Everything before it is the
+        #: PREVIOUS model's prose and is dropped, not compacted.
+        self._switch_mark = 0
         # THE CAPABILITY THIS TURN, COMPUTED BY THE HARNESS. `None` when state
         # determines none. Written by `_route` inside `_next_action`, from the
         # same `reachable` set the prompt and the wire schema were built from
@@ -6567,6 +6632,10 @@ class AgentLoop:
         # WHICH PACKET THIS RUN RAN. Empty when no prompt was ever built, which
         # is a different fact from "the default profile" and is reported as one.
         result.prompt_profile = self.prompt_profile
+        # WHICH MODEL ANSWERED, on the artifact. Beside the profile because they
+        # are the same question asked of the two halves of a packet: which model,
+        # and which prompt shape. An eval that varies one must record both.
+        result.model_session = self._session_block()
         result.uncounted_tests = list(self.uncounted_tests)
         # A run-scoped bucket is finished with; leaving it in a process-wide
         # dict is a slow leak with no reader.
@@ -8417,6 +8486,130 @@ class AgentLoop:
             return int(window or 0)
         except Exception:  # pragma: no cover - budgeting must never raise
             return 0
+
+    # ------------------------------------------------------------------
+    # MODEL SESSION AND THE SWITCH
+    #
+    # "The model never owns continuity. Labrynn owns continuity."
+    # ------------------------------------------------------------------
+    def _open_session(self, reason: str):
+        """Record which model this run uses; return (state, switch-or-None).
+
+        ONE EXCEPTION IS NOT SWALLOWED, and it is deliberate. Everything else in
+        this method is bookkeeping and bookkeeping must never fail a run, so it
+        is caught and logged. `ContinuityError` is different: it means the switch
+        could not be made durable, and a switch is the event that licenses
+        throwing away the previous model's context. Continuing past it would
+        destroy the old context and keep no record of why -- silently, and again
+        on the next run. That is the one failure worth a traceback.
+        """
+        try:
+            state = _model_session.for_llm(
+                self.llm,
+                prompt_profile=self._prompt_profile_name or "",
+                profile_source=("AgentLoop(prompt_profile=...) -- the arm selected by the "
+                                "caller" if self._prompt_profile_name else ""),
+            )
+            switch = _model_session.open_session(
+                self.project_id, self.run_id, state,
+                reason=reason, reachable=_ALWAYS_REACHABLE)
+        except _model_session.ContinuityError:
+            raise
+        except Exception:  # pragma: no cover - a record must never fail a run
+            logger.debug("could not open a model session", exc_info=True)
+            return None, None
+        return state, switch
+
+    def switch_model(self, model: str, *, reason: str = "") -> Optional[Any]:
+        """Point this run at a different model, mid-run. Records and recompiles.
+
+        NOTHING BLOCKS AND NOTHING IS DECIDED DIFFERENTLY. The plan, the
+        pre-registrations, the evidence ledger, the budget scope, the step
+        counter and every gate are untouched; what changes is who answers the
+        next turn, what window the next prompt is budgeted against, and that the
+        turns belonging to the previous model stop being sent.
+
+        The previous model's turns are DROPPED, not compacted. They are its own
+        prose, and the next prompt is a handoff re-derived from the store --
+        which is the whole claim, and is checked rather than asserted:
+        `_switch_probes` carries fingerprints of the dropped turns and the first
+        prompt built afterwards is scanned for them.
+
+        A target too small to hold the preamble is REPORTED with the shortfall
+        in tokens and is not refused, for `minimum_contract`'s reason: the
+        provider is the authority on its own limit.
+        """
+        previous = self._session
+        self.llm = LabrynnLLM(scope=self.scope, model=model, temperature=0.0)
+        # LAYER 1 OF `detect_window`, USED AS IT IS DOCUMENTED: "a caller holding
+        # a configured client is the authority on that client". Without this the
+        # window would still resolve through `describe_active_model()`, which is
+        # the PROCESS's last constructed model and not this run's -- so a
+        # switched run would keep budgeting against the model it left behind.
+        window = self._window_for(model)
+        if window:
+            self.llm.max_input_tokens = window
+
+        history = getattr(self, "_history_ref", None)
+        if isinstance(history, list):
+            self._switch_probes = _model_session.transcript_probes(
+                history[self._switch_mark:])
+            self._switch_mark = len(history)
+        self._session, self._switch = self._open_session(reason)
+        self._switch_pending = True
+        if self._switch is None and previous is not None:
+            # The key did not move: same provider, same model, same endpoint.
+            # Nothing was switched, so nothing is recorded -- and the history is
+            # put back, because dropping a model's own turns because somebody
+            # re-selected it would cost a run its context for no event.
+            self._switch_pending = False
+            self._switch_probes = ()
+            self._switch_mark = 0
+        return self._switch
+
+    def _window_for(self, model: str) -> int:
+        """The new model's window: catalogue row, clamped by what it has refused.
+
+        Both halves come from `llm.capabilities`, which owns them -- the
+        registry/board lookup and the observed bracket. Re-deriving either here
+        is the two-places-know-it defect that `active_window_tokens`'s own
+        docstring is about.
+        """
+        try:
+            from app.engines import llm_factory
+            from app.engines.llm.capabilities import clamp_to_observed
+
+            provider = llm_factory._resolve_provider(model) or "none"
+            window = llm_factory._window_for(provider, model)
+            if not window:
+                return 0
+            clamped, _why = clamp_to_observed(window, "catalogue")
+            return int(clamped or window)
+        except Exception:  # pragma: no cover - budgeting must never raise
+            return 0
+
+    def _session_block(self) -> Optional[dict[str, Any]]:
+        """What the handoff tells the NEXT model about itself. None when unknown.
+
+        The fit verdict is computed against the TURN's reachable set here rather
+        than the floor, because by the time a handoff is rendered a prompt has
+        been built and the real set is known -- and the reader of this block is
+        about to receive that prompt, not a hypothetical minimal one.
+        """
+        if self._session is None:
+            return None
+        try:
+            fit = _model_session.fits(
+                self._session, self._reachable_this_turn or _ALWAYS_REACHABLE)
+            block = dict(self._session.to_dict())
+            block["fit"] = fit.report()
+            block["unmeasured"] = self._session.unmeasured_fields()
+            if self._switch is not None:
+                block["switch"] = self._switch.to_dict()
+            return block
+        except Exception:  # pragma: no cover - a view must never fail a run
+            logger.debug("could not describe the model session", exc_info=True)
+            return None
 
     def _reading_ledger(self, steps: list[Step],
                         demoted: Collection[str] = ()) -> str:
@@ -10749,7 +10942,29 @@ class AgentLoop:
         # It also deletes a duplicate: `history_window` was called twice per
         # turn, here and again at the HISTORY block, and both answers are now
         # this one.
+        # A MODEL SWITCH DROPS THE PREVIOUS MODEL'S TURNS, HERE, BEFORE ANY
+        # BUDGET LOOKS AT THEM. Not compacted, not demoted, not distilled --
+        # dropped. Every other compressor in this method makes a turn smaller
+        # while keeping it recoverable, which is right for one model's own
+        # record of its own work and wrong across a change of model: those turns
+        # are another model's voice, reasoning and mistakes, and "recompile from
+        # the run graph, not the previous transcript" forbids carrying them at
+        # any size. What replaces them is the handoff forced below.
+        #
+        # `_history_ref` is kept so `switch_model` can fingerprint what it is
+        # about to drop; `run()` owns `history` as a local and passes the same
+        # list object every turn.
+        self._history_ref = history
+        if self._switch_mark:
+            history = history[self._switch_mark:]
         _kept_turns, handing_off = history_window(history, self._window_tokens())
+        # THE FORCED HANDOFF IS THE SWITCH'S WHOLE MECHANISM. `handing_off`
+        # already means "the context this model had is not what it is getting",
+        # and a switch is the strongest case of that: it is true even on turn 1
+        # of a run with no history to truncate. So the switch reuses the flag
+        # rather than adding a second answer to the same question -- which is
+        # the defect the one-definition comment above this function is about.
+        handing_off = handing_off or self._switch_pending
         _kept_turns, _demoted_reads = demote_finished_reads(
             _kept_turns, self._steps_so_far, self._delivered_bodies)
         # EVERY OTHER TOOL'S OLDER OBSERVATIONS, as an index into the step store.
@@ -10838,7 +11053,22 @@ class AgentLoop:
                 # hypotheses at all, and a fresh context quietly abandons -- or
                 # re-registers -- claims this run already committed to. Same key
                 # and shape `save_run_state` persists, so there is one spelling.
-                live={"preRegistration": self.pre_registration_report()},
+                live={
+                    "preRegistration": self.pre_registration_report(),
+                    # THE THREE FACTS THE STORE DOES NOT HAVE YET, for the same
+                    # reason `preRegistration` is here: they are properties of
+                    # the run in flight. The contract is written to the store
+                    # only when the run ENDS, `_route`'s answer never reaches
+                    # the store at all, and the session is a fact about the
+                    # process. A handoff taken mid-run without them would tell a
+                    # fresh context there was no typed target, no routing and no
+                    # model -- three absences that are not true.
+                    "objectiveContract": (
+                        self._objective_contract.to_dict()
+                        if self._objective_contract is not None else None),
+                    "recommended": str((self.route or {}).get("action") or ""),
+                    "session": self._session_block(),
+                },
             ).render()
 
         # Skipped once the handoff is in: it already carries the plan with
@@ -11093,6 +11323,18 @@ class AgentLoop:
         self.prompt_profile = (
             self._prompt_profile_name
             or prompt_compiler.profile_for(getattr(self.llm, "model", "")).name)
+        # THE CLAIM, CHECKED ON THE BYTES RATHER THAN ASSERTED IN A COMMENT.
+        # "The model never owns continuity" is only true if the previous model's
+        # prose is genuinely absent from the prompt the new one receives, and in
+        # this codebase the prose is usually right and the code drifted. So it
+        # is checked once, on the first prompt built after a switch, against the
+        # text that is about to be sent. Once and not every turn: the dropped
+        # turns are gone from `history` by the second turn, so a later check
+        # would be asking whether a list that no longer exists came back.
+        if self._switch_pending:
+            _model_session.assert_no_transcript(prompt.full_text(), self._switch_probes)
+            self._switch_pending = False
+            self._switch_probes = ()
         # THE MINIMUM CONTRACT, DECLARED ONCE AND EARLY. Arithmetic this harness
         # could always have done and never did: subtract its own fixed overhead
         # from the window it detected. A model that cannot hold the preamble

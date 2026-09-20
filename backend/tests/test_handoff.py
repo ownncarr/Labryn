@@ -293,11 +293,21 @@ def test_findings_degrade_before_they_disappear(heavy):
     # Every rung actually costs less than the one above it. A "reduction" that
     # grows the render is not a reduction, and this ladder had one.
     assert [len(s) for s in stages] == sorted((len(s) for s in stages), reverse=True)
-    assert "Point-biserial r = 0.41" in stages[1]      # body still there
-    assert "Point-biserial r = 0.41" not in stages[2]  # body gone, row kept
-    assert "find-1" in stages[2]
-    assert "find-1" not in stages[3]                   # row gone, count kept
-    assert f"{len(h.findings)} finding(s) recorded" in stages[3]
+    # ADDRESSED BY RUNG NAME, NOT BY POSITION. This read `stages[1]`,
+    # `stages[2]`, `stages[3]`, which encodes WHERE the two finding rungs sit in
+    # the ladder rather than the invariant it is named for -- so inserting a
+    # cheaper rung above them failed a test whose claim still held. The claim is
+    # "the body goes before the row and the id is how you get the row back",
+    # and it is now asserted against the stage each rung actually produces.
+    names = [name for name, _ in ho._REDUCTIONS]
+    before_bodies = stages[names.index("finding_bodies")]
+    after_bodies = stages[names.index("finding_bodies") + 1]
+    after_rows = stages[names.index("findings") + 1]
+    assert "Point-biserial r = 0.41" in before_bodies    # body still there
+    assert "Point-biserial r = 0.41" not in after_bodies  # body gone, row kept
+    assert "find-1" in after_bodies
+    assert "find-1" not in after_rows                   # row gone, count kept
+    assert f"{len(h.findings)} finding(s) recorded" in after_rows
 
 
 def test_a_rung_that_saves_nothing_is_neither_taken_nor_claimed():
