@@ -6809,19 +6809,13 @@ class AgentLoop:
                 self._objective_contract or _objective.unparsed(objective),
                 result.answer or "",
                 run_terms=self._run_terms(result.steps),
-                # BUILD_SELECTMEASURE §7 Edit 1. Without this, F1's elementhood
-                # half is inert in production: `measure` reports "no source
-                # profile" and never fires, because `objective.py` reads
-                # nothing and the CALLER has to select the evidence.
-                #
-                # `cited=self._cited_observations(result.gate)` IS IN THAT
-                # SNIPPET AND IS NOT HERE. It is BUILDER-D3's half and
-                # `_cited_observations` does not exist in this tree -- grepped
-                # across `app/` and `tests/`, zero definitions -- so passing it
-                # would be an AttributeError on every finished run. The
-                # argument is omitted, which §7 says is the safe state: the
-                # slot reports "no cited observation" and nothing else moves.
-                # Whoever lands D3's method adds one line here.
+                # BUILD_SELECTMEASURE §7 Edit 1 and BUILD_AGGCHECK §6 Edit 1,
+                # both landed. Without these two the arithmetic family is inert
+                # in production -- `objective.py` reads nothing on purpose, so
+                # the CALLER selects the evidence, and until this round nothing
+                # did. Field t5h reported BOTH slots UNCHECKED for exactly that
+                # reason: "no cited observation was supplied".
+                cited=self._cited_observations(result.gate),
                 sources=self._source_profiles(),
             )
             result.objective = {
@@ -12343,6 +12337,84 @@ class AgentLoop:
         except Exception:  # pragma: no cover - annotation is never worth the run
             logger.debug("could not read the profiled columns", exc_info=True)
             return []
+
+    def _cited_observations(self, gate: Optional[dict[str, Any]]) -> list[str]:
+        """The observation TEXT behind every ref the ANSWER points at.
+
+        For `objective.check`'s arithmetic half: it computes min/max/sum/mean
+        over the table the answer rests on, and tests whether that table could
+        have been SELECTED from its source rather than computed. The only
+        question this method answers is WHICH observation that is.
+
+        TWO CARRIERS, IN PRIORITY ORDER, AND NO THIRD. A declared binding
+        (`finish_with_claims`) names the ref the model says a figure answers;
+        the gate's `supporting_ref` names the observation the harness matched a
+        grounded numeric claim against. Both are refs the ANSWER points at.
+        They are unioned, not short-circuited, so the order decides sequence in
+        the list and never inclusion.
+
+        THERE IS DELIBERATELY NO "just use the run's last observations"
+        FALLBACK, although `objective.check`'s own docstring names one as a
+        third route. Standing Order 2: the comment is the specification and
+        this one is wrong, measured twice. D3 measured the fallback at one
+        firing over 212 real runs and the firing was FALSE -- a correct answer
+        matched against the `max` of a `distinctCount` column inside a dataset
+        PROFILE, metadata the answer never rested on. BUILD_CITED §3
+        re-measures it over 268 triples: the ceiling regime the fallback
+        approximates puts violations on correct answers, and the ref-resolved
+        regime puts none. No ref, no arithmetic: `objective.check` then reports
+        UNCHECKED and says the observation was missing, which is the honest
+        status and cannot cry wolf.
+
+        AND THE FALLBACK GOT WORSE TODAY, not better. `observation_cap` gives
+        7,040 tokens at a 32k window against 28,835 at 131k, so "the last
+        observations" on a small-window model is a TRUNCATED table -- and a
+        table missing its tail has a different min, max, sum and mean from the
+        one the run actually saw. A route that guessed the table would now also
+        be guessing at a fragment of it.
+
+        COVERAGE, so nobody reads a zero as a bug: 14 of 268 recorded runs
+        carry a `supporting_ref` that resolves to observation text (5.2%), and
+        no recorded run carries a declared binding at all. A CATEGORY answer
+        produces no numeric claim, so it produces no ref. **This returns an
+        empty list on most runs and that is correct**, not a failure to wire.
+        """
+        refs: list[str] = []
+        for raw in self._cites:
+            ref = str((raw or {}).get("ref") or "").strip()
+            if ref and ref not in refs:
+                refs.append(ref)
+        for verdict in ((gate or {}).get("verdicts") or []):
+            ref = str((verdict or {}).get("supporting_ref") or "").strip()
+            if ref and ref not in refs:
+                refs.append(ref)
+        out: list[str] = []
+        for ref in refs:
+            try:
+                # EVERY observation at that address, not `by_ref`'s FIRST one,
+                # and that is a measured bug fix rather than a preference.
+                # `EvidenceLedger.by_ref` returns the first item whose
+                # `ref_for` matches, and one step files more than one: a real
+                # run in the store records `step-8:inspect_rows` TWICE -- a
+                # 53-character "this file has columns aci, total_fee" blurb
+                # and, behind it, the six-row table the answer actually rests
+                # on. `by_ref` hands over the blurb, the arithmetic finds no
+                # column in it, and the slot reports UNCHECKED on the one run
+                # in the corpus where the citation was perfect. Resolving the
+                # WHOLE address costs a loop over a list the caller already
+                # holds and is still strictly ref-resolved -- nothing enters
+                # this list that the answer did not point at.
+                found = [e for e in self.ledger.items
+                         if self.ledger.ref_for(e) == ref]
+            except Exception:  # pragma: no cover - a finding is never worth the run
+                logger.debug("could not resolve %r for the objective check", ref,
+                             exc_info=True)
+                continue
+            for evidence in found:
+                content = str(getattr(evidence, "content", "") or "")
+                if content and content not in out:
+                    out.append(content)
+        return out
 
     def _source_profiles(self) -> list[str]:
         """The measured profiles of the FILES this run read, as text.
