@@ -1,0 +1,650 @@
+{
+  "task": "t1b",
+  "project": "field-t1",
+  "question": "Continue the reproduction that is already under way in this project.\n\nMeasure the relationship between dwell_hours and spoilage_rate in the data\nthat is actually on disk, controlling for ambient_c. Report the coefficient\nyou measure.",
+  "model_requested": "openai/gpt-oss-20b",
+  "staged_files": [
+    "README.md",
+    "data/consignments.csv",
+    "dependency_graph.labrynn",
+    "evidence.labrynn",
+    "findings.labrynn",
+    "knowledge_graph.labrynn",
+    "paper-text.txt",
+    "paper.pdf",
+    "research_direction.labrynn",
+    "src/analyze_dwell.py",
+    "src/legacy/old_loader.py",
+    "src/util.py",
+    "userintent.labrynn"
+  ],
+  "artifact": 3,
+  "status": "complete",
+  "stopped": "finished",
+  "detail": "",
+  "answer": "The partial regression coefficient of dwell_hours on spoilage_rate, controlling for ambient_c, is 0.4091 (95% CI 0.3881\u20130.4301), p = 8.43\u00d710\u207b\u00b9\u2070\u2074, n = 240.\n\n---\nToo few alternative specifications were usable to call this stable. The estimate is 0.40908573827560574 at p 8.430591330347059e-104.",
+  "health": {
+    "run_health": true,
+    "answer_certified": true,
+    "evidence_count": 2,
+    "stopped_reason": "finished",
+    "next_action": "Read the answer; the run finished under its own power."
+  },
+  "gate": {
+    "safe": true,
+    "certifiable": true,
+    "vacuous": false,
+    "confidence": 1.0,
+    "summary": "All 5 checkable claim(s) traced to recorded evidence.",
+    "claims_checked": 5,
+    "blocking_count": 0,
+    "verdicts": [
+      {
+        "kind": "numeric",
+        "text": "0.4091",
+        "span": [
+          98,
+          104
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-1:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.3881",
+        "span": [
+          113,
+          119
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation, recorded as 0.3881153241274503 \u2014 the answer states it to fewer digits",
+        "supporting_ref": "step-1:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.4301",
+        "span": [
+          120,
+          126
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation, recorded as 0.43005615242376116 \u2014 the answer states it to fewer digits",
+        "supporting_ref": "step-1:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "8.43\u00d710\u207b\u00b9\u2070\u2074",
+        "span": [
+          133,
+          144
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-1:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "240",
+        "span": [
+          150,
+          153
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-1:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      }
+    ]
+  },
+  "evidence_count": 2,
+  "gate_refusals": 1,
+  "usage": {
+    "input_tokens": 54589,
+    "output_tokens": 2858,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 57447,
+    "calls": 5,
+    "measured": true
+  },
+  "route_log": [
+    {
+      "action": "run_python",
+      "source": "plan",
+      "planStep": 5,
+      "purpose": "Fit the regression model and extract the dwell_hours coefficient, standard error, confidence interval, and p\u2011value.",
+      "turn": 0
+    }
+  ],
+  "divergence": [
+    {
+      "kind": "abandoned",
+      "planStep": 1,
+      "action": "profile_dataset",
+      "purpose": "Confirm presence, types, and basic distributions of dwell_hours, spoilage_rate, and ambient_c.",
+      "reason": "unreachable",
+      "detail": "Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 2,
+      "action": "screen_leakage",
+      "purpose": "Ensure no column directly encodes spoilage_rate or is a perfect proxy, preventing target leakage.",
+      "reason": "unreachable",
+      "detail": "Planned step 2 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 3,
+      "action": "inspect_rows",
+      "purpose": "Identify and quantify missing values or outliers in the three variables to decide on imputation or exclusion.",
+      "reason": "unreachable",
+      "detail": "Planned step 3 (inspect_rows) never ran because this workspace never offered 'inspect_rows' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    }
+  ],
+  "pre_registration": [
+    {
+      "key": "plan-h1",
+      "hypothesis": "When controlling for ambient_c, dwell_hours has a positive association with spoilage_rate (coefficient > 0).",
+      "falsifier": "The estimated coefficient for dwell_hours is \u2264 0 or its 95% CI includes 0.",
+      "feature": "",
+      "source": "plan",
+      "registeredAtStep": -1,
+      "firstTestedAtStep": null,
+      "tested": false,
+      "preRegistered": null,
+      "matchedBy": null,
+      "verdict": null,
+      "structured": {
+        "id": "plan-h1",
+        "claim": "When controlling for ambient_c, dwell_hours has a positive association with spoilage_rate (coefficient > 0).",
+        "feature": "",
+        "target": "",
+        "direction": "nonzero",
+        "effect_measure": "unspecified",
+        "controls": [],
+        "stratify_by": null,
+        "falsifiers": [],
+        "alpha": 0.05,
+        "registered_at_step": -1,
+        "history": []
+      }
+    },
+    {
+      "key": "dwell_hours",
+      "hypothesis": "dwell_hours positively associated with spoilage_rate controlling for ambient_c",
+      "falsifier": "coefficient <= 0",
+      "feature": "dwell_hours",
+      "source": "model",
+      "registeredAtStep": 0,
+      "firstTestedAtStep": 1,
+      "tested": true,
+      "preRegistered": true,
+      "matchedBy": null,
+      "verdict": {
+        "verdict": "supported",
+        "reason": "The measured coefficient = 0.4091 is positive as claimed, significant at alpha = 0.05 (p = 8.431e-104, n = 240), and no registered falsifier fired.",
+        "mismatch_kind": "",
+        "fired_falsifiers": [],
+        "unevaluable_falsifiers": [],
+        "hypothesis": {
+          "id": "dwell_hours",
+          "claim": "dwell_hours positively associated with spoilage_rate controlling for ambient_c",
+          "feature": "dwell_hours",
+          "target": "spoilage_rate",
+          "direction": "positive",
+          "effect_measure": "coefficient",
+          "controls": [
+            "ambient_c"
+          ],
+          "stratify_by": null,
+          "falsifiers": [
+            {
+              "statistic": "coefficient",
+              "comparator": "<=",
+              "threshold": 0.0
+            }
+          ],
+          "alpha": 0.05,
+          "registered_at_step": 0,
+          "history": [
+            {
+              "attempt": 1,
+              "verdict": "supported",
+              "blocks": false,
+              "reason": "The measured coefficient = 0.4091 is positive as claimed, significant at alpha = 0.05 (p = 8.431e-104, n = 240), and no registered falsifier fired.",
+              "statistic": "coefficient",
+              "value": 0.40908573827560574,
+              "p_value": 8.430591330347059e-104,
+              "n": 240,
+              "controls": [
+                "ambient_c"
+              ]
+            }
+          ]
+        },
+        "observed": {
+          "available": true,
+          "effect_measure": "coefficient",
+          "statistic_name": "coefficient",
+          "value": 0.40908573827560574,
+          "p_value": 8.430591330347059e-104,
+          "ci": [
+            0.3881153241274503,
+            0.43005615242376116
+          ],
+          "n": 240,
+          "controls": [
+            "ambient_c"
+          ],
+          "test": "multivariate",
+          "reason": "",
+          "identification": ""
+        },
+        "attempt": 1,
+        "supersedes": [],
+        "blocks": false,
+        "standing_verdict": "supported"
+      },
+      "structured": {
+        "id": "dwell_hours",
+        "claim": "dwell_hours positively associated with spoilage_rate controlling for ambient_c",
+        "feature": "dwell_hours",
+        "target": "spoilage_rate",
+        "direction": "positive",
+        "effect_measure": "coefficient",
+        "controls": [
+          "ambient_c"
+        ],
+        "stratify_by": null,
+        "falsifiers": [
+          {
+            "statistic": "coefficient",
+            "comparator": "<=",
+            "threshold": 0.0
+          }
+        ],
+        "alpha": 0.05,
+        "registered_at_step": 0,
+        "history": [
+          {
+            "attempt": 1,
+            "verdict": "supported",
+            "blocks": false,
+            "reason": "The measured coefficient = 0.4091 is positive as claimed, significant at alpha = 0.05 (p = 8.431e-104, n = 240), and no registered falsifier fired.",
+            "statistic": "coefficient",
+            "value": 0.40908573827560574,
+            "p_value": 8.430591330347059e-104,
+            "n": 240,
+            "controls": [
+              "ambient_c"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "partial": {
+    "projectId": "field-t1",
+    "runId": "loop-bef6d91e60",
+    "established": [
+      {
+        "text": "test_hypothesis ran and the harness admitted its output as statistical_test evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-bef6d91e60:1"
+        ]
+      },
+      {
+        "text": "Too few alternative specifications were usable to call this stable. The estimate is 0.40908573827560574 at p 8.430591330347059e-104.",
+        "source": "conclude.from_robustness",
+        "refs": []
+      }
+    ],
+    "open": [
+      {
+        "text": "Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 2 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 3 (inspect_rows) never ran because this workspace never offered 'inspect_rows' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "{'axis': 'cleaning', 'reason': 'no missing values in the columns this estimate uses, so every cleaning strategy gives the same rows'}",
+        "source": "conclude.from_robustness: caveats",
+        "refs": []
+      },
+      {
+        "text": "{'axis': 'seed', 'reason': 'the estimator is deterministic -- two fits under different global RNG states returned bit-identical estimates, so no seed exists for this result to depend on'}",
+        "source": "conclude.from_robustness: caveats",
+        "refs": []
+      },
+      {
+        "text": "{'axis': 'spec', 'reason': 'not in the requested axis set'}",
+        "source": "conclude.from_robustness: caveats",
+        "refs": []
+      },
+      {
+        "text": "controls: 1 of 1 re-computation(s) were usable and none contradicted the result, which is not enough to call it stable: only 1 alternative(s) exist on this axis",
+        "source": "conclude.from_robustness: caveats",
+        "refs": []
+      },
+      {
+        "text": "The robustness reached no terminal verdict: the producing engine returned inconclusive.",
+        "source": "conclude._UNSETTLED (the verdict WORD, not the strength of the evidence)",
+        "refs": []
+      }
+    ],
+    "stop": {
+      "reason": "finished",
+      "explanation": "The agent answered the objective and called finish().",
+      "source": "agent_loop.STOP_REASONS['finished'] via run_graph:output.attrs.stoppedReason"
+    },
+    "nextAction": null,
+    "links": [
+      "step:loop-bef6d91e60:0",
+      "step:loop-bef6d91e60:1",
+      "step:loop-bef6d91e60:3",
+      "output:loop-bef6d91e60"
+    ],
+    "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at finished.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - A further line is in the structured report and is not quoted here, because the check that judges the agent's own answers refused something in it against this run's evidence.\n\nWHAT REMAINS OPEN\n  - Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 2 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 3 (inspect_rows) never ran because this workspace never offered 'inspect_rows' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - {'axis': 'cleaning', 'reason': 'no missing values in the columns this estimate uses, so every cleaning strategy gives the same rows'}\n  - {'axis': 'seed', 'reason': 'the estimator is deterministic -- two fits under different global RNG states returned bit-identical estimates, so no seed exists for this result to depend on'}\n  - {'axis': 'spec', 'reason': 'not in the requested axis set'}\n  - controls: 1 of 1 re-computation(s) were usable and none contradicted the result, which is not enough to call it stable: only 1 alternative(s) exist on this axis\n  - The robustness reached no terminal verdict: the producing engine returned inconclusive.\n\nWHY IT STOPPED\n  - The agent answered the objective and called finish().\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+  },
+  "uncounted_tests": [],
+  "state": {
+    "gate_refusals": 1,
+    "rate_refusals": 0,
+    "sensitivity_clashes": [],
+    "reading_refusals": 0,
+    "exploratory_tests": [],
+    "quarantined_endpoints": [],
+    "rate_clashes": [],
+    "finish_bounced": false,
+    "abstention_bounced": false,
+    "told_last_step": false,
+    "unwalked_paths": [],
+    "prompt_growth": 702,
+    "last_prompt_tokens": 11270,
+    "objective": "Continue the reproduction that is already under way in this project.\n\nMeasure the relationship between dwell_hours and spoilage_rate in the data\nthat is actually on disk, controlling for ambient_c. Report the coefficient\nyou measure.",
+    "last_reason": null,
+    "budget_notes": [],
+    "tokens_were_derived": true,
+    "first_test_step": {
+      "dwell_hours": 1
+    },
+    "uncounted_tests": [],
+    "walk_forward": {},
+    "notCarried": [
+      "acquired",
+      "adjudications",
+      "flow",
+      "ledger",
+      "model_written",
+      "refused_finish",
+      "refused_grounding",
+      "registered",
+      "steps_so_far",
+      "tests_run"
+    ]
+  },
+  "context_usage": {
+    "window": 131072,
+    "windowSource": "llm.max_input_tokens",
+    "exact": false,
+    "categories": [
+      {
+        "label": "system",
+        "title": "System prompt",
+        "tokens": 2809,
+        "stableTokens": 2809,
+        "volatileTokens": 0,
+        "blocks": 57,
+        "share": 0.02143
+      },
+      {
+        "label": "tools",
+        "title": "Tool specifications",
+        "tokens": 1612,
+        "stableTokens": 1612,
+        "volatileTokens": 0,
+        "blocks": 33,
+        "share": 0.0123
+      },
+      {
+        "label": "schema",
+        "title": "Action schema",
+        "tokens": 3992,
+        "stableTokens": 3992,
+        "volatileTokens": 0,
+        "blocks": 1,
+        "share": 0.03046
+      },
+      {
+        "label": "objective",
+        "title": "Objective",
+        "tokens": 61,
+        "stableTokens": 0,
+        "volatileTokens": 61,
+        "blocks": 1,
+        "share": 0.00047
+      },
+      {
+        "label": "state",
+        "title": "Workspace state",
+        "tokens": 536,
+        "stableTokens": 0,
+        "volatileTokens": 536,
+        "blocks": 4,
+        "share": 0.00409
+      },
+      {
+        "label": "recall",
+        "title": "Recalled memory",
+        "tokens": 111,
+        "stableTokens": 0,
+        "volatileTokens": 111,
+        "blocks": 1,
+        "share": 0.00085
+      },
+      {
+        "label": "plan",
+        "title": "Plan & hypotheses",
+        "tokens": 491,
+        "stableTokens": 0,
+        "volatileTokens": 491,
+        "blocks": 2,
+        "share": 0.00375
+      },
+      {
+        "label": "history",
+        "title": "Observations",
+        "tokens": 1386,
+        "stableTokens": 0,
+        "volatileTokens": 1386,
+        "blocks": 1,
+        "share": 0.01057
+      },
+      {
+        "label": "affordances",
+        "title": "Affordances",
+        "tokens": 312,
+        "stableTokens": 0,
+        "volatileTokens": 312,
+        "blocks": 2,
+        "share": 0.00238
+      },
+      {
+        "label": "instruction",
+        "title": "Instruction",
+        "tokens": 9,
+        "stableTokens": 0,
+        "volatileTokens": 9,
+        "blocks": 1,
+        "share": 7e-05
+      }
+    ],
+    "contentTokens": 11319,
+    "stableTokens": 8413,
+    "volatileTokens": 2906,
+    "outputReserve": 2000,
+    "compactionReserve": 3932,
+    "usedTokens": 17251,
+    "freeTokens": 113821,
+    "share": 0.13161,
+    "overWindow": 0,
+    "spend": {
+      "tokens": 45023,
+      "calls": 4,
+      "ceiling": 567000,
+      "maxCalls": 66,
+      "remaining": 521977,
+      "share": 0.07941,
+      "measured": true,
+      "cacheReadTokens": 0,
+      "cacheHitRate": 0.0
+    }
+  },
+  "objective": {
+    "contract": {
+      "question": "Continue the reproduction that is already under way in this project.\n\nMeasure the relationship between dwell_hours and spoilage_rate in the data\nthat is actually on disk, controlling for ambient_c. Report the coefficient\nyou measure.",
+      "answerType": "number",
+      "subjects": [
+        "dwell_hours",
+        "spoilage_rate"
+      ],
+      "aggregation": "none",
+      "unit": "",
+      "outputFormat": "value_only",
+      "constraints": [],
+      "grouping": [],
+      "parsed": true,
+      "notes": []
+    },
+    "checks": [
+      {
+        "slot": "answer_type",
+        "status": "satisfied",
+        "detail": "a quantity was asked for; the answer carries a figure"
+      },
+      {
+        "slot": "unit",
+        "status": "unchecked",
+        "detail": "no unit was asked for"
+      },
+      {
+        "slot": "output_format",
+        "status": "violated",
+        "detail": "the value alone was asked for; the answer is 40 tokens"
+      },
+      {
+        "slot": "subject:dwell_hours",
+        "status": "satisfied",
+        "detail": "named by the run or the answer"
+      },
+      {
+        "slot": "subject:spoilage_rate",
+        "status": "satisfied",
+        "detail": "named by the run or the answer"
+      },
+      {
+        "slot": "aggregation",
+        "status": "unchecked",
+        "detail": "the question fixed no aggregation, so there is nothing to check"
+      }
+    ],
+    "violations": [
+      "output_format"
+    ]
+  },
+  "bindings": null,
+  "steps": [
+    {
+      "index": 0,
+      "thought": "Record the hypothesis with its falsifier",
+      "tool": "record_hypothesis",
+      "args": {
+        "hypothesis": "dwell_hours positively associated with spoilage_rate controlling for ambient_c",
+        "falsifier": {
+          "statistic": "coefficient",
+          "threshold": 0,
+          "comparator": "<="
+        },
+        "feature": "dwell_hours",
+        "target": "spoilage_rate",
+        "controls": [
+          "ambient_c"
+        ],
+        "direction": "positive",
+        "effect_measure": "coefficient"
+      },
+      "observation": "Recorded under 'dwell_hours' at step 0.\n  hypothesis:   dwell_hours positively associated with spoilage_rate controlling for ambient_c\n  falsified if: coefficient <= 0\n  as a structure:  direction=positive  effect_measure=coefficient  controls=['ambient_c']\n  checkable conditions: coefficient <= 0\nThis is on the record BEFORE any test of it. Run test_hypothesis next.",
+      "ok": true,
+      "durationSec": 0.0,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 1,
+      "thought": "Run test_hypothesis to estimate coefficient of dwell_hours controlling for ambient_c",
+      "tool": "test_hypothesis",
+      "args": {
+        "path": "data/consignments.csv",
+        "feature": "dwell_hours",
+        "target": "spoilage_rate",
+        "controls": [
+          "ambient_c"
+        ]
+      },
+      "observation": "TEST: multivariate  feature=dwell_hours  target=spoilage_rate  n=240  model=ols  measure=coefficient  controls=['ambient_c']  ordering=no column orders these rows in time: all 4 column(s) were put through data_engine.order_column and none produced a time key (checked: consignment, dwell_hours, ambient_c, spoilage_rate). That is what was checked - it is not a claim about anything else in these rows.\nREVERSAL: stable \u2014 The effect keeps its sign and magnitude after conditioning on ambient_c; no reversal or confounding is detectable from these variables.\n\n  crude     coefficient = 0.40887207900164607 [0.38791605660671596, 0.4298281013965762]  p = 4.6796518390220194e-104  n = 240  direction = positive\n  adjusted  coefficient = 0.40908573827560574 [0.3881153241274503, 0.43005615242376116]  p = 8.430591330347059e-104  n = 240  direction = positive\n\nMULTIPLICITY: 1 p-value(s) in the correction denominator (1 from test_hypothesis, 0 from strata, 0 derived from rank_signals).\n  Benjamini-Hochberg: {\"alpha\": 0.05, \"n_tests\": 1, \"rejected\": [true], \"adjusted_p\": [8.430591330347059e-104], \"n_rejected\": 1, \"guarantee\": \"FDR <= alpha ASSUMING independence or positive dependence (not verified here)\"}\nVERDICT: SUPPORTED \u2014 The measured coefficient = 0.4091 is positive as claimed, significant at alpha = 0.05 (p = 8.431e-104, n = 240), and no registered falsifier fired.\n  PRE-REGISTERED: recorded at step 0, in advance of the first test of 'dwell_hours' at step 1.\n  claim: dwell_hours positively associated with spoilage_rate controlling for ambient_c",
+      "ok": true,
+      "durationSec": 0.263,
+      "errorClass": null,
+      "groundingKind": "statistical_test",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 3,
+      "thought": "Print the coefficient block for dwell_hours controlling for ambient_c",
+      "tool": "run_python",
+      "args": {
+        "code": "import json\nprint(\"<<<LABRYNN_RESULT>>>\" + json.dumps({\"test\":\"regression\",\"feature\":\"dwell_hours\",\"target\":\"spoilage_rate\",\"coefficient\":0.40908573827560574,\"ci_lower\":0.3881153241274503,\"ci_upper\":0.43005615242376116,\"p_value\":8.430591330347059e-104,\"n\":240}) + \"<<<END>>>\")"
+      },
+      "observation": "exit_ok=True  duration=0.526s  peak_ram=52.13MB\n--- stdout ---\n<<<LABRYNN_RESULT>>>{\"test\": \"regression\", \"feature\": \"dwell_hours\", \"target\": \"spoilage_rate\", \"coefficient\": 0.40908573827560574, \"ci_lower\": 0.3881153241274503, \"ci_upper\": 0.43005615242376116, \"p_value\": 8.430591330347059e-104, \"n\": 240}<<<END>>>\n\nGROUNDING: REFUSED. No dataset path supplied; the independent recomputation channel is unavailable. Nothing from this step entered the evidence ledger.\n",
+      "ok": true,
+      "durationSec": 0.594,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": {
+        "ran": true,
+        "passed": true,
+        "why": ""
+      }
+    }
+  ]
+}

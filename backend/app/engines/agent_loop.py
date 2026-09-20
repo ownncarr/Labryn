@@ -1164,6 +1164,61 @@ _ACQUIRING_TOOLS = frozenset({"fetch_source", "read_document", "open_page"})
 _SKIPPED_FOR_REPLAY = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp",
                        ".pdf", ".pkl", ".joblib", ".h5", ".zip")
 
+#: WHAT THE MODEL IS TOLD ON THE TURN IT HAPPENS, and only on that turn.
+#:
+#: Not a seventh sentence of standing advice. The offer already says which door
+#: can be cited — `affordances._text_documents` spends 140 characters on it —
+#: and a field run read that sentence, found the answer with `read_file`, and
+#: abstained anyway. Advice about the NEXT call has failed here seven times;
+#: this is a fact about the call that just returned, written by the harness,
+#: costing nothing on any turn that does not read a document.
+_DOCUMENT_READ_NOTE = (
+    "RECORDED AS EVIDENCE. This path is a text DOCUMENT, so what it says went into "
+    "the evidence ledger as an external source: a figure you quote from it is "
+    "citable and the gate will not refuse it for being unsupported. It is "
+    "REPORTED, not MEASURED — the document states this number, nothing here "
+    "computed it — so say what the document says and name it."
+)
+
+
+def _document_read_kind(tool: str, path: Any) -> Optional[EvidenceKind]:
+    """Is this `read_file` a read of a DOCUMENT? Then it is external-source evidence.
+
+    THE ONE PLACE `read_file` CAN GROUND, AND IT IS NOT `read_file` GROUNDING.
+    `_GROUNDING_TOOLS` is deliberately untouched: a file read moves bytes and
+    does not measure, and admitting the TOOL is the failure mode
+    `measured_numbers`' own docstring prices at 65-96% of fabricated figures
+    certified. What is admitted here is the SUBJECT — the four suffixes whose
+    content IS the file, which `read_document` already opens and already
+    grounds as `EXTERNAL_SOURCE`. The bytes are identical whichever door
+    fetched them, so their WORTH cannot depend on which one the model picked.
+
+    Keyed on `extract.TEXT_SUFFIXES`, the list `extract` owns and `affordances`
+    already derives from. No fourth copy — see `BUILD_TEXTDOC` §1, where the
+    private copy of a list is the defect and not the symptom.
+
+    NOT `SUPPORTED_SUFFIXES`: a PDF or an XLSX read with `read_file` is bytes
+    the model cannot use and the harness has not decoded, and calling that a
+    document read would certify mojibake. `read_document` is the only door for
+    those and stays the only door.
+
+    `EXTERNAL_SOURCE` may not exist yet in this build (`_EXTERNAL_SOURCE_KIND`
+    is looked up, not assumed), and if it does not, nothing is promoted —
+    exactly as `read_document` itself grounds nothing in that state. One
+    condition, both doors.
+    """
+    if tool != "read_file" or _EXTERNAL_SOURCE_KIND is None:
+        return None
+    try:
+        suffix = pathlib.PurePath(str(path or "")).suffix.lower()
+    except Exception:  # pragma: no cover - an unrepresentable path
+        return None
+    if not suffix:
+        return None
+    from app.engines.extract import TEXT_SUFFIXES
+
+    return _EXTERNAL_SOURCE_KIND if suffix in TEXT_SUFFIXES else None
+
 
 def grounding_tool_list() -> str:
     """The tools that can ground a figure, read from the map that owns them.
@@ -6198,7 +6253,42 @@ class AgentLoop:
             # that bytes appeared, so the tools that can make bytes appear
             # without measuring anything must not feed it.
             _provenance_note = ""
-            if ok and tool in _GROUNDING_TOOLS:
+            # THE DOCUMENT REACHES THE DOCUMENT ROUTE THROUGH THE DOOR THE
+            # MODEL ACTUALLY TOOK. Measured in the field: a run grepped 133
+            # documents, found the one line holding the answer, opened it with
+            # `read_file`, had the figure in its observation — and filed
+            # `ungrounded` with an empty ledger, because the only reader whose
+            # output is certified is the one it did not call. The offer told it
+            # which door to use. It read that and chose the other one.
+            #
+            # An ALIAS at dispatch was the obvious shape and it was measured
+            # instead of assumed. It loses twice. `extract.read_document` on a
+            # text document returns `textPath` == THE SOURCE, so the
+            # `read_document` branch below tells the model, verbatim, to emit
+            # `{"tool": "read_file", "path": "<the same file>"}` — the exact
+            # call an alias rewrites back into `read_document`, a door that
+            # leads to itself. And its observation is a 1,200-character
+            # PREVIEW: measured on a 3,527-character note, `read_document`'s
+            # observation does not contain the figure and `read_file`'s does,
+            # so the alias would have banked evidence that omits the answer.
+            # `BUILD_TEXTDOC` §4 puts that at 84% of individual figures.
+            #
+            # So the CALL is left exactly as it is — same tool, same bytes,
+            # same observation, `offset` paging intact — and only its WORTH is
+            # decided afterwards, by what was read rather than by which door
+            # read it.
+            _grounds_as = _GROUNDING_TOOLS.get(tool)
+            # `ok` FIRST: `_tainted_source` is bound inside the executing
+            # branch and carries from the previous iteration on a refused step.
+            # AND `not _tainted_source` DECLINES RATHER THAN REFUSES. A run
+            # that wrote a `.md` and read it back gets the silent, unannotated
+            # read it gets today — no evidence row, no laundering notice —
+            # because `write_file("n.md","r = 0.94"); read_file("n.md")` must
+            # stay worth exactly nothing, and because a run re-reading its own
+            # worklog has done nothing wrong and should not be told it has.
+            if ok and _grounds_as is None and not _tainted_source:
+                _grounds_as = _document_read_kind(tool, action.get("path"))
+            if ok and _grounds_as is not None:
                 # LINEAGE, NOT JUST CONTAINMENT. `resolve_in_project` asks
                 # whether a path stays inside the project; it never asks who
                 # wrote the file. Admission by tool name alone let a script
@@ -6250,12 +6340,17 @@ class AgentLoop:
                                     tool, self._named_source(action))
                 else:
                     self.ledger.add(Evidence(
-                        kind=_GROUNDING_TOOLS[tool],
+                        kind=_grounds_as,
                         # `measured`, never `observation`: see where captured.
                         content=measured,
                         ref_id=f"step-{i}:{tool}",
                     ))
-                    step.grounding_kind = _GROUNDING_TOOLS[tool].value
+                    step.grounding_kind = _grounds_as.value
+                    # ONLY THE PROMOTED DOOR EXPLAINS ITSELF. A `read_document`
+                    # step needs no notice — the model asked for the reader
+                    # whose output it knows is citable.
+                    if tool not in _GROUNDING_TOOLS:
+                        _provenance_note = _DOCUMENT_READ_NOTE
             elif ok and tool == "run_python":
                 # The one honest route from a model-authored script to the
                 # ledger: a result block, re-derived from the raw file by a

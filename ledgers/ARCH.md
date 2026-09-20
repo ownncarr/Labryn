@@ -844,3 +844,161 @@ supported by `_routing()`. An alternate MODEL is new configuration, a silently
 weaker answer, and a second thing to keep in sync, and no measurement on record
 shows a run dying where a different model would have helped and a different
 route would not.
+
+---
+
+# BUILDER-D1 — GATE 3, ANSWERED BEFORE THE CODE
+
+Round: **citable text reads are routed to the uncitable door.** Written before
+`agent_loop.py` was opened for editing.
+
+## 1. Delete both benchmarks from the world. Would a real user have filed this bug?
+
+**The consultant with a folder of policy memos.** She points Labrynn at a
+shared drive of `.md` and `.txt` notes — no CSV anywhere — and asks which
+memo carries the approved figure. The run greps, finds the one memo, opens it
+with `read_file`, has the number on screen, and files the run as *"I could not
+determine it."* She sees the right file named in the transcript and the right
+sentence in the observation, and an answer that says nothing. Her bug report is
+one line: **"it read the file and then told me it couldn't read the file."**
+
+**The researcher with a paper and no dataset.** Same shape: `paper.md` in the
+workspace, the run reads it, quotes nothing, because a figure quoted from
+`read_file` is not evidence and the run knows it. Her workspace has no rows at
+all, so `_LOCAL_GROUNDING` is empty, the ground gate declines to even fire, and
+the only door that could have made her document citable was never taken.
+
+Neither sentence contains a benchmark noun. Both are the same defect: **the
+harness owns a route that turns a document into evidence, and nothing in the
+harness puts the document on it.** Advice does — and advice is what failed.
+
+## 2. What does this still REFUSE?
+
+* **`read_file` is still not a grounding tool.** `_GROUNDING_TOOLS` is not
+  edited. A `.py`, a `.csv`, a `.json`, a `.yaml`, an extensionless file, a
+  `.log` read through `read_file` grounds exactly nothing, exactly as today.
+  The promotion is keyed on `extract.TEXT_SUFFIXES` — the four suffixes whose
+  content IS the file and which `read_document` already opens — and on nothing
+  else.
+* **It refuses a document the run wrote itself.** `write_file("n.md",
+  "r = 0.94")` then `read_file("n.md")` promotes NOTHING: `_tainted_source` is
+  already computed on every step from `_source_of(action)`, and the promotion
+  declines when it is true. The laundering hole this module's docstring records
+  is exactly as shut as it was this morning, and a run re-reading its own
+  worklog gets the same silent, unannotated read it gets today — no new
+  refusal text, no new evidence row.
+* **It refuses to make the figure MEASURED.** The kind is
+  `EvidenceKind.EXTERNAL_SOURCE`, which `antihallucination.REPORTED_KINDS`
+  contains and `_provenance_of` reads. A document the run read is REPORTED.
+  Nothing here can put a document's number in the measured pool, and the gate
+  keeps telling the reader which pool a claim came from.
+* **It refuses a failed read.** `ok` is false, nothing is recorded — an error
+  message is not a document.
+* **It refuses to spend a preamble token.** No new tool, no new enum member, no
+  new sentence in `SYSTEM_RULES`, no change to the wire schema. The model is
+  not asked to prefer a door. The alpha preamble must still measure 9,244.
+* **It refuses to widen what `read_document` opens.** `extract.py` and
+  `affordances.py` are not touched; `TEXT_SUFFIXES` is consumed, never
+  redefined, and no fourth copy of that list is created.
+
+## 3. Would this exist if the model were better?
+
+**Yes — this is harness, and this project has the receipt.** A better model
+would still be choosing between two doors that read the same bytes off the same
+disk, where one is certified and one is not, and it cannot inspect
+`_GROUNDING_TOOLS` to find out which. The offer already TELLS it, in 140
+characters that `BUILD_TEXTDOC` added for this exact purpose, and the field run
+an hour ago read that sentence and picked `read_file` anyway. Telling has now
+failed here seven times. What a harness can do and a prompt cannot is decide
+what the bytes are WORTH after they have arrived, which needs no cooperation
+from the model at all.
+
+## The rule that outranks all three — frequency, measured
+
+`BUILD_PROVENANCE` §0 measured **54 of 255 runs (21%) reading a `.md` through
+`read_file`**. `BUILD_TEXTDOC` §4 measured the population those runs read and
+still on disk: **386 `.md` documents across 205 of 680 project directories**.
+This is not a 2-3 failure capability; it is a fifth of all recorded runs.
+
+---
+
+# GATE 3 — BUILDER-E1, Wave 7 A-3 / A-4 (continuity: what crosses a run
+# boundary, and what fails to). Written BEFORE the code.
+
+**A-3** — one sentence of the previous model's prose travels across a model
+switch, via `steps.description` -> the memory index -> `recall`'s
+`matched: "..."` line. **A-4** — `store.append_step` is called from
+`api/workflows.py` only, so a run driven straight through `AgentLoop` (every
+benchmark, every field task) persists no `steps` rows at all.
+
+## 1. Delete both benchmarks from the world. Would a real user have filed this?
+
+**Yes, and the sentence needs no benchmark noun.** An analyst runs a project on
+Monday on a capable model. On Friday the credits run out and a cheaper model
+picks the same project up. Friday's prompt opens with
+
+```
+WHAT THIS WORKSPACE ALREADY ESTABLISHED THAT BEARS ON THIS TURN
+  - [measured output] profile_dataset
+      verdict: EXECUTION | id: <run>-agent-0
+      matched: "I think the guarding is the interesting part here -- ..."
+```
+
+Monday's model's HUNCH, under a heading that says established, with a label
+that says measured, with no attribution to say whose sentence it is. The user's
+complaint is "why is it treating last week's guess as a finding" — a product
+bug about provenance, which is the same class as a blocked finding rendered as
+a plain sentence (`recall._GATED_KINDS`) and the same class as a `read_file`
+number laundered into the measured pool.
+
+For A-4 the user is the same person one workflow over: they ran the project
+from a script, or an eval harness did, and the run that continues it gets
+`evidence_refs: []` — every citation refuses, because the row the ref addresses
+was never written. Measured elsewhere already: 16 `steps` rows across 4 runs of
+96 in the live store; 0 of 89 runs held an observation anywhere durable.
+
+## 2. What does this still REFUSE?
+
+The target is not "stop recalling". Recall is useful and it keeps everything it
+observed:
+
+* **It still carries a step's measured stdout**, which is the reason steps are
+  indexed at all (`"pearson r = -0.2376"` is the answer to a question someone
+  asks again). It still carries the step's TITLE — the tool name, a harness
+  fact — and its type.
+* **It still carries findings with the gate's verdict verbatim**, hypotheses
+  labelled NOT YET TESTED, and user messages. None of that changes.
+* **It still refuses** everything it refused this morning: level-5 substring
+  matches, hits that touch no subject token, hits under the score floor, and a
+  label claiming measurement for a row whose `source` says nothing measured it.
+* **What is NEWLY refused, and it is a narrowing, not a removal:** the index no
+  longer reads the model's own narration off a step. A step with no stdout now
+  has an empty body and can only be matched on its tool name — so a planned
+  step can still be recalled as "we already tried this tool", and can no longer
+  be recalled as a sentence.
+* **It refuses to change the persisted row.** `steps.description` still holds
+  the thought, because `ChatPanel.AgentMessage` renders `step.description` and
+  a row is the product's own record of what happened. The route into a PROMPT
+  is closed; the record is not deleted.
+* **It refuses to spend a preamble token.** No tool, no enum member, no
+  `SYSTEM_RULES` sentence. The alpha preamble must still measure 9,244.
+
+## 3. Would this exist if the model were better?
+
+**A-3: yes, harness.** A better model reading `matched: "I think the guarding
+is the interesting part"` under `[measured output]` has no way to learn that
+the sentence is its predecessor's hunch rather than this workspace's
+measurement — the string carries no author and the label contradicts the truth.
+Attribution is a fact the harness holds and the reader cannot recover.
+
+**A-4: yes, and it is not even a model question.** Whether a row reaches SQLite
+is decided by which callback the caller passed. No model behaviour changes it.
+
+## The rule that outranks all three — frequency, measured
+
+A-3 is not a 2-3 failure capability: EVERY agent step of EVERY run has its
+`thought` filed as the indexed body of its step document. Measured on the live
+store before the change: 15 of 17 `mem` rows are steps, and every one of them
+opens with the model's sentence. A-4 is measured at 100% of non-API runs — the
+population every field measurement and every benchmark in this project is drawn
+from.

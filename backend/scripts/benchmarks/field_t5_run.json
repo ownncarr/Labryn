@@ -1,0 +1,379 @@
+{
+  "task": "t5",
+  "project": "field-t5",
+  "question": "Which ACI option has the lowest fee in May?\n\nThe data is in data/fees.csv (one row per transaction). A precomputed\nsummaries.md sits beside it. Answer with the single option letter.",
+  "model_requested": "(default)",
+  "staged_files": [
+    "data/fees.csv",
+    "dependency_graph.labrynn",
+    "evidence.labrynn",
+    "findings.labrynn",
+    "knowledge_graph.labrynn",
+    "may_avg_fee.csv",
+    "research_direction.labrynn",
+    "summaries.md",
+    "userintent.labrynn"
+  ],
+  "artifact": 3,
+  "status": "complete",
+  "stopped": "finished",
+  "detail": "",
+  "answer": "E",
+  "health": {
+    "run_health": true,
+    "answer_certified": false,
+    "evidence_count": 5,
+    "stopped_reason": "finished",
+    "next_action": "Read the answer; the run finished under its own power."
+  },
+  "gate": {
+    "safe": true,
+    "certifiable": false,
+    "vacuous": true,
+    "confidence": 0.0,
+    "summary": "no checkable claims found in this text",
+    "claims_checked": 0,
+    "blocking_count": 0,
+    "verdicts": []
+  },
+  "evidence_count": 5,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 43855,
+    "output_tokens": 955,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 44810,
+    "calls": 4,
+    "measured": true
+  },
+  "route_log": [
+    {
+      "action": "profile_dataset",
+      "source": "plan",
+      "planStep": 1,
+      "purpose": "Confirm column names (date, option, fee) and data types.",
+      "turn": 0
+    },
+    {
+      "action": "screen_leakage",
+      "source": "plan",
+      "planStep": 2,
+      "purpose": "Ensure no column directly encodes the target (e.g., fee derived from option) that would give a trivial answer.",
+      "turn": 1
+    },
+    {
+      "action": "run_python",
+      "source": "plan",
+      "planStep": 3,
+      "purpose": "Filter rows to May, group by option, compute average fee per option.",
+      "turn": 2
+    }
+  ],
+  "divergence": [
+    {
+      "kind": "abandoned",
+      "planStep": 3,
+      "action": "run_python",
+      "purpose": "Filter rows to May, group by option, compute average fee per option.",
+      "reason": "declined",
+      "detail": "Planned step 3 (run_python) was available and the harness routed to it on 1 turn(s); the run chose transform_data instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it."
+    },
+    {
+      "kind": "unplanned",
+      "planStep": null,
+      "action": "transform_data",
+      "purpose": "",
+      "reason": "unplanned",
+      "detail": "'transform_data' produced evidence but appears in no plan step, so its results were not pre-registered."
+    }
+  ],
+  "pre_registration": [
+    {
+      "key": "plan-h1",
+      "hypothesis": "Option with the smallest mean fee in May is X (to be determined after analysis).",
+      "falsifier": "If another option Y has a lower mean fee than X in the May subset.",
+      "feature": "",
+      "source": "plan",
+      "registeredAtStep": -1,
+      "firstTestedAtStep": null,
+      "tested": false,
+      "preRegistered": null,
+      "matchedBy": null,
+      "verdict": null,
+      "structured": {
+        "id": "plan-h1",
+        "claim": "Option with the smallest mean fee in May is X (to be determined after analysis).",
+        "feature": "",
+        "target": "",
+        "direction": "nonzero",
+        "effect_measure": "unspecified",
+        "controls": [],
+        "stratify_by": null,
+        "falsifiers": [],
+        "alpha": 0.05,
+        "registered_at_step": -1,
+        "history": []
+      }
+    }
+  ],
+  "partial": {
+    "projectId": "field-t5",
+    "runId": "loop-626cd8852a",
+    "established": [
+      {
+        "text": "profile_dataset ran and the harness admitted its output as dataset_profile evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-626cd8852a:0"
+        ]
+      },
+      {
+        "text": "screen_leakage ran and the harness admitted its output as statistical_test evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-626cd8852a:1"
+        ]
+      },
+      {
+        "text": "transform_data ran and the harness admitted its output as dataset_profile evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-626cd8852a:2"
+        ]
+      }
+    ],
+    "open": [
+      {
+        "text": "Planned step 3 (run_python) was available and the harness routed to it on 1 turn(s); the run chose transform_data instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      }
+    ],
+    "stop": {
+      "reason": "finished",
+      "explanation": "The agent answered the objective and called finish().",
+      "source": "agent_loop.STOP_REASONS['finished'] via run_graph:output.attrs.stoppedReason"
+    },
+    "nextAction": null,
+    "links": [
+      "step:loop-626cd8852a:0",
+      "step:loop-626cd8852a:1",
+      "step:loop-626cd8852a:2",
+      "output:loop-626cd8852a"
+    ],
+    "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at finished.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - profile_dataset ran and the harness admitted its output as dataset_profile evidence.\n  - transform_data ran and the harness admitted its output as dataset_profile evidence.\n  - A further line is in the structured report and is not quoted here, because the check that judges the agent's own answers refused something in it against this run's evidence.\n\nWHAT REMAINS OPEN\n  - Planned step 3 (run_python) was available and the harness routed to it on 1 turn(s); the run chose transform_data instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.\n\nWHY IT STOPPED\n  - The agent answered the objective and called finish().\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+  },
+  "uncounted_tests": [],
+  "state": {
+    "gate_refusals": 0,
+    "rate_refusals": 0,
+    "sensitivity_clashes": [],
+    "reading_refusals": 0,
+    "exploratory_tests": [],
+    "quarantined_endpoints": [],
+    "rate_clashes": [],
+    "refused_finish": null,
+    "finish_bounced": false,
+    "abstention_bounced": false,
+    "told_last_step": false,
+    "unwalked_paths": [],
+    "prompt_growth": 513,
+    "last_prompt_tokens": 10970,
+    "objective": "Which ACI option has the lowest fee in May?\n\nThe data is in data/fees.csv (one row per transaction). A precomputed\nsummaries.md sits beside it. Answer with the single option letter.",
+    "last_reason": null,
+    "budget_notes": [],
+    "tokens_were_derived": true,
+    "tests_run": [],
+    "first_test_step": {},
+    "uncounted_tests": [],
+    "adjudications": {},
+    "walk_forward": {},
+    "notCarried": [
+      "acquired",
+      "flow",
+      "ledger",
+      "model_written",
+      "refused_grounding",
+      "registered",
+      "steps_so_far"
+    ]
+  },
+  "context_usage": {
+    "window": 131072,
+    "windowSource": "observed row for openrouter/openai/gpt-oss-120b",
+    "exact": false,
+    "categories": [
+      {
+        "label": "system",
+        "title": "System prompt",
+        "tokens": 2809,
+        "stableTokens": 2809,
+        "volatileTokens": 0,
+        "blocks": 57,
+        "share": 0.02143
+      },
+      {
+        "label": "tools",
+        "title": "Tool specifications",
+        "tokens": 2157,
+        "stableTokens": 2157,
+        "volatileTokens": 0,
+        "blocks": 33,
+        "share": 0.01646
+      },
+      {
+        "label": "schema",
+        "title": "Action schema",
+        "tokens": 4016,
+        "stableTokens": 4016,
+        "volatileTokens": 0,
+        "blocks": 1,
+        "share": 0.03064
+      },
+      {
+        "label": "objective",
+        "title": "Objective",
+        "tokens": 48,
+        "stableTokens": 0,
+        "volatileTokens": 48,
+        "blocks": 1,
+        "share": 0.00037
+      },
+      {
+        "label": "state",
+        "title": "Workspace state",
+        "tokens": 440,
+        "stableTokens": 0,
+        "volatileTokens": 440,
+        "blocks": 4,
+        "share": 0.00336
+      },
+      {
+        "label": "recall",
+        "title": "Recalled memory",
+        "tokens": 98,
+        "stableTokens": 0,
+        "volatileTokens": 98,
+        "blocks": 1,
+        "share": 0.00075
+      },
+      {
+        "label": "plan",
+        "title": "Plan & hypotheses",
+        "tokens": 355,
+        "stableTokens": 0,
+        "volatileTokens": 355,
+        "blocks": 2,
+        "share": 0.00271
+      },
+      {
+        "label": "history",
+        "title": "Observations",
+        "tokens": 960,
+        "stableTokens": 0,
+        "volatileTokens": 960,
+        "blocks": 1,
+        "share": 0.00732
+      },
+      {
+        "label": "affordances",
+        "title": "Affordances",
+        "tokens": 127,
+        "stableTokens": 0,
+        "volatileTokens": 127,
+        "blocks": 1,
+        "share": 0.00097
+      },
+      {
+        "label": "instruction",
+        "title": "Instruction",
+        "tokens": 9,
+        "stableTokens": 0,
+        "volatileTokens": 9,
+        "blocks": 1,
+        "share": 7e-05
+      }
+    ],
+    "contentTokens": 11019,
+    "stableTokens": 8982,
+    "volatileTokens": 2037,
+    "outputReserve": 2000,
+    "compactionReserve": 3932,
+    "usedTokens": 16951,
+    "freeTokens": 114121,
+    "share": 0.12933,
+    "overWindow": 0,
+    "spend": {
+      "tokens": 32985,
+      "calls": 3,
+      "ceiling": 702000,
+      "maxCalls": 82,
+      "remaining": 669015,
+      "share": 0.04699,
+      "measured": true,
+      "cacheReadTokens": 0,
+      "cacheHitRate": 0.0
+    }
+  },
+  "objective": {
+    "contract": {
+      "question": "Which ACI option has the lowest fee in May?\n\nThe data is in data/fees.csv (one row per transaction). A precomputed\nsummaries.md sits beside it. Answer with the single option letter.",
+      "answerType": "category",
+      "subjects": [
+        "ACI option"
+      ],
+      "aggregation": "min",
+      "unit": "",
+      "outputFormat": "value_only",
+      "constraints": [
+        {
+          "field": "date",
+          "op": "eq",
+          "value": "May",
+          "kind": "filter"
+        }
+      ],
+      "grouping": [],
+      "parsed": true,
+      "notes": []
+    },
+    "checks": [
+      {
+        "slot": "answer_type",
+        "status": "unchecked",
+        "detail": "a value from the data was asked for; whether the run holds it is the subject coverage check"
+      },
+      {
+        "slot": "unit",
+        "status": "unchecked",
+        "detail": "no unit was asked for"
+      },
+      {
+        "slot": "output_format",
+        "status": "satisfied",
+        "detail": "the value alone was asked for; the answer is 1 tokens"
+      },
+      {
+        "slot": "subject:ACI option",
+        "status": "violated",
+        "detail": "the question is about this and nothing in the run or the answer mentions it"
+      },
+      {
+        "slot": "filter:date",
+        "status": "violated",
+        "detail": "the question restricts to date eq May and the run never touched 'date'"
+      },
+      {
+        "slot": "aggregation",
+        "status": "unchecked",
+        "detail": "recorded as 'min' and NOT checked: it is not decidable from the answer text, and the run's operations are a bag of intermediates that cannot settle a claim about the final one"
+      }
+    ],
+    "violations": [
+      "subject:ACI option",
+      "filter:date"
+    ]
+  },
+  "bindings": null
+}
