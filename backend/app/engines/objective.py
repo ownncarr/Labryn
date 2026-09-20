@@ -138,6 +138,41 @@ ANSWER_TYPES = (
 #: -- see :func:`check`. This is the slot the objective-drift detector needs:
 #: the field result that opened this work reported a TOTAL where a DIFFERENCE
 #: was asked for, and no code anywhere held the word "difference".
+#:
+#: WHY IT IS STILL UNCHECKED, AFTER THE ONE ROUTE THAT LOOKED PROMISING WAS
+#: MEASURED AND FAILED. The obvious candidate is not the answer text -- a bare
+#: figure never says which operation produced it -- but the RUN'S OPERATIONS:
+#: the harness records every tool and every argument, so a contract asking for
+#: a minimum against a run that only ever summed looks like a mismatch code
+#: could see. It was built as a probe and measured over 93 real
+#: (contract, run) pairs assembled from the recorded run corpus and the stored
+#: benchmark artifacts. It found ZERO true disagreements and would have
+#: reported 10 CORRECT runs as violations. Two structural reasons, neither of
+#: them a property of that corpus:
+#:
+#:   1. **Selection is not a named operation.** "which unit has the longest
+#:      AVERAGE duration" contracts to `max`; the run computes a mean and then
+#:      reads the top row of a sorted table. The mean is in the arguments, the
+#:      max is in nobody's arguments, so the operation bag says `mean` and a
+#:      conflict rule fires on a correct run. 10 of the 10 false violations
+#:      were this.
+#:   2. **Aggregations compose, so the bag holds intermediates.** A count of
+#:      matching rows is computed as the `sum` of a boolean; a mean, a share
+#:      and a rate are all a sum over a count. The contract names the
+#:      aggregation of the ANSWER and the run records the aggregations of its
+#:      STEPS, and a bag of intermediates cannot settle a claim about the
+#:      final one. Two more false violations appeared as soon as the probe was
+#:      given the structured arguments as well.
+#:
+#: The subset where composition cannot confound -- `median` and `trend`, which
+#: no incidental sum or count produces -- occurred 0 times in 95 real
+#: questions. A check for a mismatch that never occurs is debt.
+#:
+#: So the slot stays recorded and unchecked, and `check` now says which of the
+#: two kinds of unchecked it is. What would make it decidable is arithmetic
+#: over the CITED OBSERVATION -- is this figure the minimum of that column, or
+#: its total -- which needs a declared (slot, ref, value) binding and belongs
+#: wherever that lands, not here: this module reads nothing.
 AGGREGATIONS = (
     "none", "count", "sum", "mean", "median", "min", "max",
     "share", "rate", "difference", "trend",
@@ -395,6 +430,36 @@ def _phrase_covered(phrase: str, haystack: Sequence[str]) -> bool:
 #: that is not a preposition, an article or a conjunction. Constraint fields keep
 #: the strict whole-key rule, because a field name is a name and matching one on
 #: a fragment is how a check stops meaning anything.
+#:
+#: LOWERING IT TO 3 WAS PROPOSED TWICE AND MEASURED ONCE. Two ledgers blamed
+#: this constant for a false negative on a recorded run -- a three-character
+#: column name reading as uncovered -- and both named the same two words. On
+#: that artifact today, with the contract re-extracted, BOTH ARE UNAFFECTED BY
+#: THE FLOOR AT 4, AT 3 AND AT 2:
+#:
+#:   * the abbreviation case is not a short-word case at all. The subject is
+#:     spelled out in the question and abbreviated in the data, so the phrase
+#:     has no three-character word to admit; every word in it is nine
+#:     characters or more and none of them is in the run's terms. Lowering the
+#:     floor cannot reach it. An abbreviation is a SYNONYM problem.
+#:   * the other was a field the contract no longer extracts.
+#:
+#: What the floor actually buys, measured over 109 subject checks built from
+#: real contracts against the runs that answered them: moving 4 -> 3 recovers
+#: exactly ONE, and 3 -> 2 recovers none. Against that, of the 41 distinct
+#: three-character words in a 450-question corpus the six most frequent are
+#: `the` (in 96% of questions), `for` (54%), `and` (20%), `are` (18%), `one`
+#: and `use`; and because `_covered` matches on a SUBSTRING, a bare `set`
+#: matches 74 of those 93 run-term bags, `for` 46 and `are` 39. One subject
+#: phrase containing any of them would be carried in most runs by a word that
+#: means nothing -- a check that cannot fail, which this module has already
+#: deleted once from `_DIRECTION`.
+#:
+#: One recovery in 109 is under this system's own noise floor (three tasks in
+#: ten). The same 109 checks lose SEVEN false violations from a change
+#: elsewhere -- `agent_loop._run_terms` keeps only `str`/`int`/`float` argument
+#: values, so a column named inside a structured argument reads as untouched --
+#: and the constraint half loses seven more. The floor is the small term.
 _DISTINCTIVE_CHARS = 4
 
 _DIGIT = re.compile(r"\d")
@@ -489,12 +554,31 @@ def check(
     out.append(_check_unit(contract, text))
     out.append(_check_output_format(contract, text))
     out.extend(_check_coverage(contract, text, terms))
-    out.append(SlotCheck(
-        "aggregation", UNCHECKED,
-        f"recorded as {contract.aggregation!r}; whether the answer IS that "
-        "aggregation is not decidable from the answer text",
-    ))
+    out.append(_check_aggregation(contract))
     return tuple(out)
+
+
+def _check_aggregation(contract: ObjectiveContract) -> SlotCheck:
+    """UNCHECKED, in two distinguishable ways. See `AGGREGATIONS` for why.
+
+    THE TWO ARE SEPARATED BECAUSE A RATE NEEDS A DENOMINATOR. "the question
+    fixed no aggregation" and "an aggregation was fixed and nothing here can
+    verify it" print the same status and are not the same fact, and anybody
+    measuring how often this slot is examinable has to count the second
+    population without the first. Measured over 95 real questions from four
+    corpora, 53.7% carry one -- so the two are roughly half the traffic each,
+    and folding them together would halve every rate computed off this slot.
+    """
+    if contract.aggregation == "none":
+        return SlotCheck("aggregation", UNCHECKED,
+                         "the question fixed no aggregation, so there is "
+                         "nothing to check")
+    return SlotCheck(
+        "aggregation", UNCHECKED,
+        f"recorded as {contract.aggregation!r} and NOT checked: it is not "
+        "decidable from the answer text, and the run's operations are a bag of "
+        "intermediates that cannot settle a claim about the final one",
+    )
 
 
 def _check_shape(contract: ObjectiveContract, text: str) -> SlotCheck:
