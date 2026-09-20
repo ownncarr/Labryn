@@ -312,6 +312,26 @@ UNIMPORTED_ENGINES = {
     # entry when a caller exists; the non-vacuity test below will not let it
     # rot.
     "environment",
+    # THE SAME REASON AS `environment`, AND IT SHOULD BE SHORTER-LIVED.
+    #
+    # `statname` reads a filed answer and the `meta` of the observations the
+    # run recorded, and reports sentences that gave an ADJUSTED figure a CRUDE
+    # figure's name ("the mean difference is 3.91" where 3.91 is the
+    # coefficient with a covariate held fixed and the mean difference is
+    # 2.86). Both halves are already on the artifact; nothing new is measured.
+    #
+    # Its one caller is the findings block at the single return in
+    # `agent_loop._finish`, beside `result.objective` — three lines, written
+    # out verbatim in `ledgers/BUILD_STATNAME.md` §4. That file was held by
+    # another builder for the whole of the round this landed in, and a
+    # findings-only annotation is not worth a collision inside someone else's
+    # in-flight edit to the loop.
+    #
+    # IT IS ALSO NOT AN ARGUMENT FOR STAYING UNWIRED, unlike `baselines` above.
+    # Pure function, no import-time side effects, no model, no state, and it
+    # blocks nothing by construction. Delete this entry the moment the caller
+    # lands; the non-vacuity test below will not let it rot.
+    "statname",
 }
 
 
