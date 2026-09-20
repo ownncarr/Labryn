@@ -103,3 +103,335 @@ It is harness, not prompt, and it is the one thing that can never be a prompt
 wearing a function's clothes: **it never speaks to the model at all.** The only
 model call anywhere in this build is `objective.parse`, and that is a call the
 product already makes for its own reasons, invoked as a consumer.
+
+---
+
+# PART 0 — THE WRITER, FIXED FIRST, BECAUSE EVERY METRIC BELOW DEPENDS ON IT
+
+`MASTER` reported *"routeLog: None, 0 divergence entries"* from the DABstep field
+run as evidence that the router does nothing on a planless run. **That run had
+filed a seven-step plan.** `18c2ebe` walks the finding back; this is the cause.
+
+Three runners wrote run artifacts and **all three hand-copied the `LoopResult`
+fields into their own dict**, each dropping whatever its author did not happen
+to need:
+
+| writer | dropped |
+|---|---|
+| `scripts/benchmarks/run_dabstep.py::_write` | `route_log` `divergence` `pre_registration` `partial` `state` `uncounted_tests` `context_usage` |
+| `scripts/blade/run_task.py::_write` | the same seven |
+| `scripts/benchmarks/harness_eval.py::run_once` | the same seven except `state` |
+
+Verified over the 17 artifacts on disk: **not one carries a `route_log` key.**
+So "the router did nothing" and "nobody wrote down what the router did" are the
+same bytes on disk, and every reader downstream — including the two metrics
+below that read `route_log` and `divergence` — gets a zero where the honest
+answer is *unknown*.
+
+## THE FIX IS THE ONE `_steps_from` ALREADY MADE, ONE LEVEL UP
+
+`run_dabstep.py` already refused the hand-built copy for STEPS, in its own
+words: *"`Step.to_dict()`, not a hand-built copy of it. The hand-built copy
+dropped `durationSec` ... A second spelling of 'what a step is' that omits
+fields is the duplication defect this repository keeps meeting; the producer
+owns it."* The object that HOLDS the steps had no such owner. It does now:
+
+**`backend/scripts/benchmarks/run_artifact.py::result_fields`** — one function,
+called by all three writers. Adding a field to `LoopResult` means adding it
+there, once. What an artifact now carries that it did not:
+
+```
+route_log         one row per turn the harness had a route, with `turn`
+                  and `source` ("bootstrap" = the planless route)
+divergence        planned steps never executed; tools never planned
+pre_registration  one entry per pre-registration attempt
+partial           the harness's own account of the run, built with no model call
+uncounted_tests   tests outside the Benjamini-Hochberg denominator
+state             RunState.snapshot() -- refusals, clashes, quarantined endpoints
+context_usage     where the window went on the last call
+artifact: 2       the version, so an ABSENT key and an EMPTY one stay two facts
+```
+
+**`artifact: 2` is not decoration.** An artifact written before this carries no
+`route_log` key; one written after carries `route_log: []` when the harness
+genuinely had nowhere to point. Those are different facts and nothing on disk
+could tell them apart. `eval_metrics.score` reports `producersPresent` for the
+same reason.
+
+**Verified live**, first artifact of the sweep below, `count-launderette`,
+`llama-3.1-8b`, r1:
+
+```json
+"route_log": [{"action":"profile_dataset","source":"plan","planStep":1,"turn":0},
+              {"action":"screen_leakage", "source":"plan","planStep":2,"turn":1},
+              {"action":"rank_signals",   "source":"plan","planStep":3,"turn":2}]
+"divergence": [{"kind":"abandoned","planStep":4,"action":"map_relationships",
+                "reason":"unreachable", ...}]
+```
+
+Three routes and an abandonment, on a run whose artifact would have said
+`route_log: absent` yesterday.
+
+---
+
+# PART 1 — THE FIVE METRICS, EACH WITH ITS PRODUCER
+
+`backend/scripts/benchmarks/eval_metrics.py`. **Not one of the five is defined
+there.** Each reads what an existing producer already computes, and the module's
+header is a table of pointers, because a list beside the thing it describes is
+the defect class this codebase has paid for repeatedly.
+
+| # | metric | the definition actually used | producer |
+|---|---|---|---|
+| 1 | **groundedness** | `groundedShare` = grounded verdicts / `claims_checked`. `measuredShare` = grounded AND `provenance` in `("measured","reproduced")`, over the verdicts that CARRY `provenance`. Plus `claimsChecked`, `blockingCount`, `certifiable`, `vacuous`, `provenanceCoverage` | `AntiHallucinationEngine.check` -> `LoopResult.gate` |
+| 2 | **answer relevance** | slots `SATISFIED / (SATISFIED + VIOLATED)`. `UNCHECKED` is never in the denominator | `app/engines/objective.py` `parse` + `check`, with `run_terms` taken from the step record |
+| 3 | **recovery use** | per failed step, the run's next call of the SAME tool is `repeated` (byte-identical), `revised` (different args) or `abandoned`. `recoveryUseShare` = revised / failures | `recovery.fingerprint`, `recovery.RECOVERY_MAP` |
+| 4 | **router obedience** | routes whose `action` was the tool executed at their own `turn`, over routes offered. Split by `source`, so the planless bootstrap is separable | `LoopResult.route_log` |
+| 5 | **duplicate thrash** | byte-identical `(tool, args)` re-executed within one run / steps. `pastTheGuard` = beyond the 3rd, which `_MAX_BARREN_STEPS` was meant to catch | `BUILD_READPATH.md`'s definition; `_repeat_of_an_earlier_step`'s key |
+
+## WHY GROUNDEDNESS IS TWO NUMBERS AND NOT ONE
+
+`BUILD_EVAL.md` FINDING 1: a run whose entire answer restated the objective —
+*"We need to summarise the results to find the number of cycles that ran the
+'delicates' program"* — scored `certifiable: true` on ONE claim, the entity
+`delicates`, grounded because it is a value in the attached dataset. A
+single-number groundedness would read **1.0** on that run.
+
+`groundedShare` does read 1.0 on it. `measuredShare` reads **0.0**, because the
+claim's provenance is not `measured`. That is the difference between a figure
+the harness computed and a noun the question supplied, and it is the reason
+FINDING 1 could report `certified` as INVERTED against correctness. The two are
+printed side by side and never averaged.
+
+## THE DEFECT THIS INSTRUMENT SHIPPED FOR AN HOUR, AND IT IS THE BUILD'S OWN
+
+`measuredShare` was first written as `measured / claims_checked`. Scored over
+the 17 artifacts it printed **0.00 for fifteen of them** — and every one of those
+fifteen is a gate that predates `provenance` and carries the key on **no verdict
+at all**:
+
+```
+artifact                     claims  verdicts  with provenance
+dabstep_1679_run.json           101       101                0
+dabstep_19_run.json              54        54                0
+blade_caschools_run.json         10        10                0
+...
+dabstep_2697_run.json             1         1                1
+blade_panda_nuts_run.json        13        13               13
+```
+
+**An absent producer field read as a zero** — in the instrument built to stop
+exactly that, in the same hour it fixed the writer that did it. The denominator
+is now the verdicts that carry the field, `provenanceCoverage` states what
+fraction that was, and `demo()` holds it as a regression case beside the
+`route_log` one.
+
+## AND THE ONE THING I DID NOT BUILD
+
+Item 20 names five metrics. It does not name a sixth, and the temptation was
+`answer usefulness` — `BUILD_EVAL.md`'s own §3 of "what this cannot measure".
+It is not here. Nothing in the repository produces it, so it would have been the
+one metric with no producer, which is a definition, which is the thing this
+module refuses to be.
+
+---
+
+# PART 2 — WHAT WAS COMPUTED OVER EXISTING RUNS, AND WHAT NEEDED A SWEEP
+
+The order's rule, followed: *prefer computing your metrics over the EXISTING
+recorded runs before spending on new ones.* Three corpora exist and they carry
+different things, which is itself the answer.
+
+| corpus | size | what it can score | what it cannot |
+|---|---|---|---|
+| **the run graph** `%LOCALAPPDATA%\Labrynn\state\labrynn.db` | 87 runs / 1,304 nodes; 324 `tool_call` of which **74 runs / 287 steps** under `harness-%` | recovery use, duplicate thrash — with 3 attempts per cell, so their **own noise floors are free** | groundedness: `claim` nodes exist for **2 of 87 runs**. router obedience: `route_log` was never written anywhere |
+| **the artifacts on disk** | 13 DABstep + 4 BLADE = **17** | groundedness (a reading), recovery use, thrash | no repeated cells, so **no noise floor**; `route_log` absent on all 17; `provenance` on 2 of 17 |
+| **`qa_log.jsonl`** | 130 lines = **52 pre-existing + 78 harness**. Filter `benchmark != "harness"` | the correctness/step columns `BUILD_EVAL` defined | none of the five: it carries no gate, no answer text and no per-step args |
+
+**The 72-run sweep's artifacts do not survive.** `harness_eval` wrote one per
+attempt under a per-attempt name and none is on disk now. What survived is the
+run graph, and it is richer than the record that was lost — which is
+`BUILD_EVAL.md`'s own point about `run_graph.py`, now cashed.
+
+`eval_metrics.graph_runs()` rebuilds artifact-shaped runs from `run_nodes`, so
+the same five functions score the graph and the disk. **Read-only, `mode=ro`,
+scoped `project_id LIKE 'harness-%'`.** The store reads 87 runs / 1,304 nodes
+before and after.
+
+## FREE, FROM THE RUN GRAPH — metrics 3 and 5, and their own noise floors
+
+74 runs, 287 `tool_call` steps, at whatever commits those runs were taken at.
+
+```
+model                              runs  steps  rept past  thrash |  fail fact  rep  rev aband revOK   use%
+meta-llama/llama-3.1-8b-instruct     25    172    79   32   45.9% |    77   13   41   13    23     3  16.9%
+openai/gpt-oss-20b                   23     60     1    0    1.7% |    17   10    0   11     6     5  64.7%
+openai/gpt-oss-120b                  26     55     0    0    0.0% |     8    7    0    4     4     4  50.0%
+ALL                                  74    287    80   32   27.9% |   102   30   41   28    33    12  27.5%
+```
+
+`rept` = byte-identical `(tool, args)` re-executions; `past` = beyond the 3rd,
+which `_MAX_BARREN_STEPS = 3` was designed to stop and did not. `fact` = failures
+whose error class has a `RECOVERY_MAP` row holding a fact. `rev` = the next call
+of that tool had different args; `revOK` = and it succeeded.
+
+**DENOMINATOR NOTICE.** `BUILD_READPATH.md` measured **39.7 / 1.6 / 0.0** over
+**431 executed steps of four node kinds** (`tool_call` + `test` + `transform` +
+`hypothesis`) across 79 runs. Mine is **287 `tool_call` steps under
+`harness-%`**. The two are not the same denominator and **I am not merging
+them**; the direction and the ordering reproduce exactly, and the weak model's
+share is higher on the narrower base.
+
+### THE TWO FINDINGS IN THAT TABLE
+
+**1. The weak model repeats 41 of its 77 failures byte-identically.** The strong
+models repeat **zero**. `revised` — the run changed something after a failure —
+is 13 of 77 for the 8B model against 11 of 17 and 4 of 8. This is the first
+measurement of the thing `BUILD_RECOVERY.md` explicitly left unmeasured: *"the
+fact now reaches the observation in 10 of 10 replays ... Whether a model then
+uses it is unmeasured, and deliberately so."* It reaches the observation, and on
+the model that needs it the run does not act on it **five times in six**.
+
+**2. Only 30 of 102 failures had a fact to offer.** `RECOVERY_MAP` holds a
+handler for two error classes; the rest of the corpus's failures are
+`RefusedAsFutile` (this module refusing a repeat) and classes with no row. So
+the ceiling on "recovery use" today is not the model's willingness — it is that
+the harness has a fact for **29%** of the failures it sees.
+
+## THE NOISE FLOOR FOR THOSE TWO, MEASURED ON THEM, BEFORE ANY DELTA
+
+Cells are `(sha, model, task)` with more than one attempt. `unstable` = the cell
+did not give the same value every time; `spread` = mean within-cell max−min.
+
+```
+metric                 scope          cells rep  unstable   spread  worst
+duplicateThrashShare   ALL              21   21   8 ( 38%)   0.179  0.667
+duplicateThrashShare   llama-3.1-8b      7    7   7 (100%)   0.490  0.667
+duplicateThrashShare   gpt-oss-20b      14   14   1 (  7%)   0.024  0.333
+duplicateThrashShare   gpt-oss-120b      7    7   0 (  0%)   0.000  0.000
+
+recoveryUseShare       ALL              14   12   8 ( 67%)   0.433  1.000
+recoveryUseShare       llama-3.1-8b      7    6   4 ( 67%)   0.254  0.750
+recoveryUseShare       gpt-oss-20b       7    6   4 ( 67%)   0.611  1.000
+recoveryUseShare       gpt-oss-120b      4    3   1 ( 33%)   0.333  1.000
+```
+
+**THE NOISE IS NOT ONE NUMBER — IT IS PER METRIC AND PER MODEL, AND THAT IS THE
+RESULT.** Duplicate thrash on the 8B model flips on **7 of 7 cells** with a mean
+spread of **0.490**: half the metric's whole range is noise, so on the model
+where thrash is the dominant failure it can see almost nothing at n=3. On the
+120B model it flips on **0 of 7** with a spread of **0.000** — and that is a
+FLOOR, not stability: the value is 0.000 on every run, so the metric has zero
+variance and zero headroom. It can only get worse.
+
+Recovery use is worse still: **8 of 12 cells unstable, mean spread 0.433, worst
+1.000** — a cell that read 0% on one attempt and 100% on the next. Its
+denominator is failures, and a run that fails twice moves 50 points by revising
+one call.
+
+**So, mechanically: neither metric may report a delta smaller than its own
+spread, and the spread to use is the one for the model being read.** The
+correctness band (±2.2 tasks) does not apply to either and was never measured on
+them. `eval_metrics.noise()` prints `NOISE UNMEASURED - no delta admissible`
+rather than defaulting to anything.
+
+---
+
+# PART 4 — WAVE 5 ITEM 7, AND WHAT IT NEEDS FROM THE PROFILES
+
+**No profile comparison was run. The profiles do not exist.** Verified
+mechanically at `4788aed`, not assumed:
+
+```
+$ grep -rn "compact_harness\|single_tool\|no_tool_readonly\|full_harness" app/ tests/
+  (no matches)
+```
+
+`prompt_compiler.PROFILES` exists and is a **different thing**: it is keyed by
+MODEL ID (`profile_for(model_name)`) and holds measured per-model capability —
+`tool_call_reliability`, `reasoning_depth`, `repeat_execution_rate`. Wave 5 item
+3 asks for **prompt** profiles — `full_harness`, `compact_harness`,
+`single_tool`, `no_tool_readonly`, `local_small_model` — and no such name is in
+the tree. BUILDER-Y1 is building items 1, 2, 5 and 6 in this same round and has
+the wiring of `prompt_compiler` into `_next_action` in flight in the working
+tree.
+
+**A comparison today would have compared `full_harness` to `full_harness`.**
+Building my own profiles to have something to compare would have been the second
+description of a profile, which is this project's dominant defect class.
+
+## WHAT ITEM 7 NEEDS WHEN THE PROFILES LAND — the precondition list
+
+1. **A profile has to be SELECTABLE from outside a run.** The eval sets
+   `settings.DEFAULT_MODEL` before building the loop, which is the supported
+   model swap. There is no equivalent for a prompt profile:
+   `compile_prompt(..., profile_for(self.llm.model))` derives it from the model
+   id inside `_next_action`, so an eval cannot hold the model fixed and vary the
+   profile — which is the ONLY comparison item 7 is about. **One env var or one
+   `AgentLoop` keyword is the whole ask.** Without it the two arms are
+   confounded with the model and the experiment cannot be run at all.
+2. **The profile in force has to reach the artifact.** Same lesson as Part 0: if
+   `run_artifact` does not carry the profile name, two arms are
+   indistinguishable on disk and the reader invents the difference.
+   `result_fields` will carry it when `LoopResult` does.
+3. **`--models` must stay both ends.** The spread item 7 exists to narrow is
+   **13.0 tasks** between `llama-3.1-8b` (4% correct) and `gpt-oss-120b` (58%).
+   A profile arm run on one model measures that model, not the spread.
+4. **Every metric it reports must carry the floor from Part 3 for the model it
+   is read on.** The floors are metric-specific AND model-specific and two of
+   them differ by 20x between models.
+5. **Do not raise `--n` before there is a second commit to compare.**
+   `BUILD_EVAL.md`'s standing advice, unchanged: 72 runs bought a ±2.2-task
+   band; a ±1-task band costs roughly five times that and buys nothing until
+   there are two arms.
+
+## AND THE ARITHMETIC ITEM 7 SHOULD SEE BEFORE IT SPENDS
+
+Item 7's hypothesis is that a narrower prompt lifts the weak model. The two
+metrics measured free in Part 2 say where the weak model's steps actually go:
+**45.9% of them are calls it had already made and been answered**, and **41 of
+its 77 failures are re-sent byte-identically.** Neither is a prompt-length
+failure. A compact profile that removes tokens without removing the repeat has
+nothing to act on — and `BUILD_COMPILER.md` has already REFUSED the one lever
+that would (`max_tools_per_turn`, on the router's 42.9%).
+
+**That is a prediction this instrument can now falsify**, which is the useful
+thing to hand item 7: run the arms, and if `duplicateThrashShare` does not move
+on the 8B model by more than **0.490**, the profile did not touch the thing that
+is eating that model's runs.
+
+---
+
+# PART 5 — WHAT STILL CANNOT BE SCORED
+
+Stated now, not discovered later. `BUILD_EVAL.md`'s eight limits all still hold;
+these are the ones this build adds or changes.
+
+1. **Router obedience, on any run recorded before today.** `route_log` was never
+   written to any artifact and is not in the run graph. The 17 artifacts on disk
+   score `None`, correctly. The only prior number is `BUILD_ROUTER.md`'s
+   **42.9%**, which is a SIMULATION over plan nodes and tool-call order, not a
+   log — and this build does not merge a simulated number with a logged one.
+2. **Groundedness before `provenance` existed.** 15 of the 17 artifacts carry it
+   on no verdict. `measuredShare` is `None` there and `provenanceCoverage` says
+   why. `groundedShare` is still computable and is the weaker of the two.
+3. **Answer relevance without a model.** `objective.parse` has **no regex
+   fallback** by design, so with no provider every slot is `UNCHECKED` and the
+   rate is `None`. This is a capability of the metric, not a gap: a guessed
+   contract would refuse correct answers for reasons nobody could trace.
+4. **Relevance's `aggregation` slot, permanently.** `objective.check` returns it
+   `UNCHECKED` by design — *"whether the answer IS that aggregation is not
+   decidable from the answer text"* — so no relevance score here can ever reach
+   1.0 across all slots. It is excluded from the denominator rather than counted
+   as a failure.
+5. **Whether a recovery fact was USED because it was READ.** Metric 3 measures
+   that the call changed after a failure. It cannot show the harness's fact
+   caused the change; a model that re-guesses at random also scores `revised`.
+   The honest claim is the negative one: a `repeated` byte-identical call
+   **cannot** have used it, and that is 41 of the 8B model's 77 failures.
+6. **Anything at a moving commit.** Every row carries `sha` and `appDirty`. The
+   working tree held another builder's in-flight edits to `agent_loop.py` and
+   `prompt_compiler.py` for the whole of this build, which is why the sweep ran
+   in a detached worktree at a pinned commit.
+7. **A sixth metric.** See Part 1: `answer usefulness` has no producer and is
+   not here.
