@@ -2346,3 +2346,113 @@ that actually exists.
   3. Population consistency (t3h): effect size and significance test over the
      same rows, or say plainly that they are not.
   4. The synonym gap: "ACI option" vs aci, "date" vs month.
+
+## CORRECTION TO THE T3h ENTRY ABOVE, AND H4's REFUSAL (item 4)
+
+**I got t3h wrong and the entry above says so wrongly.** I wrote "effect size
+and significance test over two different populations inside one run". That is
+not what the trace shows. BUILDER-H4 refused the build and read the evidence
+instead; I verified every number below myself before recording it.
+
+`workspace/field-t3h/evidence.labrynn` holds one `test_hypothesis` call with
+two exits:
+
+    item 4  test=anova         n=240  measured_columns=[arm, yield_kg]
+    item 5  test=multivariate  n=240  controls=["withdrew"]
+            statistic=3.9121491228794674  effect_measure=coefficient
+            crude={"focal": {"estimate": 2.8613333334102418}}
+
+**One tool call, one row set, n=240 on both sides.** There is no `filter` op
+anywhere in the run. Recomputed from the staged file:
+
+    ITT  (n=240, crude)              2.8613333333
+    PP   (n=215, subset)             3.9121491228
+    OLS  (n=240, controls=withdrew)  3.9121491228     equal to PP: True
+
+The coefficient equals the per-protocol difference **by construction**, not by
+subsetting: `withdrew==1` occurs in 25 treated plots and **0 control plots**,
+so `yield ~ treated + withdrew` is SATURATED and its `treated` coefficient is
+exactly `mean(treated, not withdrawn) - mean(control)`. The run reached the
+paper's number without ever adopting the paper's population.
+
+### THE REAL DEFECT IS NARROWER AND BETTER
+The answer says *"The measured **mean difference** in yield between treated
+and control plots is 3.91215 kg."* The mean difference is **2.86133**.
+3.91215 is an adjusted coefficient. **An adjustment-disclosure defect: an
+adjusted coefficient described in the words of a crude mean difference.**
+
+And the harness had already printed **both figures side by side, labelled, in
+the observation the model read before writing that sentence** -- item 5 holds
+the crude estimate in its own `crude` block.
+
+So this is the disclosure boundary INVERTED. Every other instance today was
+the engine being right and the fact dying before the reader. Here the harness
+disclosed correctly and completely, and the MODEL collapsed the distinction in
+prose. That is a different defect and it wants a different lever.
+
+### H4's MEASUREMENT: 0 IN 234, AND THE CHECK WOULD HAVE BEEN ALL FALSE POSITIVES
+234 (evidence, answer) pairs from `workspace/*`, 99 store runs with tool nodes,
+`mode=ro`, nothing re-run, no model called. Store counts identical before and
+after.
+
+    signal                                     fires        true  false
+    S1  recorded `n` differs between tests     5/234 2.1%      0      5
+    S2  reduction in one lineage not another   2/99  2.0%      0      2
+    S3  group-size vector differs              1/234 0.4%      0      1
+
+**Precision 0.00 on all three.** Not a check that occasionally misses -- one
+whose entire output would be wrong. The bar was F1's 0/230 false positives;
+the best available signal ships **5 false positives and 0 true positives.**
+
+All five `n`-differences are legitimate and **all five are disclosed inline in
+the answer**: outlier removal, a deliberate `store_id % 5` split, listwise
+deletion (2400 -> 2234), and a different unit of analysis (156 = 2 regions x
+78 weeks vs 1404 = 18 x 78). Undisclosed: **zero**.
+
+The predicted trap -- two filters coincidentally yielding the same `n` --
+never occurred, because row-reducing ops are rare (12 of 99 runs have any).
+The real defect in `n` is the inverse: **`n` differing does not mean the row
+sets disagree about anything.**
+
+Nearest REAL class, which is t3h's actual shape: 28 adjusted tests carry a
+crude twin, 19 answers quote the adjusted figure, and **18 of 19 name at
+least one control column (95%)**. The one that does not is `field-t3h`.
+**1 in 234 = 0.43%** -- the threshold at which `choices` was deleted.
+
+### THE LINE THAT SETTLES IT
+> **The check as specified would not have caught the case that specified it.**
+
+A saturated adjustment moves no rows, so all three signals are blind to it by
+construction. Building it would have added a check that fires only on correct
+work and stays silent on the one case it was written for.
+
+H4 also declined to add a disclosure, and was right: the disclosure already
+exists, unprompted, labelled, in the observation the model read.
+LOOP.md -- *longer prompts plus no smarter harness = REJECT.*
+
+### WHAT H4 SHIPPED INSTEAD: AN INSTRUMENTATION GAP
+Today's zero is partly a zero of instrumentation, and this is the useful half.
+Three things the EVIDENCE file cannot express (the store can, which is why the
+roadmap above was wrong about it):
+
+  1. a `statistical_test` evidence item **records no input path** -- two tests
+     over two different files are indistinguishable in the artifact.
+  2. a `transform_data` evidence item **records no ops and no row count**
+     (`meta` is `{columns, derivedFrom}`). My entry above says "every
+     `transform_data` records its ops": that is true of the STORE and **false
+     of the evidence file**, which is what a checker reads.
+  3. nothing records a row-set **identity**. `n` is a cardinality, and H4's
+     whole result is that a cardinality cannot answer this question.
+
+Minimum fix, verbatim in `BUILD_COHORT.md` §4: `rowCount` / `rowsIn` / `ops`
+(op KINDS only -- never the query string, which is a Gate 1 exposure) on the
+transform_data evidence item, and `source_path=path` on `add_test` in all four
+`test_hypothesis` exits.
+
+### THE REPLACEMENT ITEM, AND IT IS CHECKABLE
+Not cohort consistency. **Statistic-name consistency**: when an answer calls a
+figure a "mean difference" and the cited evidence records
+`effect_measure=coefficient` with a non-empty `controls`, the harness holds
+both halves already and can say so. That is one comparison over fields that
+exist today, it fires on t3h, and it does not fire on the 18 of 19 answers
+that name their controls. Frequency unmeasured -- measure before building.
