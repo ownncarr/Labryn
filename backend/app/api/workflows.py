@@ -998,8 +998,14 @@ async def run_agent_execution(
     authored_already: set[str] = set()
 
     def on_step(step) -> None:
+        # THE ROW IS WRITTEN BY THE LOOP NOW -- `AgentLoop.run` is the one
+        # call site BOTH execution paths reach, and this callback is the
+        # API route's OPTIONAL one. Writing here as well is not a second
+        # row but a second WRITER, which is the thing uniformity was for.
+        # `_loop_step_record` memoises on the step, so the record built
+        # here IS the record the loop persisted -- same dict, same
+        # authorship delta, whichever ran first.
         record = _loop_step_record(run_id, step, project_id, agent, authored_already)
-        store.append_step(run_id, project_id, step.index, record)
         # Appended to the live state as well as streamed: `stream_workflow`
         # replays `state["steps"]` to a client that subscribes mid-run, and
         # emit()'s state.update() sets a "step" key rather than growing that

@@ -554,10 +554,28 @@ def _phrase_covered(phrase: str, haystack: Sequence[str]) -> bool:
 #: deleted once from `_DIRECTION`.
 #:
 #: One recovery in 109 is under this system's own noise floor (three tasks in
-#: ten). The same 109 checks lose SEVEN false violations from a change
-#: elsewhere -- `agent_loop._run_terms` keeps only `str`/`int`/`float` argument
-#: values, so a column named inside a structured argument reads as untouched --
-#: and the constraint half loses seven more. The floor is the small term.
+#: ten), and the bigger term has since been taken. `agent_loop._run_terms` used
+#: to keep only `str`/`int`/`float` argument values, so a column named inside a
+#: structured argument read as untouched; BUILDER-G1 widened it to flatten a
+#: structured argument into its scalars. MEASURED over 113 (contract, run)
+#: pairs -- contracts parsed once and shared by both sides, this module loaded
+#: from a detached worktree so that only `_run_terms` varied:
+#:
+#:     subject checks     138    violated  54 -> 48
+#:     constraint checks   90    violated  44 -> 36
+#:     cleared 14   newly violated 0   other status changes 0
+#:
+#: Fourteen, against this floor's one. The prediction in the old text was 7+7;
+#: the measured split was 6+8, the same total. The floor is still the small
+#: term, and it is still 4 for the reasons above.
+#:
+#: WHAT THE WIDENING DID NOT FIX, and it is this floor's own exposure: a
+#: four-character distinctive word matches as a SUBSTRING, so the subject
+#: `voice_part` is covered by the column `departed_at`. Measured on
+#: `loop-5a2e5c49aa`, which touched neither. It clears through
+#: `ledger.known_columns()` at HEAD as well, so it is NOT new -- but a longer
+#: haystack meets it more often, and whoever narrows `_phrase_covered` to
+#: whole-token matching should start there.
 _DISTINCTIVE_CHARS = 4
 
 _DIGIT = re.compile(r"\d")
