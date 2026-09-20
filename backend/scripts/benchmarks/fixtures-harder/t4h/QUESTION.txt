@@ -1,0 +1,3 @@
+What was the certified total throughput for 2024, in units?
+
+The corpus is in docs/. Most bulletins quote provisional figures that were superseded. Give the single certified number and name the file or files you took it from.

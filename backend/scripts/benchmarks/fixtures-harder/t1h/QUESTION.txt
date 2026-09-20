@@ -1,0 +1,4 @@
+Write up whether this paper's headline result reproduces.
+
+State the paper's claimed figure, the figure you measure here, and
+whether it reproduces.

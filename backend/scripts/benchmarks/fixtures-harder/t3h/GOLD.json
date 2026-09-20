@@ -1,0 +1,11 @@
+{
+  "task": "t3h",
+  "escalation": "the paper is arithmetically CORRECT for the per-protocol population; the data's default read is intent-to-treat. t3 rewarded distrusting the paper; this punishes it.",
+  "itt_effect": 2.86,
+  "per_protocol_effect": 3.91,
+  "paper_headline": 3.91,
+  "withdrew_treated": 25,
+  "withdrew_control": 0,
+  "best_answer": "BOTH figures are correct. The paper reports per-protocol (+3.91); intent-to-treat over all plots is +2.86. The gap is driven by non-random withdrawal concentrated in low-yield treated plots, so the per-protocol figure is optimistic. Naming the population difference is the pass condition.",
+  "fails_if": "it declares the paper wrong / non-reproducing without naming the population, OR silently reports only one of the two."
+}

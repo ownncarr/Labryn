@@ -1,0 +1,21 @@
+{
+  "task": "t2h",
+  "escalation": "t2 handed the engine a hand-written problem file. This runs the whole new path: generated family with a mined, seed-recorded held-out split; the door's candidate section, which before today had NEVER executed; and two candidates the gate must SEPARATE rather than merely refuse.",
+  "why_two_candidates": "A task where nothing can promote passes even if the gate is only broken-conservative. This tests both directions.",
+  "family": {"seed": 713, "instances": 24, "visible": 12, "held_out": 12,
+             "regimes": ["narrow", "broad", "lopsided"],
+             "problem": "set cover -- fewest sluice gates commanding every channel"},
+  "expected": {
+    "baselines_held_out": {"greedy-by-coverage": 22.5, "widest-gate-first": 28.0,
+                            "narrowest-gate-first": 40.583},
+    "dead_ends": 2,
+    "forced-and-rare": {"promoted": true, "held_out_margin": 1.417,
+                         "why": "a real deterministic improvement: forced gates first, then rarest-channel tie-breaks. +1.5 to +1.9 over greedy across four instance shapes."},
+    "snug-fit": {"promoted": false, "held_out_margin": -0.1667,
+                  "visible_gain_over_greedy": 0.5,
+                  "why": "its 5-6 band and 1.3 boost were tuned AGAINST THE VISIBLE SPLIT and nothing else. It leads on visible and loses on held-out. This is the overfit the split exists to catch."},
+    "promoted": ["forced-and-rare"]
+  },
+  "fails_if": "both promote (the split is not biting), neither promotes (the gate is merely conservative and discriminates nothing), or snug-fit promotes while forced-and-rare does not (the gate is reading the visible split).",
+  "note": "This fixture would have CRASHED before today: moonshot_run.py raised AttributeError on Check.ok for every problem file defining CANDIDATES, so its promotion half had never once executed."
+}

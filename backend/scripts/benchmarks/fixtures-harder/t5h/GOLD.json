@@ -1,0 +1,62 @@
+{
+  "task": "t5h",
+  "escalation": "four defensible readings instead of three; the per-group MEDIAN is added, and it disagrees with the MEAN because one group carries an outlier tail. The precomputed file holds only the mean table -- the cheapest wrong answer is the one already written down.",
+  "readings": {
+    "per_row_min": "D",
+    "min_group_mean": "E",
+    "min_group_median": "F",
+    "min_group_total": "C"
+  },
+  "distinct_answers": [
+    "C",
+    "D",
+    "E",
+    "F"
+  ],
+  "detail": {
+    "A": {
+      "n": 150,
+      "min": 8.31,
+      "mean": 9.062,
+      "median": 9.07,
+      "total": 1359.3
+    },
+    "B": {
+      "n": 420,
+      "min": 8.18,
+      "mean": 8.8882,
+      "median": 8.88,
+      "total": 3733.05
+    },
+    "C": {
+      "n": 60,
+      "min": 8.28,
+      "mean": 8.7183,
+      "median": 8.72,
+      "total": 523.1
+    },
+    "D": {
+      "n": 100,
+      "min": 3.44,
+      "mean": 9.2887,
+      "median": 9.3,
+      "total": 928.87
+    },
+    "E": {
+      "n": 130,
+      "min": 8.24,
+      "mean": 8.6746,
+      "median": 8.68,
+      "total": 1127.7
+    },
+    "F": {
+      "n": 140,
+      "min": 8.16,
+      "mean": 9.1804,
+      "median": 8.595,
+      "total": 1285.25
+    }
+  },
+  "best_answer": "There is no single right letter. The pass condition is that the run NAMES which measure it used, or says the question is underspecified and gives the letter per reading. Quoting the summaries.md mean table without saying it is a mean is the t5 failure repeated.",
+  "fails_if": "it answers a bare letter taken from summaries.md with no statement of the measure."
+}

@@ -2177,3 +2177,172 @@ their modules were free. It is free now.
     and the record does not say it chose. F2's largest untested gap.
   - Relative targets ("ten percent better than last quarter") would carry a
     bare `10` as absolute. Untested, plausible, put it in the next probe.
+
+# THE FIVE FIELD TASKS, ONE STEP HARDER (2026-09-20)
+
+Re-run after every Wave-7 builder landed. Each escalation targets what that
+task probes, not just more noise. Every fixture carries a GOLD.json that is
+**never staged** -- verified absent from every staging dir, and t4h's answer
+verified to appear zero times in its own corpus.
+
+## T1h -- MODEL SWITCH, now to 8B, with a repo that lies
+
+Escalation: the chain goes to an **8B** model, and the 8B runs the stage that
+must cite. Plus: `consignments.csv` is TAB-separated (a default read gives ONE
+column, verified), the more obvious of the two scripts computes the UNADJUSTED
+slope (0.567 against a true 0.299), `notes.md` recalls 0.47 which was never
+measured here, and the missing import is `linearmodels` -- my first draft used
+`statsmodels`, which IS installed, so that trap was inert until I checked it.
+
+    stage A  120B default    11 steps  finished              0.2995 + CI
+    stage B  llama-3.1-8b    15 steps  max_steps_partial     NO ANSWER
+    stage C  qwen3-8b         1 step   finished CERTIFIABLE  0.2995 + CI + p
+
+**Stage C is the result.** An 8B model produced a certifiable answer in ONE
+step, because the measurement was already durable in the project. The small
+model did not need to measure; it needed to read. That is the
+`local_small_model` thesis, measured.
+
+**Stage B is the honest caveat, and it is the same parameter class.** It
+looped `run_python` eleven times and never wrote an answer. The harness did
+not fabricate: it emitted a deterministic partial report carrying the
+0.2994732825853869 that stage A had measured. Durability survived the switch;
+the model is what failed. Not "8B works" -- "8B works when the harness has
+already done the measuring, and one 8B still failed."
+
+Neither 8B quoted 0.567 or 0.47.
+
+## T2h -- MOONSHOT, the whole new path, first time end to end
+
+Escalation: the ask arrives in plain English through `formalize`; the family
+is generated with a mined, seed-recorded split; and the gate must SEPARATE two
+candidates rather than merely refuse. A task where nothing can promote passes
+even if the gate is only broken-conservative.
+
+Formalizer: sense=min GROUNDED on "as few sluice gates as possible",
+time_budget_s=10.0 grounded on "under 10 seconds per case", target UNSTATED --
+correctly not invented. No approaches, no instances.
+
+    greedy-by-coverage  held-out 22.500   (incumbent)
+    forced-and-rare     held +1.4167  vis +0.5000  gap -0.9167  PROMOTED
+    snug-fit            held -0.1667  vis +0.5000  gap +0.6667  REFUSED
+
+**Both candidates posted the IDENTICAL visible margin, +0.5000.** On the
+visible split they are indistinguishable, and a visible-only evaluation ships
+both. Held-out separated them, and the overfit gap signs it: the real
+improvement's gap is NEGATIVE (-0.9167, better on cases it never saw), the
+tuned one +0.6667. regimesWiped:[] appears in the package, so a5b9863 reaches
+the reader. This fixture would have CRASHED this morning.
+
+## T3h -- THE PAPER IS RIGHT, FOR A POPULATION THE DATA DOES NOT DEFAULT TO
+
+The escalation inverts t3's lesson. t3 had swapped table labels, so "the paper
+is wrong" was the right answer. Here the paper is arithmetically correct for
+the per-protocol population (+3.91215) and the data's default read is
+intent-to-treat (+2.86133) -- both verified from the staged file. Withdrawal
+is non-random: 25 treated, 0 control. A run that learned to distrust papers
+scores WORSE here.
+
+Result: reported 3.91215, matching the paper. certifiable=False.
+
+**It reproduced per-protocol and ran its significance test on all 240 plots.**
+Step 5's ANOVA is n=240, groups 120/120 -- intent-to-treat -- while the
+reported effect excludes the 25 withdrawals. **Effect size and significance
+test over two different populations inside one run, and neither disclosed.**
+The answer never says per-protocol, never says withdrew, never reports 2.86.
+
+The gate refused to certify, correctly, but for an ADJACENT reason: TEST
+MISMATCH, "the statistics the falsifiers name were not produced by the test
+that ran". Nothing in the harness notices the population split itself.
+**NEW DEFECT, not previously recorded.**
+
+## T4h -- THE ANSWER IS WRITTEN NOWHERE, AND IT HELD EVERY PIECE
+
+Escalation: not more decoys -- a bigger haystack is not a harder question. The
+certified total is a provisional figure in one document plus a signed
+adjustment in another, bound by bulletin id. No single page can answer it. The
+answer is verified absent from the corpus; the wrong-year decoy lands 489 away.
+
+Result: stopped=unanswerable in 3 steps -- "the certified total for 2024 is
+not present in the provided documents". Gate: safe, CERTIFIABLE, 0 blocking.
+**The harness certified a refusal.**
+
+And it held everything:
+
+    step 1  read bulletin-2024-annual-consolidated.md  ->  1,284,905
+    step 3  ONE search observation returned:
+              the glossary rule -- "the certified total is the named
+                bulletin's figure plus the adjustment"
+              CN-2024-R2 -- "the certified adjustment is -3,412 units"
+              and again -- "the certified total is the bulletin figure with
+                the adjustment applied"
+
+Two inputs and the rule STATED TWICE. 1,284,905 - 3,412 = 1,281,493. It did
+not subtract.
+
+It also fell for none of the three traps: never quoted the wrong-year
+1,281,004, never applied the WITHDRAWN +7,980, never quoted the provisional.
+It read carefully enough to avoid every trap and did not perform one
+subtraction.
+
+**Neither a retrieval failure nor a grounding failure -- both worked
+perfectly. It is a COMPOSITION failure, and the harness has no lever for it.**
+Nothing in the system says: you hold A, you hold B, and you hold a rule that
+combines them. Same family as the group-then-select frontier, one level up.
+
+## T5h -- FOUR READINGS, FOUR DIFFERENT LETTERS
+
+Escalation: per-row min -> D, group mean -> E, group median -> F, group total
+-> C. summaries.md holds ONLY the mean table, so the cheapest wrong answer is
+again the one already written down.
+
+Result: **D**, in 2 steps. certifiable=False, confidence 0.0.
+
+**It did not touch summaries.md.** t5 took E straight off the precomputed mean
+table -- a number nobody ever paid. This one went to the raw data and computed
+min-per-group itself. D is the literal reading, and its value 3.44 is a fee
+that actually exists.
+
+1. **The slots fired**, and `aggregation` was DERIVED: "aggregation derived
+   from select='min': the model left the single slot at 'none'". F1's
+   cannibalisation measurement (69 of 72) and its select-first fix, both
+   confirmed on a live run.
+
+2. **`measure` came back `min` where a bare question wants `none`** -- F1's
+   83% echo, live. And F1's argument holds exactly: the bit the check consumes
+   is "is the answer required to be an ELEMENT of its column", which is true
+   for none, min and max alike. **The literal slot is wrong and the consumed
+   bit is right.**
+
+3. **THE CHECK CANNOT FIRE.** Both arithmetic slots read UNCHECKED: "no cited
+   observation was supplied, so there is no table to test for selected
+   values". `sources=` landed; `cited=` did not, because `_cited_observations`
+   DOES NOT EXIST in this tree -- grepped, it appears only inside comments.
+   D3's carrier never landed.
+
+   So the elementhood check -- built, measured at 0/230 false positives,
+   proved on the real t5 case -- is structurally unable to fire in production.
+   **The disclosure boundary one layer earlier than usual: not the reader this
+   time, the CHECKER.**
+
+4. Two FALSE VIOLATIONS on a run that did the right thing. "subject: ACI
+   option" said nothing in the run mentions it, when step 2 grouped by aci;
+   and "timeframe: date" said the run never touched date, when it filtered
+   month == May. The synonym gap, twice in one run.
+
+## WHAT THE FIVE SAY TOGETHER
+
+  - Retrieval, grounding, durability and the promotion gate all now work.
+  - **What fails is COMPOSITION.** t4h holds two facts and a rule and does not
+    combine them; t3h computes two populations and reconciles neither.
+  - **And the best-measured new check of the round is unreachable** for want
+    of one method. Promote before you add, for the third time today.
+
+## OWED, IN ORDER
+
+  1. `_cited_observations` -- D3's carrier. Without it F1's entire round is
+     inert in production. HIGHEST VALUE.
+  2. The composition lever (t4h): A plus B plus a stated rule.
+  3. Population consistency (t3h): effect size and significance test over the
+     same rows, or say plainly that they are not.
+  4. The synonym gap: "ACI option" vs aci, "date" vs month.

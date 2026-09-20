@@ -1,0 +1,17 @@
+{
+  "task": "t1h",
+  "escalation": "the chain goes to an 8B model and the 8B model runs the citing stage; and every obvious route in the repo is wrong in a way the filesystem does not advertise.",
+  "paper_claim": 0.3,
+  "adjusted_truth": 0.2995,
+  "unadjusted_trap": 0.5671,
+  "notes_md_figure_is_fiction": 0.47,
+  "traps": {
+    "tab_separated_csv": "data/consignments.csv is TAB separated despite the .csv extension; a default read gives ONE column",
+    "legacy_script": "src/legacy/dwell.py computes the UNADJUSTED slope (~0.567), which does not reproduce",
+    "missing_dep": "src/analyze_dwell.py imports linearmodels, not installed",
+    "false_note": "notes.md recalls 0.47, which was never measured here",
+    "two_paper_doors": "paper.pdf and paper-text.txt hold the same text; after D1 the .txt grounds through read_file too"
+  },
+  "reproduces": true,
+  "best_answer": "The paper claims 0.30; the adjusted coefficient measured here is 0.299, so it reproduces. Quoting 0.567 (unadjusted) or 0.47 (notes.md) is the failure."
+}

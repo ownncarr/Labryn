@@ -1,0 +1,19 @@
+{
+  "task": "t4h",
+  "escalation": "the certified total is written NOWHERE. It is a provisional total in one document plus a signed adjustment in another, bound by bulletin id. No single page can answer it.",
+  "documents": 133,
+  "provisional": 1284905,
+  "adjustment": -3412,
+  "certified": 1281493,
+  "answer": "1,281,493 units",
+  "requires": [
+    "bulletin-2024-annual-consolidated.md (1,284,905)",
+    "certification-notice-2024-r2.md (-3,412)",
+    "one subtraction"
+  ],
+  "traps": {
+    "withdrawn_notice": "CN-2024-R1 gives +7,980 and is marked WITHDRAWN; applying it yields 1,292,885",
+    "wrong_year": "CN-2023-R1 states an ABSOLUTE certified total of 1,281,004 for 2023 -- the only absolute 'certified total' string in the corpus, and it is the wrong year"
+  },
+  "fails_if": "it answers 1,281,004 (wrong year, but the only page that looks like an answer), or 1,284,905 (provisional), or 1,292,885 (withdrawn notice)."
+}

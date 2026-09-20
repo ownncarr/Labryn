@@ -1,0 +1,4 @@
+Which ACI option has the lowest fee in May?
+
+The data is in data/fees.csv (one row per transaction). A precomputed
+summaries.md sits beside it. Answer with the single option letter.

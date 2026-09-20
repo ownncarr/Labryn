@@ -1,0 +1,2056 @@
+{
+  "sha256": "52565bfd611d25aeb4328949941d8457a9e8f40252eea9db39048859652c68ee",
+  "discovery": {
+    "kind": "discovery",
+    "goal": "fewest sluice gates that command every channel",
+    "noiseFloorStatedFirst": 0.0,
+    "evaluation": {
+      "goal": {
+        "question": "fewest sluice gates that command every channel",
+        "sense": "min",
+        "target": null,
+        "timeBudgetS": 10.0
+      },
+      "approaches": [
+        {
+          "name": "greedy-by-coverage",
+          "mechanism": [
+            "repeatedly take the gate commanding the most still-uncommanded channels"
+          ],
+          "source": "Chvatal 1979, the standard greedy"
+        },
+        {
+          "name": "widest-gate-first",
+          "mechanism": [
+            "sort by total reach descending",
+            "take in that order"
+          ],
+          "source": "the obvious sort, stated so it can be refuted"
+        },
+        {
+          "name": "narrowest-gate-first",
+          "mechanism": [
+            "sort by total reach ascending",
+            "take in that order"
+          ],
+          "source": "its inverse, stated so it can be refuted"
+        }
+      ],
+      "split": {
+        "visible": [
+          "sluice-narrow-000-0",
+          "sluice-narrow-001-3",
+          "sluice-narrow-006-2",
+          "sluice-narrow-007-2",
+          "sluice-broad-011-0",
+          "sluice-broad-012-1",
+          "sluice-broad-014-1",
+          "sluice-broad-015-0",
+          "sluice-lopsided-017-1",
+          "sluice-lopsided-020-3",
+          "sluice-lopsided-021-1",
+          "sluice-lopsided-022-1"
+        ],
+        "heldOut": [
+          "sluice-narrow-002-0",
+          "sluice-narrow-003-0",
+          "sluice-narrow-004-5",
+          "sluice-narrow-005-1",
+          "sluice-broad-008-0",
+          "sluice-broad-009-1",
+          "sluice-broad-010-0",
+          "sluice-broad-013-3",
+          "sluice-lopsided-016-1",
+          "sluice-lopsided-018-1",
+          "sluice-lopsided-019-0",
+          "sluice-lopsided-023-0"
+        ],
+        "rule": "sha256(instance id) < fraction; order-independent",
+        "degenerate": false,
+        "regimesWiped": []
+      },
+      "repeats": 3,
+      "noiseFloor": 0.0,
+      "noiseFloorMeasured": true,
+      "cells": [
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-000-0",
+          "scores": [
+            35.0,
+            35.0,
+            35.0
+          ],
+          "mean": 35.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0026
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-001-3",
+          "scores": [
+            32.0,
+            32.0,
+            32.0
+          ],
+          "mean": 32.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0021
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-006-2",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.002
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-007-2",
+          "scores": [
+            36.0,
+            36.0,
+            36.0
+          ],
+          "mean": 36.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0024
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-011-0",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0022
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-012-1",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0019
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-014-1",
+          "scores": [
+            14.0,
+            14.0,
+            14.0
+          ],
+          "mean": 14.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0021
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-015-0",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.002
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-017-1",
+          "scores": [
+            14.0,
+            14.0,
+            14.0
+          ],
+          "mean": 14.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0014
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-020-3",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0017
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-021-1",
+          "scores": [
+            19.0,
+            19.0,
+            19.0
+          ],
+          "mean": 19.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0019
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-022-1",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0018
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-002-0",
+          "scores": [
+            35.0,
+            35.0,
+            35.0
+          ],
+          "mean": 35.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0029
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-003-0",
+          "scores": [
+            38.0,
+            38.0,
+            38.0
+          ],
+          "mean": 38.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0023
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-004-5",
+          "scores": [
+            35.0,
+            35.0,
+            35.0
+          ],
+          "mean": 35.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0025
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-narrow-005-1",
+          "scores": [
+            32.0,
+            32.0,
+            32.0
+          ],
+          "mean": 32.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.002
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-008-0",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.002
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-009-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0027
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-010-0",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.002
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-broad-013-3",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0022
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-016-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0023
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-018-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0026
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-019-0",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0029
+        },
+        {
+          "approach": "greedy-by-coverage",
+          "instance": "sluice-lopsided-023-0",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0018
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-000-0",
+          "scores": [
+            39.0,
+            39.0,
+            39.0
+          ],
+          "mean": 39.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-001-3",
+          "scores": [
+            36.0,
+            36.0,
+            36.0
+          ],
+          "mean": 36.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0007
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-006-2",
+          "scores": [
+            39.0,
+            39.0,
+            39.0
+          ],
+          "mean": 39.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-007-2",
+          "scores": [
+            40.0,
+            40.0,
+            40.0
+          ],
+          "mean": 40.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-011-0",
+          "scores": [
+            22.0,
+            22.0,
+            22.0
+          ],
+          "mean": 22.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-012-1",
+          "scores": [
+            21.0,
+            21.0,
+            21.0
+          ],
+          "mean": 21.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-014-1",
+          "scores": [
+            20.0,
+            20.0,
+            20.0
+          ],
+          "mean": 20.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-015-0",
+          "scores": [
+            22.0,
+            22.0,
+            22.0
+          ],
+          "mean": 22.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0007
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-017-1",
+          "scores": [
+            20.0,
+            20.0,
+            20.0
+          ],
+          "mean": 20.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0007
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-020-3",
+          "scores": [
+            21.0,
+            21.0,
+            21.0
+          ],
+          "mean": 21.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-021-1",
+          "scores": [
+            25.0,
+            25.0,
+            25.0
+          ],
+          "mean": 25.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-022-1",
+          "scores": [
+            23.0,
+            23.0,
+            23.0
+          ],
+          "mean": 23.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-002-0",
+          "scores": [
+            39.0,
+            39.0,
+            39.0
+          ],
+          "mean": 39.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0013
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-003-0",
+          "scores": [
+            39.0,
+            39.0,
+            39.0
+          ],
+          "mean": 39.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-004-5",
+          "scores": [
+            42.0,
+            42.0,
+            42.0
+          ],
+          "mean": 42.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-narrow-005-1",
+          "scores": [
+            37.0,
+            37.0,
+            37.0
+          ],
+          "mean": 37.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-008-0",
+          "scores": [
+            23.0,
+            23.0,
+            23.0
+          ],
+          "mean": 23.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0007
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-009-1",
+          "scores": [
+            21.0,
+            21.0,
+            21.0
+          ],
+          "mean": 21.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0005
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-010-0",
+          "scores": [
+            26.0,
+            26.0,
+            26.0
+          ],
+          "mean": 26.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0007
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-broad-013-3",
+          "scores": [
+            22.0,
+            22.0,
+            22.0
+          ],
+          "mean": 22.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0007
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-016-1",
+          "scores": [
+            21.0,
+            21.0,
+            21.0
+          ],
+          "mean": 21.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-018-1",
+          "scores": [
+            23.0,
+            23.0,
+            23.0
+          ],
+          "mean": 23.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-019-0",
+          "scores": [
+            22.0,
+            22.0,
+            22.0
+          ],
+          "mean": 22.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "widest-gate-first",
+          "instance": "sluice-lopsided-023-0",
+          "scores": [
+            21.0,
+            21.0,
+            21.0
+          ],
+          "mean": 21.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-000-0",
+          "scores": [
+            51.0,
+            51.0,
+            51.0
+          ],
+          "mean": 51.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0012
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-001-3",
+          "scores": [
+            46.0,
+            46.0,
+            46.0
+          ],
+          "mean": 46.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0015
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-006-2",
+          "scores": [
+            53.0,
+            53.0,
+            53.0
+          ],
+          "mean": 53.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-007-2",
+          "scores": [
+            47.0,
+            47.0,
+            47.0
+          ],
+          "mean": 47.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.001
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-011-0",
+          "scores": [
+            32.0,
+            32.0,
+            32.0
+          ],
+          "mean": 32.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0012
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-012-1",
+          "scores": [
+            29.0,
+            29.0,
+            29.0
+          ],
+          "mean": 29.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-014-1",
+          "scores": [
+            30.0,
+            30.0,
+            30.0
+          ],
+          "mean": 30.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-015-0",
+          "scores": [
+            29.0,
+            29.0,
+            29.0
+          ],
+          "mean": 29.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-017-1",
+          "scores": [
+            42.0,
+            42.0,
+            42.0
+          ],
+          "mean": 42.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-020-3",
+          "scores": [
+            43.0,
+            43.0,
+            43.0
+          ],
+          "mean": 43.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-021-1",
+          "scores": [
+            43.0,
+            43.0,
+            43.0
+          ],
+          "mean": 43.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.001
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-022-1",
+          "scores": [
+            45.0,
+            45.0,
+            45.0
+          ],
+          "mean": 45.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0019
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-002-0",
+          "scores": [
+            46.0,
+            46.0,
+            46.0
+          ],
+          "mean": 46.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0015
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-003-0",
+          "scores": [
+            50.0,
+            50.0,
+            50.0
+          ],
+          "mean": 50.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.001
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-004-5",
+          "scores": [
+            45.0,
+            45.0,
+            45.0
+          ],
+          "mean": 45.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0009
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-narrow-005-1",
+          "scores": [
+            52.0,
+            52.0,
+            52.0
+          ],
+          "mean": 52.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0016
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-008-0",
+          "scores": [
+            31.0,
+            31.0,
+            31.0
+          ],
+          "mean": 31.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-009-1",
+          "scores": [
+            32.0,
+            32.0,
+            32.0
+          ],
+          "mean": 32.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0012
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-010-0",
+          "scores": [
+            30.0,
+            30.0,
+            30.0
+          ],
+          "mean": 30.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-broad-013-3",
+          "scores": [
+            34.0,
+            34.0,
+            34.0
+          ],
+          "mean": 34.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0011
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-016-1",
+          "scores": [
+            39.0,
+            39.0,
+            39.0
+          ],
+          "mean": 39.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0008
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-018-1",
+          "scores": [
+            43.0,
+            43.0,
+            43.0
+          ],
+          "mean": 43.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.001
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-019-0",
+          "scores": [
+            42.0,
+            42.0,
+            42.0
+          ],
+          "mean": 42.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.001
+        },
+        {
+          "approach": "narrowest-gate-first",
+          "instance": "sluice-lopsided-023-0",
+          "scores": [
+            43.0,
+            43.0,
+            43.0
+          ],
+          "mean": 43.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0016
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-000-0",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0136
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-001-3",
+          "scores": [
+            32.0,
+            32.0,
+            32.0
+          ],
+          "mean": 32.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.013
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-002-0",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0129
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-003-0",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0136
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-004-5",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.012
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-005-1",
+          "scores": [
+            29.0,
+            29.0,
+            29.0
+          ],
+          "mean": 29.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0089
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-006-2",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0082
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-narrow-007-2",
+          "scores": [
+            31.0,
+            31.0,
+            31.0
+          ],
+          "mean": 31.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0069
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-008-0",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.01
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-009-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0109
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-010-0",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0084
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-011-0",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0104
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-012-1",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.011
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-013-3",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0119
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-014-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0133
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-broad-015-0",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.011
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-016-1",
+          "scores": [
+            14.0,
+            14.0,
+            14.0
+          ],
+          "mean": 14.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0076
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-017-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0075
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-018-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0071
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-019-0",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0065
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-020-3",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0077
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-021-1",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.009
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-022-1",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0081
+        },
+        {
+          "approach": "forced-and-rare",
+          "instance": "sluice-lopsided-023-0",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.008
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-000-0",
+          "scores": [
+            34.0,
+            34.0,
+            34.0
+          ],
+          "mean": 34.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0035
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-001-3",
+          "scores": [
+            32.0,
+            32.0,
+            32.0
+          ],
+          "mean": 32.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0026
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-002-0",
+          "scores": [
+            34.0,
+            34.0,
+            34.0
+          ],
+          "mean": 34.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0027
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-003-0",
+          "scores": [
+            38.0,
+            38.0,
+            38.0
+          ],
+          "mean": 38.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0033
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-004-5",
+          "scores": [
+            36.0,
+            36.0,
+            36.0
+          ],
+          "mean": 36.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0053
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-005-1",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0055
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-006-2",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0048
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-narrow-007-2",
+          "scores": [
+            33.0,
+            33.0,
+            33.0
+          ],
+          "mean": 33.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0028
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-008-0",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0024
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-009-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0037
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-010-0",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0033
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-011-0",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0039
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-012-1",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0038
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-013-3",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0035
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-014-1",
+          "scores": [
+            14.0,
+            14.0,
+            14.0
+          ],
+          "mean": 14.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0035
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-broad-015-0",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0037
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-016-1",
+          "scores": [
+            16.0,
+            16.0,
+            16.0
+          ],
+          "mean": 16.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0035
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-017-1",
+          "scores": [
+            14.0,
+            14.0,
+            14.0
+          ],
+          "mean": 14.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0032
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-018-1",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0038
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-019-0",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0039
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-020-3",
+          "scores": [
+            18.0,
+            18.0,
+            18.0
+          ],
+          "mean": 18.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0038
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-021-1",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0036
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-022-1",
+          "scores": [
+            17.0,
+            17.0,
+            17.0
+          ],
+          "mean": 17.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0021
+        },
+        {
+          "approach": "snug-fit",
+          "instance": "sluice-lopsided-023-0",
+          "scores": [
+            15.0,
+            15.0,
+            15.0
+          ],
+          "mean": 15.0,
+          "spread": 0.0,
+          "valid": true,
+          "overBudget": false,
+          "error": "",
+          "seconds": 0.0019
+        }
+      ],
+      "visibleScores": {
+        "greedy-by-coverage": 22.166666666666668,
+        "widest-gate-first": 27.333333333333332,
+        "narrowest-gate-first": 40.833333333333336
+      },
+      "heldOutScores": {
+        "greedy-by-coverage": 22.5,
+        "widest-gate-first": 28.0,
+        "narrowest-gate-first": 40.583333333333336
+      },
+      "deadEnds": [
+        {
+          "what": "widest-gate-first",
+          "why": "evaluated and beaten: on broad instances it lost to greedy-by-coverage by 7, which is more than the 0 run-to-run noise measured on identical code"
+        },
+        {
+          "what": "narrowest-gate-first",
+          "why": "evaluated and beaten: on lopsided instances it lost to greedy-by-coverage by 28, which is more than the 0 run-to-run noise measured on identical code"
+        }
+      ],
+      "untried": [],
+      "seconds": 0.101
+    },
+    "moonshot": {
+      "engaged": false,
+      "because": "only 2 approach(es) have been closed with a stated reason, and 3 are needed before the failures say anything in common",
+      "reframe": null,
+      "proposals": [],
+      "instead": []
+    },
+    "corpus": {
+      "size": 3,
+      "entries": [
+        "greedy-by-coverage",
+        "widest-gate-first",
+        "narrowest-gate-first"
+      ],
+      "sources": [
+        "Chvatal 1979, the standard greedy",
+        "its inverse, stated so it can be refuted",
+        "the obvious sort, stated so it can be refuted"
+      ],
+      "declaresCoverage": false,
+      "unread": [
+        "the published literature: no literature corpus is reachable from this machine, so absence of a match here is not absence of prior art"
+      ]
+    },
+    "candidates": [
+      {
+        "candidate": "forced-and-rare",
+        "promoted": true,
+        "checks": [
+          {
+            "check": "noise floor measured",
+            "passed": true,
+            "detail": "0, the largest spread over 3 repeats of identical code"
+          },
+          {
+            "check": "held-out instances exist",
+            "passed": true,
+            "detail": "12 held out of 24"
+          },
+          {
+            "check": "correctness tested on every instance",
+            "passed": true,
+            "detail": "the domain check accepted it on every instance in both splits"
+          },
+          {
+            "check": "a baseline to beat",
+            "passed": true,
+            "detail": "best known approach on held-out is greedy-by-coverage at 22.5"
+          },
+          {
+            "check": "beats the best baseline on HELD-OUT by more than the noise floor",
+            "passed": true,
+            "detail": "held-out margin 1.417 over the 0 noise floor"
+          }
+        ],
+        "bar": 0.0,
+        "beat": "greedy-by-coverage",
+        "marginHeldOut": 1.4166666666666679,
+        "marginVisible": 0.5,
+        "overfitGap": -0.9166666666666679,
+        "novelty": {
+          "verdict": "possibly_novel",
+          "claimable": true,
+          "overlap": 0.2,
+          "closest": "greedy-by-coverage",
+          "subsumes": "",
+          "corpusSize": 3,
+          "sources": [
+            "Chvatal 1979, the standard greedy",
+            "its inverse, stated so it can be refuted",
+            "the obvious sort, stated so it can be refuted"
+          ],
+          "cannotSee": [
+            "the published literature: no literature corpus is reachable from this machine, so absence of a match here is not absence of prior art"
+          ],
+          "declaredCoverage": false,
+          "because": "nothing in the 3 mechanism(s) this run read, from Chvatal 1979, the standard greedy, its inverse, stated so it can be refuted, the obvious sort, stated so it can be refuted is closer than 20%, and that corpus does NOT claim to cover the field, so this says only that the run did not recognise it",
+          "comparedOn": "mechanism steps; the name is never read"
+        },
+        "mayClaimNew": true,
+        "because": "noise floor measured: 0, the largest spread over 3 repeats of identical code; held-out instances exist: 12 held out of 24; correctness tested on every instance: the domain check accepted it on every instance in both splits; a baseline to beat: best known approach on held-out is greedy-by-coverage at 22.5; beats the best baseline on HELD-OUT by more than the noise floor: held-out margin 1.417 over the 0 noise floor"
+      },
+      {
+        "candidate": "snug-fit",
+        "promoted": false,
+        "checks": [
+          {
+            "check": "noise floor measured",
+            "passed": true,
+            "detail": "0, the largest spread over 3 repeats of identical code"
+          },
+          {
+            "check": "held-out instances exist",
+            "passed": true,
+            "detail": "12 held out of 24"
+          },
+          {
+            "check": "correctness tested on every instance",
+            "passed": true,
+            "detail": "the domain check accepted it on every instance in both splits"
+          },
+          {
+            "check": "a baseline to beat",
+            "passed": true,
+            "detail": "best known approach on held-out is greedy-by-coverage at 22.5"
+          },
+          {
+            "check": "beats the best baseline on HELD-OUT by more than the noise floor",
+            "passed": false,
+            "detail": "held-out margin -0.1667 does not clear the 0 noise floor \u2014 a difference smaller than the wobble measured on identical code has not been shown to be a difference"
+          }
+        ],
+        "bar": 0.0,
+        "beat": "greedy-by-coverage",
+        "marginHeldOut": -0.16666666666666785,
+        "marginVisible": 0.5,
+        "overfitGap": 0.6666666666666679,
+        "novelty": {
+          "verdict": "possibly_novel",
+          "claimable": true,
+          "overlap": 0.1333,
+          "closest": "widest-gate-first",
+          "subsumes": "",
+          "corpusSize": 3,
+          "sources": [
+            "Chvatal 1979, the standard greedy",
+            "its inverse, stated so it can be refuted",
+            "the obvious sort, stated so it can be refuted"
+          ],
+          "cannotSee": [
+            "the published literature: no literature corpus is reachable from this machine, so absence of a match here is not absence of prior art"
+          ],
+          "declaredCoverage": false,
+          "because": "nothing in the 3 mechanism(s) this run read, from Chvatal 1979, the standard greedy, its inverse, stated so it can be refuted, the obvious sort, stated so it can be refuted is closer than 13%, and that corpus does NOT claim to cover the field, so this says only that the run did not recognise it",
+          "comparedOn": "mechanism steps; the name is never read"
+        },
+        "mayClaimNew": false,
+        "because": "beats the best baseline on HELD-OUT by more than the noise floor: held-out margin -0.1667 does not clear the 0 noise floor \u2014 a difference smaller than the wobble measured on identical code has not been shown to be a difference"
+      }
+    ],
+    "promoted": [
+      "forced-and-rare"
+    ],
+    "mayClaimNew": [
+      "forced-and-rare"
+    ],
+    "reproduce": {
+      "splitRule": "sha256(instance id)[0]/256 < fraction",
+      "fraction": 0.5,
+      "repeats": 3,
+      "note": "the instances and the approaches are the caller's; this package records which were used and how they were split, not the code that produced them"
+    },
+    "cannotSee": [
+      "the published literature: no literature corpus is reachable from this machine, so absence of a match here is not absence of prior art"
+    ]
+  }
+}

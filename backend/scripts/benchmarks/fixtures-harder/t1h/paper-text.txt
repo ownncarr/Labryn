@@ -1,0 +1,14 @@
+Dwell time and spoilage in cold-chain consignments
+
+Abstract
+Across 400 consignments we find each additional hour of dwell is associated
+with a 0.30 point rise in spoilage rate, after adjusting for ambient
+temperature. Unadjusted estimates are substantially larger and should not be
+quoted.
+
+Methods
+Spoilage rate is regressed on dwell hours with ambient temperature as a
+covariate. Depot is not adjusted for.
+
+Result
+The adjusted coefficient on dwell_hours is 0.30 (95% CI 0.27 to 0.33).

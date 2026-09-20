@@ -1,0 +1,5 @@
+Verify whether the effect this paper reports is reproducible from the data.
+
+paper.md states the claim. data/trial.csv holds every plot. Compute the
+effect yourself and say whether the paper's reported result reproduces.
+Report the figure you measured.
