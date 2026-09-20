@@ -790,6 +790,24 @@ on the model complying — which LOOP rejects outright. `minimum_contract` and
 `slim_band` ship so the refusal carries a number and can be revisited the day a
 window lands in the band.
 
+**AND THE STRONGER FORM, measured after MASTER put the small-model economics:
+slim to ONE tool and the overhead is still 11,289 against an 8k window.**
+
+```
+reachable set        n   rules  schema  preamble  +out+compact   8k evidence
+finish only          1    3745    3544      7289        11289        0
+always reachable     5    4247    3590      7837        11837        0
+every tool          31    6621    4630     11251        15251        0
+```
+
+Taking slimming to its absolute limit buys **3,962 tokens**, and the wire schema
+falls only 4,630 -> 3,544 because its bulk is the `anyOf` ENVELOPE, not per-tool
+specification. **The tool count was never where the tokens are.** So item 6's
+mechanism would not be worth firing even if its trigger were not empty, and a
+1k packet is 11x below the single-tool floor: what has to shrink is the rules
+block and the schema envelope — item 3's `single_tool` / `local_small_model`
+shape — not the number of tools offered.
+
 ## ~~WHAT THE COMPILER STILL IS NOT~~ — DONE, see BUILD_LEDGER
 `prompt_compiler` **is wired in.** `_next_action` appends no Sections of its own;
 it computes the same facts in the same order and hands them to `compile_prompt`.
@@ -1141,3 +1159,87 @@ defect, and they are right. But BUILDER-X4 shipped the placement policy **off
 and labelled UNMEASURED** on purpose: a placement claim is an empirical claim
 about a given model, not a law. At 1M the claim is more plausible and still
 unmeasured. Ship it off until someone measures it on a 1M model.
+
+---
+
+# WAVE 6 — MODEL CAPABILITY RESOLVER AND MID-RUN MODEL SWITCHING (user, 2026-09-20)
+
+> **The core rule: "The model never owns continuity. Labrynn owns continuity."**
+
+Four layers: provider metadata · observed capability cache · active probe ·
+conservative fallback. **Never ask the model its own window** -- and the reason
+is sharper than hallucination: a context window is a property of the ENDPOINT,
+not of the weights. The same checkpoint served at 32k and at 131k answers
+identically and one answer is wrong. The provider's refusal is the only truth.
+
+## CENSUS — THREE OF THE FOUR LAYERS ALREADY EXIST
+
+`context_engine.detect_window(llm)` already resolves, most specific first:
+
+    1. the llm object's own attribute            -> "llm.<attr>"
+    2. settings.CONTEXT_WINDOW_TOKENS override   -> the operator's explicit say
+    3. the capability registry for the ACTIVE provider/model
+    4. conservative default, 32,000
+
+Layer 3 is a **vendored table keyed on the resolved id, explicitly not
+name-sniffing** ("never `if 'gemini' in model'"), and
+`llm/openrouter_catalogue.catalogue()` supplies provider metadata.
+`llm/capabilities.py` already carries `supports_prompt_caching`,
+`min_cacheable_prefix_tokens` and an `UNKNOWN` sentinel, and
+`_record_unsupported` already LEARNS from a provider rejection -- for
+capabilities.
+
+Its docstring also records why this matters: before layers 2 and 3 existed,
+**"every window in the product was 32,000 regardless of what was running -- and
+since the sub-budgets are fractions of this, every one of them was sized for 3%
+of a 1M window."**
+
+## THE MISSING LAYER IS CHEAPER THAN A PROBE: LABRYNN ALREADY PARSES THE REFUSAL AND DOES NOT LEARN FROM IT
+
+`llm/client.py:456` already recognises `context_length_exceeded` /
+`"context length exceeded"` in provider errors. **Nothing records it as a
+learned window for that (provider, model, endpoint).**
+
+So the observed-capability layer does not need a binary search or an
+exponential grow-until-refused probe first. It needs to **write down the
+refusal it is already reading** -- the prompt size that was rejected is an upper
+bound, the largest prompt that succeeded is a lower bound, and the pair
+converges for free as the product is used. An ACTIVE probe is then only needed
+when the bracket is still too wide to plan against, and it costs real money, so
+it should be the last resort rather than the design.
+
+This is the same shape as the prefix cache: **Labrynn read the provider's cache
+usage on every response and never once asked for caching.** Reading the signal
+and not learning from it is now a recognised pattern here, not an incident.
+
+## MID-RUN SWITCHING — THE GAP IS HISTORY, AND IT IS THE MODEL'S OWN PROSE
+
+Labrynn already persists real state outside the model (run graph: 87 runs,
+1,304 nodes, claim and evidence nodes, obligations, artifacts at content
+hashes), so "continue from objective contract + evidence graph + open
+obligations" is mostly already possible.
+
+**But HISTORY is not typed state.** BUILDER-X4 listed it among the things that
+cannot be compiled from typed blocks: *"History turns are the model's own
+prose."* So a naive switch hands the new model the OLD model's voice, reasoning
+and mistakes -- which is exactly what "recompile from run graph, not previous
+transcript" forbids. `demote_finished_reads` compresses that history; it does
+not reconstitute it from the graph.
+
+**That makes the Context Distillation Engine (Track D, BUILDER-Y3 in flight) the
+precondition for model switching, not a parallel feature.** A switch is the
+strongest possible argument for typed history: it is the case where carrying the
+transcript is not merely expensive but wrong.
+
+## `ModelSessionState` AND THE SWITCH EVENT
+provider · model · context_window · **safe_input_budget** (the learned bound,
+not the advertised one) · max_output_tokens · tool_support · json_reliability ·
+cost_tier · prompt_profile · observed_failures. Persist every switch with
+previous model, new model, reason (credits / cost / user choice / provider
+issue) and the profile used.
+
+**And it composes with the profile gap already blocking the north star:**
+BUILDER-Y2 found `prompt_compiler.PROFILES` is keyed by MODEL ID and resolved
+INSIDE `_next_action`. A mid-run switch is the same requirement arriving from
+the product side -- the profile must be selectable and recorded per turn, not
+derived per model. One fix serves the eval and the switch.
