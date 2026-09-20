@@ -705,8 +705,11 @@ that would (`max_tools_per_turn`, on the router's 42.9%).
 
 **That is a prediction this instrument can now falsify**, which is the useful
 thing to hand item 7: run the arms, and if `duplicateThrashShare` does not move
-on the 8B model by more than **0.490**, the profile did not touch the thing that
-is eating that model's runs.
+on the 8B model by more than its floor, the profile did not touch the thing that
+is eating that model's runs. **The floor to use is 0.207** — measured at 8 cells
+x 3 attempts at one pinned commit, which is the design item 7 will run. (The
+run-graph corpus gives 0.490 over runs at mixed commits; it is the looser number
+and the wrong one for a single-commit A/B.)
 
 ---
 
