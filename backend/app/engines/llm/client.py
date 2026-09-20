@@ -53,6 +53,8 @@ from app.engines.llm.budget import (
 from app.engines.llm.capabilities import (
     ModelCapabilities,
     capabilities_for,
+    record_prompt_accepted,
+    record_prompt_rejected,
     record_supported,
     record_unsupported,
 )
@@ -543,6 +545,63 @@ def _breaker_record(provider: str, model: Optional[str], failed: bool) -> None:
 # ---------------------------------------------------------------------------
 # The client
 # ---------------------------------------------------------------------------
+def _record_window_observation(result: "CompletionResult", prompt: PromptLike) -> None:
+    """Write down what the provider just did with a prompt of THIS SIZE.
+
+    THE WHOLE OPENING IS THAT THIS LINE WAS MISSING. `_CONTEXT_ERRORS` has
+    recognised six providers' wordings for "your prompt is too long" for a long
+    time and `_is_context_error` turns them into `kind="context"`; nothing
+    recorded the size that was refused, so every run started from the same
+    number that produced the refusal.
+
+    ONLY TWO OUTCOMES ARE EVIDENCE ABOUT A WINDOW:
+      * `kind == "context"`    the provider refused this SIZE -> upper bound.
+      * `ok` and source=model  a prompt of this size went through -> lower bound.
+    A budget refusal, an auth failure, a capability rejection, a 429, a
+    transport fault, a breaker trip, a timeout and a model REFUSAL all say
+    nothing whatever about how much room there is, and none of them is recorded.
+
+    THE SIZE IS OUR OWN ESTIMATE, AND BOTH OF ITS ERRORS LAND ON THE SAFE SIDE.
+    It is `estimate_tokens(plan.full_text())` over the prompt as the CALLER
+    passed it, which omits the JSON-schema envelope `_complete` appends, so it
+    UNDER-counts. Under-counting a refusal makes the ceiling lower: more
+    conservative. Under-counting a success makes the floor lower: also more
+    conservative. There is no version of this estimate being wrong that invents
+    room the endpoint does not have.
+
+    On a success the provider's own `usage.input_tokens` is more exact, so it is
+    used -- but only via `min()`, because `usage` is SUMMED across repairs,
+    continuations and the rerouted retry, and a three-attempt success would
+    otherwise report a prompt three times the size of the one that actually fit
+    and raise the window above the truth.
+
+    NOT PARSING THE NUMBER OUT OF THE PROVIDER'S PROSE. Four of the six wordings
+    state the real limit ("maximum context length is 8192 tokens"). Reading it
+    would converge in one step instead of two, and it would be a second
+    per-provider wording table to keep correct in a file that has already paid
+    twice for one. ponytail: estimate-only; parse the stated limit if refusals
+    are ever measured to cost more than the table costs.
+    """
+    kind = str(getattr(result, "kind", "") or "")
+    accepted = bool(result.ok) and str(result.source or "") == "model"
+    if kind != "context" and not accepted:
+        return
+    provider = str(getattr(result, "provider", "") or "none")
+    if provider in ("none", "mock"):
+        return
+    tokens = estimate_tokens(_as_plan(prompt).full_text())
+    if tokens <= 0:
+        return
+    if kind == "context":
+        record_prompt_rejected(provider, result.model, tokens)
+        return
+    usage = getattr(result, "usage", None)
+    measured = int(getattr(usage, "input_tokens", 0) or 0)
+    if getattr(usage, "measured", False) and measured > 0:
+        tokens = min(tokens, measured)
+    record_prompt_accepted(provider, result.model, tokens)
+
+
 class LabrynnLLM:
     """Provider-agnostic client. One instance per logical scope (a run)."""
 
@@ -739,6 +798,14 @@ class LabrynnLLM:
                     + str(getattr(retried, "kind", "") or "unknown") + ": "
                     + str(getattr(retried, "reason", ""))[:200] + ")"
                 ]
+        # HERE FOR THE SAME REASON `record_turn` IS HERE, stated above: the
+        # status surface must describe every path out of this method, and a
+        # per-return recording is one refactor away from missing the path that
+        # matters -- which for a window is the refusal.
+        try:
+            _record_window_observation(result, prompt)
+        except Exception:  # learning must never break a real answer
+            logger.debug("could not record observed window", exc_info=True)
         try:
             record_turn(
                 answered=bool(result.ok) and not result.degraded,

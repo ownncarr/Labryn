@@ -81,7 +81,24 @@ def detect_window(llm: Any = None) -> tuple[int, str]:
          above the registry because an operator running a 128k deployment of a
          1M-window model id has to be able to say so;
       3. the capability registry for the ACTIVE provider/model;
-      4. the conservative default.
+      4. the conservative default;
+      then 5. the OBSERVED bound clamps whatever 3 or 4 produced.
+
+    WHERE `observed` SITS, AND WHY. It outranks the catalogue and the default
+    and it loses to the override and the live object. The catalogue is a
+    vendored snapshot of what a model id USUALLY means; an observation is what
+    this endpoint actually did with a real prompt, so it is strictly better
+    evidence and it wins. The override is the operator SAYING what their
+    deployment is -- an operator running a 128k deployment of a 1M-window model
+    id has to be able to say so and be obeyed, and a harness that silently
+    overrode a configured value would be unconfigurable. The llm object's own
+    attribute is the same argument one level closer to the wire.
+
+    That leaves one uncomfortable case and it is handled rather than hidden:
+    when the operator's override is CONTRADICTED by a refusal, the override
+    still wins and the contradiction is logged at WARNING naming both numbers.
+    Swallowing the only piece of ground truth in the system silently would be
+    worse than either outcome.
 
     Steps 2 and 3 are new, and without them this function could only ever
     return step 4. None of the LangChain chat classes set any of `_WINDOW_ATTRS`,
@@ -97,18 +114,60 @@ def detect_window(llm: Any = None) -> tuple[int, str]:
 
     override = getattr(settings, "CONTEXT_WINDOW_TOKENS", 0)
     if isinstance(override, int) and override > 0:
+        _warn_if_contradicted(override)
         return override, "settings.CONTEXT_WINDOW_TOKENS"
 
+    window, why = DEFAULT_WINDOW_TOKENS, "conservative default (model window unknown)"
     try:
         from app.engines.llm.capabilities import active_window_tokens
 
-        window, why = active_window_tokens()
-        if window:
-            return window, why
+        found, found_why = active_window_tokens()
+        if found:
+            window, why = found, found_why
     except Exception:  # capability lookup must never break budgeting
         pass
 
-    return DEFAULT_WINDOW_TOKENS, "conservative default (model window unknown)"
+    try:
+        from app.engines.llm.capabilities import clamp_to_observed
+
+        clamped, clamped_why = clamp_to_observed(window, why)
+        if clamped:
+            window, why = clamped, clamped_why
+    except Exception:  # an empty or unreadable store must never break budgeting
+        pass
+
+    return window, why
+
+
+def _warn_if_contradicted(override: int) -> None:
+    """Say so when the operator's explicit window disagrees with a refusal.
+
+    The override still wins -- see `detect_window`. What must not happen is the
+    only piece of ground truth in the system disappearing silently, leaving an
+    operator with a run that dies every time and a configured number that looks
+    authoritative.
+    """
+    try:
+        from app.engines import llm_factory
+        from app.engines.llm.capabilities import observed_window
+
+        snapshot = llm_factory.describe_active_model()
+        provider = str(snapshot.get("provider") or "none")
+        if provider in ("none", "mock"):
+            return
+        record = observed_window(provider, snapshot.get("model"))
+        rejected = getattr(record, "smallest_rejected_prompt_tokens", None)
+        if rejected and override >= rejected:
+            import logging
+
+            logging.getLogger("labrynn.context").warning(
+                "settings.CONTEXT_WINDOW_TOKENS=%d is at or above a prompt size "
+                "%s/%s actually refused (%d tokens). The override still wins; "
+                "lower it if runs keep failing on prompt length.",
+                override, provider, snapshot.get("model"), rejected,
+            )
+    except Exception:
+        pass
 
 
 def detect_token_counter(llm: Any = None) -> Optional[Callable[[str], int]]:
