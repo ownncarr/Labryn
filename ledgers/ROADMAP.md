@@ -1975,3 +1975,96 @@ one is not, and no measurement settles it.
   3. `_run_terms` drops structured args     [one line; objective.py:492 pairs]
   4. narrow `finish_with_claims`            [order item 2]
   5. typed `read_step`                      [order item 3]
+
+## F3 LANDED -- the instance generator, and the split defect is CONFIRMED
+
+I flagged it as a correlation. Measured over 2,000 families x 12 instances
+against unmodified `baselines.split()`, **it is an identity**:
+
+    id scheme            held-out   min/max   P(a regime wholly on one side)
+    case_0..case_11        66.7%     67/67              100.0%
+    wide_0, narrow_0...    58.3%     58/58              100.0%
+    size-encoded           50.0%     50/50              100.0%
+    uuid4                  50.3%      0/100              69.5%
+    families.generate      50.3%     33/67               0.0%
+
+`min == max` on the first three rows is the whole finding: **a fixed naming
+scheme hashes to a fixed split, the same one in every family.** Under
+`case_N`, regime `sparse` is 100% held out in family 1 and in family 2,000
+and forever -- the search never once sees a sparse instance. Under
+`regime_N`, `dense` is never held out -- the gate never judges on one.
+Chi-square 6,000 / 13,029 / 13,333 against a 7.815 critical value.
+
+Steerable, too: trying id prefixes, **five of the six hardest instances were
+held out on attempt 4.**
+
+### `split_degenerate` does not catch it (executed, not read)
+It is `not self.visible or not self.held_out` -- an empty side, nothing else.
+Six visible all `wide` and six held-out all `narrow` is **NOT degenerate**.
+So the promotion gate's *"held-out instances exist"* check passes on exactly
+the split where a held-out result is most misleading. **Open, for whoever
+owns `baselines.py`.**
+
+### The fix refuses to become the thirteenth two-places defect
+uuid4 was rejected **on the measurement**, not on taste: it buys independence
+in expectation, but a run evaluates ONE family, and 69.5% of 12-instance
+families still lose a whole regime from one side.
+
+So the generator stratifies by regime from its own seed stream -- and then
+does **not store the assignment.** A recorded split sitting beside `split()`'s
+computed one is precisely the defect class we keep finding. Instead it
+**mines the id**: appends a nonce and re-tries until `baselines.split()`
+itself puts the instance where the seed stream said. `split()` stays the one
+definition, `evaluate()` needs no new argument, `baselines.py` needs no edit.
+The steerability that made the hash unsafe is the mechanism that makes it
+safe -- used once, at generation time, by code that cannot see a score.
+2.0 tries per id, measured from 12 to 3,000 instances.
+
+`Family.version` is **computed, never declared**: sha256 over every id,
+regime, payload and which side it landed. A child process at `seed=2024`
+reproduces it byte-identically under two different `PYTHONHASHSEED`s.
+
+And the code-changed-under-a-recorded-seed case happened live during the
+build: one line changed (banker's rounding was holding out 67% of every odd
+regime), same seed, and the digest moved. `differs_from()` names the first
+concrete difference; `regenerate()` raises rather than hand back a family
+that shares only a seed with the ledger.
+
+### End to end, both domains reached a verdict
+Sawmill promoted `widest-then-narrowest` on a held-out margin of 2.11 over a
+0.0 floor -- with an **overfit gap of +16.78**, meaning 89% of its apparent
+advantage was fitted to the visible split. It promoted anyway, correctly, and
+the gap rides beside the promotion in the package. Nobody chose those nine
+held-out cases. That is the whole point.
+
+### What it still cannot do (F3's own list, kept)
+  - It cannot tell a good family from a bad one. Twelve near-identical
+    instances stratify and reproduce perfectly and prove nothing. **The
+    regime tag is the caller's claim, taken on trust.**
+  - Stratification is by regime only; difficulty varying WITHIN a regime is
+    split at random.
+  - Nine held-out instances is a weak guard. The generator moves the limit
+    from "someone must write them" to "someone must pay for the runs."
+
+## AND THE DOOR HAD NEVER BEEN OPENED (fixed, pushed)
+Found by F3 *using* the door rather than reading it: `moonshot_run.py` raised
+`AttributeError: 'Check' object has no attribute 'ok'` on **every** problem
+file with CANDIDATES. `Check` has `passed`. The promotion half of the only
+human-driven entry point to the engine -- the part that answers the only
+question the engine exists for -- had never executed once. The dead-ends
+section above it worked, which is why nobody noticed.
+
+Reproduced at HEAD on a fresh domain, then driven through: five checks, a
+novelty verdict and a promotion, all printed for the first time. 7 tests over
+two domains with opposite senses; 6 fail on the old door in both.
+
+**An unreachable capability and an unexecuted door are the same defect.**
+Promote before you add -- now twice on this one file.
+
+## STILL OPEN ON THE MOONSHOT PATH
+  - `split_degenerate` is blind to a regime wipe on any HAND-BUILT family.
+  - `Goal.time_budget_s` is measured after the fact, not enforced during.
+  - Item 7 (Moonshot as a chat-loop tool) waits on F2. F3's wiring is written
+    out, and its one hard line: **`seed` is the only argument safe to take
+    from the model** -- a model that could choose `spec` could ask for one
+    instance of the regime it is bad at.
