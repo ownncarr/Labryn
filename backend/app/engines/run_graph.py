@@ -67,6 +67,7 @@ something else.
 from __future__ import annotations
 
 import logging
+import re
 import os
 import shutil
 from pathlib import Path
@@ -831,6 +832,105 @@ def obligations(project_id: str, run_id: str, *,
     return []
 
 
+#: How a mint site addresses the observation it recorded: `step-<n>:<tool>`,
+#: sometimes with a third segment (`step-4:test_hypothesis:adjusted`). Twelve
+#: call sites use it. `EvidenceLedger.ref_for` falls back to `<kind>#<index>`
+#: for an item nobody named, and THAT shape addresses nothing in this graph --
+#: see `_bind_claims` for why it gets no node rather than a dangling one.
+_REF_TO_STEP = re.compile(r"^step-(\d+):")
+
+
+def _bind_claims(g: Graph, run_id: str, project_id: str, output_id: str,
+                 verdicts: Iterable[Mapping[str, Any]], *, basis: str) -> int:
+    """The gate's verdicts as `claim` nodes, bound to the evidence they cite.
+
+    THE TWO KINDS THAT WERE DECLARED AND WRITTEN BY NOTHING. `NODE_KINDS` has
+    held `claim` and `evidence`, and `EDGE_KINDS` `supports` and `refutes`,
+    since this module landed; the corpus rebuilt on 2026-09-20 holds 1,204
+    nodes and **zero of either kind**. The contract BUILD_RUNGRAPH Part IX
+    wrote for whoever filled them is honoured here exactly: the claim node
+    carries `(kind, text, span)` from `ClaimVerdict.to_dict()`, the evidence
+    node id **is** the `supporting_ref` verbatim with nothing slugged, the edge
+    is `supports` where the verdict is grounded and `refutes` where the
+    evidence contradicts it, and a verdict with no ref gets **no edge** --
+    BUILDER-2's measured 105-of-993 grounded verdicts that legitimately have
+    nothing to cite are claim nodes with no `supports` edge, which is the
+    correct graph and not a gap to fill.
+
+    NOTHING HERE JUDGES ANYTHING. Every field is the gate's own answer,
+    relayed. This module does not read the answer text, does not score a
+    sentence and does not decide what is supported; a second opinion on that
+    question is the defect class this codebase pays for most often.
+
+    AN EVIDENCE NODE IS ONLY MINTED WHEN ITS REF RESOLVES. A ref of the shape
+    `step-<n>:...` names a step this graph already holds, so the node gets a
+    `produced_by` edge to that step and a reader can walk claim -> evidence ->
+    step -> the files at their content hashes. `ref_for`'s unnamed-item
+    fallback (`<kind>#<index>`) names a position in a ledger that died with the
+    loop: a node under that id would be an address pointing at nothing, which
+    is a dead reference this project has shipped before. That claim keeps the
+    ref as an attribute and says `supportingRefResolved: false`, so the fact
+    that it cited something unresolvable is recorded rather than dressed up as
+    a binding.
+
+    Returns how many claim nodes were written, for the caller's own attribute.
+    """
+    written = 0
+    for v in list(verdicts)[:200]:
+        if not isinstance(v, Mapping):
+            continue
+        text = str(v.get("text") or "").strip()
+        if not text:
+            continue
+        span = list(v.get("span") or [])
+        # The SPAN is in the id, not just the text. Two sentences of an answer
+        # can be byte-identical and are two claims; keying on the text alone
+        # would merge them and silently halve the count the gate reported.
+        cid = f"claim:{run_id}:{span[0] if span else 0}-{span[1] if len(span) > 1 else 0}"
+        ref = v.get("supporting_ref")
+        ref = str(ref).strip() if ref else ""
+        match = _REF_TO_STEP.match(ref) if ref else None
+        step_id = f"step:{run_id}:{int(match.group(1))}" if match else ""
+        resolved = bool(step_id) and g.node(step_id) is not None
+        claim = g.add_node(Node(
+            id=cid, kind=CLAIM, label=text[:400], first_seen=basis,
+            attrs={
+                "kind": v.get("kind"),
+                "text": text[:2000],
+                "span": span,
+                "verdict": v.get("verdict"),
+                "reason": str(v.get("reason") or "")[:400],
+                "blocks": bool(v.get("blocks")),
+                "unresolved": bool(v.get("unresolved")),
+                "provenance": v.get("provenance"),
+                "runId": run_id,
+                "supportingRef": ref or None,
+                # STATED, not implied by the absence of an edge. "cited
+                # nothing" and "cited something this graph cannot resolve" are
+                # different facts about a claim and a reader needs both.
+                "supportingRefResolved": resolved,
+            }))
+        written += 1
+        g.add_edge_quietly(Edge(source=claim.id, target=output_id,
+                                kind=PRODUCED_BY, basis=basis, directed=True))
+        if not resolved:
+            continue
+        ev = g.add_node(Node(
+            id=ref, kind=EVIDENCE, label=ref, first_seen=basis,
+            attrs={"ref": ref, "runId": run_id, "step": step_id}))
+        g.add_edge_quietly(Edge(source=ev.id, target=step_id, kind=PRODUCED_BY,
+                                basis=basis, directed=True))
+        # CONTRADICTED is the only verdict that means the recorded observation
+        # says otherwise. UNGROUNDED and UNVERIFIABLE are the ABSENCE of a
+        # binding, not a negative one, and drawing `refutes` for them would put
+        # an arrow in the most persuasive artifact this product renders that no
+        # judge asserted.
+        kind = REFUTES if str(v.get("verdict")) == "contradicted" else SUPPORTS
+        g.add_edge_quietly(Edge(source=claim.id, target=ev.id, kind=kind,
+                                basis=basis, directed=True))
+    return written
+
+
 @_safe
 def record_result(run_id: str, project_id: str, result: Any,
                   objective: str = "") -> None:
@@ -910,6 +1010,11 @@ def record_result(run_id: str, project_id: str, result: Any,
         }))
     g.add_edge_quietly(Edge(source=node.id, target=request.id, kind=PRODUCED_BY,
                             basis=basis, directed=True))
+    # THE STEP NODES FIRST, then the claims. `_bind_claims` mints an `evidence`
+    # node only where its ref resolves to a step IN THIS GRAPH, and the loop
+    # below is what puts the step ids in it -- binding before it ran would
+    # resolve nothing on a fragment and silently write every claim as
+    # unresolved.
     # A step that SUCCEEDED is a route from the request to the answer; one that
     # FAILED is what stood in the way. Two edge kinds, same shape, so "why did
     # this stop" and "what is this standing on" are one traversal apart.
@@ -929,6 +1034,9 @@ def record_result(run_id: str, project_id: str, result: Any,
             source=node.id, target=sid,
             kind=PRODUCED_BY if getattr(step, "ok", False) else BLOCKED_BY,
             basis=basis, directed=True))
+    _bind_claims(g, run_id, project_id, node.id,
+                 (gate.get("verdicts") or []) if isinstance(gate, Mapping) else [],
+                 basis=basis)
     store.save_run_graph(project_id, run_id, g)
     store.save_run_state(run_id, getattr(result, "state", None) or {})
     store.finish_run(run_id, status,
@@ -1002,6 +1110,84 @@ def why(project_id: str, node_id: str, *, max_depth: int = 6) -> list[list[str]]
 def trace_answer(project_id: str, run_id: str, *, max_depth: int = 6) -> list[list[str]]:
     """Every chain from a request to THIS RUN'S answer."""
     return why(project_id, f"output:{run_id}", max_depth=max_depth)
+
+
+def unchanged_since(project_id: str, run_id: str, seq: int) -> Optional[bool]:
+    """Do the files the step at `seq` touched still hold the bytes it saw?
+
+    `True` every recorded input and output of that step still attests at the
+    exact content the graph wrote down. `False` at least one does not --
+    rewritten, deleted, or holding a version the step never saw. **`None` means
+    the graph has nothing to say**, and that is a third answer rather than a
+    polite `False`: a step with no recorded file at either end (a glob, a
+    script reading a path its arguments never name) is not "changed", it is
+    unobserved, and a caller that reads silence as a verdict is the defect this
+    module's own header warns about.
+
+    WHY A CALLER WANTS THIS. "Is this the same call?" and "would it return the
+    same thing?" are different questions, and comparing two observations
+    answers neither reliably -- a tool whose output carries a fact about the
+    RUN (how many tests have been corrected for, how many bytes have been read)
+    prints differently on a second identical call over identical data. The
+    durable answer is the one this graph already holds: what content each step
+    actually stood on. `attest` re-hashes, so the verdict is true at the moment
+    it is read and not at the moment it was written.
+
+    OUTPUTS AS WELL AS INPUTS, deliberately. A step whose output has since been
+    deleted has a real reason to run again, and asking only about inputs would
+    report "nothing changed" over a missing file the caller is about to need.
+    Same paths, same verdict rule and same `attest` call as `_unattested`,
+    which asks this question of a whole run.
+
+    THE PROJECT GRAPH, NOT THE RUN SLICE, AND THIS WAS MEASURED THE WRONG WAY
+    ROUND FIRST. `load_run_graph(project, run)` filters on the run that FIRST
+    OBSERVED each row -- its own docstring says so, and says the unfiltered
+    graph "is the one to walk when the question crosses runs, which every
+    lineage question does". A `file` node is written ONCE per content, by
+    whichever run saw those bytes first, and `save_run_graph`'s upsert does not
+    move `run_id`. So the second run to read an unchanged file gets the step
+    node and the `used_by` edge in its slice and NOT the file node the edge
+    points at -- and this function returned `None` for every such step.
+
+    Measured, driving a real twelve-step repeating run against a store that
+    already held the file: every call returned `None` and the guard never
+    fired. Against a store where the run was the first observer, the same code
+    returned `True` -- which is exactly the shape a green test suite cannot
+    see, because a test gives each case a fresh project. The regression is
+    `test_a_file_an_earlier_run_saw_first_is_still_this_steps_file`.
+
+    The unfiltered read is the whole project's graph, which is the ceiling
+    here: it is paid only on a call whose fingerprint already matched an
+    earlier step, never on an ordinary step, against a loop whose own measured
+    cost is ~27 seconds a step of model round-trip.
+    """
+    try:
+        g = store.load_run_graph(project_id)
+    except Exception:  # pragma: no cover - defensive; a read must not raise
+        return None
+    step_id = f"step:{run_id}:{int(seq)}"
+    by_id = {n.id: n for n in g.nodes}
+    if step_id not in by_id:
+        return None
+    # BY EDGE, NOT BY THE `filesRead` ATTRIBUTE. The attribute carries paths;
+    # the edge carries the FILE NODE, whose id and `sha256` are the content the
+    # step stood on. A path is exactly the identity this module refuses to use.
+    wanted: dict[str, str] = {}
+    for edge in g.edges:
+        if edge.target != step_id or edge.kind not in (USED_BY, PRODUCED_BY):
+            continue
+        node = by_id.get(edge.source)
+        if node is None or node.kind not in (FILE, DATASET):
+            continue
+        sha = str((node.attrs or {}).get("sha256") or "")
+        if sha:
+            wanted[node.label] = sha
+    if not wanted:
+        return None
+    for rel, sha in wanted.items():
+        if attest(project_id, rel, sha).get("verdict") != REGISTERED:
+            return False
+    return True
 
 
 def versions_of(project_id: str, rel_path: str) -> list[dict[str, Any]]:

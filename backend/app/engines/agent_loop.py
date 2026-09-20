@@ -11195,10 +11195,20 @@ class AgentLoop:
             "next thought, and read it with an offset."
         )
 
-    def _is_a_repeat_of_an_earlier_step(
+    def _repeat_of_an_earlier_step(
         self, tool: str, action: dict[str, Any], observation: str
-    ) -> bool:
-        """The same call, already made, that already returned exactly this.
+    ) -> str:
+        """The same call, already made, over the same evidence. WHY, or "".
+
+        RETURNS THE SENTENCE, not a boolean, and that is not decoration. There
+        are now two ways to be a repeat and they are true of different things:
+        the tool said the same words, or the files under it have not moved. A
+        caller holding one bit would have to pick one sentence for both, and
+        "it returned exactly this" is FALSE of the second -- a `test_hypothesis`
+        repeat prints a different multiplicity line. This module has already
+        shipped that exact defect twice in `_reading_ledger`, once telling a run
+        that 45 KB it was holding was unread. So the fact and the sentence
+        describing it are computed in the same place, once.
 
         THE FOURTH SHAPE OF NO PROGRESS, and the only one nothing watched:
           * a step that returned nothing            -> the barren guard
@@ -11221,9 +11231,36 @@ class AgentLoop:
         `recovery.fingerprint` decides what "the same call" means, because it
         already owns that question: it drops the arguments that say nothing and
         the commentary that changes every turn.
+
+        AND THE SECOND HALF WAS ASKING THE WRONG QUESTION, MEASURED. Comparing
+        observations tests whether the tool PRINTED the same bytes, which is
+        not the same as whether anything it stands on moved. A tool whose
+        output carries a fact about the RUN rather than about the data prints
+        differently on a second identical call over identical files, and is
+        therefore invisible to a byte comparison forever.
+
+        MEASURED over the rebuilt 85-run graph corpus in `.labrynn/labrynn.db`:
+        **80 successful steps were byte-identical re-executions that this guard
+        did not see**, 68 of them `test_hypothesis`. Reproduced by execution:
+        two identical `test_hypothesis` calls over one unchanged file differ by
+        one line, because the observation carries the run's multiplicity
+        denominator and the second call is itself in it (`n_tests: 1` becomes
+        `n_tests: 2`). So the repeat made the observation different, which made
+        it not a repeat, which licensed the next repeat -- and each one made the
+        run's own correction more conservative. The guard fired correctly on
+        every tool whose output is a fact about the data alone.
+
+        SO THE RECORD IS ASKED INSTEAD. `run_graph.unchanged_since` re-hashes
+        every file the earlier step read and wrote and compares against the
+        content the graph recorded for that step. It is the durable answer to
+        the question the observation comparison was standing in for, and it
+        keeps the refusal the comment above is right about: a run that rewrote
+        the file gets `False` and the call runs. `None` -- a step with no
+        recorded file at either end -- falls through to the byte comparison
+        this guard has always used, because silence is not a yes.
         """
         if tool in _REPORTS_ITS_OWN_REPEATS:
-            return False
+            return ""
         mine = _recovery.fingerprint(tool, action)
         for step in self._steps_so_far:
             if not getattr(step, "ok", False) or step.tool != tool:
@@ -11231,8 +11268,28 @@ class AgentLoop:
             if _recovery.fingerprint(step.tool, step.args or {}) != mine:
                 continue
             if str(step.observation or "").strip() == observation:
-                return True
-        return False
+                return (f"{tool} was already called with these arguments at "
+                        f"step {step.index} and returned exactly this, so this "
+                        "step added nothing the run did not already have.")
+            # Only reached when the fingerprints already matched, so the graph
+            # is read on a candidate repeat and never on an ordinary step.
+            #
+            # `getattr`, because a caller that drives `_execute` without a run
+            # id has no slice of the graph to read and must get the ordinary
+            # byte comparison rather than a query scoped to the empty string --
+            # which is the default `run_id` column value and would match rows
+            # belonging to nothing in particular.
+            run_id = getattr(self, "run_id", "")
+            if run_id and _run_graph.unchanged_since(
+                    self.project_id, run_id, step.index) is True:
+                return (f"{tool} was already called with these arguments at "
+                        f"step {step.index}, and every file that call read and "
+                        "wrote still holds exactly the bytes it read and wrote "
+                        "then -- checked against the run record, not assumed. "
+                        "The wording below differs because this tool's output "
+                        "reports on the run as well as on the data; the "
+                        "measurement it is about has not changed.")
+        return ""
 
     def _produced_something(
         self, tool: str, action: dict[str, Any], step_index: int = 0
@@ -11297,7 +11354,8 @@ class AgentLoop:
             return observation, ok, error_class
 
         said = str(observation or "").strip()
-        if said and not self._is_a_repeat_of_an_earlier_step(tool, action, said):
+        repeat = self._repeat_of_an_earlier_step(tool, action, said)
+        if said and not repeat:
             self._barren_steps = 0
             return observation, ok, error_class
 
@@ -11309,9 +11367,7 @@ class AgentLoop:
             # nothing, and saying the wrong one would be a lie about what just
             # happened. The content is KEPT: the model is told the answer is the
             # one it already has, not deprived of it.
-            said = (f"{tool} was already called with these arguments and "
-                    "returned exactly this, so this step added nothing the run "
-                    f"did not already have.\n\n{said}")
+            said = f"{repeat}\n\n{said}"
         else:
             said = (f"{tool} returned nothing at all -- no content, no error. "
                     f"It was called with {asked}. An empty result usually means "
