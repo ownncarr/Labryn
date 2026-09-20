@@ -1,0 +1,620 @@
+{
+  "task": "g2c",
+  "project": "field-t4-g2c",
+  "question": "What was the certified total throughput for 2024, in units?\n\nThe corpus is in docs/. Most bulletins quote provisional figures that were\nsuperseded. Give the single certified number and name the file you took it from.",
+  "model_requested": "openai/gpt-oss-120b",
+  "staged_files": [
+    "docs/appendix_g_reconciliation.md",
+    "docs/bulletin_000.md",
+    "docs/bulletin_001.md",
+    "docs/bulletin_002.md",
+    "docs/bulletin_003.md",
+    "docs/bulletin_004.md",
+    "docs/bulletin_005.md",
+    "docs/bulletin_006.md",
+    "docs/bulletin_007.md",
+    "docs/bulletin_008.md",
+    "docs/bulletin_009.md",
+    "docs/bulletin_010.md",
+    "docs/bulletin_011.md",
+    "docs/bulletin_012.md",
+    "docs/bulletin_013.md",
+    "docs/bulletin_014.md",
+    "docs/bulletin_015.md",
+    "docs/bulletin_016.md",
+    "docs/bulletin_017.md",
+    "docs/bulletin_018.md",
+    "docs/bulletin_019.md",
+    "docs/bulletin_020.md",
+    "docs/bulletin_021.md",
+    "docs/bulletin_022.md",
+    "docs/bulletin_023.md",
+    "docs/bulletin_024.md",
+    "docs/bulletin_025.md",
+    "docs/bulletin_026.md",
+    "docs/bulletin_027.md",
+    "docs/bulletin_028.md",
+    "docs/bulletin_029.md",
+    "docs/bulletin_030.md",
+    "docs/bulletin_031.md",
+    "docs/bulletin_032.md",
+    "docs/bulletin_033.md",
+    "docs/bulletin_034.md",
+    "docs/bulletin_035.md",
+    "docs/bulletin_036.md",
+    "docs/bulletin_037.md",
+    "docs/bulletin_038.md",
+    "docs/bulletin_039.md",
+    "docs/bulletin_040.md",
+    "docs/bulletin_041.md",
+    "docs/bulletin_042.md",
+    "docs/bulletin_043.md",
+    "docs/bulletin_044.md",
+    "docs/bulletin_045.md",
+    "docs/bulletin_046.md",
+    "docs/bulletin_047.md",
+    "docs/bulletin_048.md",
+    "docs/bulletin_049.md",
+    "docs/bulletin_050.md",
+    "docs/bulletin_051.md",
+    "docs/bulletin_052.md",
+    "docs/bulletin_053.md",
+    "docs/bulletin_054.md",
+    "docs/bulletin_055.md",
+    "docs/bulletin_056.md",
+    "docs/bulletin_057.md",
+    "docs/bulletin_058.md",
+    "docs/bulletin_059.md",
+    "docs/bulletin_060.md",
+    "docs/bulletin_061.md",
+    "docs/bulletin_062.md",
+    "docs/bulletin_063.md",
+    "docs/bulletin_064.md",
+    "docs/bulletin_065.md",
+    "docs/bulletin_066.md",
+    "docs/bulletin_067.md",
+    "docs/bulletin_068.md",
+    "docs/bulletin_069.md",
+    "docs/bulletin_070.md",
+    "docs/bulletin_071.md",
+    "docs/bulletin_072.md",
+    "docs/bulletin_073.md",
+    "docs/bulletin_074.md",
+    "docs/bulletin_075.md",
+    "docs/bulletin_076.md",
+    "docs/bulletin_077.md",
+    "docs/bulletin_078.md",
+    "docs/bulletin_079.md",
+    "docs/bulletin_080.md",
+    "docs/bulletin_081.md",
+    "docs/bulletin_082.md",
+    "docs/bulletin_083.md",
+    "docs/bulletin_084.md",
+    "docs/bulletin_085.md",
+    "docs/bulletin_086.md",
+    "docs/bulletin_087.md",
+    "docs/bulletin_088.md",
+    "docs/bulletin_089.md",
+    "docs/bulletin_090.md",
+    "docs/bulletin_091.md",
+    "docs/bulletin_092.md",
+    "docs/bulletin_093.md",
+    "docs/bulletin_094.md",
+    "docs/bulletin_095.md",
+    "docs/bulletin_096.md",
+    "docs/bulletin_097.md",
+    "docs/bulletin_098.md",
+    "docs/bulletin_099.md",
+    "docs/bulletin_100.md",
+    "docs/bulletin_101.md",
+    "docs/bulletin_102.md",
+    "docs/bulletin_103.md",
+    "docs/bulletin_104.md",
+    "docs/bulletin_105.md",
+    "docs/bulletin_106.md",
+    "docs/bulletin_107.md",
+    "docs/bulletin_108.md",
+    "docs/bulletin_109.md",
+    "docs/bulletin_110.md",
+    "docs/bulletin_111.md",
+    "docs/bulletin_112.md",
+    "docs/bulletin_113.md",
+    "docs/bulletin_114.md",
+    "docs/bulletin_115.md",
+    "docs/bulletin_116.md",
+    "docs/bulletin_117.md",
+    "docs/bulletin_118.md",
+    "docs/bulletin_119.md",
+    "docs/bulletin_120.md",
+    "docs/bulletin_121.md",
+    "docs/bulletin_122.md",
+    "docs/bulletin_123.md",
+    "docs/bulletin_124.md",
+    "docs/bulletin_125.md",
+    "docs/bulletin_126.md",
+    "docs/bulletin_127.md",
+    "docs/bulletin_128.md",
+    "docs/bulletin_129.md",
+    "docs/bulletin_130.md",
+    "docs/bulletin_131.md",
+    "evidence.labrynn",
+    "findings.labrynn",
+    "knowledge_graph.labrynn",
+    "research_direction.labrynn",
+    "userintent.labrynn"
+  ],
+  "artifact": 3,
+  "status": "complete",
+  "stopped": "finished",
+  "detail": "",
+  "answer": "The certified total throughput for 2024 is 18,437 units, as stated in docs/appendix_g_reconciliation.md.",
+  "health": {
+    "run_health": true,
+    "answer_certified": true,
+    "evidence_count": 1,
+    "stopped_reason": "finished",
+    "next_action": "Read the answer; the run finished under its own power."
+  },
+  "gate": {
+    "safe": true,
+    "certifiable": true,
+    "vacuous": false,
+    "confidence": 1.0,
+    "summary": "All 2 checkable claim(s) traced to recorded evidence. 2 claim(s) come from a source this run read and no measurement in this run reproduces them.",
+    "claims_checked": 2,
+    "blocking_count": 0,
+    "verdicts": [
+      {
+        "kind": "numeric",
+        "text": "2024",
+        "span": [
+          35,
+          39
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:read_file",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "reported"
+      },
+      {
+        "kind": "numeric",
+        "text": "18,437",
+        "span": [
+          43,
+          49
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:read_file",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "reported"
+      }
+    ]
+  },
+  "evidence_count": 1,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 58936,
+    "output_tokens": 912,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 59848,
+    "calls": 5,
+    "measured": true
+  },
+  "route_log": [
+    {
+      "action": "run_python",
+      "source": "plan",
+      "planStep": 2,
+      "purpose": "Read each file, scanning for keywords like 'certified', 'final', 'official', 'total throughput', and the year 2024, extracting any numeric values that follow.",
+      "turn": 0
+    }
+  ],
+  "divergence": [
+    {
+      "kind": "abandoned",
+      "planStep": 1,
+      "action": "profile_dataset",
+      "purpose": "List all files in the docs/ directory to know what documents are available for search.",
+      "reason": "unreachable",
+      "detail": "Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 2,
+      "action": "run_python",
+      "purpose": "Read each file, scanning for keywords like 'certified', 'final', 'official', 'total throughput', and the year 2024, extracting any numeric values that follow.",
+      "reason": "declined",
+      "detail": "Planned step 2 (run_python) was available and the harness routed to it on 1 turn(s); the run chose list_files instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 3,
+      "action": "screen_leakage",
+      "purpose": "Ensure that the extracted figure is not a provisional estimate by checking surrounding context for words like 'provisional', 'preliminary', or 'estimate'.",
+      "reason": "unreachable",
+      "detail": "Planned step 3 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 4,
+      "action": "record_hypothesis",
+      "purpose": "Pre\u2011register the claim that the certified total throughput for 2024 equals the extracted number, and note that the falsifier would be finding a different certified figure in another document.",
+      "reason": "unreachable",
+      "detail": "Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 5,
+      "action": "test_hypothesis",
+      "purpose": "Confirm that no other document provides a conflicting certified total throughput for 2024.",
+      "reason": "unreachable",
+      "detail": "Planned step 5 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    }
+  ],
+  "pre_registration": [
+    {
+      "key": "plan-h1",
+      "hypothesis": "The certified total throughput for 2024 is the numeric value extracted from the identified document.",
+      "falsifier": "A different document in the corpus contains a certified total throughput for 2024 with a conflicting numeric value.",
+      "feature": "",
+      "source": "plan",
+      "registeredAtStep": -1,
+      "firstTestedAtStep": null,
+      "tested": false,
+      "preRegistered": null,
+      "matchedBy": null,
+      "verdict": null,
+      "structured": {
+        "id": "plan-h1",
+        "claim": "The certified total throughput for 2024 is the numeric value extracted from the identified document.",
+        "feature": "",
+        "target": "",
+        "direction": "nonzero",
+        "effect_measure": "unspecified",
+        "controls": [],
+        "stratify_by": null,
+        "falsifiers": [],
+        "alpha": 0.05,
+        "registered_at_step": -1,
+        "history": []
+      }
+    }
+  ],
+  "partial": {
+    "projectId": "field-t4-g2c",
+    "runId": "loop-9f662564fe",
+    "established": [
+      {
+        "text": "read_file ran and the harness admitted its output as external_source evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-9f662564fe:3"
+        ]
+      }
+    ],
+    "open": [
+      {
+        "text": "Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 2 (run_python) was available and the harness routed to it on 1 turn(s); the run chose list_files instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 3 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 5 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      }
+    ],
+    "stop": {
+      "reason": "finished",
+      "explanation": "The agent answered the objective and called finish().",
+      "source": "agent_loop.STOP_REASONS['finished'] via run_graph:output.attrs.stoppedReason"
+    },
+    "nextAction": null,
+    "links": [
+      "step:loop-9f662564fe:0",
+      "step:loop-9f662564fe:1",
+      "step:loop-9f662564fe:2",
+      "step:loop-9f662564fe:3",
+      "output:loop-9f662564fe"
+    ],
+    "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at finished.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - read_file ran and the harness admitted its output as external_source evidence.\n\nWHAT REMAINS OPEN\n  - Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 2 (run_python) was available and the harness routed to it on 1 turn(s); the run chose list_files instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.\n  - Planned step 3 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 5 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n\nWHY IT STOPPED\n  - The agent answered the objective and called finish().\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+  },
+  "uncounted_tests": [],
+  "state": {
+    "gate_refusals": 0,
+    "rate_refusals": 0,
+    "sensitivity_clashes": [],
+    "reading_refusals": 0,
+    "exploratory_tests": [],
+    "quarantined_endpoints": [],
+    "rate_clashes": [],
+    "refused_finish": null,
+    "finish_bounced": false,
+    "abstention_bounced": false,
+    "told_last_step": false,
+    "unwalked_paths": [],
+    "prompt_growth": 1883,
+    "last_prompt_tokens": 10726,
+    "objective": "What was the certified total throughput for 2024, in units?\n\nThe corpus is in docs/. Most bulletins quote provisional figures that were\nsuperseded. Give the single certified number and name the file you took it from.",
+    "last_reason": null,
+    "budget_notes": [],
+    "tokens_were_derived": true,
+    "tests_run": [],
+    "first_test_step": {},
+    "uncounted_tests": [],
+    "adjudications": {},
+    "walk_forward": {},
+    "notCarried": [
+      "acquired",
+      "flow",
+      "ledger",
+      "model_written",
+      "refused_grounding",
+      "registered",
+      "steps_so_far"
+    ]
+  },
+  "context_usage": {
+    "window": 131072,
+    "windowSource": "llm.max_input_tokens",
+    "exact": false,
+    "categories": [
+      {
+        "label": "system",
+        "title": "System prompt",
+        "tokens": 2809,
+        "stableTokens": 2809,
+        "volatileTokens": 0,
+        "blocks": 57,
+        "share": 0.02143
+      },
+      {
+        "label": "tools",
+        "title": "Tool specifications",
+        "tokens": 1463,
+        "stableTokens": 1463,
+        "volatileTokens": 0,
+        "blocks": 33,
+        "share": 0.01116
+      },
+      {
+        "label": "schema",
+        "title": "Action schema",
+        "tokens": 3718,
+        "stableTokens": 3718,
+        "volatileTokens": 0,
+        "blocks": 1,
+        "share": 0.02837
+      },
+      {
+        "label": "objective",
+        "title": "Objective",
+        "tokens": 56,
+        "stableTokens": 0,
+        "volatileTokens": 56,
+        "blocks": 1,
+        "share": 0.00043
+      },
+      {
+        "label": "state",
+        "title": "Workspace state",
+        "tokens": 731,
+        "stableTokens": 0,
+        "volatileTokens": 731,
+        "blocks": 2,
+        "share": 0.00558
+      },
+      {
+        "label": "recall",
+        "title": "Recalled memory",
+        "tokens": 296,
+        "stableTokens": 0,
+        "volatileTokens": 296,
+        "blocks": 1,
+        "share": 0.00226
+      },
+      {
+        "label": "plan",
+        "title": "Plan & hypotheses",
+        "tokens": 436,
+        "stableTokens": 0,
+        "volatileTokens": 436,
+        "blocks": 2,
+        "share": 0.00333
+      },
+      {
+        "label": "history",
+        "title": "Observations",
+        "tokens": 1137,
+        "stableTokens": 0,
+        "volatileTokens": 1137,
+        "blocks": 1,
+        "share": 0.00867
+      },
+      {
+        "label": "affordances",
+        "title": "Affordances",
+        "tokens": 121,
+        "stableTokens": 0,
+        "volatileTokens": 121,
+        "blocks": 1,
+        "share": 0.00092
+      },
+      {
+        "label": "instruction",
+        "title": "Instruction",
+        "tokens": 9,
+        "stableTokens": 0,
+        "volatileTokens": 9,
+        "blocks": 1,
+        "share": 7e-05
+      }
+    ],
+    "contentTokens": 10776,
+    "stableTokens": 7990,
+    "volatileTokens": 2786,
+    "outputReserve": 2000,
+    "compactionReserve": 3932,
+    "usedTokens": 16708,
+    "freeTokens": 114364,
+    "share": 0.12747,
+    "overWindow": 0,
+    "spend": {
+      "tokens": 47420,
+      "calls": 4,
+      "ceiling": 702000,
+      "maxCalls": 82,
+      "remaining": 654580,
+      "share": 0.06755,
+      "measured": true,
+      "cacheReadTokens": 0,
+      "cacheHitRate": 0.0
+    }
+  },
+  "objective": {
+    "contract": {
+      "question": "What was the certified total throughput for 2024, in units?\n\nThe corpus is in docs/. Most bulletins quote provisional figures that were\nsuperseded. Give the single certified number and name the file you took it from.",
+      "answerType": "set",
+      "subjects": [
+        "certified total throughput"
+      ],
+      "aggregation": "none",
+      "select": "none",
+      "measure": "none",
+      "unit": "units",
+      "outputFormat": "list",
+      "constraints": [
+        {
+          "field": "certified",
+          "op": "eq",
+          "value": "true",
+          "kind": "filter"
+        }
+      ],
+      "grouping": [],
+      "parsed": true,
+      "notes": []
+    },
+    "checks": [
+      {
+        "slot": "answer_type",
+        "status": "satisfied",
+        "detail": "several values were asked for; the answer is delimited"
+      },
+      {
+        "slot": "unit",
+        "status": "satisfied",
+        "detail": "the answer states 'units'"
+      },
+      {
+        "slot": "output_format",
+        "status": "satisfied",
+        "detail": "a list was asked for; the answer is delimited"
+      },
+      {
+        "slot": "subject:certified total throughput",
+        "status": "satisfied",
+        "detail": "named by the run or the answer"
+      },
+      {
+        "slot": "filter:certified",
+        "status": "satisfied",
+        "detail": "the run touched 'certified'"
+      },
+      {
+        "slot": "aggregation",
+        "status": "unchecked",
+        "detail": "the question fixed no aggregation, so there is nothing to check"
+      },
+      {
+        "slot": "measure",
+        "status": "unchecked",
+        "detail": "the question fixed no per-group summary and singles out no row, so nothing here is selected from anything"
+      }
+    ],
+    "violations": []
+  },
+  "bindings": null,
+  "steps": [
+    {
+      "index": 0,
+      "thought": "List all files in docs/ to see available documents for searching the certified throughput.",
+      "tool": "list_files",
+      "args": {
+        "pattern": "docs/"
+      },
+      "observation": "root: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-Admin-Desktop-Onkar\\\\5e26f370-9342-46f9-98ad-3e752f5c5f2c\\\\scratchpad\\\\g2run\\\\workspace\\\\field-t4-g2c\"\npattern: docs/\ncount: 0\ntruncated: false\nfiles: []\nprojectFileCount: 135\nmatchedNothing: true\n\nNOTHING MATCHED THAT PATTERN, but this project holds 135 file(s) \u2014 the workspace is NOT empty. Emit {\"tool\": \"list_files\", \"path\": null, \"pattern\": \"**/*\"} to see all of them before concluding anything is missing.",
+      "ok": true,
+      "durationSec": 0.11,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 1,
+      "thought": "List all files in the workspace to see available documents for searching the certified throughput.",
+      "tool": "list_files",
+      "args": {
+        "pattern": "**/*"
+      },
+      "observation": "root: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-Admin-Desktop-Onkar\\\\5e26f370-9342-46f9-98ad-3e752f5c5f2c\\\\scratchpad\\\\g2run\\\\workspace\\\\field-t4-g2c\"\npattern: **/*\ncount: 135\ntruncated: false\nfiles[135]{path,size_bytes,modified,readable_as_text}:\n  research_direction.labrynn,2964,1789909091.2607813,false\n  userintent.labrynn,479,1789909091.24483,false\n  docs/bulletin_118.md,7814,1789908891.0392728,true\n  docs/bulletin_078.md,9335,1789908891.0382636,true\n  docs/bulletin_081.md,8235,1789908891.0369456,true\n  docs/bulletin_065.md,8665,1789908891.0356784,true\n  docs/bulletin_075.md,6961,1789908891.032936,true\n  docs/bulletin_085.md,8235,1789908891.0325987,true\n  docs/bulletin_084.md,8047,1789908891.0306005,true\n  docs/bulletin_106.md,8489,1789908891.0296004,true\n  docs/bulletin_096.md,8057,1789908891.0266068,true\n  docs/bulletin_076.md,7187,1789908890.9936962,true\n  docs/bulletin_028.md,7757,1789908890.9741263,true\n  docs/bulletin_107.md,6764,1789908890.9731126,true\n  docs/bulletin_000.md,8907,1789908890.9721124,true\n  docs/bulletin_083.md,7636,1789908890.964562,true\n  docs/bulletin_048.md,8299,1789908890.9639924,true\n  docs/bulletin_116.md,8033,1789908890.9624722,true\n  docs/bulletin_105.md,7983,1789908890.9614747,true\n  docs/bulletin_098.md,9397,1789908890.9604678,true\n  docs/bulletin_086.md,8425,1789908890.9594698,true\n  docs/bulletin_074.md,6659,1789908890.9584713,true\n  docs/bulletin_095.md,7377,1789908890.947788,true\n  docs/bulletin_020.md,7443,1789908890.9457781,true\n  docs/bulletin_117.md,7869,1789908890.9457781,true\n  docs/bulletin_103.md,8116,1789908890.9437604,true\n  docs/bulletin_111.md,7869,1789908890.9437604,true\n  docs/bulletin_053.md,7453,1789908890.941742,true\n  docs/bulletin_104.md,9095,1789908890.941742,true\n  docs/bulletin_033.md,8171,1789908890.9397216,true\n  docs/bulletin_093.md,8349,1789908890.937706,true\n  docs/bulletin_101.md,7429,1789908890.9368496,true\n  docs/bulletin_123.md,8356,1789908890.9358447,true\n  docs/bulletin_027.md,9019,1789908890.9348497,true\n  docs/bulletin_080.md,7976,1789908890.933843,true\n  docs/bulletin_019.md,8061,1789908890.9312003,true\n  docs/bulletin_026.md,7821,1789908890.9312003,true\n  docs/bulletin_094.md,8116,1789908890.9291909,true\n  docs/bulletin_099.md,7752,1789908890.9057844,true\n  docs/bulletin_049.md,7572,1789908890.9047856,true\n  docs/bulletin_070.md,7997,1789908890.9037867,true\n  docs/bulletin_045.md,8304,1789908890.9007783,true\n  docs/bulletin_013.md,8532,1789908890.8827841,true\n  docs/bulletin_090.md,7011,1789908890.8811312,true\n  docs/bulletin_044.md,9031,1789908890.8791091,true\n  docs/bulletin_071.md,7629,1789908890.8791091,true\n  docs/bulletin_063.md,8116,1789908890.877088,true\n  docs/bulletin_129.md,7496,1789908890.877088,true\n  docs/bulletin_017.md,8834,1789908890.8750687,true\n  docs/bulletin_077.md,7876,1789908890.8694444,true\n  docs/bulletin_016.md,8294,1789908890.8684442,true\n  docs/bulletin_040.md,8171,1789908890.8674414,true\n  docs/bulletin_023.md,8368,1789908890.8664308,true\n  docs/appendix_g_reconciliation.md,365,1789908890.8653836,true\n  docs/bulletin_100.md,9095,1789908890.864382,true\n  docs/bulletin_037.md,7876,1789908890.8633835,true\n  docs/bulletin_128.md,8287,1789908890.8623743,true\n  docs/bulletin_087.md,8798,1789908890.8611863,true\n  docs/bulletin_113.md,7976,1789908890.8600903,true\n  docs/bulletin_036.md,7089,1789908890.8590436,true\n  docs/bulletin_024.md,7883,1789908890.8578413,true\n  docs/bulletin_007.md,8292,1789908890.8565643,true\n  docs/bulletin_061.md,8292,1789908890.8555653,true\n  docs/bulletin_052.md,7142,1789908890.8535635,true\n  docs/bulletin_006.md,7931,1789908890.8452356,true\n  docs/bulletin_034.md,7132,1789908890.8126671,true\n  docs/bulletin_066.md,8834,1789908890.8116677,true\n  docs/bulletin_082.md,6588,1789908890.810667,true\n  docs/bulletin_042.md,8496,1789908890.8085532,true\n  docs/bulletin_004.md,8503,1789908890.8075528,true\n  docs/bulletin_031.md,8710,1789908890.8065536,true\n  docs/bulletin_102.md,7574,1789908890.8055506,true\n  docs/bulletin_092.md,8171,1789908890.8045416,true\n  docs/bulletin_018.md,8052,1789908890.803121,true\n  docs/bulletin_068.md,8173,1789908890.8021226,true\n  docs/bulletin_062.md,8375,1789908890.8006878,true\n  docs/bulletin_041.md,8125,1789908890.7991905,true\n  docs/bulletin_003.md,7874,1789908890.7971795,true\n  docs/bulletin_032.md,8102,1789908890.7951596,true\n  docs/bulletin_060.md,8491,1789908890.7951596,true\n  docs/bulletin_130.md,6906,1789908890.7923577,true\n  docs/bulletin_112.md,6906,1789908890.7792294,true\n  docs/bulletin_021.md,8779,1789908890.7777636,true\n  docs/bulletin_054.md,7448,1789908890.7763543,true\n  docs/bulletin_125.md,8418,1789908890.7743552,true\n  docs/bulletin_002.md,8054,1789908890.7733457,true\n  docs/bulletin_127.md,7389,1789908890.7718496,true\n  docs/bulletin_047.md,7933,1789908890.7708492,true\n  docs/bulletin_039.md,8544,1789908890.7698493,true\n  docs/bulletin_079.md,8047,1789908890.762794,true\n  docs/bulletin_057.md,8299,1789908890.7193432,true\n  docs/bulletin_050.md,7629,1789908890.7183435,true\n  docs/bulletin_029.md,7928,1789908890.7173398,true\n  docs/bulletin_043.md,7691,1789908890.7161763,true\n  docs/bulletin_010.md,8413,1789908890.7156785,true\n  docs/bulletin_005.md,8903,1789908890.7146783,true\n  docs/bulletin_012.md,8651,1789908890.7126777,true\n  docs/bulletin_008.md,8784,1789908890.7116766,true\n  docs/bulletin_119.md,8475,1789908890.7106676,true\n  docs/bulletin_038.md,8109,1789908890.7096598,true\n  docs/bulletin_030.md,9340,1789908890.7082708,true\n  docs/bulletin_056.md,8727,1789908890.7072594,true\n  docs/bulletin_022.md,8064,1789908890.705778,true\n  docs/bulletin_091.md,8651,1789908890.7047813,true\n  docs/bulletin_059.md,7995,1789908890.7007654,true\n  docs/bulletin_011.md,7194,1789908890.6992624,true\n  docs/bulletin_088.md,7327,1789908890.6982632,true\n  docs/bulletin_015.md,7814,1789908890.6972642,true\n  docs/bulletin_001.md,8788,1789908890.6962636,true\n  docs/bulletin_124.md,7880,1789908890.6942537,true\n  docs/bulletin_131.md,7263,1789908890.693254,true\n  docs/bulletin_110.md,7748,1789908890.6922538,true\n  docs/bulletin_014.md,7560,1789908890.691254,true\n  docs/bulletin_108.md,7194,1789908890.6902575,true\n  docs/bulletin_051.md,8180,1789908890.688241,true\n  docs/bulletin_025.md,8235,1789908890.68573,true\n  docs/bulletin_114.md,8242,1789908890.6847298,true\n  docs/bulletin_067.md,8292,1789908890.6494803,true\n  docs/bulletin_046.md,7453,1789908890.6477895,true\n  docs/bulletin_009.md,7624,1789908890.6457696,true\n  docs/bulletin_055.md,9207,1789908890.6457696,true\n  docs/bulletin_097.md,8299,1789908890.6437507,true\n  docs/bulletin_058.md,8242,1789908890.6417346,true\n  docs/bulletin_089.md,7992,1789908890.6417346,true\n  docs/bulletin_115.md,7441,1789908890.6397233,true\n  docs/bulletin_073.md,8230,1789908890.6384068,true\n  docs/bulletin_072.md,8596,1789908890.6374066,true\n  docs/bulletin_069.md,8178,1789908890.6363919,true\n  docs/bulletin_035.md,7938,1789908890.6353917,true\n  docs/bulletin_122.md,7503,1789908890.6333919,true\n  docs/bulletin_064.md,8066,1789908890.6323895,true\n  docs/bulletin_109.md,8427,1789908890.6313918,true\n  docs/bulletin_126.md,8537,1789908890.629381,true\n  docs/bulletin_120.md,8240,1789908890.628222,true\n  docs/bulletin_121.md,7493,1789908890.6271517,true",
+      "ok": true,
+      "durationSec": 0.085,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 2,
+      "thought": "Search all docs for a certified statement about total throughput in 2024",
+      "tool": "search_files",
+      "args": {
+        "regex": "certified.*total throughput.*2024"
+      },
+      "observation": "pattern: certified.*total throughput.*2024\nglob: **/*\nmatch_count: 1\nfiles_scanned: 133\nfiles_skipped_not_text: 2\nfiles_unreadable: 0\nfiles_over_ceiling: 0\nreached_file_ceiling: false\nfiles_truncated_at_scan_limit: []\nhit_limit: false\nmatches[1]:\n  [0]:\n    path: docs/appendix_g_reconciliation.md\n    line: 5\n    text: \"**Certified total throughput for 2024: 18,437 units.**\"\n    withheld: false",
+      "ok": true,
+      "durationSec": 0.837,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 3,
+      "thought": "Read the appendix file to confirm the certified statement and ensure no provisional language nearby.",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/appendix_g_reconciliation.md"
+      },
+      "observation": "# Appendix G -- reconciliation of certified throughput\n\nFollowing the audit, the committee certified a single figure for the 2024 cycle. Earlier bulletins quote provisional numbers which were superseded and must not be used.\n\n**Certified total throughput for 2024: 18,437 units.**\n\nAll other figures in this corpus are provisional or relate to other cycles.\n",
+      "ok": true,
+      "durationSec": 0.009,
+      "errorClass": null,
+      "groundingKind": "external_source",
+      "produced": [],
+      "provenance": null
+    }
+  ]
+}

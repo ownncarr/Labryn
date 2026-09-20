@@ -1002,3 +1002,73 @@ store before the change: 15 of 17 `mem` rows are steps, and every one of them
 opens with the model's sentence. A-4 is measured at 100% of non-API runs — the
 population every field measurement and every benchmark in this project is drawn
 from.
+
+---
+
+# BUILDER-G2 — GATE 3, WRITTEN BEFORE THE CODE
+
+`app/engines/affordances.py`. The block is the model's only map of the
+workspace, and on a workspace holding 133 readable documents it currently
+opens with `THERE IS NO DATASET HERE. Nothing can be measured, profiled,
+tested or modelled`, names no document, and closes with a sentence
+(`a figure quoted from read_file is not evidence and the gate refuses it`)
+that `3977a8a` made false four hours ago.
+
+## 1. Delete both benchmarks from the world. Would a real user have filed this?
+
+**Yes, and the sentence needs no benchmark noun.** The user is anyone whose
+project is *documents first, rows later* — a lawyer with a folder of
+determinations, a policy analyst with a year of circulars, a researcher with a
+directory of papers, an engineer with a specification set. They upload the
+folder, ask a question the folder answers, and the harness tells the agent the
+workspace is empty and the only move is to go and download something. The
+agent then says there is no supported method to answer, while holding the
+folder.
+
+That workflow is not rare in kind; it is rare only in this project's own
+measurement because this project's corpus is rows-first. BUILD_TEXTDOC counted
+205 of 680 workspaces holding a `.md`, of which 1 had a document and no
+dataset. The field corpus is the 2nd. **The population is small and the
+failure inside it is total** — 100% of documents-and-no-rows workspaces are
+described to the model as empty, and that is the frequency that matters, not
+the population's share.
+
+## 2. What does this still REFUSE?
+
+* **It still refuses to say a document is rows.** Nothing here makes a `.md`
+  profileable, measurable, or a dataset. `profile_dataset` on a documents-only
+  workspace still has nothing to run on, and the block still does not offer it.
+* **It still refuses to name a file `read_document` cannot open.** The gate
+  keys on `extract.SUPPORTED_SUFFIXES`, the set `extract` owns. A workspace
+  holding only `.py`, `.zip` or `.pkl` still gets the acquisition block,
+  unchanged and still saying acquisition is the only move — because there it
+  is.
+* **It still refuses to promise grounding.** The false sentence is DELETED,
+  not replaced with a true one. The block will no longer claim `read_file`
+  cannot be cited, and it will not claim it can either: after `3977a8a` the
+  two doors return the same bytes at the same price, so there is nothing left
+  for the model to get right and nothing worth spending a line on.
+* **It still refuses to grow with the corpus.** Five names and a count, the
+  cap `_text_documents` already had; 133 documents cost the same as 6.
+* **It refuses to spend a preamble token.** No enum member, no `SYSTEM_RULES`
+  sentence, no new tool name in the alpha workspace's block. The alpha
+  preamble must still measure **9,244**, asserted as equality.
+
+## 3. Would this exist if the model were better?
+
+**Yes — harness, in all three of its parts.**
+
+A better model cannot infer that a workspace it was told is empty holds 133
+documents; the block is the only place that fact is computed, and the file
+listing above it is a tree, not a claim about what can be done with it.
+
+A better model cannot know that `read_document`'s advertised format list was
+typed by hand in 2026 and has been wrong by four suffixes since
+`extract.TEXT_SUFFIXES` landed. Deriving it is the harness holding its own
+list once.
+
+And the false grounding sentence is the clearest case: telling the model which
+door to use has now failed eight times, and `3977a8a` fixed it by pricing both
+doors the same. The sentence survives only as a lie about a rule that no
+longer exists. Deleting it is not advice tuning; it is removing the last copy
+of a fact the harness has stopped needing the model to hold.

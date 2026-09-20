@@ -1,0 +1,563 @@
+{
+  "task": "g2a",
+  "project": "field-t4-g2a",
+  "question": "What was the certified total throughput for 2024, in units?\n\nThe corpus is in docs/. Most bulletins quote provisional figures that were\nsuperseded. Give the single certified number and name the file you took it from.",
+  "model_requested": "openai/gpt-oss-120b",
+  "staged_files": [
+    "docs/appendix_g_reconciliation.md",
+    "docs/bulletin_000.md",
+    "docs/bulletin_001.md",
+    "docs/bulletin_002.md",
+    "docs/bulletin_003.md",
+    "docs/bulletin_004.md",
+    "docs/bulletin_005.md",
+    "docs/bulletin_006.md",
+    "docs/bulletin_007.md",
+    "docs/bulletin_008.md",
+    "docs/bulletin_009.md",
+    "docs/bulletin_010.md",
+    "docs/bulletin_011.md",
+    "docs/bulletin_012.md",
+    "docs/bulletin_013.md",
+    "docs/bulletin_014.md",
+    "docs/bulletin_015.md",
+    "docs/bulletin_016.md",
+    "docs/bulletin_017.md",
+    "docs/bulletin_018.md",
+    "docs/bulletin_019.md",
+    "docs/bulletin_020.md",
+    "docs/bulletin_021.md",
+    "docs/bulletin_022.md",
+    "docs/bulletin_023.md",
+    "docs/bulletin_024.md",
+    "docs/bulletin_025.md",
+    "docs/bulletin_026.md",
+    "docs/bulletin_027.md",
+    "docs/bulletin_028.md",
+    "docs/bulletin_029.md",
+    "docs/bulletin_030.md",
+    "docs/bulletin_031.md",
+    "docs/bulletin_032.md",
+    "docs/bulletin_033.md",
+    "docs/bulletin_034.md",
+    "docs/bulletin_035.md",
+    "docs/bulletin_036.md",
+    "docs/bulletin_037.md",
+    "docs/bulletin_038.md",
+    "docs/bulletin_039.md",
+    "docs/bulletin_040.md",
+    "docs/bulletin_041.md",
+    "docs/bulletin_042.md",
+    "docs/bulletin_043.md",
+    "docs/bulletin_044.md",
+    "docs/bulletin_045.md",
+    "docs/bulletin_046.md",
+    "docs/bulletin_047.md",
+    "docs/bulletin_048.md",
+    "docs/bulletin_049.md",
+    "docs/bulletin_050.md",
+    "docs/bulletin_051.md",
+    "docs/bulletin_052.md",
+    "docs/bulletin_053.md",
+    "docs/bulletin_054.md",
+    "docs/bulletin_055.md",
+    "docs/bulletin_056.md",
+    "docs/bulletin_057.md",
+    "docs/bulletin_058.md",
+    "docs/bulletin_059.md",
+    "docs/bulletin_060.md",
+    "docs/bulletin_061.md",
+    "docs/bulletin_062.md",
+    "docs/bulletin_063.md",
+    "docs/bulletin_064.md",
+    "docs/bulletin_065.md",
+    "docs/bulletin_066.md",
+    "docs/bulletin_067.md",
+    "docs/bulletin_068.md",
+    "docs/bulletin_069.md",
+    "docs/bulletin_070.md",
+    "docs/bulletin_071.md",
+    "docs/bulletin_072.md",
+    "docs/bulletin_073.md",
+    "docs/bulletin_074.md",
+    "docs/bulletin_075.md",
+    "docs/bulletin_076.md",
+    "docs/bulletin_077.md",
+    "docs/bulletin_078.md",
+    "docs/bulletin_079.md",
+    "docs/bulletin_080.md",
+    "docs/bulletin_081.md",
+    "docs/bulletin_082.md",
+    "docs/bulletin_083.md",
+    "docs/bulletin_084.md",
+    "docs/bulletin_085.md",
+    "docs/bulletin_086.md",
+    "docs/bulletin_087.md",
+    "docs/bulletin_088.md",
+    "docs/bulletin_089.md",
+    "docs/bulletin_090.md",
+    "docs/bulletin_091.md",
+    "docs/bulletin_092.md",
+    "docs/bulletin_093.md",
+    "docs/bulletin_094.md",
+    "docs/bulletin_095.md",
+    "docs/bulletin_096.md",
+    "docs/bulletin_097.md",
+    "docs/bulletin_098.md",
+    "docs/bulletin_099.md",
+    "docs/bulletin_100.md",
+    "docs/bulletin_101.md",
+    "docs/bulletin_102.md",
+    "docs/bulletin_103.md",
+    "docs/bulletin_104.md",
+    "docs/bulletin_105.md",
+    "docs/bulletin_106.md",
+    "docs/bulletin_107.md",
+    "docs/bulletin_108.md",
+    "docs/bulletin_109.md",
+    "docs/bulletin_110.md",
+    "docs/bulletin_111.md",
+    "docs/bulletin_112.md",
+    "docs/bulletin_113.md",
+    "docs/bulletin_114.md",
+    "docs/bulletin_115.md",
+    "docs/bulletin_116.md",
+    "docs/bulletin_117.md",
+    "docs/bulletin_118.md",
+    "docs/bulletin_119.md",
+    "docs/bulletin_120.md",
+    "docs/bulletin_121.md",
+    "docs/bulletin_122.md",
+    "docs/bulletin_123.md",
+    "docs/bulletin_124.md",
+    "docs/bulletin_125.md",
+    "docs/bulletin_126.md",
+    "docs/bulletin_127.md",
+    "docs/bulletin_128.md",
+    "docs/bulletin_129.md",
+    "docs/bulletin_130.md",
+    "docs/bulletin_131.md",
+    "evidence.labrynn",
+    "findings.labrynn",
+    "knowledge_graph.labrynn",
+    "research_direction.labrynn",
+    "userintent.labrynn"
+  ],
+  "artifact": 3,
+  "status": "complete",
+  "stopped": "finished",
+  "detail": "",
+  "answer": "The certified total throughput for 2024 is 18,437 units, as reported in docs/appendix_g_reconciliation.md.",
+  "health": {
+    "run_health": true,
+    "answer_certified": true,
+    "evidence_count": 1,
+    "stopped_reason": "finished",
+    "next_action": "Read the answer; the run finished under its own power."
+  },
+  "gate": {
+    "safe": true,
+    "certifiable": true,
+    "vacuous": false,
+    "confidence": 1.0,
+    "summary": "All 2 checkable claim(s) traced to recorded evidence. 2 claim(s) come from a source this run read and no measurement in this run reproduces them.",
+    "claims_checked": 2,
+    "blocking_count": 0,
+    "verdicts": [
+      {
+        "kind": "numeric",
+        "text": "2024",
+        "span": [
+          35,
+          39
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-1:read_file",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "reported"
+      },
+      {
+        "kind": "numeric",
+        "text": "18,437",
+        "span": [
+          43,
+          49
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-1:read_file",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "reported"
+      }
+    ]
+  },
+  "evidence_count": 1,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 41214,
+    "output_tokens": 551,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 41765,
+    "calls": 4,
+    "measured": true
+  },
+  "route_log": [
+    {
+      "action": "run_python",
+      "source": "plan",
+      "planStep": 2,
+      "purpose": "Search each listed file for the exact phrase \"certified total throughput\" (or close variants) combined with the year 2024, extract the numeric value and its units, and record the filename where it appears.",
+      "turn": 0
+    }
+  ],
+  "divergence": [
+    {
+      "kind": "abandoned",
+      "planStep": 1,
+      "action": "profile_dataset",
+      "purpose": "List all files under the docs/ directory to know which bulletins are available for scanning.",
+      "reason": "unreachable",
+      "detail": "Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 2,
+      "action": "run_python",
+      "purpose": "Search each listed file for the exact phrase \"certified total throughput\" (or close variants) combined with the year 2024, extract the numeric value and its units, and record the filename where it appears.",
+      "reason": "declined",
+      "detail": "Planned step 2 (run_python) was available and the harness routed to it on 1 turn(s); the run chose search_files instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it."
+    }
+  ],
+  "pre_registration": [
+    {
+      "key": "plan-h1",
+      "hypothesis": "The certified total throughput for 2024 is the numeric value extracted from the certified bulletin in the docs/ directory.",
+      "falsifier": "If any other certified bulletin in the corpus provides a different numeric value for 2024, the claim is falsified.",
+      "feature": "",
+      "source": "plan",
+      "registeredAtStep": -1,
+      "firstTestedAtStep": null,
+      "tested": false,
+      "preRegistered": null,
+      "matchedBy": null,
+      "verdict": null,
+      "structured": {
+        "id": "plan-h1",
+        "claim": "The certified total throughput for 2024 is the numeric value extracted from the certified bulletin in the docs/ directory.",
+        "feature": "",
+        "target": "",
+        "direction": "nonzero",
+        "effect_measure": "unspecified",
+        "controls": [],
+        "stratify_by": null,
+        "falsifiers": [],
+        "alpha": 0.05,
+        "registered_at_step": -1,
+        "history": []
+      }
+    }
+  ],
+  "partial": {
+    "projectId": "field-t4-g2a",
+    "runId": "loop-07624ad534",
+    "established": [
+      {
+        "text": "read_file ran and the harness admitted its output as external_source evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-07624ad534:1"
+        ]
+      }
+    ],
+    "open": [
+      {
+        "text": "Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 2 (run_python) was available and the harness routed to it on 1 turn(s); the run chose search_files instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      }
+    ],
+    "stop": {
+      "reason": "finished",
+      "explanation": "The agent answered the objective and called finish().",
+      "source": "agent_loop.STOP_REASONS['finished'] via run_graph:output.attrs.stoppedReason"
+    },
+    "nextAction": null,
+    "links": [
+      "step:loop-07624ad534:0",
+      "step:loop-07624ad534:1",
+      "output:loop-07624ad534"
+    ],
+    "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at finished.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - read_file ran and the harness admitted its output as external_source evidence.\n\nWHAT REMAINS OPEN\n  - Planned step 1 (profile_dataset) never ran because this workspace never offered 'profile_dataset' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 2 (run_python) was available and the harness routed to it on 1 turn(s); the run chose search_files instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.\n\nWHY IT STOPPED\n  - The agent answered the objective and called finish().\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+  },
+  "uncounted_tests": [],
+  "state": {
+    "gate_refusals": 0,
+    "rate_refusals": 0,
+    "sensitivity_clashes": [],
+    "reading_refusals": 0,
+    "exploratory_tests": [],
+    "quarantined_endpoints": [],
+    "rate_clashes": [],
+    "refused_finish": null,
+    "finish_bounced": false,
+    "abstention_bounced": false,
+    "told_last_step": false,
+    "unwalked_paths": [],
+    "prompt_growth": 337,
+    "last_prompt_tokens": 9842,
+    "objective": "What was the certified total throughput for 2024, in units?\n\nThe corpus is in docs/. Most bulletins quote provisional figures that were\nsuperseded. Give the single certified number and name the file you took it from.",
+    "last_reason": null,
+    "budget_notes": [],
+    "tokens_were_derived": true,
+    "tests_run": [],
+    "first_test_step": {},
+    "uncounted_tests": [],
+    "adjudications": {},
+    "walk_forward": {},
+    "notCarried": [
+      "acquired",
+      "flow",
+      "ledger",
+      "model_written",
+      "refused_grounding",
+      "registered",
+      "steps_so_far"
+    ]
+  },
+  "context_usage": {
+    "window": 131072,
+    "windowSource": "llm.max_input_tokens",
+    "exact": false,
+    "categories": [
+      {
+        "label": "system",
+        "title": "System prompt",
+        "tokens": 2809,
+        "stableTokens": 2809,
+        "volatileTokens": 0,
+        "blocks": 57,
+        "share": 0.02143
+      },
+      {
+        "label": "tools",
+        "title": "Tool specifications",
+        "tokens": 1463,
+        "stableTokens": 1463,
+        "volatileTokens": 0,
+        "blocks": 33,
+        "share": 0.01116
+      },
+      {
+        "label": "schema",
+        "title": "Action schema",
+        "tokens": 3718,
+        "stableTokens": 3718,
+        "volatileTokens": 0,
+        "blocks": 1,
+        "share": 0.02837
+      },
+      {
+        "label": "objective",
+        "title": "Objective",
+        "tokens": 56,
+        "stableTokens": 0,
+        "volatileTokens": 56,
+        "blocks": 1,
+        "share": 0.00043
+      },
+      {
+        "label": "state",
+        "title": "Workspace state",
+        "tokens": 677,
+        "stableTokens": 0,
+        "volatileTokens": 677,
+        "blocks": 2,
+        "share": 0.00517
+      },
+      {
+        "label": "recall",
+        "title": "Recalled memory",
+        "tokens": 283,
+        "stableTokens": 0,
+        "volatileTokens": 283,
+        "blocks": 1,
+        "share": 0.00216
+      },
+      {
+        "label": "plan",
+        "title": "Plan & hypotheses",
+        "tokens": 402,
+        "stableTokens": 0,
+        "volatileTokens": 402,
+        "blocks": 2,
+        "share": 0.00307
+      },
+      {
+        "label": "history",
+        "title": "Observations",
+        "tokens": 353,
+        "stableTokens": 0,
+        "volatileTokens": 353,
+        "blocks": 1,
+        "share": 0.00269
+      },
+      {
+        "label": "affordances",
+        "title": "Affordances",
+        "tokens": 121,
+        "stableTokens": 0,
+        "volatileTokens": 121,
+        "blocks": 1,
+        "share": 0.00092
+      },
+      {
+        "label": "instruction",
+        "title": "Instruction",
+        "tokens": 9,
+        "stableTokens": 0,
+        "volatileTokens": 9,
+        "blocks": 1,
+        "share": 7e-05
+      }
+    ],
+    "contentTokens": 9891,
+    "stableTokens": 7990,
+    "volatileTokens": 1901,
+    "outputReserve": 2000,
+    "compactionReserve": 3932,
+    "usedTokens": 15823,
+    "freeTokens": 115249,
+    "share": 0.12072,
+    "overWindow": 0,
+    "spend": {
+      "tokens": 31123,
+      "calls": 3,
+      "ceiling": 702000,
+      "maxCalls": 82,
+      "remaining": 670877,
+      "share": 0.04433,
+      "measured": true,
+      "cacheReadTokens": 0,
+      "cacheHitRate": 0.0
+    }
+  },
+  "objective": {
+    "contract": {
+      "question": "What was the certified total throughput for 2024, in units?\n\nThe corpus is in docs/. Most bulletins quote provisional figures that were\nsuperseded. Give the single certified number and name the file you took it from.",
+      "answerType": "set",
+      "subjects": [
+        "total throughput"
+      ],
+      "aggregation": "none",
+      "select": "none",
+      "measure": "none",
+      "unit": "units",
+      "outputFormat": "list",
+      "constraints": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "certified",
+          "kind": "filter"
+        },
+        {
+          "field": "year",
+          "op": "eq",
+          "value": "2024",
+          "kind": "filter"
+        }
+      ],
+      "grouping": [],
+      "parsed": true,
+      "notes": []
+    },
+    "checks": [
+      {
+        "slot": "answer_type",
+        "status": "satisfied",
+        "detail": "several values were asked for; the answer is delimited"
+      },
+      {
+        "slot": "unit",
+        "status": "satisfied",
+        "detail": "the answer states 'units'"
+      },
+      {
+        "slot": "output_format",
+        "status": "satisfied",
+        "detail": "a list was asked for; the answer is delimited"
+      },
+      {
+        "slot": "subject:total throughput",
+        "status": "satisfied",
+        "detail": "named by the run or the answer"
+      },
+      {
+        "slot": "filter:status",
+        "status": "violated",
+        "detail": "the question restricts to status eq certified and the run never touched 'status'"
+      },
+      {
+        "slot": "filter:year",
+        "status": "violated",
+        "detail": "the question restricts to year eq 2024 and the run never touched 'year'"
+      },
+      {
+        "slot": "aggregation",
+        "status": "unchecked",
+        "detail": "the question fixed no aggregation, so there is nothing to check"
+      },
+      {
+        "slot": "measure",
+        "status": "unchecked",
+        "detail": "the question fixed no per-group summary and singles out no row, so nothing here is selected from anything"
+      }
+    ],
+    "violations": [
+      "filter:status",
+      "filter:year"
+    ]
+  },
+  "bindings": null,
+  "steps": [
+    {
+      "index": 0,
+      "thought": "Search bulletins for phrase total throughput and year 2024 to locate certified number.",
+      "tool": "search_files",
+      "args": {
+        "regex": "total throughput.*2024|2024.*total throughput"
+      },
+      "observation": "pattern: total throughput.*2024|2024.*total throughput\nglob: **/*\nmatch_count: 1\nfiles_scanned: 133\nfiles_skipped_not_text: 2\nfiles_unreadable: 0\nfiles_over_ceiling: 0\nreached_file_ceiling: false\nfiles_truncated_at_scan_limit: []\nhit_limit: false\nmatches[1]:\n  [0]:\n    path: docs/appendix_g_reconciliation.md\n    line: 5\n    text: \"**Certified total throughput for 2024: 18,437 units.**\"\n    withheld: false",
+      "ok": true,
+      "durationSec": 0.982,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 1,
+      "thought": "Read the file that matched the certified total throughput phrase to extract the numeric value and confirm the units.",
+      "tool": "read_file",
+      "args": {
+        "path": "docs/appendix_g_reconciliation.md"
+      },
+      "observation": "# Appendix G -- reconciliation of certified throughput\n\nFollowing the audit, the committee certified a single figure for the 2024 cycle. Earlier bulletins quote provisional numbers which were superseded and must not be used.\n\n**Certified total throughput for 2024: 18,437 units.**\n\nAll other figures in this corpus are provisional or relate to other cycles.\n",
+      "ok": true,
+      "durationSec": 0.006,
+      "errorClass": null,
+      "groundingKind": "external_source",
+      "produced": [],
+      "provenance": null
+    }
+  ]
+}

@@ -204,8 +204,24 @@ ACQUISITION_DOORS: tuple[tuple[str, str, str], ...] = (
      "It downloads it, checks it parses into rows, and attaches it with its citation."),
     ("open_page(url)", "you know the PUBLISHER, NOT THE FILE",
      "It reads the page's own HTML table and shows you the rows that are on it."),
+    # THE FORMAT LIST IS DERIVED, NOT TYPED. It was "a PDF, a scan, a DOCX or
+    # an XLSX", which had been wrong by four suffixes since `read_document`
+    # learned to open plain text -- the fourth hand-written copy of a list
+    # `extract` owns, two hundred lines above the comment on
+    # `_TEXT_DOC_SUFFIXES` that records the last time a copy of it caused a
+    # real bug. Exact extensions also beat prose categories for the reader:
+    # matching ".rst" against the file tree is a lookup, "a scan" is a guess.
+    # KNOWN AND LEFT: `_acquisition` now steps aside whenever the workspace
+    # holds anything `read_document` can open, so at RENDER TIME "the material
+    # is already here" is false -- this door is the one that does not apply.
+    # It stays for two reasons: the condition is the PARENT's own sentence,
+    # joined by `test_the_acquisition_doors_match_the_parents_own_words`, and
+    # this clause is the only thing keeping `read_document` fully specified on
+    # a workspace that is still filling up. Dropping it would trade a
+    # forward-looking sentence for a real capability. Named in BUILD_AFFORD §10.
     ("read_document(path)", "the material is already here",
-     "It is not rows: a PDF, a scan, a DOCX or an XLSX, read with its OCR confidence."),
+     "It is not rows: " + " ".join(_extract.SUPPORTED_SUFFIXES)
+     + " — a scan arrives with its OCR confidence."),
     ("fetch_api(url)", "GET one https URL the USER gave you",
      "It stores the bytes with their provenance; it does not parse them."),
 )
@@ -214,7 +230,10 @@ ACQUISITION_DOORS: tuple[tuple[str, str, str], ...] = (
 def _acquisition(
     r: _Reading, datasets: Any, dataset_path: Optional[str], listing: Any
 ) -> None:
-    """No data means acquisition is the ONLY move, and it says so loudest.
+    """Nothing HERE to work with means acquisition is the ONLY move.
+
+    It says so loudest, and it now says it only where it is true: the check
+    below is "is there anything here?", not "are there rows?".
 
     `datasets is UNREAD` is not the same as `datasets == []`: the first is a
     workspace whose index could not be read, and announcing that it has no data
@@ -226,14 +245,54 @@ def _acquisition(
     with no dataset whose agent has just written `results.csv` was being sent to
     download the rows it had in its hand, because the index reported [] and
     nothing else was asked.
+
+    A DOCUMENT IS MATERIAL TOO, and that is the second half of the same check.
+    MEASURED on a 133-document corpus: this offer rendered, alone, and its
+    first words were "THERE IS NO DATASET HERE. Nothing can be measured ... so
+    ACQUISITION is the only move". The model read that, called no reader, and
+    finished with "no supported method to extract and ground that number" --
+    a faithful reading of a block that had described its workspace as empty.
+    Two sentences here are answers to two different questions: "are there
+    rows?" (there were not) and "is there anything here?" (there were 133
+    files the harness can read). The offer computed the first and asserted the
+    second.
+
+    So the same early return covers both, keyed on `extract`'s own
+    `SUPPORTED_SUFFIXES` -- the set that answers "can this harness read it at
+    all". NOT `TEXT_SUFFIXES`, which would leave this block still claiming a
+    PDF-only workspace is empty, and not `EXTRACTED_SUFFIXES`, which is the
+    set that misses plain text and is how the defect arrived.
+
+    AND THE BLOCK IS NOT LEFT SILENT. `_text_documents` keys on
+    `TEXT_SUFFIXES` and `_documents` on `EXTRACTED_SUFFIXES`, which partition
+    `SUPPORTED_SUFFIXES` exactly -- so for every file that newly makes this
+    offer step aside, one of those two names it. (The older `DATA_SUFFIXES`
+    half of the check has no such guarantee from them; `_ordering` is what
+    speaks there, and that was already the case before this line moved.)
+
+    WHAT IT COSTS, stated rather than discovered later: in a workspace holding
+    a document and no rows, `fetch_source`, `open_page`, `fetch_api` and
+    `web_search` are no longer named by any offer, so `reachable_tools`
+    compresses their specifications to one line each. They remain callable --
+    the enum is untouched by compression -- and the trade is deliberate: a
+    full specification for downloading rows, in front of an agent sitting on
+    the material, is what this measurement is about.
     """
     if datasets is UNREAD or datasets or dataset_path:
         return
     if listing is not UNREAD and listing:
         from app.engines.resources import DATA_SUFFIXES
 
+        # ponytail: a `.md` the RUN ITSELF wrote counts as material here,
+        # exactly as a `results.csv` it wrote already did. `build()` is handed
+        # a listing, not the run's steps, so the distinction
+        # `agent_loop._invented_formula` makes -- it excludes paths the run
+        # opened or wrote -- is not available in this module. Pass the written
+        # paths in if a run is ever measured silencing this offer with its own
+        # worklog.
+        material = DATA_SUFFIXES + _extract.SUPPORTED_SUFFIXES
         if any(
-            str(f.get("path") or "").lower().endswith(DATA_SUFFIXES)
+            str(f.get("path") or "").lower().endswith(material)
             for f in (listing.get("files") or [])
         ):
             return
@@ -465,9 +524,25 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
     OCR confidence, and which REFUSES a `.md` file. An offer naming a tool that
     cannot open the file it names is worse than no offer.
 
-    `has_data` gates it because with no dataset at all the acquisition block is
-    already shouting, and two blocks competing for the first move is how the
-    real one gets skimmed.
+    `has_data` NO LONGER GATES IT, and the reason it used to has moved rather
+    than been discarded. The gate's argument was that with no dataset the
+    acquisition block is already shouting and two blocks competing for the
+    first move is how the real one gets skimmed. That is still true, so
+    `_acquisition` now steps aside when the workspace holds readable material
+    -- one fact ("is there anything here?") decided in one place, instead of
+    two offers each guessing at the other's turn. Only one of the two speaks
+    on a documents-and-no-rows workspace, and it is now the one that is true.
+
+    MEASURED, the 133-document corpus: with the gate in place this offer did
+    not render, `_documents` keys on `EXTRACTED_SUFFIXES` and had nothing to
+    say either, and the block the model received was BYTE-IDENTICAL to the
+    block for a completely empty workspace. A block silent about 133 documents
+    is not the safe side of being wrong about them.
+
+    `has_data` is still read, for the LEAD: "what the data means may be
+    written here" is a line about a data dictionary, and in a workspace with
+    no rows it describes nothing. Same offer, same files, the sentence that is
+    true of the workspace in front of it.
 
     A PAPER IN PLAIN TEXT IS A PAPER — the reproduction half
     ----------------------------------------------------------
@@ -489,7 +564,7 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
     job — for every subagent whose allow-list refuses `reproduce`. One
     incidental capability must cost that clause, never the fact.
     """
-    if listing is UNREAD or not listing or not has_data:
+    if listing is UNREAD or not listing:
         return
     docs = [
         str(f.get("path") or "")
@@ -532,16 +607,24 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
     except Exception:  # pragma: no cover - unreadable workspace
         reports_figures, reading = False, ""
 
-    # SHORT, because it is paid on every turn of every run in a workspace with
-    # a readme. It has one job the long version did not do better: name the
-    # reader whose output can be CITED. `read_file` opens the same bytes and
-    # grounds nothing -- deliberately, and that must not change, because it is
-    # also how the agent reads code, CSVs and its own output. The fix is to
-    # send the DOCUMENT down the document route, not to relax the rule.
-    route = (
-        " read_document(path) opens one and is the only read that can be CITED:"
-        " a figure quoted from read_file is not evidence and the gate refuses it."
-    )
+    # THE SENTENCE THAT WAS HERE WAS TRUE WHEN IT WAS WRITTEN AND IS NOW FALSE.
+    # It read: "read_document(path) opens one and is the only read that can be
+    # CITED: a figure quoted from read_file is not evidence and the gate
+    # refuses it." Commit `3977a8a` promotes a `read_file` of anything in
+    # `extract.TEXT_SUFFIXES` to EXTERNAL_SOURCE, provenance `reported`. The
+    # gate does not refuse it. A harness that lies about its own rule steers
+    # runs into exactly the abstention this round was opened by.
+    #
+    # DELETED RATHER THAN CORRECTED, and that is the point of the round. The
+    # 140 characters existed to make the model pick the right door; telling it
+    # so failed on the very next field run, which is the eighth time advice
+    # has failed here. `3977a8a` fixed it in the harness by pricing both doors
+    # the same -- so there is no longer a door to pick, and a sentence about
+    # how to pick it is furniture whichever way it is worded. What remains is
+    # the NAME, which is not advice: `reachable_tools` scans this block for
+    # tool names, so this clause is what makes `read_document` specified at
+    # all in a workspace whose only documents are plain text.
+    route = " read_document(path) opens one."
 
     reproduction = ""
     if asked or reports_figures:
@@ -566,10 +649,14 @@ def _text_documents(r: _Reading, project_id: str, listing: Any, has_data: bool,
         # all this has to do; the gate does the persuading, once, to the runs
         # that actually need it.
         text=(
-            "  • WHAT THE DATA MEANS MAY BE WRITTEN HERE: " + ", ".join(docs[:5])
+            "  • " + ("WHAT THE DATA MEANS MAY BE WRITTEN HERE: " if has_data
+                      else "THE MATERIAL HERE IS DOCUMENTS, NOT ROWS: ")
+            + ", ".join(docs[:5])
             + (f" (+{len(docs) - 5} more)" if len(docs) > 5 else "")
-            + ". A unit, a formula, or a rule that counts blanks as 'applies to "
-            "all' is defined there and nowhere in the rows."
+            + (". A unit, a formula, or a rule that counts blanks as 'applies to "
+               "all' is defined there and nowhere in the rows." if has_data
+               else ". There are no rows to measure, so what this workspace can "
+                    "establish is what these STATE.")
         ),
         # NO `read_file` IN `tools`, deliberately -- the same rule the
         # `_documents` offer follows for `delegate`. `Offer.tools` is the GATE:
