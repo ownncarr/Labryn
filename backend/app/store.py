@@ -1109,6 +1109,161 @@ def authored_by_earlier_runs(project_id: str) -> set[str]:
     return out
 
 
+def grounding_kind_of(step: Any) -> Optional[str]:
+    """What kind of evidence this step's output may be cited as, if any.
+
+    READ, not re-derived. The loop already decided this per step -- including
+    the cases a tool-name table cannot express: `run_python` was removed from
+    `_GROUNDING_TOOLS` because running a script is not by itself a measurement,
+    and the loop instead sets `grounding_kind` on the steps whose result it
+    INDEPENDENTLY VERIFIED against the raw file. Recomputing from the table here
+    threw that away, so a verified result was persisted with `groundingKind:
+    null` and could never ground a chat answer.
+
+    Two derivations of one fact is the pattern that produced two disagreeing
+    redactors on two routers. The fallback below is only for a step shape that
+    carries no decision at all (the deterministic graph's).
+
+    MOVED HERE FROM `api/workflows.py` by BUILDER-E1, unchanged, with the row
+    shape it feeds -- see `agent_step_record`. `api.workflows._grounding_kind_of`
+    is now a name for this function.
+    """
+    if not getattr(step, "ok", False):
+        return None
+    decided = getattr(step, "grounding_kind", None)
+    if decided:
+        return decided.value if hasattr(decided, "value") else str(decided)
+    from app.engines.agent_loop import _GROUNDING_TOOLS
+
+    kind = _GROUNDING_TOOLS.get(getattr(step, "tool", ""))
+    return kind.value if kind else None
+
+
+def authored_since(project_id: str, agent: Any, already: set[str]) -> list[str]:
+    """Files THIS STEP added to the run's authorship record, workspace-relative.
+
+    THE DELTA, not the whole set: `model_written` only grows, so the union of
+    the deltas is the set, and stamping the full set on every step would copy a
+    run's whole file list into every row it writes.
+
+    Workspace-RELATIVE, because the absolute spelling is `WORKSPACE_ROOT` plus
+    the project id, and persisting that would tie a provenance record to a
+    directory layout that moves between a dev box, a container and a restore.
+    `workflows._seed_prior_authorship` resolves it back the same way
+    `_authored_by_the_model` does.
+
+    Best effort, and deliberately so: a loop that cannot report (a test double,
+    a subclass built without `__init__`) costs the step its stamp, not the run.
+
+    MOVED HERE FROM `api/workflows.py` by BUILDER-E1, unchanged.
+    """
+    try:
+        fresh = set(agent.state.model_written) - already
+    except Exception:  # pragma: no cover - a loop with no state to report
+        return []
+    if not fresh:
+        return []
+    already |= fresh
+    from app.engines import workspace_tools as wt
+
+    return sorted(wt.relative_in_project(project_id, p) for p in fresh)
+
+
+#: Where a loop keeps the paths it has already stamped onto one of its own
+#: rows, when the caller did not bring its own set. See `agent_step_record`.
+_STAMPED_ATTR = "_labrynn_authored_stamped"
+
+#: Where ONE step keeps the row built from it. See `agent_step_record`.
+_ROW_ATTR = "_labrynn_row"
+
+
+def agent_step_record(
+    run_id: str, step: Any, project_id: str,
+    agent: Any = None, already: Optional[set[str]] = None,
+) -> dict[str, Any]:
+    """ONE agent step, shaped like an InvestigationStep, for `append_step`.
+
+    `projects.py` validates persisted steps against InvestigationStep and DROPS
+    anything that fails, so persisting the loop's own step shape would write
+    rows the project endpoint then silently discards.
+
+    WHY IT LIVES IN THE STORE AND NOT IN THE API, which is the only thing
+    BUILDER-E1 changed about it. `store.append_step` was called from
+    `api/workflows.py` and from nowhere else, so a run driven straight through
+    `AgentLoop` -- every benchmark script, every field task, every direct
+    caller -- persisted NO steps at all: measured at 16 `steps` rows across 4
+    runs of 96 in the live store, and 0 of 89 runs holding an observation
+    anywhere durable. The row shape sitting in the API layer is what made that
+    hard to fix, because an engine must not import `app.api.workflows` (it
+    pulls FastAPI and half the engines in behind it, inside a hot loop). So the
+    SHAPE moves down here next to the WRITER, one definition, and
+    `api.workflows._loop_step_record` is now a name for this function.
+
+    `already` IS THE RUN'S MEMORY, NOT THE STEP'S. A caller that owns the run
+    (the API route) passes its own set. A caller that does not -- the loop
+    itself -- passes none, and the set is kept on the agent object, which is
+    built once per run and is therefore exactly the right lifetime. An object
+    that will not hold an attribute (a slotted test double) costs the run its
+    delta compression and nothing else: every stamp is then the full set.
+
+    ONE ROW PER STEP, BUILT ONCE, and this is what makes it safe for two
+    callers to ask for the same step's row. `authored_since` is a DELTA against
+    a growing set, so the first caller to build a step's row consumes that
+    step's new paths and an independent second build of the same step would
+    come back with `authored: []` -- the streamed copy and the persisted copy
+    disagreeing about provenance, decided by call order. Memoised on the step
+    itself, so both callers get the identical dict (and the identical
+    timestamp), whichever asks first. A step that will not hold an attribute
+    falls back to building twice, which is what happens today.
+    """
+    import datetime
+
+    cached = getattr(step, _ROW_ATTR, None)
+    if isinstance(cached, dict):
+        return cached
+    if already is None:
+        already = getattr(agent, _STAMPED_ATTR, None)
+        if already is None:
+            already = set()
+            try:
+                setattr(agent, _STAMPED_ATTR, already)
+            except Exception:  # pragma: no cover - a slotted or frozen double
+                pass
+    record = {
+        "id": f"{run_id}-agent-{step.index}",
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "type": "EXECUTION" if step.ok else "OBSERVATION",
+        "title": f"{step.tool}" + ("" if step.ok else " (failed)"),
+        "description": step.thought,
+        "codeSnippet": step.args.get("code") or step.args.get("content"),
+        "stdout": step.observation,
+        # Carry the loop's own provenance decision through persistence. The loop
+        # gates its in-run ledger on `_GROUNDING_TOOLS` — a file read moves bytes,
+        # it does not measure — but that ruling was lost on the way to SQLite, so
+        # a later reader admitted read_file output as evidence and a figure the
+        # model wrote into a file could ground itself.
+        "groundingKind": grounding_kind_of(step),
+        "durationSec": step.duration_sec,
+        # The raw decision, for anything that wants the tool arguments back —
+        # plus WHO WROTE WHAT, which is the same kind of carry as `groundingKind`
+        # above and exists for the same reason. The loop's authorship record is
+        # an in-memory set on an object built once per run, so a file run 1's
+        # script invented came back clean in run 2. Present even when empty:
+        # `is_admissible_step` already turns on the difference between a key
+        # that is missing (legacy history) and one that is present and says
+        # nothing, and this record needs that distinction for the same reason.
+        "agentAction": {
+            **step.to_dict(),
+            AUTHORED_KEY: authored_since(project_id, agent, already),
+        },
+    }
+    try:
+        setattr(step, _ROW_ATTR, record)
+    except Exception:  # pragma: no cover - a slotted or frozen step
+        pass
+    return record
+
+
 def steps_that_wrote_data(
     project_ids: Optional[list[str]] = None,
     *,

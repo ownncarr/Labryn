@@ -306,40 +306,86 @@ def test_the_investigation_is_one_investigation_across_the_three_runs(three_runs
 
 
 # ======================================================================
-# WHAT THIS SWITCH DOES NOT CLOSE — characterised, not claimed fixed
+# THE SECOND ROUTE — was open when this file was written, closed since
 # ======================================================================
-def test_one_models_prose_enters_cross_run_memory_and_the_switch_does_not_stop_it(
-        three_runs):
-    """THE GAP, PINNED AT ITS ENTRANCE. Delete this test the day the route closes.
+def test_the_models_prose_stays_in_the_row_and_reaches_no_later_prompt(three_runs):
+    """WAS the tripwire on the one hole the switch did not close. Now the proof.
 
-    The switch owns HISTORY and closes it completely: not one sentence of run
-    1's voice reaches run 2 through the turn list (the test above). It does NOT
-    own cross-run MEMORY, and that is a second route with the same cargo.
+    WHAT IT USED TO SAY, kept because a test that changes verdict has to say
+    what changed. The switch owns HISTORY and closes it completely, but it did
+    not own cross-run MEMORY, and that was a second route with the same cargo:
     `api.workflows._loop_step_record` files `step.thought` -- the model's own
-    words about its own reasoning -- as the persisted step's `description`, the
-    memory index ingests that, and `recall` replays the matched span into a
-    later run's prompt under `matched: "..."`. Observed directly in this fixture
-    on the bindery domain: run 2's prompt carried `matched: "I think [the]
-    guarding is [the] interesting part here..."`, which is run 1's thought.
+    words about its own reasoning -- as the persisted step's `description`,
+    `retriever._step_doc` put that `description` in the INDEXED body, and
+    `recall` replayed the matched span into a later run's prompt under
+    `matched: "..."`. Observed in this fixture on the bindery domain: run 2 AND
+    run 3, both on a model that never wrote it, received
+    `matched: "I think [the] guarding is [the] interesting part here..."`.
+    The old test asserted the ENTRANCE -- that the prose is written down under
+    a key the index reads -- and said to delete it the day the route closed.
 
-    THE ENTRANCE IS ASSERTED, NOT THE REPLAY, and that is the difference between
-    a test and a coincidence. Whether recall FIRES depends on retrieval: the
-    same three runs leak on one of this file's two domains and not on the other,
-    because the second domain's terms missed the relevance bar. A test asserting
-    the replay would therefore be asserting a retrieval outcome. What is
-    deterministic, and what makes the leak possible at all, is that the prose is
-    written down under a key the index reads -- so that is what is pinned.
+    WHAT CHANGED, AND WHERE. BUILDER-E1 closed it in `retriever._step_doc`
+    (DOC_VERSION 1 -> 2): a step's indexed body is now its STDOUT alone. Not in
+    `_loop_step_record`, and the difference is the whole reason this test was
+    rewritten rather than deleted --
 
-    Not fixed here, and the reason is scope rather than difficulty: the route is
-    `recall`/`memory`, which no part of this build owns, and stripping model
-    prose from recall changes what EVERY run receives, switched or not. What the
-    switch can honestly claim today is the history half.
+      * the ROW is the product's own record and the UI renders it
+        (`ChatPanel.AgentMessage` reads `step.description`), so deleting the
+        thought from the row would be a UI change smuggled in as a fix;
+      * a fix at the writer reaches only rows written after it. DOC_VERSION
+        re-reads and rewrites rows that already exist, which is the only thing
+        that gets the prose out of the 15 step rows already in the live index.
+
+    So the claim is no longer "one sentence sometimes travels". It is: the row
+    keeps the thought, the index does not read it, and no later prompt receives
+    it. All three are asserted below, and the third is asserted on the bytes
+    `complete` was handed -- the same place the history half is checked.
     """
-    pid, _client, results, domain = three_runs
+    import sqlite3
+
+    pid, client, results, domain = three_runs
     voice = domain["voice"]
+    marker = domain["marker"]
+
+    # 1. THE RECORD IS INTACT. This is the old assertion, unchanged. It is not
+    #    here to make the suite green -- it is the reason the fix had to be
+    #    downstream of the row, and if a later build empties the row instead,
+    #    this fails and that decision gets made deliberately.
     rows = store.run_steps(results[0][0].run_id)
     assert rows, "premise: run 1 persisted no steps"
     assert any(str(r.get("description") or "") == voice for r in rows), (
-        "the model's own thought is no longer persisted as the step description -- "
-        "if that is deliberate, DELETE THIS TEST and widen the switch's claim in "
-        "the ledger from 'history' to 'the prompt'")
+        "the model's own thought is no longer persisted as the step description. "
+        "That may be right, but it is a PRODUCT change (ChatPanel renders it) and "
+        "not the memory fix -- make it on purpose, not by accident.")
+
+    # 2. THE INDEX DOES NOT READ IT. Straight out of `mem`, because that is the
+    #    table `search()` matches and snippets over.
+    with store.connect() as conn:
+        conn.row_factory = sqlite3.Row
+        indexed = conn.execute(
+            "SELECT title, body FROM mem WHERE project_id = ? AND kind = 'step'",
+            (pid,),
+        ).fetchall()
+    assert indexed, (
+        "premise: no step reached the memory index, so nothing below is tested. "
+        "The index is filled by `search(sync=True)`, which runs 2 and 3 do.")
+    for row in indexed:
+        assert marker not in row["body"], (
+            f"one model's prose is indexed again under {row['title']!r}")
+        assert voice[:40] not in row["body"]
+    # ...and it still holds the MEASUREMENT, or the route was not closed, it was
+    # emptied. `profile_dataset` prints `rowCount` for every dataset there is.
+    assert any("rowCount" in r["body"] for r in indexed), (
+        "the step index carries no measured output at all -- recall was removed, "
+        "not corrected")
+
+    # 3. NO LATER PROMPT RECEIVES IT. Keyed on the run, not the model, for the
+    #    reason the history half gives: run 1's own prompts legitimately carry
+    #    run 1's prose, and runs 1 and 3 share a model.
+    later = [(run, model, p) for run, model, p in client.prompts if run > 0]
+    assert later, "premise: runs 2 and 3 built no prompts at all"
+    for run, model, prompt in later:
+        assert marker not in prompt, (
+            f"run 1's own words reached run {run + 1}'s prompt on {model} -- "
+            f"{marker!r} occurs in nothing but run 1's thought")
+        assert voice[:40] not in prompt

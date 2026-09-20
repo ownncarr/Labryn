@@ -109,7 +109,11 @@ MAX_INDEXED_CHARS = 20000  # ponytail: hard cap per field; a 20k+ stdout loses i
 # generated source. Bumping this re-reads the stored payload and rewrites the row.
 #   0 -> 1: `codeSnippet`/`agentAction` out of a step's body AND out of the
 #           stored payload.
-DOC_VERSION = 1
+#   1 -> 2: the model's own `description` out of a STEP's body. Same mechanism
+#           as 0 -> 1 and for the same reason: the 15 step rows already in the
+#           live index each open with one model's sentence, and a fix that only
+#           reached new rows would leave every existing database replaying them.
+DOC_VERSION = 2
 
 # Keys never copied into `mem.payload`. `search()` returns the stored payload
 # verbatim on every hit (see the envelope built in `search`), so a key left here
@@ -355,9 +359,35 @@ def _step_doc(payload: dict[str, Any]) -> dict[str, Any]:
         # rather than what was found. The stored PAYLOAD is the other half of
         # this door (`REDACTED_PAYLOAD_KEYS`), and DOC_VERSION is what carries
         # both halves back onto rows an older builder already wrote.
-        "body": " ".join(
-            _clean(v) for v in (payload.get("description"), stdout) if v
-        ),
+        #
+        # `description` USED TO BE HERE TOO, AND IT IS THE MODEL'S OWN PROSE.
+        # `api.workflows._loop_step_record` files `step.thought` -- one model's
+        # sentence about its own reasoning -- as the persisted step's
+        # `description`, so this line put that sentence in the searchable body,
+        # `search()` handed it back as the matched `snippet()`, and `recall`
+        # rendered it into the NEXT run's prompt under
+        # `matched: "..."`, beneath a label that says `[measured output]`.
+        # MEASURED, on the three-model acceptance fixture: run 2 and run 3, on
+        # a different model, both received run 1's
+        # `"I think [the] guarding is [the] interesting part here..."`. The
+        # switch closes HISTORY completely (BUILD_SWITCH PART 12.1), so this
+        # was the route one model's reasoning took to another model's prompt,
+        # and it is the same defect as indexing `codeSnippet` above: a field
+        # that is legitimate on the ROW is not thereby legitimate in the INDEX.
+        # It is not the last piece of model prose in this index -- a finding is
+        # model-authored and crosses on purpose, carrying its gate's verdict,
+        # and `_message_doc` below indexes an assistant turn as "said in this
+        # workspace". What separates a step's thought from both is that the
+        # label above it (`recall._KIND_LABEL`) reads "measured output".
+        #
+        # NOTHING MEASURED IS LOST. The stdout IS the measurement, the thought
+        # is the narration about it; `title` still carries the tool name and
+        # `keywords`/`ident` the step type, so "we already ran profile_dataset
+        # here" is still recallable. A step with no stdout now has an empty
+        # body, which is the correct amount of narration to index: none. The
+        # ROW is untouched -- `ChatPanel.AgentMessage` renders
+        # `step.description` and this is not a UI change.
+        "body": _clean(stdout) if stdout else "",
         "keywords": _clean(payload.get("type")),
         "ident": " ".join(str(v) for v in (payload.get("id"), payload.get("type")) if v),
         # Real subprocess output is measured; a step with no stdout is narration.
