@@ -99,6 +99,22 @@ logger = logging.getLogger(__name__)
 
 GRAPH_KIND = "run"
 
+#: The version of the OUTPUT node's attribute set. Bumped when an attribute is
+#: ADDED to it, and read instead of the attribute when a reader needs to know
+#: whether it could have been written.
+#:
+#: IT IS `artifact: 2`'s ARGUMENT, one layer down, and it is here because the
+#: same confusion has now cost this project two findings. An output node written
+#: before this constant has no `objective` key at all; one written after has
+#: `objective: null` when the run genuinely filed no check. Those are different
+#: facts -- "no writer existed" and "the run took no check" -- and
+#: `attrs.get("objective")` returns None for both, which is exactly how
+#: `routeLog: None` was reported as a fact about a run when it was a fact about
+#: its writer. A reader that needs the distinction checks THIS.
+#:
+#: 1 is every node in the store today, retroactively, by the absence of the key.
+OUTPUT_RECORD_VERSION = 2
+
 # -- node kinds -------------------------------------------------------------
 # The six above, plus the six a RUN has that a knowledge graph does not.
 REQUEST = "request"      # the objective, as the user wrote it
@@ -1007,6 +1023,46 @@ def record_result(run_id: str, project_id: str, result: Any,
             # an update there would be silently dropped. This node is created
             # here, so this is the first observation of it.
             "obligations": _obligations(result),
+            # WHICH WRITER WROTE THIS NODE. See OUTPUT_RECORD_VERSION.
+            "recordVersion": OUTPUT_RECORD_VERSION,
+            # WHAT THE ASK COMMITTED TO AND WHETHER THE ANSWER MET IT, and WHAT
+            # THE MODEL SAID EACH FIGURE ANSWERS. Both are computed at
+            # `AgentLoop.run`'s one return, a few lines before this call, and
+            # both died there: `to_dict()` carried them to an API that spread it,
+            # `workflows.py` overwrote the contract with the question string, and
+            # THIS -- the only writer that touches the durable graph -- persisted
+            # neither. Measured on the corpus: `select count(*) from runs where
+            # state like '%"objective": {%'` -> 0 of 87.
+            #
+            # ATTRIBUTES OF THE REQUEST'S ANSWER, NOT A NODE KIND. BUILDER-X1
+            # argued `objective` / `answer_target` / `candidate_claim` down when
+            # item 17 asked for them: `REQUEST` already exists and the contract
+            # is an attribute of the request. 12 node kinds and 7 edge kinds
+            # since this module landed; still 12 and 7. They land on the OUTPUT
+            # node rather than on `request:<run>` for `obligations`' reason --
+            # `store.save_run_graph` writes node attrs ONCE by the first
+            # observation, `record_request` already wrote the request node, and
+            # an update there is silently dropped.
+            #
+            # VERBATIM, UNDER THE NAMES THE LOOP FILED THEM, and nothing here
+            # counts, rolls up or re-checks. `objective.check` is not called;
+            # every row is the row the engine returned, `status` and all, so
+            # `UNCHECKED` stays first-class and a VIOLATED slot stays a finding
+            # carrying the engine's own `detail`. A stored share would be a
+            # second source for a fact sitting beside it, which is how two
+            # sources of one fact begin to disagree.
+            #
+            # `bindings` carries `grounded` / `slotDeclared` / `slotVerified` as
+            # the three separate keys the loop wrote. `slotVerified` is None on
+            # every row because nothing in this repository can compute one; a
+            # writer that folded the declaration into it would be doing the
+            # damage the read path exists to prevent, one layer below where
+            # anybody would look for it.
+            #
+            # `None` MEANS THE RUN FILED NOTHING, and `recordVersion` above is
+            # how that is told apart from a writer that could not write it.
+            "objective": getattr(result, "objective", None),
+            "bindings": getattr(result, "bindings", None),
         }))
     g.add_edge_quietly(Edge(source=node.id, target=request.id, kind=PRODUCED_BY,
                             basis=basis, directed=True))

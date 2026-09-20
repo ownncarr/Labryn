@@ -36,7 +36,7 @@ from typing import Any
 #: Bumped when a field is ADDED below. A reader that needs a field checks this
 #: rather than checking the field, because a missing field and an empty one are
 #: the two things this module exists to keep apart.
-ARTIFACT_VERSION = 2
+ARTIFACT_VERSION = 3
 
 
 def result_fields(result: Any = None, *, interrupted: str = "") -> dict[str, Any]:
@@ -88,6 +88,31 @@ def result_fields(result: Any = None, *, interrupted: str = "") -> dict[str, Any
         "state": g("state", {}) or {},
         # Where the window went on the LAST call of the run.
         "context_usage": g("context_usage", None),
+        # ---- ARTIFACT 3: THE FIFTH THAT WAS NEVER WRITTEN ----
+        # The contract filed BEFORE the run, one row per slot checked, and the
+        # slots that came back VIOLATED -- `LoopResult.objective`, verbatim.
+        #
+        # It is the producer of `eval_metrics.relevance`, metric 2 of five, and
+        # until now the only artifact that carried it was none of them: the
+        # scorer RE-PARSED the question with a live model call to get a contract
+        # back, which costs money and, worse, is a different measurement from the
+        # one the run was judged under. A contract is rebuilt through `from_dict`
+        # and never re-parsed -- BUILD_OBJECTIVE says so -- and now it can be.
+        #
+        # `None` MEANS THE RUN FILED NO CHECK AT ALL, which is not a contract
+        # nobody could parse (present, `contract["parsed"] is False`, one
+        # UNCHECKED row) and not a contract that was checked and found nothing
+        # (present, `checks: []`). Three facts, three shapes, and `artifact: 3`
+        # is how a reader tells all of them from an artifact written by a writer
+        # that had no such key -- the same argument `partial: None` makes and the
+        # reason `ARTIFACT_VERSION` exists.
+        "objective": g("objective", None),
+        # What the model said each cited figure ANSWERS, with the harness's own
+        # finding beside it. Three tiers as three keys -- `grounded` (a harness
+        # finding), `slotDeclared` (the model's assertion) and `slotVerified`
+        # (None on every row; nothing can compute one). Carried, never collapsed.
+        # `None` means the run declared nothing, which `finish` cannot avoid.
+        "bindings": g("bindings", None),
     }
 
 
@@ -109,6 +134,11 @@ def demo() -> None:
         uncounted_tests = []
         state = {"ground_refusals": 2}
         context_usage = {"total": 9}
+        objective = {"contract": {"parsed": True}, "violations": ["unit"],
+                     "checks": [{"slot": "unit", "status": "violated",
+                                 "detail": "the answer states no unit"}]}
+        bindings = {"cites": [{"slot": "peal_minutes", "grounded": True,
+                               "slotDeclared": True, "slotVerified": None}]}
 
         def health(self):
             return {"answer_certified": True}
@@ -120,6 +150,14 @@ def demo() -> None:
     assert d["state"]["ground_refusals"] == 2
     assert d["context_usage"] == {"total": 9}
     assert d["artifact"] == ARTIFACT_VERSION
+    # THE FIFTH. The findings survive as the engine filed them -- an UNCHECKED
+    # or VIOLATED status is a string, not a count, and the three binding tiers
+    # stay three keys with `slotVerified` still None.
+    assert d["objective"]["violations"] == ["unit"], d["objective"]
+    assert d["objective"]["checks"][0]["status"] == "violated"
+    cite = d["bindings"]["cites"][0]
+    assert cite["grounded"] is True and cite["slotDeclared"] is True
+    assert cite["slotVerified"] is None, cite
 
     # A RUN THAT NEVER RETURNED still produces every key, and the lists are
     # EMPTY rather than absent -- which is the whole distinction this file is
@@ -128,6 +166,11 @@ def demo() -> None:
     assert set(d0) == set(d), set(d) ^ set(d0)
     assert d0["route_log"] == [] and d0["divergence"] == []
     assert d0["partial"] is None
+    # NEVER FILED is not FILED AND EMPTY. Both keys are present and null, and
+    # `artifact` says the writer offered them -- so a reader can tell this from
+    # a run that filed a contract with no findings, and from an artifact written
+    # before this key existed at all.
+    assert d0["objective"] is None and d0["bindings"] is None
     assert d0["status"] == "interrupted" and d0["detail"] == "KeyboardInterrupt"
 
     # A RESULT MISSING A FIELD ENTIRELY (an older LoopResult, a stub in a test)
