@@ -174,12 +174,13 @@ class _Scripted:
         return CompletionResult(ok=True, source="model", data=self.actions.pop(0))
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "A-4's call site is inside `AgentLoop.run`, beside `record_agent_step` -- "
-    "the one place both execution paths reach -- and BUILDER-E1 does not own "
-    "that file. The patch is written out verbatim in ledgers/BUILD_CONTINUITY.md. "
-    "This test is its acceptance criterion: when it lands this XPASSES and the "
-    "suite goes red, which means DELETE THIS MARKER, not revert the patch."))
+# THE MARKER IS GONE BECAUSE THE PATCH LANDED. BUILDER-E1 shipped this
+# `xfail(strict=True)` as A-4's acceptance criterion: it XPASSED -- and so went
+# RED under `strict` -- the moment the call site in `AgentLoop.run` was written,
+# which is the signal to delete the marker rather than revert the patch.
+# BUILDER-G1 landed the first hunk of BUILD_CONTINUITY §3.3 at `agent_loop.py`
+# beside `record_agent_step`, and this test is now an ordinary green assertion
+# that a run with NO `on_step` persists one row per step.
 @pytest.mark.parametrize("domain", DOMAINS, ids=lambda d: d["id"])
 def test_the_direct_path_persists_its_steps(domain, temp_workspace, monkeypatch):
     """A run built WITHOUT `on_step` -- the benchmark and field-task wiring.

@@ -4919,6 +4919,75 @@ _MEASURE_STATED_RE = re.compile(
     re.I,
 )
 
+#: How far into a nested argument `_argument_terms` will walk. A depth cap and
+#: not a term cap: a cap on the COUNT would silently drop the tail of a long
+#: column list, which is the same defect this function exists to remove, one
+#: level down. Four is past every shape the wire schema can produce
+#: (`{"joins": [{"on": [...]}]}` is three) and is a guard against a cyclic or
+#: pathological structure rather than a tuning knob.
+_MAX_ARG_DEPTH = 4
+
+
+def _argument_terms(value: Any, depth: int = 0) -> list[str]:
+    """Every scalar inside one step argument, flattened, for `_run_terms`.
+
+    THE DEFECT THIS REMOVES. `_run_terms` kept
+    `isinstance(value, (str, int, float))` and dropped everything else, so a
+    column named inside a list or a dict read as a column the run never
+    touched, and `objective.check` accused a correct run of ignoring its own
+    filter. `transform_data` puts the grouped column, the filtered field AND
+    the aggregation inside `ops`, two levels down a list of dicts, so the tool
+    that does the most work was the one reported as having done none of it.
+
+    MEASURED, and these are this function's own numbers rather than a figure
+    quoted from a ledger. 113 (contract, run) pairs -- 91 rebuilt from the
+    store's `tool_call` nodes and 22 from recorded run artifacts -- with the
+    contracts parsed ONCE and shared, and `objective.py` loaded from a detached
+    worktree in both runs so that only this function varied:
+
+        subject checks     138    violated  54 -> 48
+        constraint checks   90    violated  44 -> 36
+        cleared 14   newly violated 0   other status changes 0   terms lost 0
+
+    Fourteen accusations withdrawn against runs that had done the thing, and
+    nothing newly accused. `objective.py`'s `_DISTINCTIVE_CHARS` comment
+    predicted this change and put it at 7 + 7 over a smaller corpus; the split
+    here is 6 + 8 and the total is the same.
+
+    EACH SCALAR IS ITS OWN TERM, never one joined string. `objective._covered`
+    tests `key in _key(term)` -- substring on a normalised key -- so folding a
+    ten-column list into a single term would concatenate ten names into one
+    haystack entry and let a short field name match across the seam between two
+    of them. Flattening preserves the predicate's meaning exactly: one value,
+    one term, which is what the scalar branch always did.
+
+    NESTED KEYS ARE TERMS, TOP-LEVEL ARGUMENT NAMES ARE NOT. This is called per
+    argument VALUE, so `path`/`feature`/`target` -- the wire schema's own words
+    -- never enter, exactly as before. A key INSIDE a value is the run's own
+    word: `{"yield_kg": "mean"}` names the column in the key and the
+    aggregation in the value, and taking only one of the two would see half of
+    what the step did.
+    """
+    if isinstance(value, (str, int, float)):
+        # `bool` is an `int` and so was already admitted as "True"/"False".
+        # Unchanged deliberately: this round widens what is kept and moves
+        # nothing that was already kept.
+        return [str(value)]
+    if depth >= _MAX_ARG_DEPTH:
+        return []
+    if isinstance(value, dict):
+        out: list[str] = []
+        for key, nested in value.items():
+            out.append(str(key))
+            out.extend(_argument_terms(nested, depth + 1))
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
+        out = []
+        for nested in value:
+            out.extend(_argument_terms(nested, depth + 1))
+        return out
+    return []
+
 
 class AgentLoop:
     """Model-driven investigation over real tools."""
@@ -6419,6 +6488,32 @@ class AgentLoop:
                                          scope=self.scope,
                                          dataset_path=self.dataset_path or "")
 
+            # AND THE ROW, ON THE SAME BEAT AND FOR THE SAME REASON. This is
+            # the one place BOTH execution paths pass through. `on_step` above
+            # is the API route's OPTIONAL callback, and `store.append_step` was
+            # called from `api/workflows.on_step` and from nowhere else -- so a
+            # run driven straight through this loop (every benchmark script,
+            # every field task, every direct caller) persisted no `steps` rows
+            # at all. Measured on the live store: 16 rows across 4 runs of 96.
+            # A run with no rows hands the next run an empty evidence index, so
+            # the durability half of the model-switch claim was false for
+            # exactly the runs every field measurement is taken on.
+            #
+            # One row shape, not a second writer: `store.agent_step_record` IS
+            # `api.workflows._loop_step_record`, and it memoises its row on the
+            # step, so the copy `on_step` streamed and the copy persisted here
+            # are the same dict with the same authorship delta.
+            try:
+                from app import store as _step_store
+
+                _step_store.append_step(
+                    self.run_id, self.project_id, step.index,
+                    _step_store.agent_step_record(self.run_id, step,
+                                                  self.project_id, self))
+            except Exception:  # pragma: no cover - a row must not kill a run
+                logger.exception("could not persist step %s of run %s",
+                                 step.index, self.run_id)
+
             # MOVED DOWN WITH THE RECORD, so a run stopped here still leaves a
             # graph node and a streamed step for the turn that stopped it. Safe
             # to move past the grounding block: a `RefusedAsFutile` step has
@@ -6714,6 +6809,20 @@ class AgentLoop:
                 self._objective_contract or _objective.unparsed(objective),
                 result.answer or "",
                 run_terms=self._run_terms(result.steps),
+                # BUILD_SELECTMEASURE §7 Edit 1. Without this, F1's elementhood
+                # half is inert in production: `measure` reports "no source
+                # profile" and never fires, because `objective.py` reads
+                # nothing and the CALLER has to select the evidence.
+                #
+                # `cited=self._cited_observations(result.gate)` IS IN THAT
+                # SNIPPET AND IS NOT HERE. It is BUILDER-D3's half and
+                # `_cited_observations` does not exist in this tree -- grepped
+                # across `app/` and `tests/`, zero definitions -- so passing it
+                # would be an AttributeError on every finished run. The
+                # argument is omitted, which §7 says is the safe state: the
+                # slot reports "no cited observation" and nothing else moves.
+                # Whoever lands D3's method adds one line here.
+                sources=self._source_profiles(),
             )
             result.objective = {
                 "contract": (self._objective_contract.to_dict()
@@ -12235,8 +12344,52 @@ class AgentLoop:
             logger.debug("could not read the profiled columns", exc_info=True)
             return []
 
+    def _source_profiles(self) -> list[str]:
+        """The measured profiles of the FILES this run read, as text.
+
+        For `objective.check`'s elementhood half: a dataset profile states, per
+        column, five sample values plus a min and a max -- literal values the
+        column really takes -- and that is how the check knows what grain the
+        source is written at. A table whose values are written FINER than the
+        source column ever is holds no value that column can hold, so it was
+        computed rather than selected from.
+
+        SELECTED BY KIND, NOT BY REF, and that is the difference from
+        `_cited_observations`. A cited observation is one the ANSWER points at;
+        a profile is background the answer does not cite and does not need to.
+        Handing in a profile cannot produce the coincidence that no-fallback
+        rule exists to stop -- `objective._grain` reads a profile's per-column
+        row and nothing else, never a value, never a figure the answer could
+        match against.
+
+        THE ONE TRAP, MEASURED. A run's DERIVED tables are filed under
+        `DATASET_PROFILE` too -- `transform_data` records its output that way.
+        They are harmless here because `_grain` ignores any table that is not a
+        `columns[n]{name,type,sampleValues,...}` block, and
+        `test_a_derived_table_handed_in_as_a_source_teaches_nothing` pins that
+        in two domains. Filtering them out here as well would be a second
+        guard on the same fact, in the file that cannot test it.
+        """
+        out: list[str] = []
+        for evidence in self.ledger.items:
+            if getattr(evidence, "kind", None) is not EvidenceKind.DATASET_PROFILE:
+                continue
+            content = str(getattr(evidence, "content", "") or "")
+            if content and content not in out:
+                out.append(content)
+        return out
+
     def _run_terms(self, steps: Iterable["Step"]) -> list[str]:
         """Every string the RUN actually touched, for `objective.check`.
+
+        STRUCTURED ARGUMENTS COUNT, and until this round they did not. The
+        filter was `isinstance(value, (str, int, float))`, which silently
+        discarded every list and dict -- and a structured argument is exactly
+        where a run puts the column it grouped by, the field it filtered on and
+        the aggregation it applied. So the check was asked "did the run go near
+        this field" while being handed a list the field had been deleted from,
+        and it answered no. See `_argument_terms` for the flattening and for
+        the measured count.
 
         THE COVERAGE HALF IS ONLY AS STRONG AS THIS LIST, which is why
         `BUILD_OBJECTIVE.md` §8 asks the first wiring round to report it. Three
@@ -12261,8 +12414,7 @@ class AgentLoop:
         for step in steps or ():
             terms.append(str(getattr(step, "tool", "")))
             for value in (getattr(step, "args", None) or {}).values():
-                if isinstance(value, (str, int, float)):
-                    terms.append(str(value))
+                terms.extend(_argument_terms(value))
         try:
             terms.extend(sorted(self.ledger.known_columns()))
         except Exception:  # pragma: no cover - never worth the run
@@ -13683,6 +13835,47 @@ class AgentLoop:
                 for key in ("eta_squared", "omega_squared"):
                     if diag.get(key) is not None:
                         legacy[key] = diag[key]
+                # AND WHICH COLUMNS IT HELD TOGETHER, which this branch computed
+                # and then did not file.
+                #
+                # `test_hypothesis` has FOUR exits -- temporal, adjusted-reading,
+                # adjusted/stratified, and this one -- and three of them call
+                # `add_test` with `columns=`. THIS one, the plain bivariate test,
+                # is both the default exit and the only one that never did. So
+                # the run recorded a `statistical_test` evidence item carrying no
+                # meta at all, and `_judge_relational` reads
+                # `meta['measured_columns']`: it reported "no test in this run
+                # measured two or more columns together" about the test that had
+                # just run, denied certification on a correct sentence, and the
+                # run spent gate refusals rewriting an answer that was right.
+                #
+                # MEASURED, field t3, the run's own persisted evidence
+                # (`workspace/field-t3/evidence.labrynn`): the item is
+                # `step-6:test_hypothesis`, its content opens
+                # `TEST: anova  feature=arm  target=yield_kg  n=180` -- this
+                # branch's header, so this branch -- and its meta is `{}`.
+                # BUILD_SCINOTATION §6 records the same verdict from the live
+                # run, and called it the highest-value item left on that trace.
+                #
+                # NOT AT THE SHARED EXIT, which was the other option and is
+                # wrong. `_finish_test` is reached by all four branches, but the
+                # temporal one deliberately DOES NOT ground a refused level fit
+                # with no differenced estimate; a writer at the shared exit would
+                # have to re-derive that refusal from `result['status']`, which
+                # is a second copy of a decision already made 60 lines up -- this
+                # project's dominant defect class. The branch that knows what it
+                # measured is the branch that files it.
+                #
+                # `controls` and `stratify_by` are both empty here by
+                # construction (the branch above returns when either is set).
+                # The expression is still the siblings' expression so that
+                # moving the guard cannot silently narrow what gets filed.
+                self.ledger.add_test(
+                    legacy,
+                    ref_id=f"step-{step_index}:test_hypothesis",
+                    columns=[feature, target, *controls]
+                    + ([stratify_by] if stratify_by else []),
+                )
                 if not controls and not stratify_by:
                     from app.engines import multivariate as _mv_probe
 
