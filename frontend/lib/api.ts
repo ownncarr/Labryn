@@ -890,6 +890,20 @@ export interface DeclaredBindings {
 /** Does this answer the QUESTION — as distinct from "is this number real",
  *  which `claims` already answers. Wave 4 items 2, 3 and 16. */
 export interface RunRelevance {
+  /** WHICH RECORD ANSWERED: `"state"`, `"output-node"`, or `""` for neither.
+   *
+   *  Two carriers hold this fact and they do not cover the same runs.
+   *  `state.objectiveContract` is written only by `api/workflows.py`, so it
+   *  exists for API-driven runs; the run-graph output node is written on every
+   *  path, which is the only reason a BENCHMARK run has a contract to show at
+   *  all — measured, every one of them filed `state.objective` as a plain
+   *  string and this panel saw nothing.
+   *
+   *  Published rather than inferred, because "absent everywhere", "filed by
+   *  the API" and "filed by the graph" are three different facts and a reader
+   *  that cannot tell them apart reads a benchmark run's silence as the run
+   *  having filed nothing. */
+  filedBy: string;
   contract: ObjectiveContract | null;
   checks: ObjectiveSlotCheck[];
   violations: string[];

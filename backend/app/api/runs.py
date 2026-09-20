@@ -180,7 +180,7 @@ def _check_note() -> str:
     )
 
 
-def _relevance(run: dict[str, Any]) -> dict[str, Any]:
+def _relevance(run: dict[str, Any], out_attrs: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """DID THIS ANSWER THE QUESTION THAT WAS ASKED -- as filed by the run.
 
     Items 2, 3 and 16 of Wave 4, in the only form available before anything can
@@ -211,10 +211,37 @@ def _relevance(run: dict[str, Any]) -> dict[str, Any]:
     bindings = state.get("bindings")
     bindings = bindings if isinstance(bindings, dict) else None
 
+    # THE STATE BLOB IS NOT THE ONLY CARRIER, AND IT IS THE NARROWER ONE.
+    # `state["objectiveContract"]` is written in exactly one place --
+    # `api/workflows.py` -- so it exists only for runs driven through the API.
+    # MEASURED by BUILDER-B2 on two live benchmark runs: `state has
+    # objectiveContract: False`, `state['objective'] type: str`. Every run the
+    # benchmarks produce, which is every run any measurement is taken on, filed
+    # a contract that this panel could not see.
+    #
+    # `run_graph.record_result` now writes both onto the OUTPUT NODE, on every
+    # path, because it is the one writer both execution paths go through. So
+    # the node is preferred and the blob is the fallback -- not the other way
+    # round, and not merged: two carriers of one fact must have a stated
+    # precedence or they become two facts.
+    #
+    # Still NOTHING IS COMPUTED. This reads a second recorded location for the
+    # same filed answer; it does not re-run a check.
+    node_filed = (out_attrs or {}).get("objective")
+    node_bindings = (out_attrs or {}).get("bindings")
+    if filed is None and isinstance(node_filed, dict):
+        filed = node_filed
+    if bindings is None and isinstance(node_bindings, dict):
+        bindings = node_bindings
+    #: Which carrier answered, so a reader can tell "the API wrote it" from
+    #: "the graph did" without guessing from what is present.
+    carrier = ("state" if isinstance(state.get("objectiveContract"), dict)
+               else "output-node" if isinstance(node_filed, dict) else "")
+
     if filed is None:
         note = (
-            "this run recorded no objective check at all"
-            if "objectiveContract" not in state else
+            "this run recorded no objective check at all, on either carrier"
+            if "objectiveContract" not in state and node_filed is None else
             # `None` under the key is the loop's own way of saying the check
             # could not be taken -- a different fact from a contract nobody
             # could parse, which arrives present with parsed=false.
@@ -228,6 +255,11 @@ def _relevance(run: dict[str, Any]) -> dict[str, Any]:
         # The contract as the run filed it, or None. `parsed: false` is not an
         # error state: it is a run with no provider for the extraction, and its
         # one UNCHECKED row is the honest reading.
+        # WHICH RECORD ANSWERED. Absent-everywhere, filed-by-the-API and
+        # filed-by-the-graph are three different facts, and a reader that
+        # cannot tell them apart will read a benchmark run's silence as the
+        # run having filed nothing -- which is exactly what it used to do.
+        "filedBy": carrier,
         "contract": (filed or {}).get("contract"),
         "checks": list((filed or {}).get("checks") or []),
         "violations": list((filed or {}).get("violations") or []),
@@ -420,7 +452,7 @@ async def inspect_run(
         # per-slot findings, and the three trust tiers of each declared binding.
         # Computed by the loop on every door, serialised, and until now read by
         # nobody. See `_relevance`.
-        "relevance": _relevance(run),
+        "relevance": _relevance(run, out_attrs),
         "failures": failures,
         # THE TOOLS COME FROM THE GRAPH, not from the steps table. The graph is
         # the per-run durable record both execution paths write, and the steps
