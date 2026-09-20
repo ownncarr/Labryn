@@ -506,11 +506,57 @@ def _phrase_covered(phrase: str, haystack: Sequence[str]) -> bool:
 
     The looser rule, used for subjects only. See `_DISTINCTIVE_CHARS` below for
     the two measured cases that made the strict rule wrong here.
+
+    TWO ROUTES, AND THE SECOND ONE IS WHY THE FLOOR CAN STAY AT 4.
+
+    * a word at or above the floor is looked for as a SUBSTRING, as before;
+    * a word of ANY length is looked for as a WHOLE TERM -- `_key(word)` equal
+      to `_key(term)`, not inside it.
+
+    An abbreviated column name is ordinary data (`sac`, `swe`, `roi`, `bmi`,
+    `ph`, `vin`, `sku`), and the floor cannot see one: it drops every word
+    shorter than four characters before the search, so a subject spelled
+    `ACI option` against a run that grouped by the column `aci` was reported
+    as a subject the run never mentioned. That was measured on a real run
+    (`field_t5h`) and it is 7 of 59 violations over the corpus in
+    `BUILD_ALIAS.md` §2.
+
+    THE FLOOR IS NOT THE FIX AND IT DOES NOT MOVE, because the two routes fail
+    differently. The measured argument for 4 is entirely about the SUBSTRING
+    route: a bare `set` is inside 74 of 93 recorded run-term bags, `for` 46,
+    `are` 39, and a subject carrying any of them would be covered by a word
+    that means nothing. NONE of that reaches equality. `set` is equal to a term
+    only when the run's vocabulary holds a thing called `set`; `the` only when
+    a column is named `the`. So the short word is admitted on the one test that
+    cannot be carried by an accident of spelling, and the floor keeps guarding
+    the route that can.
     """
     if _covered(phrase, haystack):
         return True
-    words = [w for w in _tokens(phrase) if len(w) >= _DISTINCTIVE_CHARS]
-    return any(_covered(w, haystack) for w in words)
+    words = _tokens(phrase)
+    if any(_covered(w, haystack) for w in words if len(w) >= _DISTINCTIVE_CHARS):
+        return True
+    keys = {_key(term) for term in haystack}
+    return any(w in keys for w in words)
+
+
+def _words_of(texts: Sequence[str]) -> set[str]:
+    """Every whole word in these texts, for the two whole-word tests below."""
+    out: set[str] = set()
+    for text in texts:
+        out.update(_tokens(text))
+    return out
+
+
+def _spelled_out_in(name: str, words: set[str]) -> bool:
+    """Is every word of this NAME present, as a whole word, in that vocabulary?
+
+    Not `_covered`: this asks whether somebody actually SAID the name, so a
+    fragment is not an answer. `date` is not said by "candidate", and
+    `merchant_name` is not said by a text that only says "merchant".
+    """
+    parts = _tokens(name)
+    return bool(parts) and all(p in words for p in parts)
 
 
 #: A subject is a PHRASE and a field name is a NAME, so they are matched
@@ -576,6 +622,24 @@ def _phrase_covered(phrase: str, haystack: Sequence[str]) -> bool:
 #: `ledger.known_columns()` at HEAD as well, so it is NOT new -- but a longer
 #: haystack meets it more often, and whoever narrows `_phrase_covered` to
 #: whole-token matching should start there.
+#:
+#: STILL TRUE, AND STILL NOT FIXED. `_phrase_covered('voice_part',
+#: ['departed_at'])` is True at this commit -- executed, not assumed. The
+#: whole-term route added beside the substring route does not reach it, and
+#: deliberately: whole-term EQUALITY would not carry `part` either, but
+#: REPLACING the substring route with it is a NARROWING, and a narrowing turns
+#: SATISFIED rows into VIOLATED ones, which is the direction that cries wolf.
+#: Both sizes are measured over the same 127 (contract, run) pairs:
+#:
+#:     violations false for want of a WIDER match      24 of 59
+#:     subject SATISFIEDs resting on the substring
+#:       route ALONE -- what a narrowing would flip     8 of 141  (5.7%)
+#:
+#: The 24 are adjudicated one by one in `BUILD_ALIAS.md` §2; the 8 are not,
+#: and an unknown fraction of them are correct matches that a narrowing would
+#: newly accuse. So the round that had to choose widened, where the error
+#: direction was known. Narrowing is still available, and it wants that
+#: adjudication -- 8 rows, by hand -- before it ships, not after.
 _DISTINCTIVE_CHARS = 4
 
 _DIGIT = re.compile(r"\d")
@@ -1260,6 +1324,25 @@ def _check_coverage(
     terms (the answer names the entity it is about), so subjects consult both.
     A constraint field may not: a filter the answer merely mentions was not
     applied.
+
+    AND A FIELD NAME THE QUESTION NEVER SAID IS NOT A REQUIREMENT, which is the
+    second half of this round. `parse` runs BEFORE the first tool call --
+    `AgentLoop._profiled_columns()` reads a project whose `datasetProfile` does
+    not exist yet -- so on a question like *"which option has the lowest fee in
+    May"* the extractor is asked to name a field while being shown no fields,
+    and it writes one: `date`. The data's column is `month`, the run filtered
+    `month == 'May'`, and the check reported "the run never touched 'date'".
+
+    **A guessed name cannot carry an accusation.** So when the question does
+    not contain the field's own words, the field name is dropped as evidence
+    and the constraint falls back to its VALUE -- the part of the constraint
+    the questioner really did supply. SATISFIED if the run touched the value,
+    UNCHECKED if not, never VIOLATED. A field the question DID name is
+    unchanged and still fires: *"ran the 'delicates' program"* says `program`,
+    and a run that never went near it is still reported.
+
+    17 of 59 violations over the recorded corpus are this, and they are the
+    largest single kind. `BUILD_ALIAS.md` §2 and §4.
     """
     out: list[SlotCheck] = []
     subject_pool = [*terms, text]
@@ -1280,9 +1363,35 @@ def _check_coverage(
                                  "no run terms were supplied, so whether the run "
                                  "touched this field is unknown"))
             continue
-        ok = _covered(c.field, terms)
-        out.append(SlotCheck(f"{c.kind}:{c.field}", SATISFIED if ok else VIOLATED,
-                             f"the run touched {c.field!r}" if ok else
+        if _covered(c.field, terms):
+            out.append(SlotCheck(f"{c.kind}:{c.field}", SATISFIED,
+                                 f"the run touched {c.field!r}"))
+            continue
+        # AN ABSENT QUESTION IS NOT EVIDENCE THAT THE QUESTIONER DID NOT SAY
+        # THE WORD, and the first draft of this block treated it as if it
+        # were: a contract carrying no question text silenced EVERY constraint
+        # check, because no field is spelled out in nothing. Caught by
+        # `test_the_objective_contract`'s two domains rather than by reading,
+        # on contracts filed with a placeholder question. The relaxation needs
+        # a question it can actually read; with none, the strict rule stands.
+        asked = _words_of([contract.question])
+        if asked and not _spelled_out_in(c.field, asked):
+            said = _words_of(terms)
+            if c.value and _spelled_out_in(c.value, said):
+                out.append(SlotCheck(
+                    f"{c.kind}:{c.field}", SATISFIED,
+                    f"the question never says {c.field!r} -- the extractor "
+                    f"supplied that name -- and the run touched {c.value!r}, "
+                    "which is what the question did restrict to"))
+            else:
+                out.append(SlotCheck(
+                    f"{c.kind}:{c.field}", UNCHECKED,
+                    f"the question never says {c.field!r}, so that name is the "
+                    f"extractor's and not a requirement; and {c.value!r} does "
+                    "not appear in the run either, so which column this is "
+                    "cannot be settled here"))
+            continue
+        out.append(SlotCheck(f"{c.kind}:{c.field}", VIOLATED,
                              f"the question restricts to {c} and the run never "
                              f"touched {c.field!r}"))
     for name in contract.grouping:

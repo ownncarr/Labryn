@@ -338,9 +338,24 @@ def _violating_contract(d):
     fails). A shape check alone could never have caught it, which is why the
     coverage half exists and why this is the right fixture for "does a
     violation change anything".
+
+    THE QUESTION MUST STATE THE RESTRICTION, and until BUILDER-H2's round it
+    did not -- the question asked one thing and the contract restricted on a
+    field appearing nowhere in it, neither by name nor by value. `check` now
+    declines to hold a run to a field name the question never contains,
+    because `objective.parse` files the contract BEFORE the first tool call
+    and so has to invent a name when the question supplies none. Under that
+    rule this fixture stopped violating at all, and the non-vacuity assertion
+    below is what caught it -- exactly its job.
+
+    So the restriction is now SAID, which is also the only shape a real
+    contract has: an extractor writes a field name the questioner used, or it
+    guesses one, and a guess is not a requirement. The run still never touches
+    the field, so the violation is the same violation, for a reason that
+    survives.
     """
     return objective.ObjectiveContract(
-        question=d["objective"],
+        question=f"{d['objective']} Restrict to {d['absent']} = new.",
         answer_type="number",
         subjects=(d["column"],),
         constraints=(objective.Constraint(field=d["absent"], op="eq", value="new"),),
@@ -365,11 +380,14 @@ def test_a_violated_slot_changes_nothing_about_how_the_run_is_filed(
     REAL in the first and absent in the second, and every field that decides
     how the run is filed is identical across both.
 
-    THE MEASURED REASON THIS IS NOT CAUTION. `objective._phrase_covered` needs
-    words of four characters or more, so a three-character column name reads as
-    uncovered on a run that used it on every step. A veto here would refuse a
-    correct answer over the LENGTH of a column name. The rate comes first; the
-    gate comes after somebody holds the rate.
+    THE MEASURED REASON THIS IS NOT CAUTION. A coverage slot reports VIOLATED
+    on correct work often enough that a veto here would refuse correct
+    answers: over 127 recorded (contract, run) pairs, 24 of 59 violations
+    were false, and the two largest causes were a column name too SHORT for
+    the matcher to look for and a field name the QUESTION NEVER CONTAINED.
+    Both were fixed in `objective.py` (`BUILD_ALIAS.md`) and both were false
+    for reasons no reader could have guessed from the row. The rate comes
+    first; the gate comes after somebody holds the rate.
 
     *Mutant:* any `if violations(...): result.stopped_reason = ...` in the loop.
     The tuples diverge and this dies in both domains.
