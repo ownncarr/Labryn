@@ -279,3 +279,47 @@ committed. Use it, and say which corpus a frequency came from.
 it"; it is still inside the repo, so that intent is half-implemented. Moving it
 out would make this accident impossible, and `_migrate_checkpoints` is the
 precedent for carrying an existing database to a new home.
+
+## CORRECTION, settled against the committed blob
+
+`backend/scripts/benchmarks/qa_log.jsonl` is **52 rows**, and all 52 carry
+`toolSeq`. Verified by MASTER at `f381078` (the commit the disputed measurement
+was taken against) and at HEAD: `git show <sha>:...qa_log.jsonl | grep -c .`
+returns 52 at both, and the same count carries `toolSeq`.
+
+`BUILD_HANDOFF.md` and commit `d65c938` say 63 rows, and MASTER relayed that
+figure as a correction of an earlier one. **It was the wrong way round.** No
+63-row file exists in this checkout. The NUMERATOR was right and the
+denominator was not; recomputed directly from the file:
+
+    pre-existing corpus (benchmark != "harness") ....... 52
+    stopped: finished 34 | crashed 10 | unanswerable 5 | max_steps_partial 3
+    did not answer under their own power ............... 18 of 52 = 35%  (not 29%)
+    died because the driving process died .............. 10             (not 13)
+
+After BUILDER-W6 appended its sweep the file is 130 lines, so **any claim about
+the pre-existing corpus must filter `benchmark != "harness"`.**
+
+The lesson is one already on the board in another form: a frequency is a
+denominator as much as a numerator, and this one was relayed twice before
+anyone ran a count against the committed blob.
+
+## THE VENV IS SHARED, AND A JUNCTION INTO IT IS NOT
+
+`backend/.venv` lost `annotated_types` and `annotated_doc` mid-session, which
+breaks `import pydantic` and `import fastapi` and therefore EVERY test in the
+repo. MASTER restored it with `uv` from `requirements.txt` plus a forced
+reinstall of `anthropic`, which came back **1.7.0, up from 1.4.0** -- pinned
+only as `>=`, so in spec, but it is a version change, and a measurement taken
+across that boundary is not strictly comparable.
+
+**`pip` is not installed in that venv**, so no builder could have run a pip
+command through that interpreter. The named plausible vector is a **junction**
+from a detached worktree into the shared venv, followed by
+`git worktree remove --force` failing partway with `Filename too long` while
+the junction was still in place.
+
+**RULE: never create a junction, symlink or hardlink from a worktree into the
+shared venv.** Build a separate venv under scratch. A teardown that walks a
+link into shared state can delete it, and the failure presents as every test in
+the repo breaking at import -- which looks exactly like your own change.

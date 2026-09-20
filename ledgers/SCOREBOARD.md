@@ -233,3 +233,71 @@ unserialised field, 416 correct ids refused for a file extension, 1,199 silently
 dropped pipeline steps, the `_INITIALISED` bug behind three rounds of "noise".
 **None of them was shown to make Labrynn answer more questions correctly, and that
 distinction is the honest one to carry forward.**
+
+
+---
+
+## MODEL-AGNOSTIC HARNESS EVAL, 2026-09-20 — first multi-model baseline. **NOT a streak attempt.**
+
+BUILDER-W6, Wave 3 item 13. `backend/scripts/benchmarks/harness_eval.py`, run
+in a detached worktree at **`f381078`**, `appDirty: false` on every row. HEAD
+moved to `51dd629` during the sweep; the rows name the commit they ran.
+
+**Not a streak attempt and must never be counted as one.** These are synthetic
+tasks written for this eval — two domains sharing no vocabulary, four operation
+shapes — not DABstep or BLADE items. The streak target is unchanged:
+**0 consecutive, longest 3.**
+
+3 models x 8 tasks x 3 attempts = **72 runs, $0.54, 86 wall-minutes.**
+0 timeouts, 0 schema failures, 3 provider-caused stops.
+
+### THE NOISE FLOOR THIS SUITE MEASURED, STATED BEFORE THE SCORES
+
+```
+cells (model x task) whose correctness differed across 3 runs : 7/24  = 29%
+cells whose STOP REASON differed across 3 runs                : 13/24 = 54%
+tasks of swing from noise alone, at 8 tasks x 3 runs          : +/- 2.2
+```
+
+**This reproduces the corridor's constant from a different instrument.** The
+corridor measured 3/10 flipping and 5/10 unstable stop reasons on DABstep;
+this measured 29% and 54% on unrelated synthetic tasks across three models.
+**The noise floor is a property of the harness, not of DABstep.** Anything
+under ~2 tasks of difference remains unreportable, on any suite.
+
+### THE SCORES
+
+| model | correct | certified | valid steps | invalid | evidence | recovery | calls/step | usd/run |
+|---|---|---|---|---|---|---|---|---|
+| `meta-llama/llama-3.1-8b-instruct` | **4%** | 12% | 7.1 | 3.3 | 14.0 | 6% | 1.19 | 0.0123 |
+| `openai/gpt-oss-20b` | 29% | 0% | 1.7 | 0.7 | 2.0 | 35% | 2.51 | 0.0027 |
+| `openai/gpt-oss-120b` | **58%** | 17% | 1.9 | 0.3 | 3.2 | 43% | 2.30 | 0.0076 |
+
+Correctness spread **13.0 tasks** against a 2.2-task band. **The harness does
+not currently make a weak model usable** — that is the baseline this item
+exists to move, not a verdict on any change.
+
+| shape | 8B | 20B | 120B |
+|---|---|---|---|
+| count | 0/6 | 4/6 | 6/6 |
+| derive | 1/6 | 2/6 | 5/6 |
+| **recover** | **0/6** | **0/6** | **0/6** |
+| refuse | 0/6 | 1/6 | 3/6 |
+
+### WHAT THE ROWS SAY THAT A SCORE COLUMN CANNOT
+
+- **`recover` is 0 of 18, at zero spread.** The question names a file that does
+  not exist beside one that does; the run holds the real one as its attached
+  dataset and the failure message never says so. The strong model quits in one
+  step, the weak one repeats the failing call until the ceiling. This is the
+  only shape where the harness rather than the model is the binding constraint.
+- **Certification is INVERTED against correctness.** 12% for the model that is
+  4% correct, 0% for the model that is 29% correct. Cause reproduced in
+  `BUILD_EVAL.md` Finding 1: a sentence that merely restates the question
+  contains one entity grounded in the dataset, and one grounded claim with
+  none blocking is `certifiable`. **`answerCertified` is not a quality signal
+  until that is closed.**
+- **Effort is not the constraint.** The weakest model took 4x the steps, made
+  4x the evidence and cost 60% more per run than the strongest.
+- Rows live in `qa_log.jsonl` with `benchmark: "harness"`. `corridor.py
+  --report` is unaffected — it already drops rows with no `load` field.
