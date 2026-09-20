@@ -1025,3 +1025,51 @@ AND it is a concrete form of Wave 4 item 9 (Negative Evidence Contract:
 evidence targets rather than prose refusal). **Build one refusal vocabulary, not
 two.** `recovery.py`'s `ErrorClass` and `agent_loop`'s `STOP_REASONS` already
 exist -- census them before minting a third.
+
+## WAVE 6 ARCHITECTURE DECISION (user) — AND THE HANDLER CENSUS THAT MUST PRECEDE IT
+
+The packet schema, generated PER SELECTED TOOL and never from `ACTION_SCHEMA`:
+
+    {"intent": "call_tool | escape", "tool": "<selected>", "args": {},
+     "escape": "need_more_context | wrong_tool | ambiguous_objective |
+                cannot_answer_from_packet | tool_failed_needs_replan"}
+
+**One refusal taxonomy, not a third.** The escape values must unify with
+`recovery.ErrorClass`, `agent_loop.STOP_REASONS` and Wave 4 item 9's negative
+evidence contract, and each escape must MAP INTO EXISTING HARNESS STATE:
+
+| escape | routes to |
+|---|---|
+| `need_more_context` | the compiler retrieves a different packet |
+| `wrong_tool` | the router reselects a capability |
+| `ambiguous_objective` | the objective contract clarifies or derives |
+| `cannot_answer_from_packet` | sufficiency veto / open slot |
+| `tool_failed_needs_replan` | recovery map / replan |
+
+### MEASURED BY MASTER: THREE OF THE FIVE ROUTES DO NOT CURRENTLY RUN
+
+    escape                      handler                     state
+    tool_failed_needs_replan    recovery.assess             LIVE (agent_loop:5566)
+    wrong_tool                  AgentLoop._route            LIVE (7 call sites, advisory, 42.9%)
+    need_more_context           prompt_compiler             EXISTS, NOT WIRED into _next_action
+    cannot_answer_from_packet   conclude.sufficiency        ZERO CALLERS anywhere in app/
+    ambiguous_objective         clarify.Question            NOT REFERENCED by agent_loop at all
+
+**An escape the harness cannot act on is worse than no escape.** The model
+returns `ambiguous_objective`, correctly, and nothing happens -- which is this
+project's standing defect in a new costume: the report is right and reaches
+nobody. It would also be invisible in exactly the way the field run's
+`routeLog: None` was, because a value nobody consumes and a value nobody emits
+look identical downstream.
+
+**So the build order is: wire the handlers, THEN mint the enum.** An escape
+value ships only when its route is live, and the test is per-value -- emit each
+escape and assert the harness took a different action, not that the field
+parsed. Shipping five values against two live routes would produce a protocol
+that passes its own schema tests and changes nothing for three-fifths of the
+refusals it invites.
+
+Note the two dead routes are both already on the board: `sufficiency` was left
+unwired DELIBERATELY as a veto-only path (BUILD_WIRING §5), and `clarify` is
+X1's census finding -- "a question put TO the user when blocked", never
+consulted by the loop.
