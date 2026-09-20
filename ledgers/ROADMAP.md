@@ -3231,3 +3231,158 @@ must be taken at the 20B window, not inherited.
     J2  statname wiring + evidence parity    agent_loop.py  (+ the 4 xfails)
     K1  persistence mode + option search     recovery.py
     K2  discuss/plan/execute modes           api/projects.py + converse.py
+
+## UNIT CORRECTION, AND IT IS MINE: `observation_cap` RETURNS CHARACTERS
+
+I wrote "7,040 tokens at a 32k window" in this file, in memory, and in at
+least four briefs. **`observation_cap` returns CHARACTERS**, and its own
+docstring says so: *"How many characters of one observation the model is
+handed."* 7,040 chars is roughly **1,760 tokens**; 28,835 at 131k is roughly
+7,200.
+
+Every conclusion drawn from it survives -- a 20B run still sees about a
+quarter of the observation text, and enrichment is still paid against that
+cap. **The unit did not**, and it propagated for most of a day before
+BUILDER-K1 caught it while measuring something else.
+
+And the module's own framing is better than mine: **the cost of the cap is
+STEPS, not tokens.** A 22,127-character document arrives in ONE read at a
+131k-derived cap and FOUR at 6,000, and every extra read is a whole prompt
+re-sent plus another chance to fail.
+
+## PERSISTENCE MODE -- BUILT, AND BOTH MY BRIEF AND THE CODE'S OWN COMMENT
+## WERE WRONG ABOUT THE MEASUREMENT
+
+`CIRCLING_SHAPES_BEFORE_REFUSAL = 2` carries a comment claiming the BLADE
+replay refuses 13 doomed steps at 2 and **nothing** at 3. K1 went to re-derive
+it and found **the corpus is not in this tree** -- 5 artifacts / 56 steps
+survive, `caschools` has 8 steps here and not 13, and the constant's own
+commit tracks no BLADE artifact at all.
+
+Re-derived over what exists (37 run artifacts, 261 steps, replayed through the
+working tree's own `assess`):
+
+    threshold 2 (shipped)   19 REFUSE   0 successes destroyed
+    threshold 3             18 REFUSE   0 successes destroyed
+    circling branch off     11 REFUSE   0 successes destroyed
+    refused at 2 but not at 3:  exactly ONE step in 261
+
+  - *"destroys ZERO successes"* **reproduces exactly**, at every threshold
+    from 1 to 99, on both corpora. That is the half the design rests on.
+  - *"refuses 13 doomed"* does **not** reproduce (8 uniquely-circling).
+  - *"at 3 it refuses nothing"* is **false** -- at 3 the circling branch still
+    refuses 7 of its 8.
+
+**So my premise was wrong and the conclusion survives for a stronger reason:**
+the threshold is nearly inert in BOTH directions -- one step in 261 separates
+2 from 3 -- so retuning is not a lever either way, and changing the RESPONSE
+is all that is left. Stated plainly, as asked: the existing default is **not
+over-eager on any corpus that exists**, so persistence mode is a different
+regime, not a correction.
+
+**The script lane was already exempt**: the circling branch has never once
+fired on `run_python` in this corpus.
+
+### FOUR OF SIX ALTERNATIVE KINDS, AND THE TWO REFUSALS ARE THE INTERESTING PART
+Shipped, all harness-computed: adjacent tools (from `Capability.avoid_when`
+mapped through `Capability.replay.tool`, emitting the **exact call** with the
+failing call's own arguments filled in), schema rewrites, file-path variants
+(gated on the path actually being absent -- without that guard it reads 18/19
+and is wrong), and a narrow derived-data route.
+
+Not shipped, named rather than guessed:
+  - **fallback engine** -- no registry field names one. `avoid_when` is the
+    only declared alternative-naming field and enumerating it IS kind 1. A
+    second list off one source is the duplicate-table defect.
+  - **ask-user** -- not an option, the terminal state. Enumerating it would
+    make the option set never empty and **the give-up gate unreachable.**
+
+At the 19 recorded refusal moments, **19/19 had at least one computable
+untried option.** The "one file, one route" nightmare did not happen.
+
+### `moonshot.Exhaustion` REUSED WHOLE, WITH ONE PROPERTY DELIBERATELY NOT
+`engaged` additionally requires `MIN_DEAD_ENDS = 3` -- a floor on *creative*
+informativeness. Read as a give-up gate it would **forbid stopping a run with
+no options left and two dead ends**, reinstating the exact budget burn
+`REFUSE` prevents. The gate is `exhausted = not untried and not unreadable`.
+
+### THE REAL STOP IS NOT WHERE I SAID IT WAS
+`recovery.py:344` refuses a **step**. The thing that actually ends a
+work-for-hours run is **`agent_loop.py:6527`**, which stops the run after two
+circling refusals of one tool -- and it selects on the string `"DIFFERENT ways
+this run"` inside the note. Persistence mode **appends and never rewrites**,
+so that coupling still matches.
+
+Default mode byte-identical: 261 steps through both modules in one process,
+19 refusals, **zero differences in the filed `to_dict()`**, which omits the
+`options` key when empty so a benchmark record is unchanged too.
+
+### HONEST CEILING, STATED BY ITS OWN BUILDER
+`REFUSE` fires on 19/261 steps, but **only 1 run in 37 was ever actually
+STOPPED by it**, and 18 of 19 artifact refusals sit in 4 runs. No recorded run
+proves this helps. The only claim made is that the option set is computable
+and correct at 19 of 19 recorded refusal moments.
+
+## THE MODES -- ONE SHIPPED, THREE REFUSED, AND THE PREMISE WAS FALSE
+Driven through `TestClient` with row counts before and after every intent:
+
+| intent | runs | plans | messages | plan card |
+|---|---|---|---|---|
+| converse / advise / inspect | **0** | 0 | +2 | no |
+| analyse | **0** | **+1** | +2 | **YES** |
+
+**The chat route creates ZERO runs on every path, already**, and contains no
+`create_run` anywhere -- the four callers are all unreachable from it. So *"in
+`discuss`, never create a run"* was already unconditionally true and is not a
+guarantee anyone can earn. What is false today, and what shipped, is **no plan
+row and no run affordance.**
+
+**`discuss` was half-implemented.** The guard at `projects.py:2194` reads a
+`suppressed` set that is a complete, already-exercised channel vocabulary --
+reachable only from the route's own refusal machinery, **with no way for a
+caller to set it.** The build is one optional request field feeding a set that
+already existed; the route diff is a two-line `if`. Promote before you add,
+fifth time today.
+
+**`execute` was REFUSED on a name collision that would have been a real bug:**
+`modes.py` already defines `execute` on `projects.mode` as *"the agent does
+not take part"* -- the opposite of the intent here. **`persistent_execute`**
+refused because K1's contract is **run-scoped** and a chat mode is
+**turn-scoped**; joining them would make `execute` mean two things twice.
+
+**Who chooses: the user, per turn.** Not the model -- the route's own comment
+records that *"tell me something interesting"* classifies `converse` on an
+empty workspace and `analyse` the moment a CSV is attached, so a mode picked
+off that signal inherits the bias it exists to correct. Per TURN, because the
+real shape is "talk this one through, then run the next".
+
+**99.2% of 380 recorded asks are clear instructions; 0% open-ended** -- with
+the caveat K2 stated against its own build: that corpus is runs, so it is asks
+that already cleared the plan gate, and 0.0% is a ceiling on what is
+observable rather than a measurement of desire. It establishes only that
+**nothing justifies a mandatory state every turn traverses.**
+
+### WHAT A MODE BOUNDARY CANNOT PREVENT
+  1. **The run that follows.** It withholds the card from THIS turn; the next
+     turn or a direct `workflows` POST starts a run regardless. A
+     conversational state, not a lock.
+  2. **The model writing a plan as prose.** `discuss` suppresses the plan
+     CHANNEL; `strip_code_blocks` needs fences and a numbered English
+     procedure has none. Already documented for the export refusal.
+  3. **Discussion becoming later evidence.** A discuss turn is stored like any
+     chat turn, indexed by `_message_doc`, and recalled as *"said in this
+     workspace"*. `recall._GATED_KINDS` is `("finding","hypothesis")`, so a
+     message row carries no verdict -- and **`discuss` raises the volume of
+     ungated model prose crossing a run boundary.** Named, not fixed.
+
+## THE SCOREBOARD FOR THIS ROUND
+Five items asked for. **Two shipped whole** (persistence mode, `discuss`),
+**one shipped narrowly** (statistic-name, earlier), **two refused on
+measurement** (the selection verdict, population consistency), **three of four
+modes refused** on collisions and scope. Plus one defect found while refusing
+and fixed: the evidence chain stamping VERIFIED on answers the gate never
+looked at.
+
+**Five builders in a row have now refused or narrowed their brief, and in four
+of them my premise was measurably false.** The refusals are the most valuable
+output of this loop.
