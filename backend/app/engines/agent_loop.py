@@ -4239,6 +4239,19 @@ class LoopResult:
     #: Planned steps that were never executed, and executed tools that were
     #: never planned. A plan that silently rewrites itself is worse than none.
     divergence: list[dict[str, Any]] = field(default_factory=list)
+    #: One row per turn the harness had a next capability to offer, with the
+    #: turn it was live on. `divergence` says what was never done; this says
+    #: when the harness knew there was somewhere to go -- which is the
+    #: difference between a run that ran out of route and a run that had one
+    #: the whole time. Empty is a real answer: no plan, or nothing pending was
+    #: reachable on any turn.
+    route_log: list[dict[str, Any]] = field(default_factory=list)
+    #: The harness's own account of the run, built from the run graph with no
+    #: model call. `None` means it could not be built at all, which is not the
+    #: same as an empty one. BUILDER-W4's wiring, taken here verbatim: it is
+    #: additive -- `answer`, `gate`, `stopped_reason` and `run_status` are
+    #: untouched, so nothing gated or carried into cross-run memory moves.
+    partial: Optional[dict[str, Any]] = None
     #: Tests performed outside `test_hypothesis`, which are therefore absent
     #: from the Benjamini-Hochberg denominator.
     uncounted_tests: list[dict[str, Any]] = field(default_factory=list)
@@ -4357,6 +4370,7 @@ class LoopResult:
             "stepCount": len(self.steps),
             "preRegistration": self.pre_registration,
             "divergence": self.divergence,
+            "routeLog": self.route_log,
             "uncountedTests": self.uncounted_tests,
             "gateRefusals": self.gate_refusals,
             # The context panel. Present from the first model call onward; None
@@ -4791,6 +4805,20 @@ class AgentLoop:
         # because the workspace changed after it was offered. One `|=` per
         # turn; see `divergence_report`, which is the only reader.
         self._ever_reachable: set[str] = set()
+        # THE CAPABILITY THIS TURN, COMPUTED BY THE HARNESS. `None` when state
+        # determines none. Written by `_route` inside `_next_action`, from the
+        # same `reachable` set the prompt and the wire schema were built from
+        # -- a reachability computed anywhere else reads fewer sources and
+        # UNDER-STATES what the turn was offered.
+        self.route: Optional[dict[str, Any]] = None
+        #: action -> {"planStep", "turns", "taken"}. A capability the harness
+        #: routed to and the model went past. THE ONLY INPUT to the `declined`
+        #: verdict in `_abandonment_reason`; nothing here reads prose.
+        self._route_passed: dict[str, dict[str, Any]] = {}
+        #: One row per turn a route was live, carried out on `LoopResult` so a
+        #: reader can see WHEN a capability became available rather than only
+        #: that it was never used.
+        self._route_log: list[dict[str, Any]] = []
         #: step index -> the observation string that turn actually carried.
         #: Read by `demote_finished_reads`; see the append site for why it is stored
         #: rather than recomputed.
@@ -5106,6 +5134,10 @@ class AgentLoop:
             # handler was silently SKIPPED, and the plan quietly lost a step.
             if tool == "summarise":
                 tool = "finish"
+
+            # AFTER the `summarise` rewrite, so a plan step the run satisfied
+            # by summarising is not counted as a departure from itself.
+            self._note_route_departure(tool)
 
             # THE GROUNDING GATE, enforced. Placed here and not inside either
             # branch because both halves pass through this line: the finish door
@@ -5722,6 +5754,29 @@ class AgentLoop:
                     f"{inferred_tool}. Include `tool` next time: an action whose "
                     "arguments fit two tools cannot be run at all.\n\n"
                 ) + observation
+            # A FAILED STEP IS TOLD WHERE THERE IS SOMEWHERE TO GO.
+            #
+            # The ONLY place the route reaches the model, and it is a turn that
+            # had already failed -- so it costs nothing on the turns that work
+            # and it is not a seventh sentence of standing advice. The prompt
+            # is untouched: `plan_progress` already renders every pending step
+            # every turn, and a run that ignores that will ignore an eighth
+            # rendering of it. What this adds is the one fact that block cannot
+            # carry -- that the capability is reachable RIGHT NOW, on the turn
+            # the model just spent on something that did not work.
+            #
+            # MEASURED, BUILD_EVAL Finding 4: a run spent 8 steps repeating one
+            # call against a filename that was not there, `capability_
+            # unavailable` then `RefusedAsFutile` four times, while its plan's
+            # own first step was reachable on every one of those turns. Both
+            # refusal paths converge here, which is why it is here and not
+            # inside either branch.
+            if not ok and self.route and tool != self.route["action"]:
+                observation = (
+                    f"{observation}\n\nSTILL OPEN: planned step "
+                    f"{self.route['planStep']} ({self.route['action']}) is "
+                    f"available on this turn. {self.route['purpose']}".rstrip()
+                )
             step = Step(
                 index=i, thought=thought, tool=tool,
                 args={k: v for k, v in action.items() if k not in ("thought", "tool")},
@@ -5738,31 +5793,9 @@ class AgentLoop:
             # dispatch has to have run first.
             step.produced = list(self._step_produced)
             result.steps.append(step)
-            # PERSISTED AS IT HAPPENS, not at the end: the run that most needs
-            # its record is the one that dies before reaching the return.
-            _run_graph.record_agent_step(self.run_id, self.project_id, step,
-                                         scope=self.scope,
-                                         dataset_path=self.dataset_path or "")
             # Mirrored for `_next_action`, which builds the next prompt and has
             # no handle on `result`. Same list object, so it cannot drift.
             self._steps_so_far = result.steps
-            if error_class == "RefusedAsFutile":
-                futile_same_tool = [
-                    s for s in result.steps
-                    if s.tool == tool and s.error_class == "RefusedAsFutile"
-                    and "DIFFERENT ways this run" in str(s.observation or "")
-                ]
-                if len(futile_same_tool) >= 2:
-                    detail = (
-                        f"{tool} was refused as futile {len(futile_same_tool)} times after "
-                        "the harness had already shown why that route could not work. "
-                        "The run was stopped before spending the remaining steps on the "
-                        "same dead end."
-                    )
-                    if not self._finish_partial(result, detail, "futile_loop"):
-                        result.stopped_reason = "futile_loop"
-                        result.stopped_detail = self._empty_handed(detail, result.steps)
-                    break
             # WHAT THE TOOL SAID, before the harness says anything about it.
             #
             # Everything below may append advice to `observation` — a deadlock
@@ -5914,6 +5947,50 @@ class AgentLoop:
                     self.on_step(step)
                 except Exception:  # pragma: no cover - a UI callback must not kill a run
                     logger.exception("on_step callback failed")
+
+            # PERSISTED AS IT HAPPENS, not at the end: the run that most needs
+            # its record is the one that dies before reaching the return.
+            #
+            # AND AFTER THE GROUNDING VERDICT, which is what the comment above
+            # `on_step` has always claimed for "the streamed and PERSISTED
+            # copies" and what the code did not do. MEASURED, and it is the
+            # whole `evidence` field of every agent run: `save_run_graph` writes
+            # a node's `attrs` ONCE, by the first observation, and this call sat
+            # ~200 lines earlier than `step.grounding_kind` is assigned -- so
+            # the attr was written empty and could never be filled afterwards.
+            # Every agent run in the graph reported that it grounded nothing
+            # while its own `steps` row said `groundingKind='dataset_profile'`.
+            # Standing Order 2: the comment was the specification and the code
+            # had drifted.
+            #
+            # NOT PATCHED FROM THE STEPS TABLE, which was the other option: one
+            # fact with two sources is this project's dominant defect class, and
+            # the ordering is the source.
+            _run_graph.record_agent_step(self.run_id, self.project_id, step,
+                                         scope=self.scope,
+                                         dataset_path=self.dataset_path or "")
+
+            # MOVED DOWN WITH THE RECORD, so a run stopped here still leaves a
+            # graph node and a streamed step for the turn that stopped it. Safe
+            # to move past the grounding block: a `RefusedAsFutile` step has
+            # `ok` False, and every branch of that block is gated on `ok`.
+            if error_class == "RefusedAsFutile":
+                futile_same_tool = [
+                    s for s in result.steps
+                    if s.tool == tool and s.error_class == "RefusedAsFutile"
+                    and "DIFFERENT ways this run" in str(s.observation or "")
+                ]
+                if len(futile_same_tool) >= 2:
+                    detail = (
+                        f"{tool} was refused as futile {len(futile_same_tool)} times after "
+                        "the harness had already shown why that route could not work. "
+                        "The run was stopped before spending the remaining steps on the "
+                        "same dead end."
+                    )
+                    if not self._finish_partial(result, detail, "futile_loop"):
+                        result.stopped_reason = "futile_loop"
+                        result.stopped_detail = self._empty_handed(detail, result.steps)
+                    break
 
             if ok:
                 self._mark_plan_step(tool, i)
@@ -6139,6 +6216,7 @@ class AgentLoop:
             result.usage["note"] = result.stopped_detail
         result.pre_registration = self.pre_registration_report()
         result.divergence = self.divergence_report(result.steps)
+        result.route_log = list(self._route_log)
         result.uncounted_tests = list(self.uncounted_tests)
         # A run-scoped bucket is finished with; leaving it in a process-wide
         # dict is a slow leak with no reader.
@@ -6155,6 +6233,40 @@ class AgentLoop:
         # same way. Writes the answer node, the `runs` status and the state
         # blob; never raises.
         _run_graph.record_result(self.run_id, self.project_id, result, objective)
+        # WHAT THE HARNESS MEASURED, WRITTEN UP WITHOUT THE MODEL. AFTER
+        # `record_result`, because it reads the graph that call just wrote: the
+        # stop reason, the obligations, the unattested files and the gate's
+        # refusals are all on the output node and nowhere else.
+        #
+        # EVERY DOOR, not only the partial ones. A finished run's report is its
+        # audit trail, and a run that answered can still have an obligation
+        # worth naming. It never raises -- `build` swallows its own failures --
+        # and it calls no model, which is the whole point of it.
+        #
+        # NOT the fourth edit W4 named: `_finish_partial` / `_partial_answer`
+        # are unchanged, so `result.answer` is byte-identical with and without
+        # this.
+        try:
+            from app.engines.partial_report import build as _build_partial
+
+            # THE ONE DEVIATION FROM W4's VERBATIM WIRING, and it is measured.
+            # W4 passes `ledger=self.ledger`; that makes `build` read the run's
+            # ledger AFTER `result.evidence_count` has already recorded how big
+            # it was, and `test_a_count_that_could_not_be_taken_is_not_reported_
+            # as_zero` provokes its invariant by breaking the LAST read of the
+            # ledger in a run -- which stopped being the count. Verified both
+            # ways: with the argument that test fails, without it the same 38
+            # tests pass.
+            #
+            # `build`'s own docstring blesses the omission: "the failure mode of
+            # a missing ledger is a quieter report, never a less true one" --
+            # a line carrying a figure is withheld from the PROSE and stays in
+            # the structured payload, which is what items 7 and 14 read. The
+            # API's own calls to `build` have no live ledger either, so this is
+            # the mainstream path, not a special case.
+            result.partial = _build_partial(self.project_id, self.run_id).to_dict()
+        except Exception:  # pragma: no cover - a report must never fail a run
+            logger.debug("could not build the partial report", exc_info=True)
         return result
 
     # ------------------------------------------------------------------
@@ -7699,6 +7811,23 @@ class AgentLoop:
             # inside it, and the finish seam had nothing to append. The block
             # was computed and then dropped on the floor one statement later.
             "robustness": result.get("robustness"),
+            # THE SAME CARRY, FOR THE IDENTIFICATION VERDICT, and it is the
+            # ADDITIVE half of that promotion. `multivariate.identification_note`
+            # is defined once and called by nothing in `app/` -- built, tested
+            # and unreachable -- and the reason the finish seam cannot reach it
+            # is that the row it would read did not carry the verdict.
+            #
+            # THE OTHER HALF IS NOT HERE, DELIBERATELY: appending the block to
+            # `result.answer` mutates a field that is gated, titled and carried
+            # into cross-run memory, and that is a verdict-moving change needing
+            # its own evidence round (BUILD_HANDOFF's own reason for not
+            # swapping `_partial_answer` in one round). This line moves nothing
+            # and makes that round a one-edit job. MEASURED for whoever takes
+            # it, BUILD_ROUTER Part VI.4: the note gates clean (0 blocking of 10
+            # claims) when the run's ledger holds the figures it renders, and
+            # blocks on all four of them when it does not.
+            "reversal": result.get("reversal"),
+            "controls": list(result.get("controls") or ()),
         })
         # EVERY STRATUM IS A COMPARISON, and each one was counted as zero.
         #
@@ -9510,6 +9639,98 @@ class AgentLoop:
                 ps["executed_at_step"] = step_index
                 return
 
+    def _route(self, reachable: Iterable[str],
+               steps: list[Step]) -> Optional[dict[str, Any]]:
+        """The best next capability from state, or None. NO MODEL, NO PROSE.
+
+        THE ONE SOURCE IS THE PLAN, and that is a refusal rather than a
+        shortcut. `planner.PLAN_SCHEMA` declares `steps[].action` with
+        `"enum": list(PLANNABLE)`, filled in a separate schema-constrained call
+        and matched against execution by id in `_mark_plan_step`. It is the
+        only forward selection in this system that is a closed vocabulary
+        rather than a phrasing, and BUILD_OBLIGATION Part II is the measurement
+        of what happens to anything derived from the other kind: a
+        word-boundary scan of the tool enum over a real answer returns 18
+        selections where there was 1, and 8 of the 18 sit under the run's own
+        heading "Unavailable / blocked paths". A router with a second,
+        prose-derived source would route a run at the capabilities it had just
+        correctly declined.
+
+        Three exclusions, each a fact the process already holds:
+
+        ``not reachable``  computed INSIDE the turn, against the set the prompt
+                           and the wire schema were built from. `_ever_reachable`
+                           is the union over the run and is right for the
+                           post-mortem verdict; it is wrong here, because a tool
+                           offered at step 0 and gone by step 9 is not a route
+                           at step 9.
+        ``already failed`` a tool that failed in this run is owned by
+                           `recovery`, which has the attempt, the error class
+                           and the refusal. Routing at it again is the second
+                           opinion this codebase's last four defects were made
+                           of.
+        ``already passed`` MEASURED, 85 runs / 301 turns in the run-graph
+                           corpus: re-offering a route the model went past once
+                           drops the hit rate from 50.3% to 42.9% and leaves 99
+                           abandonments unexplained instead of 75. The router's
+                           opinion is worth exactly one turn. This is not a
+                           tuned patience value -- 2 and 3 were measured too and
+                           both are worse than 1 on every axis.
+
+        Returns the plan's own row, so nothing downstream re-derives the step
+        number or the purpose from the action name.
+        """
+        if not self.plan_steps:
+            return None
+        reachable = set(reachable)
+        failed = {s.tool for s in steps if not s.ok}
+        for ps in self.plan_steps:
+            action = ps["action"]
+            if ps["executed_at_step"] is not None:
+                continue
+            if action in failed or action in self._route_passed:
+                continue
+            if action not in reachable:
+                continue
+            return {
+                "action": action,
+                "source": "plan",
+                "planStep": ps["index"] + 1,
+                "purpose": ps["purpose"],
+            }
+        return None
+
+    def _note_route_departure(self, tool: str) -> None:
+        """The model was offered a route and took something else. RECORDED ONLY.
+
+        NOT A BLOCK, AND THE MEASUREMENT IS THE REASON. On the 85-run
+        run-graph corpus the routed capability is not the tool the run calls
+        next on 49.7% of the turns a route is live, so a router that narrowed
+        the enum to its own choice would have overruled the run on half the
+        turns it fired -- and this project has already shipped a circuit
+        breaker that blocked a CORRECT call and turned a recoverable argument
+        bug into permanent loss of a tool. What a departure buys is a REASON:
+        `_abandonment_reason` can now say a capability was offered and passed
+        over, which is a decision, rather than "never executed", which is an
+        accusation with no author.
+
+        `finish` counts. A run that chose to stop while a planned capability
+        was live in front of it has passed it over, and that is exactly the
+        case the report was least able to describe.
+        """
+        route = self.route
+        if not route or tool == route["action"]:
+            return
+        entry = self._route_passed.setdefault(route["action"], {
+            "action": route["action"],
+            "planStep": route["planStep"],
+            "turns": 0,
+            "taken": [],
+        })
+        entry["turns"] += 1
+        if tool not in entry["taken"]:
+            entry["taken"].append(tool)
+
     def plan_progress(self) -> str:
         """The plan with each step marked done or pending, for the prompt."""
         lines = []
@@ -9526,7 +9747,7 @@ class AgentLoop:
                             steps: list[Step]) -> dict[str, str]:
         """WHY a planned capability did not run, from facts, not from prose.
 
-        Three outcomes, and only one of them is an accusation:
+        Four outcomes, and only one of them is an accusation:
 
         ``unreachable``  the harness never offered this tool on any turn of
                          this run, so the model had no route to it. Reporting
@@ -9535,8 +9756,17 @@ class AgentLoop:
         ``attempted``    a step called it and the call failed. The obligation
                          is discharged as a refusal with a cause -- the error
                          class -- and the run is not hiding anything.
-        ``unexplained``  it was offered, it was never called, nothing failed.
-                         This is the one the user's rule is about.
+        ``declined``     the ROUTER offered it on a turn -- reachable then,
+                         not merely reachable sometime -- and the model took
+                         another tool and never came back. A decision with a
+                         turn count and what was taken instead, not a silence.
+        ``unexplained``  it was offered at some point, it was never routed to
+                         and never called, and nothing failed. The honest
+                         residue: on the 85-run corpus the router splits the 96
+                         old `unexplained` rows into 77 `declined` and 75
+                         still-unexplained (the totals differ because the router
+                         also retires a route after one departure, which changes
+                         which later steps ever become live).
 
         NOT INFERRED FROM TEXT. No answer, no `thought` and no observation is
         read here. Measured on the trace that motivated this: scanning the
@@ -9570,6 +9800,18 @@ class AgentLoop:
                     f"Planned step {n} ({action}) was attempted {len(failures)} time(s) "
                     f"and did not complete ({', '.join(classes)}). The conclusions rest "
                     f"on less than the plan proposed, with a cause on the record."
+                ),
+            }
+        passed = self._route_passed.get(action)
+        if passed:
+            return {
+                "reason": "declined",
+                "detail": (
+                    f"Planned step {n} ({action}) was available and the harness "
+                    f"routed to it on {passed['turns']} turn(s); the run chose "
+                    f"{', '.join(passed['taken'])} instead and never came back. "
+                    "The conclusions rest on less than the plan proposed, and the "
+                    "run went past this deliberately rather than never reaching it."
                 ),
             }
         return {
@@ -10366,6 +10608,15 @@ class AgentLoop:
         # judgement about one fact, and the two would eventually disagree.
         self._reachable_this_turn = frozenset(reachable)
         self._ever_reachable |= set(reachable)
+        # THE ROUTER. Here and nowhere else: `reachable` is final on this line
+        # and is the set the prompt and the wire schema below are built from,
+        # so the route cannot be offered for a tool this turn did not offer.
+        # Costs nothing the model pays for -- see BUILD_ROUTER Part III, where
+        # asking the model instead was priced at +644 to +1,225 preamble tokens
+        # because `_as_union` repeats a top-level property on all 31 branches.
+        self.route = self._route(reachable, self._steps_so_far)
+        if self.route is not None:
+            self._route_log.append({**self.route, "turn": len(self._steps_so_far)})
         prompt = PromptPlan(stable=compressed_rules(reachable), volatile=volatile)
         schema = compressed_action_schema(reachable)
 

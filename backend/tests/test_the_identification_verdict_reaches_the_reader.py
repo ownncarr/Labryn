@@ -343,14 +343,17 @@ def test_a_blocking_verdict_is_what_the_harness_appends_to_the_answer(domain):
 # ----------------------------------------------------------------------
 # THE LAST INCH — held open, deliberately, until the patch lands
 # ----------------------------------------------------------------------
-@pytest.mark.xfail(
-    reason="THE PROMOTION GAP. `agent_loop` belongs to another builder; the "
-           "patch is written out verbatim in ledgers/BUILD_ROUTING.md and in "
-           "this module's comment below. Remove this marker when it lands.",
-    strict=True,
-)
 def test_the_run_records_the_identification_verdict_it_computed():
-    """RED. `tests_run` is the only run-level record of a test and it keeps
+    """GREEN since BUILDER-W8 took the additive half of this promotion.
+
+    The strict xfail is removed because the patch below LANDED, not because it
+    XPASSed: `reversal` and `controls` are now in the method's CODE, and the
+    comment-stripping fix at `3d3fb96` is what makes that statement checkable.
+    The second half -- appending the block to `result.answer` -- is still RED
+    below, on purpose: it mutates a field that is gated, titled and carried
+    into cross-run memory. See BUILD_ROUTER Part VI.4.
+
+    `tests_run` is the only run-level record of a test and it keeps
     feature / target / p_value / source. The reversal verdict is dropped there
     exactly as the robustness block is, so the general path — a run with NO
     pre-registered hypothesis, where nothing calls `adjudicate` — still has
@@ -366,6 +369,7 @@ def test_the_run_records_the_identification_verdict_it_computed():
         })
     """
     assert "reversal" in _method_source("_finish_test")
+    assert "controls" in _method_source("_finish_test")
 
 
 @pytest.mark.xfail(
