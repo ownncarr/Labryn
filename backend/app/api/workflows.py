@@ -1156,6 +1156,20 @@ async def run_agent_execution(
 
         store.save_run_state(run_id, {
             **result.to_dict(), "project_id": project_id, "objective": objective,
+            # THE CONTRACT SURVIVES UNDER ITS OWN NAME, because "objective"
+            # already means the QUESTION on this carrier and the line above
+            # wins the collision. MEASURED, not inferred: `result.to_dict()`
+            # emits `objective` as the contract dict, `{**d, "objective": s}`
+            # replaces it with the string, and `select count(*) from runs where
+            # state like '%"objective": {%'` returns 0 over all 87 stored runs.
+            # So the finding computed on every door reached `runs.state` and
+            # was overwritten there -- one level further out again.
+            #
+            # The string is left exactly where every reader already expects it
+            # (`/api/workflows/{id}/state` and `projects.py` both read
+            # `state["objective"]` as prose); the contract gets a key of its
+            # own rather than a rename that would blank those.
+            "objectiveContract": result.objective,
             "planId": plan_id,
         })
         # 'complete' ONLY when the loop actually finished. `max_steps` and

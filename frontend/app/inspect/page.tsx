@@ -28,12 +28,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, ArrowLeft, Loader2, Search } from 'lucide-react';
 
-import type {
-  CapabilityReport,
-  RunInspection,
-  RunSummary,
-} from '@/lib/api';
+import type { CapabilityReport, RunInspection, RunSummary } from '@/lib/api';
 import { fetchCapabilities, fetchRunInspection, fetchRuns } from '@/lib/api';
+// The three tiers live in their own file so a render probe can import them
+// and assert a declaration never comes out looking like a verification.
+import { BindingRow, SlotCheckList } from '@/components/inspect/relevance';
 import { useLabryn } from '@/lib/store';
 
 const NONE = '—';
@@ -212,6 +211,90 @@ function RunView({ data }: { data: RunInspection }) {
         </ul>
         {data.unwrittenNodeKinds.claim && (
           <p className="t-xs text-[var(--text-tertiary)]">{data.unwrittenNodeKinds.claim}</p>
+        )}
+      </Section>
+
+      {/* WAVE 4 ITEMS 2, 3 AND 16 -- and it renders findings, never a verdict.
+          Nothing on this panel blocks, re-judges or contradicts the gate: the
+          gate's answer is the Claims panel beside it, and the question here is
+          the different one it was never able to ask. */}
+      <Section
+        title="Does this answer the question?"
+        count={data.relevance.checks.length}
+        empty={data.relevance.contract ? undefined : data.relevance.note}
+      >
+        {data.relevance.contract && (
+          <>
+            <p className="t-xs text-[var(--text-tertiary)]">
+              {data.relevance.contract.answerType}
+              {data.relevance.contract.subjects.length
+                ? ` · about ${data.relevance.contract.subjects.join(', ')}`
+                : ''}
+              {data.relevance.contract.aggregation !== 'none'
+                ? ` · as a ${data.relevance.contract.aggregation}`
+                : ''}
+              {data.relevance.contract.unit ? ` · in ${data.relevance.contract.unit}` : ''}
+            </p>
+            {data.relevance.contract.constraints.map((c) => (
+              <p key={`${c.kind}:${c.field}`} className="t-xs text-[var(--text-tertiary)]">
+                {c.kind}: {c.field} {c.op} {c.value}
+              </p>
+            ))}
+            {/* PARSED=FALSE IS NOT AN ERROR AND IS NOT A PASS. It is a run with
+                no provider for the extraction; every check over it is
+                UNCHECKED, which the rows below already say one at a time. */}
+            {!data.relevance.contract.parsed && (
+              <p className="t-xs text-[var(--text-tertiary)]">
+                the question was never parsed into a contract
+                {data.relevance.contract.notes.length
+                  ? ` — ${data.relevance.contract.notes.join('; ')}`
+                  : ''}
+              </p>
+            )}
+          </>
+        )}
+
+        {/* THE LIMIT OF THE CHECK TRAVELS WITH THE CHECK. A diagnostic whose
+            limits live only in a docstring is one that gets over-trusted --
+            the same reason the reachability ceiling is printed on the
+            capability panel. */}
+        <SlotCheckList checks={data.relevance.checks} note={data.relevance.checkNote} />
+
+        {data.relevance.bindings ? (
+          <>
+            <p className="t-xs text-[var(--text-tertiary)]">
+              {data.relevance.bindings.groundedCount} of{' '}
+              {data.relevance.bindings.citeCount} cites grounded
+            </p>
+            <ul className="t-xs flex flex-col gap-2">
+              {data.relevance.bindings.cites.map((b, i) => (
+                <BindingRow
+                  key={`${b.slot}-${b.ref}-${i}`}
+                  b={b}
+                  absent={data.relevance.unverifiedTiers.slotVerified}
+                />
+              ))}
+            </ul>
+            {data.relevance.bindings.unansweredSlots.length > 0 && (
+              <p className="t-xs text-[var(--text-tertiary)]">
+                declared unanswered: {data.relevance.bindings.unansweredSlots.join(', ')}
+              </p>
+            )}
+            {/* `null` means no contract was filed, which is a different answer
+                from an empty list and is not rendered as one. */}
+            {data.relevance.bindings.uncitedContractFields &&
+              data.relevance.bindings.uncitedContractFields.length > 0 && (
+                <p className="t-xs text-[var(--text-tertiary)]">
+                  no cite reached:{' '}
+                  {data.relevance.bindings.uncitedContractFields.join(', ')}
+                </p>
+              )}
+          </>
+        ) : (
+          <p className="t-xs text-[var(--text-tertiary)]">
+            this run bound no claim to a slot, so there is nothing to show the three
+            tiers of
+          </p>
         )}
       </Section>
 

@@ -814,6 +814,96 @@ export interface RunFailures {
   unattested: RunUnattested[];
 }
 
+/** WHAT THE ASK COMMITTED TO, filed BEFORE any tool ran.
+ *
+ *  `objective.ObjectiveContract.to_dict()`. `parsed: false` is not an error: it
+ *  is a run with no provider for the extraction, and the single UNCHECKED row
+ *  that follows from it is the honest reading, not a pass. */
+export interface ObjectiveConstraint {
+  field: string;
+  op: string;
+  value: string;
+  /** `filter` | `exclusion` | `timeframe`. */
+  kind: string;
+}
+
+export interface ObjectiveContract {
+  question: string;
+  answerType: string;
+  subjects: string[];
+  aggregation: string;
+  unit: string;
+  outputFormat: string;
+  constraints: ObjectiveConstraint[];
+  grouping: string[];
+  parsed: boolean;
+  notes: string[];
+}
+
+/** One slot, and what the harness could say about it.
+ *
+ *  `status` is `satisfied` | `violated` | `unchecked`, and the third is
+ *  FIRST-CLASS — it is never folded into the first. A contract reporting seven
+ *  greens on three real checks would look better and say less. */
+export interface ObjectiveSlotCheck {
+  slot: string;
+  status: string;
+  detail: string;
+}
+
+/** ONE CITE, AND THE THREE TIERS OF TRUST IN IT, WHICH ARE NOT THE SAME CLAIM.
+ *
+ *    grounded      the HARNESS re-read the cited observation and the value is in it
+ *    slotDeclared  the MODEL says this value answers this slot
+ *    slotVerified  a stronger matcher confirms it — **always null today**
+ *
+ *  They must not be rendered as one badge. A real, traceable, gate-certified
+ *  figure that answered a different question is what this exists to make
+ *  visible; collapsing the second into the third is how that happened. */
+export interface DeclaredBinding {
+  slot: string;
+  ref: string;
+  value: string;
+  refResolved: boolean;
+  evidenceKind: string | null;
+  grounded: boolean;
+  slotDeclared: boolean;
+  slotVerified: boolean | null;
+  /** Whether the contract names a field this slot reaches. A DIAGNOSTIC with a
+   *  known false negative — the covering rule needs words of a few characters
+   *  and a short field name reads as absent. `checkNote` carries the floor,
+   *  read from the engine. Never rendered as "the answer is wrong". */
+  slotInContract: boolean | null;
+  notes: string[];
+}
+
+export interface DeclaredBindings {
+  cites: DeclaredBinding[];
+  unansweredSlots: string[];
+  /** Contract fields no cite reached. `null` where no contract was filed —
+   *  "nothing was uncited" and "nothing was checkable" are different answers. */
+  uncitedContractFields: string[] | null;
+  groundedCount: number;
+  citeCount: number;
+}
+
+/** Does this answer the QUESTION — as distinct from "is this number real",
+ *  which `claims` already answers. Wave 4 items 2, 3 and 16. */
+export interface RunRelevance {
+  contract: ObjectiveContract | null;
+  checks: ObjectiveSlotCheck[];
+  violations: string[];
+  bindings: DeclaredBindings | null;
+  /** Tiers no binding in this run carries a value for, with the reason —
+   *  derived from the rows, exactly like `unwrittenNodeKinds`, so it stops
+   *  being sent the moment anything writes one. */
+  unverifiedTiers: Record<string, string>;
+  /** Why a violated slot is a FINDING and not a verdict. */
+  checkNote: string;
+  /** Why this section is empty, when it is. */
+  note: string;
+}
+
 export interface RunInspection {
   run: RunRow;
   answer: string;
@@ -832,6 +922,7 @@ export interface RunInspection {
   evidenceNodes: RunGraphNode[];
   unwrittenNodeKinds: Record<string, string>;
   obligations: RunObligation[];
+  relevance: RunRelevance;
   failures: RunFailures;
   replay: RunReplay;
 }

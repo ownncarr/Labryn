@@ -123,6 +123,125 @@ def _unwritten_kinds(project_id: str) -> dict[str, str]:
     }
 
 
+#: WHY THE THIRD TIER IS SHOWN AS ABSENT RATHER THAN LEFT OUT.
+#:
+#: The trust model this run files has three tiers and they are not the same
+#: claim:
+#:
+#:     grounded       the value is in the cited evidence   (the HARNESS found it)
+#:     slotDeclared   the MODEL says this value answers this slot
+#:     slotVerified   a stronger matcher confirms it
+#:
+#: `slotVerified` is `None` on every row today. A panel that omitted it would
+#: show a reader two greens and no third question; a panel that coloured
+#: `slotDeclared` as a confirmation would print the model's own assertion as a
+#: verification -- which is how a real, traceable, certified figure came to be
+#: the answer to a different question. So the absence is published.
+#:
+#: DERIVED FROM THE ROWS, NEVER ASSERTED. This says what THIS run's bindings
+#: carry, not what the codebase contains. `unwrittenNodeKinds` used to be a
+#: literal dict saying no writer existed, a writer landed, and the panel went
+#: on saying it for a day. The moment anything writes a `slotVerified`, this
+#: note stops being emitted for that run with no edit here.
+_SLOT_VERIFIED_ABSENT = (
+    "no binding this run filed carries a slotVerified value: the tier that would "
+    "CONFIRM the model's declaration was not computed, so 'declared' is the "
+    "strongest thing said about the slot and is shown as that and not as a check"
+)
+
+
+def _check_note() -> str:
+    """Why a VIOLATED slot is a finding and not a verdict on the answer.
+
+    THE FLOOR IS READ FROM THE ENGINE, not written into this sentence. It is
+    being measured right now in `objective.py` and a number copied into a
+    string here is the copy that goes stale -- the same failure as the
+    hardcoded "no writer exists yet" two comments up. The engine moves, the
+    sentence moves with it.
+
+    The case is real and it is on a recorded artifact: `slotInContract: false`
+    on `dabstep_2697` is WRONG, because the run's column names are three
+    characters and the covering rule needs more. A screen that rendered that as
+    "this answer does not answer the question" would be the original defect
+    with the sign flipped.
+    """
+    try:
+        from app.engines.objective import _DISTINCTIVE_CHARS as floor
+    except Exception:  # pragma: no cover - never worth failing the inspector
+        return ""
+    return (
+        "a VIOLATED slot is a FINDING, not a verdict on the answer. The coverage "
+        f"half asks whether the run ever TOUCHED the field the question fixed and "
+        f"matches on words of at least {floor} characters, so a field named in "
+        "fewer reads as untouched on a run that used it at every step -- measured "
+        "on a recorded artifact, where a three-character column name produced "
+        "exactly that false negative. Nothing here re-judges the answer: the "
+        "gate's own verdict is in `claims`, and this check blocks nothing"
+    )
+
+
+def _relevance(run: dict[str, Any]) -> dict[str, Any]:
+    """DID THIS ANSWER THE QUESTION THAT WAS ASKED -- as filed by the run.
+
+    Items 2, 3 and 16 of Wave 4, in the only form available before anything can
+    verify relevance: the findings the loop already computes are PUBLISHED.
+    `LoopResult.objective` and `LoopResult.bindings` are settled at the one
+    return of `AgentLoop.run`, serialised by `to_dict()`, and read by nobody --
+    the same `engine-pass, product-unreachable` shape this whole module was
+    written for, one level further out.
+
+    NOTHING IS COMPUTED HERE. No `objective.check` call, no second reading of
+    the run's terms, no re-derivation from the steps table. Every row is the
+    engine's own answer under the engine's own name. A read path that re-ran
+    the check would be a second opinion about one run, and two sources for one
+    fact is this codebase's most expensive habit.
+
+    THE SOURCE IS THE RUN'S OWN STATE BLOB, which this route does not serve and
+    will not start serving: it carries every step's generated source. Two keys
+    are lifted out of it by name.
+    """
+    state = run.get("state") if isinstance(run.get("state"), dict) else {}
+    state = state or {}
+    # `objective` on this carrier is the QUESTION, in prose -- `save_run_state`
+    # writes the string over the contract dict `to_dict()` put there. The
+    # contract travels under `objectiveContract`; a run recorded before that
+    # key existed simply has neither, which is reported as what it is.
+    filed = state.get("objectiveContract")
+    filed = filed if isinstance(filed, dict) else None
+    bindings = state.get("bindings")
+    bindings = bindings if isinstance(bindings, dict) else None
+
+    if filed is None:
+        note = (
+            "this run recorded no objective check at all"
+            if "objectiveContract" not in state else
+            # `None` under the key is the loop's own way of saying the check
+            # could not be taken -- a different fact from a contract nobody
+            # could parse, which arrives present with parsed=false.
+            "the run filed the key and no check: the check could not be taken"
+        )
+    else:
+        note = ""
+
+    rows = list((bindings or {}).get("cites") or [])
+    return {
+        # The contract as the run filed it, or None. `parsed: false` is not an
+        # error state: it is a run with no provider for the extraction, and its
+        # one UNCHECKED row is the honest reading.
+        "contract": (filed or {}).get("contract"),
+        "checks": list((filed or {}).get("checks") or []),
+        "violations": list((filed or {}).get("violations") or []),
+        # The three tiers, per cite, exactly as `_declared_bindings` filed them.
+        "bindings": bindings,
+        "unverifiedTiers": (
+            {} if any(r.get("slotVerified") is not None for r in rows)
+            else {"slotVerified": _SLOT_VERIFIED_ABSENT}
+        ),
+        "checkNote": _check_note(),
+        "note": note,
+    }
+
+
 def _run_of(project_id: str, run_id: str) -> dict[str, Any]:
     """The run row, or 404 -- and 404 for a run this project does not own.
 
@@ -297,6 +416,11 @@ async def inspect_run(
         # read that no doorway called. What the run said it would measure and
         # did not, with the harness's own reason for each.
         "obligations": rg.obligations(projectId, runId),
+        # ITEMS 2, 3 AND 16. The contract the run filed before any tool ran, the
+        # per-slot findings, and the three trust tiers of each declared binding.
+        # Computed by the loop on every door, serialised, and until now read by
+        # nobody. See `_relevance`.
+        "relevance": _relevance(run),
         "failures": failures,
         # THE TOOLS COME FROM THE GRAPH, not from the steps table. The graph is
         # the per-run durable record both execution paths write, and the steps
