@@ -1,6 +1,6 @@
 # BUILD_WIRED — the last inch: two engines gain an importer
 
-BUILDER-Z3, 2026-09-20. Two engines landed today, tested and measured, and
+BUILDER-Z3, 2026-09-20. Committed at `07abeeb`, on `main`. Two engines landed today, tested and measured, and
 **nothing imported either of them.** This file is the wiring, and it is written
 in the order it was done: Gate 3 first, then the code, then the measurements.
 
