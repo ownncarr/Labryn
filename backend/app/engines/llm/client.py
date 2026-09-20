@@ -29,6 +29,7 @@ Structured-output tier ladder (the tier that ran is reported as `strategy`):
 from __future__ import annotations
 
 from contextlib import contextmanager
+import contextvars
 import json as _json
 
 import json
@@ -641,13 +642,103 @@ class LabrynnLLM:
         from app.engines.llm_factory import record_turn
 
         timeout = _model_decision_timeout_seconds()
-        result = _call_with_result_timeout(
-            lambda: self._complete(
-                prompt, schema=schema, budget=budget, provider_extra=provider_extra
-            ),
-            timeout,
-            lambda seconds: self._completion_timeout_result(seconds),
-        )
+
+        def attempt() -> CompletionResult:
+            return _call_with_result_timeout(
+                lambda: self._complete(
+                    prompt, schema=schema, budget=budget, provider_extra=provider_extra
+                ),
+                timeout,
+                lambda seconds: self._completion_timeout_result(seconds),
+            )
+
+        result = attempt()
+        # ONE REROUTED RETRY, AND ONLY FOR AN INFRASTRUCTURE FAULT.
+        #
+        # THE DEFECT THIS CLOSES IS REACHABILITY, NOT ABSENCE. Both mechanisms
+        # already existed and neither could ever help the call that met the
+        # fault:
+        #   * `_QUARANTINED` is applied by `_routing()`, which is rebuilt inside
+        #     `_resolve()` -> `get_llm()`, and `_complete` resolves ONCE. So a
+        #     quarantine learned during a completion reaches the NEXT
+        #     completion.
+        #   * `_BREAKER` opens at `_BREAKER_THRESHOLD` = 3 transport failures.
+        #     Measured at `6d3672c`: failures 1, 2, then open on 3.
+        # And `AgentLoop._next_action` returns None on the FIRST non-ok result,
+        # which ends the run. A run that dies at step 0 therefore makes exactly
+        # one completion, so neither the quarantine nor the breaker can act on
+        # what it just learned. Both were "help the next call" mechanisms in a
+        # path with no next call.
+        #
+        # A second `_complete` re-resolves, so it is served a routing block that
+        # now excludes the endpoint the first attempt named -- an alternate
+        # ROUTE, which is what `_routing()` already supports. Not an alternate
+        # MODEL: that is new configuration and a silently weaker answer, and no
+        # measurement on record shows a run a different model would have saved
+        # and a different route would not. See ARCH.md, Gate 3.
+        #
+        # `transport` ONLY. The kind is the LLM layer's own classification and
+        # this file has spent a great deal of care on it; reading it is reuse,
+        # and writing a second classifier here would be the drift this codebase
+        # has already paid for four times. What it refuses is the point:
+        # `capability` (step down the ladder), `local` (our bug, nothing was
+        # contacted), `context` (every endpoint refuses it), `rate_limit` (the
+        # provider asked for a WAIT), `auth` (wrong everywhere), `refusal` (the
+        # MODEL declined -- that is research, and rerouting it is shopping for a
+        # provider that will say yes), `timeout` (the turn's clock is spent),
+        # `unreachable` (the breaker is open; the retry would hit it and learn
+        # nothing). Enumerated and asserted in
+        # `tests/test_a_provider_outage_is_not_a_research_failure.py`.
+        #
+        # Bounded at one. The budget is re-checked inside `_complete` before
+        # anything is spent, so a retry cannot overspend a ceiling.
+        if getattr(result, "kind", "") == "transport":
+            logger.warning(
+                "provider transport failure; rerouting and retrying once: %s",
+                str(getattr(result, "reason", ""))[:300],
+            )
+            retried = attempt()
+            # THE COST OF BOTH ATTEMPTS, not of the second one. The ledger is
+            # already right -- `_complete` records into it on every path -- but
+            # `result.usage` and `result.attempts` are what a caller reads back,
+            # and a retry that reported only its own half would under-report a
+            # billed call. `attempts` is the number the run's own accounting
+            # uses; this file already fixed the same class of undercount once
+            # ("COUNTED FROM WHAT WAS ACTUALLY CALLED").
+            retried.usage = retried.usage + result.usage
+            retried.attempts = retried.attempts + result.attempts
+            if retried.ok:
+                retried.notes = list(retried.notes or []) + [
+                    "retried once after a provider transport failure ("
+                    + str(getattr(result, "reason", ""))[:200] + ")"
+                ]
+                result = retried
+            else:
+                # THE RETRY WINS ONLY WHEN IT ANSWERS. On a second failure the
+                # FIRST result is what is reported, and that is not tidiness.
+                #
+                # The first result diagnoses the outage; the second is a
+                # symptom downstream of it. MEASURED: with the second result
+                # winning, `test_provider_call_has_a_labrynn_wall_clock_timeout`
+                # went from "provider call exceeded 1s wall-clock limit" to
+                # "structured output failed on every available strategy" --
+                # and `classify_stop` turns that text into "try a different
+                # model", which is the wrong instruction for a provider that
+                # was hanging. This file has already paid for that exact
+                # mis-report once, over a 401 (see `_AUTH_ERRORS`).
+                #
+                # It also keeps the blast radius of this change at zero for
+                # every existing failure contract: a transport failure still
+                # reports as `transport`, with the same reason it always had.
+                # What is added is a note saying a reroute was tried and what
+                # it met.
+                result.usage = retried.usage
+                result.attempts = retried.attempts
+                result.notes = list(result.notes or []) + [
+                    "rerouted and retried once; the second attempt also failed ("
+                    + str(getattr(retried, "kind", "") or "unknown") + ": "
+                    + str(getattr(retried, "reason", ""))[:200] + ")"
+                ]
         try:
             record_turn(
                 answered=bool(result.ok) and not result.degraded,
@@ -907,6 +998,28 @@ class LabrynnLLM:
                         break  # step down a tier
                     # transport
                     _breaker_record(provider, model, failed=True)
+                    # AND THE ENDPOINT COMES OUT OF THE FUNNEL, on the same
+                    # evidence the tool-protocol branch already acts on.
+                    #
+                    # `_quarantine_from` was reachable from ONE place --
+                    # `_demote`'s `_NOT_ABOUT_THE_MODEL` branch -- so the whole
+                    # class this quarantine exists for was half covered. An
+                    # aggregator that returns "Upstream error from <X>: Internal
+                    # Server Error" is naming a sick endpoint exactly as
+                    # precisely as one returning a tool-protocol rejection, and
+                    # it classified `transport`, which quarantined nothing and
+                    # routed the next call straight back at it.
+                    #
+                    # MEASURED at `6d3672c` over 21 real provider error strings:
+                    # 6 of 9 endpoint-specific failures were never quarantined,
+                    # and every one of the 6 was in this branch.
+                    #
+                    # The false-positive guard is `_quarantine_from`'s own and
+                    # is unchanged: a transport failure that NAMES no upstream
+                    # quarantines nothing. A direct-vendor 502 therefore removes
+                    # no capacity, which is right -- there is no alternative
+                    # endpoint to move to.
+                    quarantined = _quarantine_from(error.detail)
                     last_reason = error.detail
                     if _breaker_is_open(provider, model):
                         return unavailable(
@@ -915,6 +1028,11 @@ class LabrynnLLM:
                             provider=provider, model=model, usage=total, attempts=attempts,
                             notes=notes, capabilities=caps_dict, stripped_constraints=stripped,
                         )
+                    if quarantined:
+                        notes = notes + [
+                            "upstream endpoint '" + quarantined + "' taken out of the "
+                            "routing funnel for this run"
+                        ]
                     return unavailable(
                         "provider call failed: " + error.detail,
                         kind="transport",
@@ -1265,6 +1383,41 @@ def _provider_call_timeout_seconds() -> int:
         return 180
 
 
+def _in_a_thread(fn: Callable[[], None], name: str) -> "threading.Thread":
+    """A daemon worker that can still SEE, AND MUTATE, this run's state.
+
+    A `threading.Thread` starts in a FRESH context, not a copy of its parent's,
+    so every `ContextVar` reads its default inside the worker. Both wall-clock
+    guards in this file run the provider call in such a thread, and the whole
+    provider path -- `_resolve` -> `get_llm` -> `_routing`, and
+    `quarantine_endpoint` on the way back -- runs inside it.
+
+    MEASURED at `6d3672c`, in a detached worktree:
+
+        main thread   _RUN_QUARANTINE.get() is set
+        worker thread _RUN_QUARANTINE.get() is NoneType
+        the run's set after the worker quarantined an endpoint   []
+        the process-wide set                                     ['<endpoint>']
+
+    So `llm_factory._RUN_QUARANTINE` -- added precisely because "two concurrent
+    investigations shared routing decisions in both directions: A's quarantine
+    narrowed B's funnel, and B starting up CLEARED A's mid-flight" -- was
+    invisible from the only code path that reads or writes it. Every quarantine
+    fell through to the process-wide set, which is the cross-run bleed the
+    ContextVar exists to prevent. The comment was the specification and the code
+    had drifted; this is the third time today that ordering held.
+
+    `copy_context()` fixes both directions at once. Reads see the run's set.
+    Writes reach it too -- not because a `ContextVar.set` in a copied context
+    propagates back (it does not) but because the VALUE is a mutable set and
+    `quarantine_endpoint` mutates it in place. Anything that needs to `set` a
+    new value from inside a worker still cannot, and that is worth knowing
+    before relying on it.
+    """
+    return threading.Thread(
+        target=contextvars.copy_context().run, args=(fn,), name=name, daemon=True)
+
+
 def _call_with_thread_timeout(bound: Any, messages: list[Any], seconds: int) -> Any:
     """Invoke a provider call with a hard wall-clock timeout.
 
@@ -1284,7 +1437,7 @@ def _call_with_thread_timeout(bound: Any, messages: list[Any], seconds: int) -> 
         except BaseException as e:  # returned to caller and classified there
             out.put((False, e))
 
-    worker = threading.Thread(target=run, name="labrynn-provider-call", daemon=True)
+    worker = _in_a_thread(run, "labrynn-provider-call")
     worker.start()
     try:
         ok, value = out.get(timeout=float(seconds))
@@ -1311,7 +1464,7 @@ def _call_with_result_timeout(
         except BaseException as e:
             out.put((False, e))
 
-    worker = threading.Thread(target=run, name="labrynn-completion", daemon=True)
+    worker = _in_a_thread(run, "labrynn-completion")
     worker.start()
     try:
         ok, value = out.get(timeout=float(seconds))
