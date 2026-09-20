@@ -27,7 +27,8 @@ import pytest
 from app.engines.objective import (
     ACCOUNT, AGGREGATIONS, AGREEMENT, ANSWER_TYPES, ARTIFACT, BOOLEAN,
     CATEGORY, CONSTRAINT_KINDS, EXCLUSION, FILTER, LIST, NUMBER,
-    OBJECTIVE_SCHEMA, OPS, OUTPUT_FORMATS, PROSE, RELATIONSHIP, SATISFIED,
+    MEASURES, OBJECTIVE_SCHEMA, OPS, OUTPUT_FORMATS, PROSE, RELATIONSHIP,
+    SATISFIED, SELECTIONS,
     SET, TIMEFRAME, UNCHECKED, VALUE_ONLY, VIOLATED, Constraint,
     ObjectiveContract, check, unparsed, violations, _validated,
 )
@@ -368,10 +369,17 @@ def test_the_schema_offers_exactly_the_values_the_module_accepts():
         "its own answers is 2 of 450 rows in the tabular corpus (0.4%) and 0 of "
         "18 questions everywhere else. It is a benchmark framing, not a user's"
     )
+    assert props["select"]["enum"] == list(SELECTIONS)
+    assert props["measure"]["enum"] == list(MEASURES)
     item = props["constraints"]["items"]["properties"]
     assert item["op"]["enum"] == list(OPS)
     assert item["kind"]["enum"] == list(CONSTRAINT_KINDS)
-    assert set(OBJECTIVE_SCHEMA["required"]) == {"answer_type", "subjects"}
+    # `select` and `measure` joined the required four when they landed: the
+    # extraction rate they were admitted on was measured with them required,
+    # and an optional slot is a different measurement. See
+    # `ledgers/BUILD_SELECTMEASURE.md` §2.
+    assert set(OBJECTIVE_SCHEMA["required"]) == {
+        "answer_type", "subjects", "select", "measure"}
 
 
 def test_every_answer_type_has_a_branch_that_is_not_the_prose_branch():

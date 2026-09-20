@@ -205,10 +205,57 @@ ANSWER_TYPES = (
 #: contain, and separating it from the correct answer to the same-contracting
 #: question would need a slot for the per-group measure that the contract does
 #: not have. That slot gets MEASURED before it is built, the way `choices` was.
+#: **AND THAT SLOT IS NOW `select` + `measure`, BELOW.** It was measured first,
+#: the way this comment promised: 72 paired extractions, two domains, live
+#: provider. `aggregation` is no longer extracted alone -- it is DERIVED from
+#: the two when the model leaves it at "none", so its enum, its meaning and
+#: every consumer of it are unchanged, and it is now right on the pairs the
+#: one-slot form got right one time in three.
 AGGREGATIONS = (
     "none", "count", "sum", "mean", "median", "min", "max",
     "share", "rate", "difference", "trend",
 )
+
+#: WHICH ROW THE QUESTION SINGLES OUT, independent of what is measured. The
+#: half of `aggregation` that is a SELECTION rather than a computation.
+SELECTIONS = ("none", "min", "max")
+
+#: THE PER-GROUP SUMMARY THE QUESTION ASKS FOR, before anything is singled out.
+#: "the lowest fee" is `select=min, measure=none`; "the lowest AVERAGE fee" is
+#: `select=min, measure=mean`. Two questions, two different right answers, and
+#: until this slot existed they left identical records -- which is why a run
+#: that averaged where it should have selected could not be told from a run
+#: that did exactly what was asked.
+#:
+#: WHY TWO SLOTS AND NOT A WIDER ENUM, measured rather than assumed. The
+#: one-slot form was asked both questions three times each in two domains:
+#: **6 of 10 pairs contracted IDENTICALLY** and the four that differed only
+#: dropped to `none`. The two-slot form, same provider, 12 pairs x 3 repeats
+#: x 2 domains -- the measurement is in `ledgers/BUILD_SELECTMEASURE.md` §2 and
+#: the headline is that the pair SEPARATES where the single slot collapsed.
+#:
+#: NOT `dataset_spec.Metric.measure`, which names the COLUMN being measured.
+#: Here it names the FUNCTION applied per group. Same word, two modules, two
+#: meanings; neither reads the other.
+MEASURES = ("none", "count", "sum", "mean", "median", "min", "max")
+
+#: The measures under which a selected value is still an ELEMENT of the column
+#: it came from. `min` and `max` of a group are members of the group; a mean, a
+#: median, a sum and a count are computed and need not be. **This is the only
+#: bit of `measure` the check consumes**, and it is measured separately from
+#: the slot's literal value for a reason: the extractor sometimes echoes the
+#: selection into the measure (`select=min, measure=min` on "the lowest fee"),
+#: which is wrong as a slot value and CORRECT as this bit -- the min of the
+#: per-group minima is the min of the column. §2 reports both rates.
+_ELEMENT_MEASURES = frozenset({"none", "min", "max"})
+
+#: Neither `select` nor `measure` recorded. **Distinguishable from "none" on
+#: purpose**: "the question fixed no per-group measure" is a fact about the
+#: question, and "we do not know what the question fixed" is a fact about us.
+#: A contract filed before these slots existed, rebuilt through `from_dict`,
+#: carries this -- reading it as "none" would silently promise that a question
+#: nobody asked this of asked for raw values.
+UNRECORDED = ""
 
 #: The SHAPE the answer is asked to arrive in. Not styling -- each of these has
 #: a structural test, except `prose`, which has none and says so.
@@ -287,6 +334,11 @@ class ObjectiveContract:
     answer_type: str = ACCOUNT
     subjects: tuple[str, ...] = ()
     aggregation: str = "none"
+    #: See :data:`SELECTIONS`, :data:`MEASURES` and :data:`UNRECORDED`. Default
+    #: `UNRECORDED`, not "none": a hand-built or restored contract has not said
+    #: the question fixed no measure, it has said nothing.
+    select: str = UNRECORDED
+    measure: str = UNRECORDED
     unit: str = ""
     output_format: str = PROSE
     constraints: tuple[Constraint, ...] = ()
@@ -329,6 +381,8 @@ class ObjectiveContract:
             "answerType": self.answer_type,
             "subjects": list(self.subjects),
             "aggregation": self.aggregation,
+            "select": self.select,
+            "measure": self.measure,
             "unit": self.unit,
             "outputFormat": self.output_format,
             "constraints": [
@@ -353,6 +407,12 @@ class ObjectiveContract:
             answer_type=_one_of(d.get("answerType"), ANSWER_TYPES, ACCOUNT),
             subjects=_strings(d.get("subjects")),
             aggregation=_one_of(d.get("aggregation"), AGGREGATIONS, "none"),
+            # A CONTRACT FILED BEFORE THESE SLOTS EXISTED HAS NEITHER KEY, and
+            # it comes back `UNRECORDED` rather than "none" -- see
+            # :data:`UNRECORDED`. Every stored contract in the project predates
+            # them, so this is the common path, not the edge.
+            select=_one_of(d.get("select"), SELECTIONS, UNRECORDED),
+            measure=_one_of(d.get("measure"), MEASURES, UNRECORDED),
             unit=str(d.get("unit") or ""),
             output_format=_one_of(d.get("outputFormat"), OUTPUT_FORMATS, PROSE),
             constraints=tuple(
@@ -378,6 +438,12 @@ class ObjectiveContract:
             bits.append("about " + ", ".join(self.subjects))
         if self.aggregation != "none":
             bits.append(f"as a {self.aggregation}")
+        # Only when it says something the derived `aggregation` above cannot:
+        # a per-group summary AND a selection over it are two facts and the one
+        # word can only carry one of them.
+        if (self.measure not in (UNRECORDED, "none")
+                and self.select not in (UNRECORDED, "none")):
+            bits.append(f"{self.measure} per group, then the {self.select}")
         if self.unit:
             bits.append(f"in {self.unit}")
         for c in self.constraints:
@@ -642,6 +708,75 @@ def _aggregates(values: Sequence[float]) -> dict[str, float]:
     }
 
 
+#: How many recorded values of a column it takes before this module will claim
+#: to know the GRAIN that column is written at. A dataset profile records five
+#: sample values plus a min and a max, so a profiled numeric column clears this
+#: comfortably and a table that happens to mention one number does not.
+_GRAIN_EVIDENCE = 3
+
+
+def _decimals(cell: str) -> Optional[int]:
+    """Decimal places this literal is written to, trailing zeros ignored.
+
+    LEXICAL, NOT ARITHMETIC, and deliberately: `8.4700` and `8.47` are the same
+    value at the same grain, and a float round-trip would put a tail on both.
+    Scientific notation returns None -- its grain is not on the page.
+    """
+    text = str(cell).strip().replace(",", "")
+    if not text or "e" in text.lower() or _as_float(text) is None:
+        return None
+    if "." not in text:
+        return 0
+    return len(text.split(".", 1)[1].rstrip("0"))
+
+
+def _grain(sources: Sequence[str]) -> dict[str, int]:
+    """The decimal grain each SOURCE column is recorded at, by column name.
+
+    Read out of the dataset profiles the caller hands in -- their per-column
+    row carries `sampleValues`, `min` and `max`, which are all literal values
+    the column actually takes, and their preview rows carry more. `mean` is
+    read by NOBODY here: it is itself a computed number and would teach this
+    function that the column holds computed numbers.
+
+    ONLY THE PROFILE'S OWN COLUMN TABLE IS READ, and that is not fastidiousness
+    -- it is the bug this function shipped with for ten minutes. A run's DERIVED
+    tables are filed under the same evidence kind as the profile of the file
+    they came from, so a caller selecting sources by kind hands in the computed
+    table too. Read as a grain source it teaches this function that the source
+    column holds ten-decimal numbers, and the check it feeds then certifies the
+    exact table it exists to catch. A grain may come from a row of
+    `columns[n]{name,type,sampleValues,...}` and from nowhere else.
+
+    A column is only recorded once :data:`_GRAIN_EVIDENCE` of its literals have
+    been seen, so a single stray figure cannot set a grain that then refuses a
+    correct answer.
+    """
+    seen: dict[str, list[int]] = {}
+
+    def note(name: str, cells: Iterable[str]) -> None:
+        key = _key(str(name))
+        if not key:
+            return
+        for cell in cells:
+            for part in str(cell).split("|"):
+                places = _decimals(part)
+                if places is not None:
+                    seen.setdefault(key, []).append(places)
+
+    for chunk in sources:
+        for table in _tables(chunk):
+            names = table.get("name")
+            if not names or not ("sampleValues" in table or "min" in table):
+                continue
+            # A profile's column table: one ROW per column of the file.
+            for i, raw in enumerate(names):
+                note(raw, [table[f][i] for f in ("sampleValues", "min", "max")
+                           if f in table and i < len(table[f])])
+    return {name: max(places) for name, places in seen.items()
+            if len(places) >= _GRAIN_EVIDENCE}
+
+
 def _states(reported: float, printed: str, computed: float) -> bool:
     """Is `computed` the figure the answer printed, at the precision it printed?
 
@@ -666,6 +801,7 @@ def check(
     *,
     run_terms: Iterable[str] = (),
     cited: Iterable[str] = (),
+    sources: Iterable[str] = (),
 ) -> tuple[SlotCheck, ...]:
     """Compare a finished answer against the contract filed before the run.
 
@@ -686,6 +822,11 @@ def check(
       `supporting_ref`, a declared binding, or the run's last observations).
       Without it the slot is `UNCHECKED`, not passed, exactly as before. The
       caller resolves refs so this module still reads nothing.
+    * **elementhood**, over `cited` AND `sources` -- `measure`. `sources` is
+      the text of the DATASET PROFILES the run recorded, which state what each
+      source column actually holds. Selected under `measure: none` the answer's
+      table must contain values that column could hold; computed under a
+      `measure` it need not. Without profiles the slot is `UNCHECKED`.
 
     Nothing here blocks. The return is findings; deciding what a finding means
     for certification belongs to the relevance gate, which has its own
@@ -704,9 +845,123 @@ def check(
     out.append(_check_unit(contract, text))
     out.append(_check_output_format(contract, text))
     out.extend(_check_coverage(contract, text, terms))
-    out.append(_check_aggregation(
-        contract, text, [str(c) for c in cited if str(c or "").strip()]))
+    chunks = [str(c) for c in cited if str(c or "").strip()]
+    out.append(_check_aggregation(contract, text, chunks))
+    out.append(_check_measure(
+        contract, chunks, [str(s) for s in sources if str(s or "").strip()]))
     return tuple(out)
+
+
+def _check_measure(
+    contract: ObjectiveContract, cited: Sequence[str], sources: Sequence[str],
+) -> SlotCheck:
+    """Was the answer SELECTED from the data, when the question asked for that?
+
+    THE FAILURE, IN ONE SENTENCE. A run is asked which unit had the lowest
+    reading, groups the rows, takes the MEAN of each group, picks the lowest of
+    those and answers with a unit's name. Every step is real and the cited
+    table backs the answer exactly, so `_check_aggregation` says SATISFIED --
+    correctly, because the answer IS the minimum of the column it cites. The
+    question asked for the lowest reading; it was handed the lowest average
+    reading, and those are different units whenever one unit is erratic.
+
+    WHY THE TWO-SLOT CONTRACT MAKES THAT DECIDABLE AND THE ONE-SLOT ONE COULD
+    NOT. `aggregation: min` says only "a superlative was asked". `select: min,
+    measure: none` says "the smallest, of the recorded values themselves" --
+    and a smallest recorded value is an ELEMENT of its column. A mean is not.
+    So the question becomes arithmetic: can the source column hold the numbers
+    the cited table is made of?
+
+    WHAT IT COMPARES, AND WHY IT IS FILTER-PROOF. The GRAIN: the number of
+    decimal places the source column's own recorded values are written to,
+    taken from the dataset profile. A filter cannot add decimal places to a
+    column and neither can a selection; only a computation can. That matters
+    because every other tell tried here dies on filters -- a filtered minimum
+    is legitimately larger than the column minimum, and a per-group table
+    legitimately has one row per group whichever function built it.
+
+    IT DECIDES ON :data:`_ELEMENT_MEASURES`, NEVER ON THE SLOT'S LITERAL VALUE,
+    and that distinction is the measurement rather than a nicety. The extractor
+    fills `measure` exactly right 83% of the time and fills this BIT right 100%
+    of the time, because every miss is the same one: it echoes the selection
+    into the measure, writing `measure=min` on "the lowest reading". As a slot
+    value that is wrong; as a prediction about the answer it is right, since
+    the minimum of the per-group minima IS the minimum of the column. A check
+    wired to `measure == "none"` would be wired to the 83% number -- and it
+    was, for one commit, which is how the recorded case that motivated the
+    whole slot came back UNCHECKED on a live extraction that had understood
+    the question perfectly.
+
+    IT FIRES ONLY WHEN **EVERY** VALUE IS OFF-GRAIN, and that is the whole
+    false-positive discipline. A column with mixed precision can produce one
+    selected value finer than the profile happened to sample; it cannot produce
+    a table in which NOT ONE value is a number the column can hold. That costs
+    misses -- a mean lands on the grain often enough -- and a miss here is an
+    UNCHECKED, while a false positive is a correct answer called wrong on a
+    check the relevance gate reads.
+    """
+    if contract.measure == UNRECORDED:
+        return SlotCheck("measure", UNCHECKED,
+                         "not recorded: this contract was filed before the "
+                         "slot existed, or the extraction did not fill it")
+    unchecked = (lambda why: SlotCheck(
+        "measure", UNCHECKED,
+        f"recorded as {contract.measure!r} and NOT checked: {why}"))
+
+    if contract.measure not in _ELEMENT_MEASURES:
+        return unchecked("the question fixed a per-group summary that computes "
+                         "a new value, and a table showing only the result "
+                         "cannot say which function built it")
+    if contract.select in (UNRECORDED, "none"):
+        return SlotCheck("measure", UNCHECKED,
+                         "the question fixed no per-group summary and singles "
+                         "out no row, so nothing here is selected from anything")
+    if not cited:
+        return unchecked("no cited observation was supplied, so there is no "
+                         "table to test for selected values")
+    if not sources:
+        return unchecked("no source profile was supplied, so what the source "
+                         "column can hold is unknown")
+
+    grain = _grain(sources)
+    if not grain:
+        return unchecked("no source profile records enough literal values of "
+                         "any column to say what grain it is written at")
+
+    # EVERY matched column, and a violation outranks a satisfied one. More
+    # than one cited observation can carry the same column -- a profile's own
+    # preview rows beside the table the answer was read off -- and the first
+    # one encountered is an accident of ordering, not a verdict. A run that
+    # cited a raw extract AND a synthesised table still answered from the
+    # synthesised one.
+    settled: Optional[SlotCheck] = None
+    for table in (t for chunk in cited for t in _tables(chunk)):
+        for name, cells in table.items():
+            places = grain.get(_key(name))
+            if places is None or len(cells) < 2:
+                continue
+            seen = [_decimals(c) for c in cells]
+            if any(p is None for p in seen):
+                continue  # not a numeric column of this table
+            if all(p > places for p in seen):
+                worst = max(p for p in seen)
+                return SlotCheck(
+                    "measure", VIOLATED,
+                    f"the question asked for the {contract.select} of values "
+                    f"the data records, and every value in the cited {name!r} "
+                    f"column is written to more decimal places than the source "
+                    f"column ever is ({worst} against {places}), so none of "
+                    "them is a value that column holds -- this table was "
+                    "computed, not selected from")
+            settled = settled or SlotCheck(
+                "measure", SATISFIED,
+                f"the question asked for the {contract.select} of values the "
+                f"data records, and the cited {name!r} column is written at the grain "
+                f"the source column records ({places} decimal places), so its "
+                "rows can be selected values")
+    return settled or unchecked(
+        "no column of the cited observation shares a name with a profiled "
+        "source column, so nothing here can be compared")
 
 
 def _check_aggregation(
@@ -814,8 +1069,18 @@ def _check_selection(
     Only these two, and that is not an omission. A sum has no row and a mean
     has no row; `min` and `max` are the aggregations whose result is an ELEMENT
     of the column, so they are the only two a label can be checked against.
+
+    IT READS `select` WHEN THERE IS ONE, and that is the slot doing the work it
+    was added for rather than a second reading of `aggregation`. "Which car had
+    the highest TOTAL time" ranks a table of totals by its maximum: the
+    selection is `max` and the summary is `sum`, and before the two were
+    separable this route saw only `sum` and declined a label it could have
+    settled. Which column the rows were built from is `_check_measure`'s
+    question, not this one's.
     """
-    if contract.aggregation not in ("min", "max"):
+    direction = (contract.select if contract.select in ("min", "max")
+                 else contract.aggregation)
+    if direction not in ("min", "max"):
         return unchecked("the answer states no single figure, and "
                          f"{contract.aggregation!r} does not name a row")
     label = str(text or "").strip()
@@ -832,10 +1097,10 @@ def _check_selection(
             if other == name or _key(label) not in {_key(c) for c in cells}:
                 continue
             row = [_key(c) for c in cells].index(_key(label))
-            best = (min if contract.aggregation == "min" else max)(values)
+            best = (min if direction == "min" else max)(values)
             hits.append((cells[row], "" if values[row] == best else
                          f"{cells[row]}={values[row]:g}, and the "
-                         f"{contract.aggregation} of {name!r} is {best:g} at "
+                         f"{direction} of {name!r} is {best:g} at "
                          f"{cells[values.index(best)]!r}"))
     if len(hits) != 1:
         return unchecked("the cited observation does not carry this label in "
@@ -844,7 +1109,7 @@ def _check_selection(
     if not wrong:
         return SlotCheck("aggregation", SATISFIED,
                          f"the answer names {named!r}, which is the "
-                         f"{contract.aggregation} row of the cited observation")
+                         f"{direction} row of the cited observation")
     return SlotCheck("aggregation", VIOLATED,
                      f"the answer names {wrong}")
 
@@ -1057,6 +1322,30 @@ OBJECTIVE_SCHEMA: dict[str, Any] = {
                 "nothing is combined."
             ),
         },
+        "select": {
+            "type": "string",
+            "enum": list(SELECTIONS),
+            "description": (
+                "Which single row or value the request singles out of what is "
+                "measured. 'min' the smallest, 'max' the largest, 'none' when "
+                "it singles none out. Independent of 'measure': 'the lowest "
+                "cost' and 'the lowest average cost' both single out the "
+                "smallest."
+            ),
+        },
+        "measure": {
+            "type": "string",
+            "enum": list(MEASURES),
+            "description": (
+                "The summary the request asks to be computed over each group "
+                "BEFORE anything is singled out. 'none' when the request asks "
+                "about the recorded values themselves and names no summary of "
+                "them -- this is the common case and 'none' is a real answer, "
+                "not a missing one. 'mean' only if it says average or mean; "
+                "'sum' only if it says total or combined; 'count' only if it "
+                "asks how many. If no summary is named, it is 'none'."
+            ),
+        },
         "unit": {
             "type": "string",
             "description": (
@@ -1113,7 +1402,12 @@ OBJECTIVE_SCHEMA: dict[str, Any] = {
             ),
         },
     },
-    "required": ["answer_type", "subjects"],
+    # `select` and `measure` are REQUIRED because that is the form the
+    # extraction rate in `ledgers/BUILD_SELECTMEASURE.md` §2 was measured on,
+    # and an optional slot measures a different thing. A model that omits one
+    # anyway lands on `UNRECORDED`, which is the honest reading and is checked
+    # as "not recorded", never as "none".
+    "required": ["answer_type", "subjects", "select", "measure"],
 }
 
 SYSTEM = [
@@ -1145,6 +1439,40 @@ def unparsed(question: str, reason: str = "") -> ObjectiveContract:
         question=str(question or ""),
         notes=(reason,) if reason else (),
     )
+
+
+def _derive_aggregation(
+    stated: str, select: str, measure: str,
+) -> tuple[str, tuple[str, ...]]:
+    """Keep `aggregation` meaning what it always meant, now that it has help.
+
+    THE PROBLEM THIS SOLVES, MEASURED. Adding `select` and `measure` to the
+    same call CANNIBALISES `aggregation`: over 72 live paired extractions the
+    model returned `aggregation: none` on 100% of them, because the superlative
+    it used to put there now has a slot of its own. Left alone, that would take
+    every consumer of the slot dark on exactly the superlative questions it was
+    built for -- `_check_aggregation`'s arithmetic, the eval scorer's
+    `relevance_filed`, the handoff brief and the inspector panel all read it,
+    and none of them would have been told.
+
+    SO IT IS DERIVED, NOT REDEFINED. The enum is untouched, the meaning is
+    untouched, and a model that still answers the slot directly is believed --
+    `share`, `rate`, `difference` and `trend` live only there and reach nothing
+    else. The derivation runs only on "none", and it prefers the per-group
+    summary because that is the operation that produced the number: "the lowest
+    average fee" is a `mean` whose rows were then ranked.
+
+    And it is an IMPROVEMENT on the one-slot form rather than a re-wrapping of
+    it: the single slot was right on the qualified half of a pair one time in
+    three, and this is right whenever `measure` is, which §2 measures.
+    """
+    if stated != "none":
+        return stated, ()
+    for source, value in (("measure", measure), ("select", select)):
+        if value not in (UNRECORDED, "none") and value in AGGREGATIONS:
+            return value, (f"aggregation derived from {source}={value!r}: the "
+                           f"model left the single slot at 'none'",)
+    return stated, ()
 
 
 def _validated(
@@ -1193,6 +1521,8 @@ def _validated(
         answer_type=answer_type,
         subjects=contract.subjects,
         aggregation=contract.aggregation,
+        select=contract.select,
+        measure=contract.measure,
         unit=contract.unit,
         output_format=contract.output_format,
         constraints=contract.constraints,
@@ -1247,11 +1577,18 @@ def parse(
         return unparsed(question, f"extraction unavailable: {res.reason}")
 
     d = res.data
+    select = _one_of(d.get("select"), SELECTIONS, UNRECORDED)
+    measure = _one_of(d.get("measure"), MEASURES, UNRECORDED)
+    aggregation, notes = _derive_aggregation(
+        _one_of(d.get("aggregation"), AGGREGATIONS, "none"), select, measure)
     contract = ObjectiveContract(
         question=str(question or ""),
         answer_type=_one_of(d.get("answer_type"), ANSWER_TYPES, ACCOUNT),
         subjects=_strings(d.get("subjects")),
-        aggregation=_one_of(d.get("aggregation"), AGGREGATIONS, "none"),
+        aggregation=aggregation,
+        select=select,
+        measure=measure,
+        notes=notes,
         unit=str(d.get("unit") or "").strip(),
         output_format=_one_of(d.get("output_format"), OUTPUT_FORMATS, PROSE),
         constraints=tuple(

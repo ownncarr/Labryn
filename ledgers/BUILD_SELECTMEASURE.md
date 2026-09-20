@@ -89,3 +89,317 @@ R genomics / Node payments, ...). They share no noun:
 Different magnitudes and different decimal shapes on purpose (0–40 integers
 against 11.2–480.9 decimals), so a check that had absorbed a scale from the
 first fails the second.
+
+---
+
+## 1. WHAT WAS MEASURED, AND WITH WHAT
+
+`backend/.env` is gitignored, so a worktree has no key and `get_llm()` returns a
+MOCK in silence. This ran in the **main tree**, which has the key, and a real
+call was made before `describe_active_model()` was read — which is the only
+order in which that function tells the truth:
+
+```
+ACTIVE MODEL: {"provider": "openrouter", "model": "openai/gpt-oss-120b",
+               "is_mock": false, "reason": "ok"}
+```
+
+The probe is `scratchpad/f1/probe.py`. It modifies nothing in `app/`: it builds
+the CANDIDATE schema as `OBJECTIVE_SCHEMA` plus the two proposed properties and
+sends it through the same `SYSTEM` prompt, the same `PromptPlan`, the same
+`LabrynnLLM(temperature=0)` call and the same `Budget` that `objective.parse`
+uses — so the number is the number the real extractor produces if the slots
+land, not the number a different prompt produces. `WORKSPACE_ROOT` is a
+tmpdir.
+
+**The corpus:** 12 paired questions — 6 in each of the two Gate-2 domains —
+each pair differing ONLY by the qualifier, each question extracted **3 times**.
+**72 extractions**, plus 18 more on an adversarial batch (§2.4) and 24 on a
+one-repeat smoke run that agreed with the full run on every headline.
+
+---
+
+## 2. THE TWO-SLOT EXTRACTION RATE — STATED BEFORE THE DESIGN
+
+### 2.1 The headline
+
+```
+extractions                                        72
+  select correct                                   72   100.0%
+  measure correct (the literal slot value)         60    83.3%
+  BOTH correct                                     60    83.3%
+
+paired trials                                      36
+  contracted IDENTICALLY with and without the qualifier    0    0.0%
+  separated                                              36  100.0%
+```
+
+**Compare the one-slot form on the same shape of question: 6 of 10 pairs
+contracted IDENTICALLY, and the four that differed only dropped to `none`.**
+The two-slot form separated **36 of 36**. Nothing collapsed.
+
+### 2.2 The literal slot is 83%, and the bit the check consumes is 100%
+
+The 12 misses are all one thing, all on the BARE question, and all in one
+direction: the extractor **echoes the selection into the measure** —
+`select=min, measure=min` for *"which hive had the lowest varroa count"*.
+
+```
+bare measures seen        {'none': 24, 'max': 8, 'min': 4}
+qualified measures seen   {'mean': 18, 'sum': 12, 'median': 6}
+```
+
+**`mean`, `sum`, `median` and `count` NEVER appeared on a bare question, and
+`none`, `min` and `max` never appeared on a qualified one.** That is the whole
+error structure, and it matters because the echo is wrong as a slot value and
+RIGHT as the fact the check is built on: the minimum of the per-group minima
+IS the minimum of the column, so `measure=min` and `measure=none` make the same
+prediction about the answer — the reported value is an ELEMENT of its column.
+
+So the rate the build decision rests on is the rate on that bit:
+
+```
+THE DECIDABLE BIT -- is the reported value required to be an element of the column?
+  bare       -> element expected          36/36   100.0%
+  qualified  -> element NOT expected      36/36   100.0%
+
+  FALSE-POSITIVE direction: a bare question read as a summary       0/36
+  FALSE-POSITIVE direction: a qualified question read as raw        0/36
+```
+
+**Both directions that would make this check fire on a correct answer are zero
+over 72 extractions in two unrelated domains.** The check is therefore built
+against `_ELEMENT_MEASURES` and never against the slot's literal value.
+
+### 2.3 Repeat stability
+
+```
+questions whose 3 repeats agreed exactly        19/24
+```
+
+All five disagreements are on BARE questions and every one of them is
+`min`/`max` against `none` — i.e. **entirely inside the element-preserving
+class.** At temperature 0 the extractor wobbles about whether to echo the
+selection and never about whether a summary was asked for.
+
+### 2.4 The honest residual: a summary that is IMPLIED and never named
+
+18 extractions over 6 questions whose summary is implied by an adverb —
+*"which car is fastest overall?"*, *"which hive is typically the worst for
+mites?"*:
+
+```
+measures seen           {'mean': 11, 'sum': 3, 'none': 2, 'min': 1, 'max': 1}
+element-preserving       4/18
+```
+
+Fourteen of eighteen read the adverb as a summary, which sends the check to
+UNCHECKED — a miss, the safe direction. **Four of eighteen read it as raw, and
+that is the false-positive exposure of this slot**: a user who meant "typically"
+and a run that correctly averaged would be reported. It is not zero and it is
+not hidden. The check's second guard (§3.3 — it fires only when EVERY value is
+off-grain) is what stands behind it, and §5 measures what actually happened
+over 230 real runs.
+
+### 2.5 The finding nobody asked for: the two slots CANNIBALISE `aggregation`
+
+Extracted in the same call, on the same 72:
+
+```
+aggregation returned by the model
+  bare        {'none': 34, 'max': 2}
+  qualified   {'none': 35, 'sum':  1}
+                                        -> 'none' on 69 of 72   95.8%
+```
+
+**Adding the slots takes the old one dark on exactly the superlative questions
+it was built for.** The model stops putting the superlative in `aggregation`
+because it now has somewhere better to put it. Four consumers read that field
+and none of them would have been told. This is the reason §4 exists.
+
+### 2.6 What it cost
+
+275 live extractions in total (115 probe, 160 corpus) on
+`openai/gpt-oss-120b` via OpenRouter, roughly 1.7k tokens each — about
+**half a million tokens, on the order of ten cents.**
+
+---
+
+## 3. THE DECISION: **BUILD**, and what was built
+
+The refusal condition in the brief was *"if it cannot reliably distinguish
+`measure=none` from `measure=mean` on the pairs that matter"*. It distinguishes
+them **36 of 36**, with **0 of 36** in each false-positive direction, in two
+domains, at three repeats. The literal slot is 83% and the check is not wired
+to the literal slot.
+
+### 3.1 The two slots
+
+`app/engines/objective.py`. `SELECTIONS = ("none", "min", "max")` and
+`MEASURES = ("none", "count", "sum", "mean", "median", "min", "max")`, both on
+`OBJECTIVE_SCHEMA` and both **required** — because that is the form §2 was
+measured on, and an optional slot is a different measurement.
+
+**`UNRECORDED` is `""` and it is not `"none"`.** "The question fixed no
+per-group measure" is a fact about the question; "we do not know what the
+question fixed" is a fact about us, and a reader acts on them differently — the
+first is a checked contract, the second is a gap in the extraction. Every
+contract stored in the project predates these slots, so `from_dict` returning
+`UNRECORDED` on a missing key is the COMMON path, not the edge: defaulting to
+`"none"` would have silently asserted that 160 questions asked about raw
+values. `objective.py` already keeps two distinguishable UNCHECKED kinds for
+exactly this reason and this is the third instance of the same discipline.
+
+### 3.2 The check: `_check_measure`
+
+Decidable only under `select in (min, max)` **and** `measure == none`.
+Everything else is UNCHECKED and says which thing was missing, in the module's
+existing five-sentence style: not recorded · a per-group summary was fixed ·
+nothing is singled out · no cited observation · no source profile · no grain ·
+no shared column name.
+
+**What it compares is the GRAIN.** The dataset profile the run already records
+states, per column, five `sampleValues` plus a `min` and a `max` — literal
+values the column really takes. `_grain` counts the decimal places those are
+written to. A cited table whose values are written FINER than the source column
+ever is contains no value that column can hold, so it was computed, not
+selected from, and the question fixed no computation.
+
+**Why the grain and not the obvious things**, each of which was tried and is
+unsound:
+
+| candidate tell | why it dies |
+|---|---|
+| the cited min ≠ the column's recorded min | **a filter legitimately raises the minimum.** `t5` filters to one month. This would fire on every correctly filtered run in the store. |
+| the table collapsed 756 rows to 5 | a min-per-group table collapses identically. The signature is the same for the right answer and the wrong one. |
+| the observation says which function ran | it does not. The tool records `rowsIn`, `rowsOut`, a path and the result; the aggregation is in the step ARGUMENTS, which `_run_terms` discards, in a file this round may not open. |
+| the output file is called `..._avg_...` | a lexicon over a name the model chose. |
+
+A filter cannot add decimal places to a column and neither can a selection.
+**Only a computation can.** That is the whole argument and it is the only one
+of the four that survives a filtered question.
+
+### 3.3 The false-positive discipline, written into the rule
+
+**It fires only when EVERY value in the matched column is off-grain.** A real
+column can be written at mixed precision, and then a genuinely selected value
+can look finer than the profile's sample; it cannot produce a table in which
+NOT ONE value is a number the column holds. That costs misses — a mean lands
+on the grain often enough — and a miss here is an UNCHECKED while a false
+positive is a correct answer called wrong on a row the relevance gate reads.
+
+Three more refusals, each with a test:
+
+* **`_GRAIN_EVIDENCE = 3`.** A grain is claimed only after three literals of
+  that column have been seen. A profile clears it with seven; a stray figure
+  does not clear it at all.
+* **The profile's own `mean` column is never read.** It is a computed number
+  sitting in the evidence that says what raw values look like, and believing it
+  teaches the check that the source column holds computed numbers.
+* **A grain may come only from a `columns[n]{name,type,sampleValues,...}` row.**
+  This one is a bug this round shipped and caught within ten minutes: a run's
+  DERIVED tables are filed under the SAME evidence kind as the profile of the
+  file they came from, so a caller selecting sources by kind hands the computed
+  table in too — and read as a grain source it certified the exact table the
+  module exists to catch. `test_a_derived_table_handed_in_as_a_source_teaches_nothing`
+  is that bug, pinned in both domains.
+
+---
+
+## 4. WHAT HAPPENS TO THE EXISTING `aggregation` SLOT: **DERIVED**
+
+Not kept-and-ignored, not renamed, not deleted. **Derived**, in `parse`, by
+`_derive_aggregation`, and the reason is §2.5: adding the two slots makes the
+model return `aggregation: none` on **69 of 72** extractions, because the
+superlative it used to put there now has a slot of its own.
+
+```python
+aggregation = stated if stated != "none" else (measure or select, whichever
+              is a real value and in AGGREGATIONS -- measure first)
+```
+
+* **The enum is untouched.** `AGGREGATIONS` is the same eleven members.
+* **The meaning is untouched.** "the lowest X" still files `min`; "the total X"
+  still files `sum`.
+* **A stated value is believed.** `share`, `rate`, `difference` and `trend` are
+  in neither new slot and reach nothing else, so the model still fills them
+  directly and the derivation never runs on them.
+* **`measure` is preferred over `select`** because it names the operation that
+  produced the number: "the lowest average fee" is a `mean` whose rows were
+  then ranked.
+* **Every derivation leaves a note** on the contract, in the module's existing
+  `notes` discipline, so a reader is never shown a slot value nobody extracted
+  without being told where it came from.
+
+**It is also an improvement, not a re-wrapping.** The one-slot form was right
+on the qualified half of a pair one time in three (`none/none/min` where `mean`
+was correct). The derived form is right whenever `measure` is, which §2 puts at
+36 of 36 on the qualified half.
+
+### WHO READS IT — all four, checked, all unchanged
+
+| reader | what it reads | effect |
+|---|---|---|
+| `objective._check_aggregation` + `_check_selection` | `contract.aggregation` | unchanged. `_check_selection` additionally prefers `select` when there is one — see below. |
+| `scripts/benchmarks/eval_metrics.relevance_filed` | slot STATUSES, not slot names | unchanged in code. One more UNCHECKED row per contract; `UNCHECKED` is already out of its denominator by its own rule, so `relevanceShare` is arithmetically unmoved. |
+| `app/engines/handoff.py:508` | `contract["aggregation"] != "none"` | unchanged — and it now prints a value on the superlative questions where the cannibalised slot would have printed nothing. |
+| `frontend/app/inspect/page.tsx:233` | `contract.aggregation !== 'none'` | unchanged, same reason. |
+| `tests/test_the_aggregation_slot_stays_unchecked.py` (A1's) | the slot's UNCHECKED-ness with no cited observation | **passes unchanged, 14 tests.** Every case there calls `check` without a cited observation, which is still UNCHECKED, always. |
+
+**One deliberate widening inside `_check_selection`.** The label route now ranks
+on `select` when one is recorded, falling back to `aggregation`. That route was
+always about the SELECTION — a sum names no row and a mean names no row — and
+before the two were separable it saw only `sum` on *"which car had the highest
+TOTAL time"* and declined a label it could have settled. This is the new slot
+paying for itself in the OLD check, not a second reading of `aggregation`.
+
+---
+
+## 6. THE THREE REAL CASES
+
+`scratchpad/f1/realcases.py`, working tree, contracts extracted live
+(`openrouter` / `openai/gpt-oss-120b`, `is_mock: false`) from the recorded
+questions. `faithful` is what the wiring hands in (declared bindings, then the
+gate's `supporting_ref`); `ceiling` is every observation the run recorded.
+
+```
+t5   contract  select=min measure=min aggregation=min(derived)   grain {fee: 2}
+     faithful  UNCHECKED  no cited observation was supplied         refs: 0
+     ceiling   VIOLATED   every value in the cited 'fee' column is written to
+                          more decimal places than the source column ever is
+                          (10 against 2), so none of them is a value that
+                          column holds -- this table was computed, not
+                          selected from
+     violations(): ['measure']
+
+t3   contract  select=none measure=none                          grain {yieldkg: 2, soilph: 2}
+     faithful / ceiling   UNCHECKED  the question fixed no per-group summary
+                          and singles out no row                   SILENT
+
+t1c  contract  select=none measure=none                          grain {}
+     faithful / ceiling   UNCHECKED  same sentence                 SILENT
+```
+
+**1 fires. 2 and 3 are silent, and silent by construction rather than by luck**
+— both contract to `select=none`, so no arithmetic is attempted at all and no
+amount of evidence could make them fire.
+
+**Handed only the ONE observation the answer actually rests on** — the
+`result[5]{aci,fee}` table, which is what the wiring would supply if the run
+carried a ref — t5 is VIOLATED on its own, and its twin is not:
+
+```
+"which option has the lowest fee"          select=min measure=none  VIOLATED
+"which option has the lowest AVERAGE fee"  select=min measure=mean  UNCHECKED
+```
+
+Same run, same observation, same answer `E`. **The only thing that separates
+them is the contract, which is the whole point of filing one before the work.**
+
+**Why `t5 faithful` is UNCHECKED rather than VIOLATED, stated so nobody reads
+it as a miss:** the run resolves **zero** refs. `field_t5_run.json` files
+`claims_checked: 0, vacuous: true` — a one-letter answer carries no numeric
+claim, so the gate produces no verdict, so there is no `supporting_ref`. That
+is D3's §1 finding unchanged and it is a coverage gap in the CARRIERS, not in
+this check: the check reports UNCHECKED and says the observation was missing,
+which is the honest status.
