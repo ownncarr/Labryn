@@ -28,6 +28,7 @@ from app.api.labels import router as labels_router
 from app.api.usage import router as usage_router
 from app.api.artifacts import router as artifacts_router
 from app.api.capabilities import router as capabilities_router
+from app.api.runs import router as runs_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -101,6 +102,15 @@ api_router.include_router(artifacts_router)
 # describe the system was the model reading back its own tool list — which
 # looks like a system describing itself and is not one.
 api_router.include_router(capabilities_router)
+
+# ONE FINISHED RUN, OPENED. `/projects/{id}/runs` lists runs and
+# `/workflows/{id}/state` serves whichever ONE run `store.latest_run` resolves
+# to, so a project with six runs could open one of them — verified by walking
+# every published GET and finding no response that carried an older run's
+# recorded obligation. The graph, the artifacts, the evidence kinds, the
+# failures and `run_graph.obligations` were all written durably per run and
+# reached no doorway.
+api_router.include_router(runs_router)
 
 #: The choke point. Must stay last in this module.
 GUARDED_ROUTES = harden(api_router)

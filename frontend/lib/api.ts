@@ -667,6 +667,280 @@ export async function fetchGateResults(projectId: string): Promise<GateResultRow
   return cleanDeep(await res.json());
 }
 
+// ---------------------------------------------------------------------------
+// THE RUN INSPECTOR — persistence, as something a person can open
+//
+// Everything a run leaves behind was already written durably by an engine, and
+// the browser could read exactly two shapes of it: a list of run ids, and
+// whichever ONE run `store.latest_run` resolved to. These are the first
+// callers `GET /api/runs/inspect` and `GET /api/capabilities` have ever had —
+// `grep -rn "api/capabilities" frontend/` found nothing before this, which is
+// `BUILD_REACH.md`'s own gap 10: "both routers are JSON with no client".
+//
+// Every interface below mirrors its payload KEY FOR KEY, and
+// `tests/test_a_finished_run_can_be_inspected.py` asserts that against the
+// live response rather than against a copy of it.
+// ---------------------------------------------------------------------------
+
+/** One node of the run graph, as `graph.Node.to_dict()` emits it. */
+export interface RunGraphNode {
+  id: string;
+  kind: string;
+  label: string;
+  attrs: Record<string, unknown>;
+  first_seen: string | null;
+  observations: number;
+}
+
+/** One edge. `basis` is what OBSERVED the arrow and is never empty. */
+export interface RunGraphEdge {
+  source: string;
+  target: string;
+  kind: string;
+  basis: string;
+  weight: number | null;
+  directed: boolean;
+  attrs: Record<string, unknown>;
+  caveat: string;
+}
+
+/** `run_graph.attest`, plus the two fields that keep it honest on a screen. */
+export interface Attestation {
+  path: string;
+  verdict: string;
+  sha256: string | null;
+  knownVersions: number;
+  recoverable?: boolean;
+  nodeId?: string;
+  type?: string;
+  typeBasis?: string;
+  /** ALWAYS false today, and rendered. A sha256 is 64 characters and the
+   *  verification gate's identifier pattern stops at 48, so an attestation
+   *  passes that gate by being invisible to it. A badge meaning "nothing
+   *  looked at this" must not look like one meaning "checked". */
+  checkedByGate: boolean;
+  checkedByGateNote: string;
+}
+
+export interface RunArtifact {
+  nodeId: string;
+  path: string;
+  sha256: string | null;
+  bytes: number | null;
+  type: string;
+  typeBasis: string;
+  preserved: boolean;
+  preserveSkipped: string;
+  current: Attestation;
+}
+
+/** What this run said it would measure and did not, with the harness's own
+ *  reason. `reason: "unexplained"` is the only one that is the RUN's fault. */
+export interface RunObligation {
+  planStep: number | null;
+  action: string | null;
+  reason: string | null;
+  purpose: string;
+  detail: string;
+}
+
+export interface RunReplayStep {
+  tool: string;
+  capability: string;
+  replayable: boolean;
+  reason: string;
+}
+
+export interface RunReplay {
+  pipelineId: string;
+  pipelineRunUrl: string;
+  pipelineNote: string;
+  restoreUrl: string;
+  steps: RunReplayStep[];
+  note: string;
+}
+
+/** The run row, WITHOUT its state blob — that field carries every step's
+ *  generated source and the route does not serve it. */
+export interface RunRow {
+  id: string;
+  projectId: string;
+  status: string;
+  objective: string;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface RunGraph {
+  nodes: RunGraphNode[];
+  edges: RunGraphEdge[];
+  nodeCount: number;
+  edgeCount: number;
+  truncated: boolean;
+  /** The LEGEND, from `run_graph`'s own frozensets. A hand-written list in the
+   *  client is a second copy that goes stale on a thirteenth node kind. */
+  nodeKinds: string[];
+  edgeKinds: string[];
+}
+
+/** What the anti-hallucination ledger admitted a step's output AS. */
+export interface RunEvidenceRow {
+  nodeId: string;
+  step: number | null;
+  tool: string | null;
+  kind: string;
+}
+
+export interface RunFailedStep {
+  nodeId: string;
+  step: number | null;
+  tool: string | null;
+  errorClass: string;
+}
+
+/** A file this run touched whose bytes no longer match what it recorded. */
+export interface RunUnattested {
+  path: string;
+  verdict: string;
+  recoverable: boolean;
+}
+
+export interface RunFailures {
+  steps: RunFailedStep[];
+  blockedBy: unknown[];
+  runError: string | null;
+  stoppedReason: string;
+  unattested: RunUnattested[];
+}
+
+export interface RunInspection {
+  run: RunRow;
+  answer: string;
+  status: string;
+  graph: RunGraph;
+  steps: InvestigationStep[];
+  artifacts: RunArtifact[];
+  evidence: RunEvidenceRow[];
+  /** Why the list above can be empty on a run that grounded every step. The
+   *  loop writes the graph node before it assigns the grounding kind and node
+   *  attrs are written once — so the kind lands in the steps table and not in
+   *  the graph. Reported rather than repaired from the second table. */
+  evidenceNote: string;
+  claims: GateResultRow[];
+  claimNodes: RunGraphNode[];
+  evidenceNodes: RunGraphNode[];
+  unwrittenNodeKinds: Record<string, string>;
+  obligations: RunObligation[];
+  failures: RunFailures;
+  replay: RunReplay;
+}
+
+/** One finished run, opened. */
+export async function fetchRunInspection(
+  projectId: string,
+  runId: string
+): Promise<RunInspection> {
+  const url = `${BACKEND}/api/runs/inspect?projectId=${encodeURIComponent(
+    projectId
+  )}&runId=${encodeURIComponent(runId)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw await failure(res, 'That run could not be opened');
+  // Through the same door everything else goes through: a step's observation
+  // is raw tool output and can carry a traceback.
+  return cleanDeep<RunInspection>(await res.json());
+}
+
+/** Runs this workspace has had, newest first. Ids and counts only — the state
+ *  blob is deliberately not served by that route. */
+export interface RunSummary {
+  id: string;
+  projectId: string;
+  status: string;
+  objective: string;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  stepCount: number;
+  findingCount: number;
+}
+
+export async function fetchRuns(projectId: string): Promise<RunSummary[]> {
+  const res = await fetch(`${BACKEND}/api/projects/${projectId}/runs`);
+  if (!res.ok) throw await failure(res, 'The run list could not be read');
+  return cleanDeep(await res.json());
+}
+
+// -- item 11: the reachability audit, live ---------------------------------
+
+export interface CapabilityRow {
+  id: string;
+  summary: string;
+  useWhen: string;
+  avoidWhen: string;
+  evidence: string;
+  grounds: string[];
+  outputType: string;
+  replayable: boolean;
+  /** Can the ENVIRONMENT run it. */
+  available: boolean;
+  reason: string;
+  /** Can a RUN reach it. A different question, and the one that was never
+   *  asked: a capability with a fine environment and no route reads
+   *  `available: true` and is unreachable in the product. */
+  agentTool: string;
+  reachable: boolean;
+  unreachableBecause: string;
+  unreachableReason: string;
+  [extra: string]: unknown;
+}
+
+/** UNREACHABLE ENGINES, counted over the whole registry and never over the
+ *  page — a shortlist reporting "0 unreachable" out of five rows would answer
+ *  a question about the system with a fact about the page. */
+export interface CapabilityReachability {
+  reachable: number;
+  unreachable: number;
+  unreachableDetail: Record<string, unknown>[];
+  byReason: Record<string, string[]>;
+  asOf: string;
+  /** The limit of the answer, ON the answer. This is computed outside a live
+   *  turn, so it reads two of the three reachability sources and therefore
+   *  UNDER-states reachability rather than over-stating it. */
+  ceiling: string;
+}
+
+export interface CapabilityReport {
+  selectedFor: string;
+  ranked: boolean;
+  selectedNext: string;
+  total: number;
+  returned: number;
+  capabilities: CapabilityRow[];
+  reachability: CapabilityReachability;
+  moat: Record<string, unknown>;
+  environment: Record<string, unknown>;
+}
+
+/**
+ * What Labrynn can do, and what it cannot get to — from the registry, not from
+ * a prompt. `goal` turns the list into the deterministic shortlist for it and
+ * names the selection; no model is involved on either path.
+ */
+export async function fetchCapabilities(opts?: {
+  goal?: string;
+  projectId?: string;
+  datasetPath?: string;
+}): Promise<CapabilityReport> {
+  const q = new URLSearchParams();
+  if (opts?.goal) q.set('goal', opts.goal);
+  if (opts?.projectId) q.set('projectId', opts.projectId);
+  if (opts?.datasetPath) q.set('datasetPath', opts.datasetPath);
+  const res = await fetch(`${BACKEND}/api/capabilities${q.size ? `?${q}` : ''}`);
+  if (!res.ok) throw await failure(res, 'The capability registry could not be read');
+  return cleanDeep(await res.json());
+}
+
 /** A signal in ANOTHER workspace that reads one of this workspace's signals. */
 export interface SignalDependent {
   slug: string;

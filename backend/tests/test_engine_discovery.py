@@ -130,17 +130,22 @@ UNEXPOSED_READS = {
         "returns, so there is nothing a user could ask it that a version listing does "
         "not already carry."
     ),
-    "run_graph.obligations": (
-        "SUBSUMED BY THE PRODUCER, which already has two doorways. The rows it serves "
-        "are the `abandoned` entries of `LoopResult.divergence`, and that list is "
-        "returned by `api/workflows` on every run response and by `api/projects` on "
-        "every filed plan. The graph copy is the DURABLE record, not a second delivery "
-        "channel: it exists so the obligation survives the process, and this accessor "
-        "is the typed read of it. A third endpoint serving one fact is the copy that "
-        "drifts, which is the same argument `versions_of` is exempted on. A route in "
-        "`_dispatch` was priced and declined separately -- 36 tokens of headroom under "
-        "ALPHA_RUN_CEILING, and the question is a reviewer's, not a turn's."
-    ),
+    # `run_graph.obligations` WAS EXEMPTED HERE and the exemption has been
+    # DELETED, because the claim it rested on was checked by execution and did
+    # not hold. It read: the rows "are returned by `api/workflows` on every run
+    # response and by `api/projects` on every filed plan".
+    #
+    # MEASURED (`tests/test_a_finished_run_can_be_inspected.py`, which pins this
+    # so it cannot quietly come back): walking EVERY GET operation the app
+    # publishes and searching each response for an older run's recorded
+    # obligation returns nothing. `api/workflows` serves `divergence` out of
+    # `runs.state`, and only for the ONE run `store.latest_run` resolves to, so
+    # a project's second-to-last run and everything before it reached no
+    # doorway at all. The exemption was not wrong about the delivery channel
+    # existing; it was wrong about WHICH ROWS travel down it, and an audit that
+    # asks "does this fact reach a doorway" cannot see "for one run out of six".
+    #
+    # `run_graph.obligations` is now called by `app/api/runs.py`.
     "run_graph.versions_of": (
         "SUBSUMED BY `describe`, which is the doorway, and deliberately rather than by "
         "oversight. `describe` returns exactly these rows with their whole record -- "

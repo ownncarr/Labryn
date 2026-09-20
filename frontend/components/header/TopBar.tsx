@@ -480,6 +480,19 @@ export const TopBar: React.FC = () => {
               >
                 Paper
               </Link>
+              {/* The run inspector. In BOTH modes and beside the other
+                  workspace-scoped surfaces, because it only reads: every fact
+                  on it was written during a run and nothing there can change
+                  one. It is the first screen that can open a run OTHER than
+                  the latest — `/workflows/{id}/state` serves exactly one per
+                  workspace and every earlier run had no doorway at all. */}
+              <Link
+                href="/inspect"
+                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
+                title="Open any past run: graph, artifacts, evidence, obligations, failures"
+              >
+                Inspect
+              </Link>
               {/* Signals are NOT workspace-scoped — staleness crosses
                   workspaces — so this sits beside the others but leads to a
                   global directory. It is here rather than only on the home
