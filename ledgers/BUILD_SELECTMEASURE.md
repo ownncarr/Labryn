@@ -403,3 +403,161 @@ claim, so the gate produces no verdict, so there is no `supporting_ref`. That
 is D3's §1 finding unchanged and it is a coverage gap in the CARRIERS, not in
 this check: the check reports UNCHECKED and says the observation was missing,
 which is the honest status.
+
+---
+
+## 7. THE WIRING, VERBATIM, FOR WHOEVER OWNS `agent_loop.py`
+
+`objective.py` reads nothing and this round did not change that: the CALLER
+resolves refs and selects evidence. Two edits, plus D3's two, all in
+`AgentLoop.record_result`'s one return beside the existing `objective` block.
+With both arguments omitted the slot reports "no cited observation" /
+"no source profile" and nothing else in the module moves — proved in §8.
+
+**Edit 1** — at the existing `_objective.check(...)` call, one more argument
+beside D3's `cited=`:
+
+```python
+            checks = _objective.check(
+                self._objective_contract or _objective.unparsed(objective),
+                result.answer or "",
+                run_terms=self._run_terms(result.steps),
+                cited=self._cited_observations(result.gate),
+                sources=self._source_profiles(),
+            )
+```
+
+**Edit 2** — a new method beside `_cited_observations`:
+
+```python
+    def _source_profiles(self) -> list[str]:
+        """The measured profiles of the FILES this run read, as text.
+
+        For `objective.check`'s elementhood half: a dataset profile states, per
+        column, five sample values plus a min and a max -- literal values the
+        column really takes -- and that is how the check knows what grain the
+        source is written at. A table whose values are written FINER than the
+        source column ever is holds no value that column can hold, so it was
+        computed rather than selected from.
+
+        SELECTED BY KIND, NOT BY REF, and that is the difference from
+        `_cited_observations`. A cited observation is one the ANSWER points at;
+        a profile is background the answer does not cite and does not need to.
+        Handing in a profile cannot produce the coincidence that no-fallback
+        rule exists to stop -- `objective._grain` reads a profile's per-column
+        row and nothing else, never a value, never a figure the answer could
+        match against.
+
+        THE ONE TRAP, MEASURED. A run's DERIVED tables are filed under
+        `DATASET_PROFILE` too -- `transform_data` records its output that way.
+        They are harmless here because `_grain` ignores any table that is not a
+        `columns[n]{name,type,sampleValues,...}` block, and
+        `test_a_derived_table_handed_in_as_a_source_teaches_nothing` pins that
+        in two domains. Filtering them out here as well would be a second
+        guard on the same fact, in the file that cannot test it.
+        """
+        out: list[str] = []
+        for evidence in self.ledger.items:
+            if getattr(evidence, "kind", None) is not EvidenceKind.DATASET_PROFILE:
+                continue
+            content = str(getattr(evidence, "content", "") or "")
+            if content and content not in out:
+                out.append(content)
+        return out
+```
+
+`EvidenceKind` is already imported in `agent_loop.py`; `self.ledger.items` is
+the existing `EvidenceLedger` view. **Nothing new is computed and nothing new
+is stored.**
+
+**Edit 3 — the frontend interface, and this one is NOT optional.**
+`tests/test_the_objective_reaches_a_reader.py::test_the_ts_interfaces_mirror_the_live_payload`
+is **RED in both its domains at this commit**, and it is red correctly: it
+pins `frontend/lib/api.ts`'s `ObjectiveContract` against `to_dict()`'s keys, so
+that a field added on one side cannot blank a panel on the other. `frontend/*`
+is not this builder's file. The fix is two lines, at `lib/api.ts:834`:
+
+```ts
+export interface ObjectiveContract {
+  question: string;
+  answerType: string;
+  subjects: string[];
+  aggregation: string;
+  select: string;      // 'none' | 'min' | 'max'; '' when unrecorded
+  measure: string;     // the per-group summary; '' when unrecorded
+  unit: string;
+  ...
+```
+
+Until that lands the two parametrisations of that one test are red and
+**nothing else is** — the other 126 in that file pass, including
+`test_a_violated_slot_changes_nothing_about_how_the_run_is_filed`.
+
+---
+
+## 9. WHAT GROUP-THEN-SELECT STILL ESCAPES, RANKED
+
+The slot makes the failure DECIDABLE. It does not make it always DECIDED, and
+the gap is mostly the grain doing honest work at its own limit.
+
+1. **A synthesised value that lands on the grain — and on an INTEGER column
+   that is every sum and half the means.** `sum` over a whole-count column is
+   always a whole count, so a run that totalled where the question asked for a
+   value is invisible to this check, permanently, by construction. A mean of
+   `8.46` and `8.48` is `8.47` and is invisible for the same reason. The rule
+   fires only when NOT ONE value in the column could have come from it, and
+   that is the price of §3.3. **This is the largest remaining term.**
+2. **No profile, or no name in common.** `t1c` above records zero profiles —
+   a run that read a document rather than a file has nothing to state a grain
+   from — and a derived column the run renamed shares no name with a profiled
+   one. Both are UNCHECKED and say which.
+3. **No ref at all.** `t5` itself, faithfully wired: a CATEGORY answer produces
+   no numeric claim, so the gate produces no `supporting_ref`, so the caller
+   hands in nothing. This is D3's §1 finding unchanged and it bounds the reach
+   of both arithmetic slots, not just this one. **The two carriers are the
+   fix, and neither is in a file this round could open.**
+4. **The implied summary.** §2.4: *"which car is fastest overall?"* extracts as
+   a summary 14 times in 18 (a miss) and as raw 4 times in 18 (**the
+   false-positive exposure**). An adverb is not a contract and the extractor
+   is guessing, correctly more often than not, in the safe direction more
+   often than not. Nothing here can improve that; a clarifying question could.
+5. **Whether the cited table is the RIGHT table.** Unchanged from D3 §7.2.
+   `summaries.md` sat unread in the `t5` workspace with the answer in it, and
+   no slot here notices that a better source existed.
+6. **A row label containing a digit.** `_FIGURE` reads one figure out of a
+   label like `Kestrel_2`, so the answer looks like a figure and the label
+   route is never reached. Pre-existing in the arithmetic slot, met while
+   building the Gate-2 fixtures, renamed around rather than papered over. One
+   line if anybody wants it: require the figure to be the whole answer.
+7. **`share`, `rate`, `difference`, `trend`.** A quarter of the aggregations in
+   the corpus, none a function of one column, all UNCHECKED. Unchanged.
+8. **A cited table with two numeric columns.** Which one a label ranks on is
+   undetermined and the label route declines. Unchanged, and still right.
+
+**And the honest reading of a SATISFIED here:** it says the cited column *could*
+hold selected values, not that it *does*. This slot refuses computed tables; it
+cannot certify a selected one.
+
+---
+
+## 10. WHAT WAS DELIBERATELY NOT BUILT
+
+* **No elementhood test on the ANSWER'S OWN FIGURE.** It is the obvious next
+  reach and it would bypass the ref-coverage problem entirely — *"what is the
+  lowest fee in May"* answered `5.1315` against a two-decimal column is
+  off-grain with no cited table at all. It is not built because it needs the
+  contract's SUBJECT matched to a profiled COLUMN by name, and synonym /
+  abbreviation matching is the largest error term named in every ledger in
+  this family and the reason nothing here may be wired to a veto. **A second
+  firing route on the weakest matcher, unmeasured, on the last lap, is how a
+  false positive ships.** Measure the subject-to-column match rate first.
+* **No third slot for the GROUPING function.** `grouping` already exists and
+  says what the breakdown is BY; nothing measured says a second one is needed.
+* **No lexicon for the implied summary** (§2.4). "typically", "overall",
+  "generally" are adverbs, not contracts, and a word list here is the thing
+  every gate in this project has been built to avoid.
+* **No metadata-table heuristic, no `_DISTINCTIVE_CHARS` change, no veto.**
+  Unchanged from D3, for D3's reasons.
+* **No deletion of `aggregation`.** Four readers, an enum with four members the
+  new slots cannot express, and a one-line derivation that keeps all of them
+  working. Deleting it would have been a bigger diff than keeping it.

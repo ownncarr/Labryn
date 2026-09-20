@@ -734,10 +734,13 @@ def _grain(sources: Sequence[str]) -> dict[str, int]:
     """The decimal grain each SOURCE column is recorded at, by column name.
 
     Read out of the dataset profiles the caller hands in -- their per-column
-    row carries `sampleValues`, `min` and `max`, which are all literal values
-    the column actually takes, and their preview rows carry more. `mean` is
-    read by NOBODY here: it is itself a computed number and would teach this
-    function that the column holds computed numbers.
+    row carries `sampleValues`, `min` and `max`, which are seven literal values
+    the column actually takes. `mean` is read by NOBODY here: it is itself a
+    computed number and would teach this function that the column holds
+    computed numbers. The profile's `previewRows` block is not read either,
+    and that is the same rule rather than an oversight: it has no `name`
+    column, so it is indistinguishable from any other result table, and the
+    paragraph below is about exactly that.
 
     ONLY THE PROFILE'S OWN COLUMN TABLE IS READ, and that is not fastidiousness
     -- it is the bug this function shipped with for ten minutes. A run's DERIVED
