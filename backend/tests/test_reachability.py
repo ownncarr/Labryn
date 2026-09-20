@@ -181,6 +181,29 @@ UNIMPORTED_ENGINES = {
     # A migration, run once against a live workspace. It has no caller by
     # design — the flip from SQLite to JSONL is an operation, not a feature.
     "migrate_jsonl",
+    # THE BAR MAY NOT BE SET BY THE THING BEING MEASURED, which is why this has
+    # no call site inside the loop and should not get one casually.
+    #
+    # `baselines` maps known approaches, evaluates them on a held-out split and
+    # gates promotion on beating the best of them by more than a re-measured
+    # noise floor. Its author left the loop branch written out verbatim in
+    # `ledgers/BUILD_MOONSHOT.md` and DELIBERATELY did not wire it, with the
+    # reason: **"`approaches` and `instances` must never come from the model —
+    # a model that supplies its own baselines supplies its own bar."** A tool
+    # branch handing the model the argument that decides what it must beat
+    # would turn a promotion gate into a formality, and the engine's whole
+    # value is that its refusals mean something (measured: the job-shop family
+    # promoted NOTHING, and the three candidates that led on the visible split
+    # were all worse on held-out).
+    #
+    # So the caller is a HUMAN-DRIVEN entry point that supplies the approaches
+    # and the instances — `backend/scripts/moonshot_run.py` — and `app/` holds
+    # no importer on purpose. `novelty` is imported by this module and is
+    # therefore not listed; `model_session` is imported by `agent_loop`.
+    #
+    # THIS IS NOT "NOBODY GOT ROUND TO IT". Reopen it only with an argument for
+    # where the baselines come from, not for where the call goes.
+    "baselines",
     # THE NON-EXPORTABILITY MOAT, and the measurement that says what closing it
     # would actually cost.
     #
