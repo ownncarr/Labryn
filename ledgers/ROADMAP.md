@@ -1480,3 +1480,51 @@ tokens because it repeats on all 31 branches. A new TOOL costs one branch (~200
 tokens, measured: the 16-vs-17-tool discrepancy was 200). **So new action types
 should be TOOLS, not new top-level fields**, unless the field must be available
 on every branch.
+
+## `finish_with_claims` — THE BUILD TARGET, AND ONE CORRECTION THAT DECIDES ITS SHAPE
+
+Agreed scope: a new TOOL BRANCH (one branch, ~200 tokens), not a top-level
+property (+644 to +1,225, repeated on all 31). `finish` stays for the legacy and
+full profiles; `finish_with_claims` is the stricter one; prose-only `finish`
+eventually downgrades to uncertified where claims could have been bound.
+
+### MEASURED: A `claim_id` CANNOT BE CITED AT FINISH TIME. IT DOES NOT EXIST YET.
+
+`run_graph._bind_claims` is called from `record_result` (`run_graph.py:1037`),
+and `record_result` is called at `agent_loop.py:6319` -- **the end of the run,
+after the answer.** Its input is the GATE'S VERDICTS, and the gate produces them
+**by judging the answer**. So a claim node is DERIVED FROM the answer; a model
+citing `claim:run-123:8` inside `finish` would be citing something that will not
+exist until its own answer has been judged. Circular.
+
+**What does exist mid-run is the EVIDENCE ref space**: `step-{i}:{tool}`,
+stamped at `agent_loop.py:5730/5944/5968` as observations are recorded, and
+already the space `Evidence.ref_id` fills and `supporting_ref` points into --
+the same space `distill` resolves against and found 73 of 73 refs valid.
+
+**So the citable unit is an evidence ref, not a claim id.** The shape becomes:
+
+    {"tool": "finish_with_claims",
+     "answer": "...",
+     "cites": [{"slot": "requested_total", "ref": "step-8:inspect_rows",
+                "value": "8666.42"}],
+     "caveats": [...], "unanswered_slots": [...]}
+
+The model declares *this figure, from this observation, answers this slot*.
+Labrynn then validates: the ref resolves; the observation carries that figure
+(`ledger.numbers()` + `_is_grounded_number`, the judge's own predicate); the
+slot exists in the objective contract; required slots are covered;
+`unanswered_slots` is honest. **Claims are still minted afterwards, unchanged --
+but now from a DECLARED binding rather than an extracted one.**
+
+This is what closes the Wave 4 failure: DABstep 2697 certified `F:8666.42`
+because the gate could confirm the figure was grounded and could not confirm it
+answered the question. With `cites`, "grounded" and "answers the slot" become
+two checks instead of one inference.
+
+### NOT SHIPPING YET, and the user agrees
+`escape` waits for its handlers (three of five route nowhere). `ask_user` waits
+until the loop can pause and resume. `recovery_request` waits until a recovery
+route consumes it. `critique` waits until something stores or acts on a
+critique. Every one of those is the same rule: **an action type the harness
+cannot act on is worse than none.**
