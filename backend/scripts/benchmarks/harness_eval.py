@@ -84,6 +84,7 @@ if str(BACKEND) not in sys.path:
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import eval_metrics  # noqa: E402  the five of Wave 4 item 20
 from run_artifact import result_fields  # noqa: E402  the one spelling of a result
 
 #: The surviving corpus, in the shape corridor.py already writes. Overridable
@@ -753,6 +754,46 @@ def report(sha: Optional[str] = None) -> str:
                         if gap <= band else f"   ({gap:.1f} tasks)")
             out.append(f"  {key:18s} {lo:.4f} .. {hi:.4f}   "
                        f"spread {hi - lo:.4f}{note}")
+
+    # WAVE 4 ITEM 20 -- the five, each printed BESIDE ITS OWN MEASURED FLOOR.
+    #
+    # THE FLOOR IS NOT THE CORRECTNESS BAND AND MUST NOT BE BORROWED FROM IT.
+    # +/- 2.2 tasks was measured on correctness, at 8 tasks x 3 runs, and says
+    # nothing about a rate over failures or a share of steps. Each row below
+    # asks `eval_metrics.noise` for that metric's own within-cell spread over
+    # these rows, and prints `NOISE UNMEASURED - no delta admissible` when the
+    # rows hold no repeated cell. A metric whose noise has not been measured may
+    # print a reading and may not be compared against anything.
+    out.append("")
+    out.append("ITEM 20 -- GROUNDEDNESS . RELEVANCE . RECOVERY USE . ROUTER "
+               "OBEDIENCE . THRASH")
+    out.append(f"  {'metric':26s}{'mean':>8s}{'n':>5s}  {'cells':>5s}"
+               f"{'unstable':>9s}{'own floor':>11s}  producer")
+    producers = {
+        "groundednessMeasuredShare": "gate: provenance in (measured, reproduced)",
+        "groundednessGroundedShare": "gate: verdict == grounded",
+        "relevanceShare": "objective.check: satisfied/(satisfied+violated)",
+        "recoveryUseShare": "recovery: revised/(failures) after a failed step",
+        "routerObedienceShare": "route_log: action == the tool called at `turn`",
+        "duplicateThrashShare": "byte-identical (tool, args) re-executed",
+    }
+    for key, producer in producers.items():
+        vals = [r[key] for r in rows if r.get(key) is not None]
+        n = eval_metrics.noise(rows, key)
+        floor = ("  UNMEASURED" if n["spread"] is None
+                 else f"{n['spread']:11.3f}")
+        unstable = ("      n/a" if n["unstable"] is None
+                    else f"{n['unstable']}/{n['cellsWithRepeats']}".rjust(9))
+        out.append(f"  {key:26s}"
+                   + (f"{'n/a':>8s}" if not vals
+                      else f"{statistics.fmean(vals):8.3f}")
+                   + f"{len(vals):5d}  {n['cells']:5d}{unstable}{floor}  {producer}")
+    missing = sorted({p for r in rows
+                      for p in ("gate", "objective", "recovery", "route_log", "steps")
+                      if p not in (r.get("producersPresent") or [])})
+    if missing:
+        out.append(f"  producers absent from at least one row: {', '.join(missing)}"
+                   "  -- those rows score None, never 0. See `producersPresent`.")
 
     # GATE 2. A shape that passes in one domain and fails in the other learned a
     # domain, not an operation. Printed per shape, never averaged away.
