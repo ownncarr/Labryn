@@ -2726,3 +2726,137 @@ mind.** The counter is Standing Order 2, applied to the brief itself.
     3. statistic-name consistency           BUILT `6ed30a9`, wiring owed
     4. evidence instrumentation parity      queued behind H1
     5. synonym resolution                   H2 in flight
+
+## ITEM 5 (ALIAS RESOLUTION) -- BUILT. `43f76cc`. And no lexicon shipped.
+
+127 (contract, run) pairs over 40 distinct questions -- 96 from the store's
+`tool_call` nodes, 31 recorded artifacts. Run terms are the REAL `_run_terms`
+including G1's `_argument_terms` widening. Column vocabulary **reconstructed,
+not stubbed** (G1 stubbed it empty, which over-counts) from each project's
+`evidence.labrynn`, else the header of the file the step read.
+
+    261 coverage checks      59 VIOLATED  (22.6%)
+
+    UNSAID   17   a field name the QUESTION NEVER CONTAINS, against a
+                  differently named column the run DID touch
+    TRUE     15   the check is right
+    CORPUS   12   the replay could not recover those columns -- H2's own gap
+    SHORT     7   the 4-char floor drops the word that IS the column
+    NOTACOL   7   the SUBJECT is not a column and never could be
+    STEM      1   cultural / culture
+
+**Addressable = 24 of 59 (41%), 9.2% of all coverage checks** -- two orders
+of magnitude over the 0.4% line where `choices` was deleted. Genuine
+synonyms (`store_name`/`merchant`, `payment_method`/`card_scheme`) are **2 of
+59 and were REFUSED**, because the only fix is a lexicon. STEM and NOTACOL
+refused too.
+
+### THE `date`/`month` LAYER QUESTION, SETTLED BY EXECUTION
+I asked whether that was a matcher problem or an extraction problem. It is
+neither, and the reason is structural:
+
+`objective.parse` is called at **agent_loop.py:5414, once per ask, before any
+step runs** -- and `_profiled_columns()` reads the project's STORED
+`datasetProfile`, which on a fresh project is empty. **The extractor is asked
+to name a field while being shown no fields.** Verified: the t5h contract
+carries no "not found among the known fields" note, for exactly that reason.
+
+So no model can fix it. Told "in May", nothing in the system yet knows
+whether the column is `month`, `date` or `day_of_year`. **Only the check
+holds both the question and the run.**
+
+The rule that follows is a provenance rule, not a word list:
+
+> **A field name the question never contains is the EXTRACTOR's, not the
+> questioner's.**
+
+It falls back to the constraint's VALUE -- SATISFIED if the run touched it,
+UNCHECKED if not, **never VIOLATED**. A field the question DID name is
+untouched and still fires. Lexicon-free, and it also cleared `entity`,
+`store_name`, `payment_method`, `transaction_type`.
+
+### `_DISTINCTIVE_CHARS` STAYS AT 4, AND THE MEASUREMENT SAYS WHY IT CAN
+`_phrase_covered` gains a **whole-TERM equality** route with no floor. The
+floor exists because substrings are promiscuous; equality has no such
+problem, measured over the same 127 bags:
+
+    `set`   inside 72% of bags,  equals a term in  0%
+    `a`     inside 99%,          equals            0%
+    `in`    inside 82%,          equals            0%
+    `aci`   inside 15%,          equals           15%   <- identical
+
+An abbreviation only ever appears as itself. That is the whole argument, and
+it is a measurement rather than an intuition.
+
+### BOTH DIRECTIONS, AND THE PRICE NAMED EXACTLY
+896 paired slot judgements, baseline loaded by path beside the working tree:
+
+    CLEARED 22 (16 -> satisfied, 6 -> unchecked)   APPEARED 0   OTHER 0
+    non-coverage slots that moved: 0
+
+Newly missed, counted three ways: mutation (every clearance re-judged with
+its evidence deleted -- **0 of 16 survive**), a synthetic adversary (10 of 36
+tests RED at baseline), and the honest one:
+
+> **6 of 64 constraint checks (9.4%) can no longer reach VIOLATED by any
+> route** -- field not in the question AND value not in the run. All six were
+> false violations on this corpus, so nothing is lost here, **but a run that
+> genuinely skipped one is now silent.**
+
+### THE RED I ISOLATED: FIXTURE REWRITTEN, NOT LOOSENED
+`test_a_wired_engine_runs_and_still_refuses` tripped its own non-vacuity
+guard. Diagnosed rather than patched: the fixture's question is *"which hive
+lost the most weight over the forage season?"* with a constraint
+`queen_age eq 'new'` -- **neither the field nor the value appears in that
+question.** No questioner is behind it, and `parse` cannot produce that shape,
+because it copies the VALUE out of the question even when it invents the
+field name. The fixture sat in the one corner the relaxation empties.
+
+Fixed by making the question state the restriction, so the run still never
+touches the field and the violation survives for a reason that holds. 20
+passed. **It implies 1 shape, already inside the 6 above, and was not
+double-counted.**
+
+### THE OVER-REACH IT SHIPPED AND CAUGHT ITSELF
+The first draft downgraded a constraint whenever the field was not spelled
+out -- **including when there was no question to read**, silencing every
+constraint check on a placeholder-question contract. Caught by
+`test_the_objective_contract` going red, not by reading. **An absent question
+is no evidence**; the strict rule now stands unless there is a question to
+consult.
+
+### t5h
+    BASE 18e8c43   violations(): ['subject:ACI option', 'timeframe:date']
+    WORKING TREE   violations(): []
+
+### THE NARROWING IT DID NOT TAKE, AND THE NUMBER THAT DECIDED IT
+`_phrase_covered('voice_part', ['departed_at'])` is **still True**, executed
+at this commit. **8 of 141 subject SATISFIEDs (5.7%) rest on the substring
+route alone** and would flip under whole-token matching -- an unknown
+fraction of them correctly.
+
+**24 adjudicated clearances in the widening direction against 8
+unadjudicated in the narrowing one** is why this round widened. The
+`_DISTINCTIVE_CHARS` comment now says so and names those 8 rows as the next
+measurement, replacing G1's open item.
+
+### WHAT A READER CAN STILL BE TOLD IS MISSING WHEN IT IS NOT
+  1. **The subject that is not a column -- 7 of 59, the largest thing left.**
+     `effect`, `reproduction status`, `transactions`. Not an alias problem;
+     the subject slot is holding abstractions. Wants its own round.
+  2. `Fee IDs` vs `fee_id` -- equality is what makes the short route safe and
+     also what stops it here.
+  3. `grouping` was NOT widened; 1 of 59, under the noise floor, pinned.
+  4. **The value route reads code COMMENTS.** One clearance is carried by
+     `# Filter ..., January, fraudulent` inside a `run_python` argument. The
+     verdict is right, but a run that COMMENTED a filter and did not write it
+     would read SATISFIED. Inherited from `_run_terms`, not introduced here.
+  5. The 6 UNCHECKED above.
+
+### A NOTE BETWEEN BUILDERS, CORRECTLY REFUSED
+H5 recorded that "slope"/"beta" synonyms are silent "by luck, not design;
+needs H2's synonym work". H2's answer: **this round shipped a match ROUTE and
+a provenance RULE, not a synonym mechanism**, and its §2.3 refuses the
+synonym class explicitly. H5 should not read this round as covering it.
+That exchange is the right shape -- a builder declining to let another's
+open item be marked closed by adjacency.
