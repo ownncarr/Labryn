@@ -1171,8 +1171,27 @@ _NUM_GUARD = r"(?<![A-Za-z0-9_])(?<![A-Za-z]-)"
 #: Covers the three spellings that actually occur: LaTeX `\times` / `\cdot`,
 #: the Unicode multiplication sign, and a plain `x`. The exponent's braces are
 #: optional because `10^-46` is written as often as `10^{-46}`.
-_UNICODE_MINUS = "\u2212\u2012\u2013\u2014\u2010\ufe63\uff0d"
+#: U+2011 NON-BREAKING HYPHEN is in this set, and it is the one that was
+#: missing.
+#:
+#: MEASURED, field run t3 (`scripts/benchmarks/field_t3_run.json`): the run
+#: measured `welch_p = 1.5984772475166925e-39` and the answer wrote it back
+#: as `1.5984772475166925e\u201139`, because an editor that does not want a
+#: figure to wrap across a line replaces the hyphen with the non-breaking
+#: one. The exponent sign stopped being a sign, so `_NUM_RE` matched the
+#: mantissa alone and then matched `39` on its own, and the gate blocked
+#: BOTH as appearing in no recorded observation -- a correct answer, correct
+#: sign, the paper's claim honestly refuted, filed UNCERTIFIED over a dash.
+#:
+#: The set is the Unicode dashes that occur AS A MINUS SIGN in running text:
+#: U+2010 HYPHEN, U+2011 NON-BREAKING HYPHEN, U+2012 FIGURE DASH, U+2013 EN
+#: DASH, U+2014 EM DASH, U+2212 MINUS SIGN, U+FE63 SMALL HYPHEN-MINUS,
+#: U+FF0D FULLWIDTH HYPHEN-MINUS. It does NOT admit a range separator by
+#: accident: `_NUM_GUARD`'s `(?<![A-Za-z0-9_])` refuses a sign that follows
+#: a digit, so `2020\u20112024` stays two figures and never becomes `-2024`.
+_UNICODE_MINUS = "\u2212\u2012\u2013\u2014\u2010\u2011\ufe63\uff0d"
 _SIGN_RE = r"[-+" + _UNICODE_MINUS + r"]?"
+_MINUS_TO_ASCII = str.maketrans(_UNICODE_MINUS, "-" * len(_UNICODE_MINUS))
 
 #: SUPERSCRIPT EXPONENTS \u2014 the spelling a model reaches for when it is writing
 #: for a human rather than for a parser.
@@ -1194,12 +1213,14 @@ _SCI_NOTATION_RE = re.compile(
     # rather than the match as soon as the pattern has one — so a capturing
     # group here would have handed that engine bare exponents ("-46") in place
     # of every number in the text.
-    r"10\s*(?:\^\s*\{?\s*(?:[-+]?\d+)\s*\}?|" + _SUPERSCRIPT_EXPONENT + r")",
+    r"10\s*(?:\^\s*\{?\s*(?:" + _SIGN_RE + r"\d+)\s*\}?|"
+    + _SUPERSCRIPT_EXPONENT + r")",
     re.I,
 )
 
 #: The exponent, pulled back out during normalisation.
-_SCI_EXPONENT_RE = re.compile(r"10\s*\^\s*\{?\s*([-+]?\d+)\s*\}?", re.I)
+_SCI_EXPONENT_RE = re.compile(
+    r"10\s*\^\s*\{?\s*(" + _SIGN_RE + r"\d+)\s*\}?", re.I)
 
 #: LaTeX writes a thousands separator as `4{,}807`, because a bare comma in
 #: math mode is punctuation and gets the wrong spacing. The digit run in
@@ -1220,7 +1241,12 @@ _NUM_RE = re.compile(
     # `[\d,]` gains the LaTeX group separator `{,}` and the escaped percent
     # joins `%` as a suffix. Both are spellings of a figure, not new figures.
     r"|" + _NUM_GUARD + _SIGN_RE + r"\d(?:[\d,]|\{,\})*(?<!,)(?:\.\d+)?"
-    r"(?:[eE][-+]?\d+)?(?:\\?%)?",
+    # THE EXPONENT SIGN IS `_SIGN_RE` AND NOT `[-+]`, for the same reason the
+    # mantissa's is: a dash a human typeset is still a minus. Written
+    # `[-+]?` this branch stopped at the mantissa and left the exponent to be
+    # matched as a figure of its own, so ONE number arrived at the judge as
+    # two, neither of them recorded anywhere.
+    r"(?:[eE]" + _SIGN_RE + r"\d+)?(?:\\?%)?",
     re.I,
 )
 
@@ -1235,8 +1261,8 @@ _NUM_RE = re.compile(
 # a threshold written as `alpha = 5e-2` is suppressed whole rather than
 # leaving `e-2` behind.
 _THRESHOLD_RE = re.compile(
-    r"\bp\s*[<>]=?\s*\d[\d.]*(?:[eE][-+]?\d+)?"
-    r"|\b(?:alpha|significance\s+level)\s*[=:]?\s*\d[\d.]*(?:[eE][-+]?\d+)?",
+    r"\bp\s*[<>]=?\s*\d[\d.]*(?:[eE]" + _SIGN_RE + r"\d+)?"
+    r"|\b(?:alpha|significance\s+level)\s*[=:]?\s*\d[\d.]*(?:[eE]" + _SIGN_RE + r"\d+)?",
     re.I,
 )
 
@@ -2154,6 +2180,13 @@ def _normalize_number(token: str) -> Optional[str]:
     form complete three-digit groups, in which case they are thousands.
     """
     raw = (token or "").strip()
+    # EVERY TYPESET DASH BECOMES THE ASCII ONE FIRST. `_SIGN_RE` lets them
+    # into the TOKEN; `float()` accepts exactly one of them. Folded here, in
+    # the one function that turns a written figure into a number, rather
+    # than at each of the four places below that inspect a sign -- a second
+    # copy of "which dashes are minus signs" is how the matcher starts
+    # disagreeing with the extractor about what the text said.
+    raw = raw.translate(_MINUS_TO_ASCII)
     # LaTeX spellings are removed BEFORE the `.`/`,` locale rules below, which
     # reason about separator positions and would read a leftover brace as part
     # of the number.
@@ -2267,7 +2300,24 @@ def _numbers_in(text: str) -> list[float]:
 
 
 def _tolerance_for(token: str, normalized: str) -> float:
-    """How close a recorded figure must sit to match this one AS WRITTEN."""
+    """How close a recorded figure must sit to match this one AS WRITTEN.
+
+    THIS IS ALSO WHY NOTATION DOES NOT DECIDE GROUNDING. The comparison in
+    `_best_match` is `abs(candidate - value) <= tolerance` over floats — never
+    a string test — so a claim of `1.5e3` grounds against a recorded `1500`
+    and a claim of `1500` grounds against a recorded `1.5e3`. The two are the
+    same number and the gate's question is whether the run MEASURED it, not
+    whether the writer typed it the way the run printed it.
+
+    The tolerance is HALF AN ULP OF THE FIGURE AS WRITTEN, which is the only
+    rule that survives both directions: `1.5e3` is written to one decimal of
+    mantissa at exponent 3, so it is checked to +/- 50 and a measured 1478
+    grounds it, because 1478 IS 1.5e3 to the precision its author chose;
+    `1500` is written to no decimals, so it is checked to +/- 0.5 and 1478
+    does not. Tightening either one would refuse an honest figure reported at
+    display precision; loosening it is how `p = 1e-30` once matched every
+    correlation in the ledger.
+    """
     lowered = normalized.lower()
     if "e" in lowered:
         # Half an ulp of the MANTISSA, scaled by the exponent. A fixed 0.5 made
