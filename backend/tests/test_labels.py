@@ -461,12 +461,34 @@ def test_the_router_docstring_count_matches_the_routers_actually_mounted():
     here even if the README is mid-edit — which is the state the file is in
     while several people are adding routers at once.
     """
-    words = {"ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14}
+    # THE TABLE RAN OUT AND THE FAILURE MESSAGE LIED ABOUT IT. This stopped at
+    # `fourteen`. The docstring moved to "Seventeen" when three routers were
+    # mounted, `words.get` returned None, and the assertion reported
+    # "router.py says 'Seventeen' routers and mounts 17" -- a count mismatch,
+    # about two numbers that are the same number. Whoever read that would have
+    # gone looking at the routers.
+    #
+    # So the lookup reaches further than anyone is likely to mount, AND an
+    # unknown word is now its own failure with its own sentence. A check whose
+    # message names the wrong cause is worse than one that fails silently: it
+    # spends the reader's attention in the wrong file.
+    words = {
+        "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+        "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+        "nineteen": 19, "twenty": 20, "twentyone": 21, "twentytwo": 22,
+    }
     src = Path(store.__file__).resolve().parents[1] / "app" / "api" / "router.py"
     text = src.read_text(encoding="utf-8")
     stated = re.search(r"(\w+) routers now", text)
     assert stated, "router.py's docstring no longer states a router count"
     mounted = len(re.findall(r"api_router\.include_router\(", code_text(text)))
-    assert words.get(stated.group(1).lower()) == mounted, (
+
+    word = stated.group(1).lower()
+    assert word in words, (
+        f"router.py says {stated.group(1)!r} routers and this test cannot read "
+        f"that word -- the lookup here stops at {max(words, key=words.get)!r}. "
+        f"The tree mounts {mounted}. Extend the table; the count may well be right."
+    )
+    assert words[word] == mounted, (
         f"router.py says {stated.group(1)!r} routers and mounts {mounted}"
     )
