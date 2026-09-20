@@ -2068,3 +2068,112 @@ Promote before you add -- now twice on this one file.
     out, and its one hard line: **`seed` is the only argument safe to take
     from the model** -- a model that could choose `spec` could ask for one
     instance of the regime it is bad at.
+
+## D1 LANDED (`3977a8a`) -- AND GAVE THE SESSION ITS GENERAL RULE
+
+A citable text document read through `read_file` grounded nothing; the same
+file through `read_document` grounded as EXTERNAL_SOURCE. The field run read
+the note, held the right figure, and **abstained because it could not cite
+what it was holding.**
+
+BUILD_TEXTDOC had already written the model a 140-character sentence telling
+it which door to use. **The very next field run read that sentence and did
+the other thing.** Seventh measured failure of telling the model.
+
+> **When two doors return the same bytes, the harness may not price them
+> differently -- and it must not ask the model to know which is which.**
+
+Same shape as `delivered()` computing the next `offset` because the model
+could not do the addition. This is the generalisation of "harness beats
+advice" and it should be the first thing read before any future fix that
+takes the form of a better sentence.
+
+### Post-hoc promotion, and why the obvious alias loses
+The call is untouched -- same tool, same args, same bytes, same observation,
+`offset` paging intact. Only its WORTH is decided afterwards, keyed on **what
+was read** rather than **which door read it**.
+
+The alias loses on measurement, three ways:
+  - **It is a door that leads to itself.** `read_document` on a text document
+    returns `textPath == the source`, so its own branch emits verbatim the
+    `read_file` call an alias would rewrite back.
+  - **It would bank evidence that omits the answer.** On a 3,527-char note
+    the `read_document` observation is 2,612 chars and **does not contain the
+    figure**; `read_file`'s 3,528 does. 84% of figures sit past the preview.
+  - **It breaks `offset` paging**, already measured here as `[5828,5828,5828]`.
+
+`read_file` did NOT become a grounding tool -- asserted absent from both
+tables. What is admitted is the **subject**: the four `extract.TEXT_SUFFIXES`.
+Not `SUPPORTED_SUFFIXES` -- a `.pdf` through `read_file` is undecoded bytes
+and promoting it would **certify mojibake**.
+
+Ten non-text cases digest byte-identically in both trees. The contrast is one
+line: same observation sha, `grounding_kind` null -> external_source.
+**The bytes did not move; the worth did.**
+
+## F2 LANDED (`abc37f4`) -- and the sense/target asymmetry is BACKWARDS
+Per-field extraction, live, 18 asks x 3: sense 39/39, target 39/39 **exact
+including absence**, budget 39/39, invented targets **0**. Re-measured on the
+shipped schema: 26/26 each.
+
+Settled by **executing** `promote()` rather than reading `Goal`'s docstring:
+  - **`target` is not in the promotion bar at all.** `promote()` never reads
+    it. It is read in ONE place, `weaknesses()`, where it MANUFACTURES dead
+    ends -- and dead ends are what `MIN_DEAD_ENDS` counts. An invented target
+    **cannot promote anything; it opens a hypothesis generator that should
+    have stayed shut.** Policy: quotable or dropped.
+  - **`sense` IS in the bar.** Flip it and the WORST mapped approach becomes
+    the incumbent, so a candidate worse than everything posts a positive
+    held-out margin. And it **cannot be dropped**, because dropping it leaves
+    no Goal.
+
+**So `sense` is the hole, and F2 said so plainly:** most model-influenced,
+read by the bar, unrefusable, and measurably unstable -- *"balance the
+workload across the two presses"* was accepted 3/3 in one session and refused
+2/2 in the next, same schema, temperature 0. The real check is not F2's:
+after `evaluate()`, a flipped sense shows up as the known-worst approach
+ranking first.
+
+`regimes` deleted at 54/54 empty (the `choices`-at-0.4% precedent). Asked to
+quote the span fixing the direction, the model once returned **the whole
+ask**, which re-locates trivially and would have printed `grounded` --
+`locates()` now demands a proper substring.
+
+## THE ORDER, RESTATED
+    1. D1 / D2 / E1                           [DONE -- all three landed]
+    2. narrow `finish_with_claims`            [next in agent_loop, after G1]
+    3. typed `read_step`                      [next in agent_loop, after G1]
+    4. `select` / `measure` objective slots   [F1 in flight]
+    5. problem formalizer                     [DONE -- abc37f4]
+    6. instance generator, held-out first     [DONE -- 3f92927]
+    7. Moonshot as a chat-loop tool           [unblocked by 5 and 6; the one
+                                               hard line from F3's wiring:
+                                               **`seed` is the only argument
+                                               safe to take from the model**]
+
+5 and 6 ran ahead of 2 and 3 because `agent_loop.py` was held all day and
+their modules were free. It is free now.
+
+## IN FLIGHT
+  - **F1** -- select/measure slots (`objective.py`)
+  - **G1** -- the agent_loop queue: E1's §3.3 patch, the empty-meta
+    `statistical_test` items, `_run_terms`
+  - **G2** -- `affordances.py`, which D1 named the largest remaining hole and
+    which contains one now-FALSE sentence: *"a figure quoted from read_file
+    is not evidence and the gate refuses it."* It is. It isn't refused.
+
+## STILL OPEN, NAMED NOT CLAIMED SHUT
+  - `search_files` output reaches the gate uncitable -- **deliberately**: a
+    model-written regex returning the line the model went looking for is
+    structurally `read_page`, not a document read. Pinned by a test.
+  - `_partial_answer` will not quote a promoted read (`s.tool in
+    _GROUNDING_TOOLS`); fails safe, left alone. `_stale_figure` at
+    agent_loop.py:8979 has the same shape.
+  - `1.5k` / `2.3M` drop the magnitude: a claimed `1.5k` grounds against a
+    measured 1.5. A **wrong read**, not a missed one.
+  - Assistant chat messages cross a run boundary, honestly labelled. **A
+    product call, and it is the user's.**
+  - Multi-objective asks: `Goal` has one `sense`, the extraction picks one
+    and the record does not say it chose. F2's largest untested gap.
+  - Relative targets ("ten percent better than last quarter") would carry a
+    bare `10` as absolute. Untested, plausible, put it in the next probe.
