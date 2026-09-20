@@ -419,3 +419,13 @@ nothing I built copies it.
 8. **A rate.** Nothing here says how often a violated slot means a wrong answer.
    The first real run is evidence in the other direction — one violation, correct
    answer — and one run is a third of this project's noise floor.
+
+---
+
+**THE CODE THIS RAN ON.** Everything above was measured in the working tree
+and is committed as `3d435e6`, on top of `9f1ed9b` (another builder's
+`objective.py` round, which landed mid-write). The full suite list in §7 was
+re-run after that commit, against the merged tree: **89 passed** over
+`test_the_objective_reaches_a_reader` + `test_a_finished_run_can_be_inspected` +
+`test_frontend_gate_contract` + Gate 1, with the store still reading
+**87 runs / 1,304 nodes / 1,775 edges**.
