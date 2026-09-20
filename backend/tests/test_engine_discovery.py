@@ -130,6 +130,23 @@ UNEXPOSED_READS = {
         "returns, so there is nothing a user could ask it that a version listing does "
         "not already carry."
     ),
+    "run_graph.unchanged_since": (
+        "A COMPOSITION OF `attest`, WHICH HAS TWO DOORWAYS, over inputs a third "
+        "already serves. Its own docstring says it uses the 'same paths, same verdict "
+        "rule and same `attest` call as `_unattested`' -- so every byte-level fact it "
+        "can report is already answerable per path through `GET /api/artifacts` and "
+        "`POST /api/artifacts/restore`, and the per-run roll-up of the same question "
+        "is on `/api/runs/inspect` as `unattested`. What it adds is the STEP grouping, "
+        "and it adds it for the loop's own in-turn decision -- 'would re-issuing this "
+        "call read the same bytes?' -- which is a question the harness asks itself "
+        "mid-run, not one a reader asks afterwards. A fourth endpoint returning a "
+        "verdict the other three already carry is the copy that drifts, which is the "
+        "argument `versions_of` is exempted on. "
+        "CHECKED, NOT ARGUED: the exemption that stood here for `obligations` read "
+        "just as well and was refuted by walking every published GET, so this one "
+        "names the routes -- artifacts.py:91, artifacts.py:144/160, runs.py:149 -- "
+        "rather than asserting that coverage exists."
+    ),
     # `run_graph.obligations` WAS EXEMPTED HERE and the exemption has been
     # DELETED, because the claim it rested on was checked by execution and did
     # not hold. It read: the rows "are returned by `api/workflows` on every run
