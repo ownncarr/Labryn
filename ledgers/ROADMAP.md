@@ -1073,3 +1073,71 @@ Note the two dead routes are both already on the board: `sufficiency` was left
 unwired DELIBERATELY as a veto-only path (BUILD_WIRING §5), and `clarify` is
 X1's census finding -- "a question put TO the user when blocked", never
 consulted by the loop.
+
+---
+
+# WAVE 6, THE OTHER END — `research_large_context` (user, 2026-09-20)
+
+> *"Big model thinks wider; Labrynn remembers, verifies, executes, and decides
+> what counts."* A 1M-context model should improve **reasoning breadth**, not
+> replace harness discipline.
+
+Broad capability set · richer evidence neighbourhoods · larger raw source
+chunks · contradiction and caveat section · open hypotheses · failed and
+rejected paths · candidate next experiments · multi-step planning in one turn ·
+a strict output schema requiring proposed claims, evidence refs, uncertainties,
+next actions and tool calls.
+
+Labrynn still owns: objective contract · evidence graph · tool execution ·
+artifact persistence · claim verification · recovery map · sufficiency veto ·
+answer relevance gate · cost and time budgets.
+
+## MEASURED BY MASTER: THE CAP SATURATES AT 40,000 AND 96% OF A 1M WINDOW IS UNUSED
+
+    window      observation_cap    % of window
+     8,000                6,000          75.0%
+    32,000                7,040          22.0%
+   131,000               28,820          22.0%
+   200,000               40,000          20.0%
+ 1,000,000               40,000           4.0%
+
+`observation_cap` **stops growing after 200k**. So the concern that Labrynn
+might "dump 1M tokens" is the opposite of the current state: **it cannot use
+more than 40,000 tokens of observation no matter how large the window**, and at
+1M it ignores 960,000 of them.
+
+So `research_large_context`'s first job is not restraint, it is **lifting a cap
+that saturates** -- and doing it with the discipline the user names, because the
+cap is currently the only thing standing in for an attention policy. Raising it
+without the reserves (output, recovery, objective, selected evidence) would
+replace a crude limit with no limit.
+
+## AND THE EMPIRICAL CASE FOR A WIDER ASK IS ALREADY ON RECORD
+
+The strong model is not straining against the harness, it is **under-using it**.
+Measured over 48-72 runs: `gpt-oss-120b` produces **1.1 checkable claims per
+run** against the weak model's **161.5**, makes 1.9 valid tool calls, repeats
+**0.0%** of its steps, and on the missing-file shape **quits in one step with an
+honest refusal**. It is terse, correct and cheap ($0.0076/run, LESS than the
+weak model's $0.0123 because it takes fewer steps).
+
+A profile that asks it for synthesis, critique, alternative hypotheses and
+experiment design is therefore aimed at a measured gap, not a hoped-for one.
+**It will raise cost per run**, and that trade should be stated when it is: the
+current strong-model economics are cheap BECAUSE the model stops early.
+
+## `ACTION_SCHEMA` IS OPTIMAL FOR NEITHER END
+The tiny profile needs a purpose-built 73-token schema because the union floors
+at ~8,900. The wide profile's "multi-step planning in one turn" **cannot be
+expressed by a schema that emits one action per turn** at all. Both ends need
+their own protocol; only the middle is served today. That is one finding, not
+two, and it argues for the compiler owning a schema PER PROFILE rather than one
+schema narrowed and widened.
+
+## THE ATTENTION RULE IS STILL UNMEASURED
+"Place critical constraints near the end" and "never rely on it seeing it
+somewhere in the million tokens" are the same instinct as `_reading_ledger`'s
+defect, and they are right. But BUILDER-X4 shipped the placement policy **off
+and labelled UNMEASURED** on purpose: a placement claim is an empirical claim
+about a given model, not a law. At 1M the claim is more plausible and still
+unmeasured. Ship it off until someone measures it on a 1M model.
