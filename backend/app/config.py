@@ -60,7 +60,15 @@ class Settings(BaseSettings):
     # (extra="ignore") silently discards GEMINI_API_KEY from .env, so the key
     # appears set to the user and invisible to the app.
     GEMINI_API_KEY: str = ""
-    DEFAULT_MODEL: str = "gpt-4o"
+    #: The model a run uses when nothing names one. `.env` is gitignored,
+    #: so THIS is what a fresh checkout gets, and it should agree with the
+    #: model the harness is actually measured on rather than being a
+    #: leftover -- a default nobody runs is a second spelling of the truth.
+    #: Measured on 20B: the harness fits, but it is close. The alpha
+    #: preamble is 9,244 against a 9,280 ceiling, and `observation_cap`
+    #: gives 7,040 at a 32k window against 28,835 at 131k -- so a 20B run
+    #: sees a quarter of the observation text a large-window run does.
+    DEFAULT_MODEL: str = "openai/gpt-oss-20b"
     USE_MOCK_FALLBACK: bool = True
     #: Wall-clock ceiling for one provider request. Benchmarks need this to be
     #: short enough that a wedged upstream cannot hold the whole QA loop.
