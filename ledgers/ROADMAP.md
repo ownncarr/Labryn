@@ -614,3 +614,33 @@ BELIEVE.
 it was HOLDING was unread. An ID the agent cannot resolve is a dead reference
 this project has shipped before. Every anchor the compiler emits must resolve,
 and the omitted-context manifest must name what was dropped.
+
+## A MEASUREMENT TRAP THAT CAN FAKE AN ENTIRE RESULT — `.env` IS NOT IN A WORKTREE
+
+`backend/.env` is gitignored (`backend/.gitignore:11`) and untracked, so
+**`git worktree add` produces a tree with no `.env`.** Every provider key reads
+EMPTY there. And `get_llm()` DOES NOT RAISE when no key is configured -- it logs
+`USING MOCK LLM` and returns canned text.
+
+Put together: **a builder measuring model behaviour in a detached worktree is
+measuring a mock, and nothing tells it.** BUILDER-X3 hit exactly this and
+reported "there is no provider key on this machine at all"; MASTER checked the
+shared tree and found `OPENROUTER_API_KEY` set, 73 characters. The key was never
+missing. The worktree was.
+
+**Rules:**
+- A conclusion about provider availability taken in a worktree is void. Check on
+  the shared tree, or copy `.env` in (BUILDER-W1 hardlinked it and was right to).
+- **NEVER junction or link the worktree's `backend/.venv`** -- that is a
+  different rule and still absolute; it cost two packages and broke every test
+  in the repo at import.
+- Any measurement of MODEL behaviour states whether a real provider answered.
+  `describe_active_model()` reports `is_mock`; quote it.
+
+## REPLAYING A RUN WRITES TO THE SHARED STORE
+
+A replay is a real run as far as the store is concerned. BUILDER-X3's 13-run
+replay added 18 runs to the shared state DB (87 -> 105), noticed, backed up, and
+deleted exactly its own rows -- back to **87 runs / 1,304 nodes**, verified by
+MASTER. The habit for anyone replaying: **repoint `WORKSPACE_ROOT` at a tmpdir
+first**, and `state_root()` hands you your own sibling `.labrynn`.
