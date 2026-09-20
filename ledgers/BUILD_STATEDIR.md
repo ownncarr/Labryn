@@ -323,7 +323,10 @@ reporting `ModuleNotFoundError` for it is running under a python that is not
 `backend/.venv`. The existing fallback already logs a warning naming the
 interpreter. Left exactly as it is.
 
-**Base commit `95f2121`, working tree, and the tree is SHARED.** BUILDER-B2 has
+**Base commit `95f2121`; everything measured against the working tree, then
+committed as `feb8a9b` (six files: `config.py`, `llm/capabilities.py`,
+`llm/README.md`, `test_llm_hardening.py`, the new test, this ledger). The tree
+is SHARED.** BUILDER-B2 has
 uncommitted edits to `run_graph.py` and `scripts/benchmarks/run_artifact.py` in
 it, and HEAD moved to `7c41f00` while I worked. So the scoped regression below
 exercises MY files and is attributable; a whole-suite number from this tree
