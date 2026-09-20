@@ -152,3 +152,104 @@ Memory beyond its schema (unobservable until #1 lands) · whether the robustness
 has ever changed a conclusion (6 of 6 "stable" settles neither direction) ·
 **per-step cost and per-step model for any run ever** — both computed and dropped,
 so no historical analysis is possible, including over the 52 runs in `qa_log`.
+
+---
+
+# WAVE 3 — THE FOUNDATION PLAN (user, 2026-09-20)
+
+> **Core direction, in the user's words:** *"Labrynn should become less dependent
+> on the model to know what happened, what matters, what to do next, and what can
+> be concluded."*
+
+This is the same conclusion three builders reached independently on 2026-09-20
+from three unrelated subsystems (see `BUILD_PROVENANCE.md`, `BUILD_OBLIGATION.md`,
+`BUILD_TEXTDOC.md`): **the engine was already right and the fact died before the
+reader saw it.** Wave 3 is that finding turned into a build plan.
+
+## The 15
+
+1.  **Provider Reliability Layer** — health state around every failed call;
+    quarantine provider-specific errors immediately; retry an alternate
+    route/model before killing a run at step 0. Provider failure is
+    infrastructure, not research failure.
+2.  **Deterministic Progress Handoff** — a run with evidence whose model timed
+    out synthesises a structured partial report from the run graph. Never depend
+    on the model to summarise what the harness already measured.
+3.  **Capability-to-Conclusion Bridge** — deterministic "what can be concluded
+    from this evidence?" builders for statistical tests, robustness reports,
+    reproduction comparisons, artifact attestations, hypothesis adjudications.
+    The model phrases; the harness owns the factual skeleton.
+4.  **Capability Router** — compute the best next capability from state before
+    each turn; constrain the next action or require a refusal.
+5.  **Engine Output Contracts** — every engine output declares evidence type,
+    claim types supported, primary result, caveats, next recommended capability,
+    and whether enough exists to answer.
+6.  **Run Graph Read Path** — the graph is written; make the agent and the
+    product READ it. Otherwise persistence is passive.
+7.  **Evidence Sufficiency Gate** — deterministic: do we already have enough to
+    answer, what claim can be safely stated, what remains unresolved. If yes,
+    prefer finishing over more exploration.
+8.  **Failure-to-Recovery Map** — table-driven, not prompt advice. provider
+    error to reroute; invalid expression to rewrite transform op; missing
+    artifact to inspect registry; non-binary target to derive binary target;
+    not identified to report confounding rather than no-effect.
+9.  **Deterministic Partial Reports** — what was established, what remains open,
+    why it stopped, next action, evidence links. Not a measurement dump.
+10. **Prompt Budget Governor** — state-aware context selection. Do not resend
+    full observations where summaries and evidence IDs suffice. Prioritise
+    objective, open obligations, latest evidence summaries, available
+    capabilities, unresolved failures.
+11. **Reachability Audit In Product** — live diagnostic, not only a test:
+    available capabilities, unreachable engines, selected next capability, why a
+    tool is unavailable, what evidence each capability can produce.
+12. **Engine Lifecycle Discipline** — per engine: keep / merge / split / expose /
+    retire. An engine producing evidence nobody can reach is product debt. An
+    engine wrapping another without adding contract or evidence should be merged.
+13. **Model-Agnostic Harness Eval** — the same synthetic tasks across several
+    models, measuring valid tool calls, evidence produced, recovery success,
+    cost, timeouts, final certification. **The harness should make weak models
+    usable, not only reward strong ones.**
+14. **Human-Auditable Run Inspector** — run graph, artifacts, evidence, claims,
+    obligations, failures, replay. Persistence becomes a product feature.
+15. **Autonomous State Machine** — harness computes state, proposes valid next
+    capabilities, model chooses among constrained options, harness verifies, and
+    the harness can finish deterministically when evidence suffices.
+
+## SEQUENCING — what the measurements already say
+
+These are not independent, and two orderings are forced by numbers already on
+the record. Do not let a builder discover them again.
+
+**10 BLOCKS 4 (and 5, and 15).** BUILDER-S2 priced a structured `next` field at
+**40-60 tokens of always-paid preamble against 36 tokens of headroom** under
+`ALPHA_RUN_CEILING`, and declined rather than raise the ceiling. Item 4 is that
+field. So the budget governor is not a late optimisation, it is the thing that
+BUYS the router. **Item 10 goes first.**
+
+**2 and 9 are one deliverable.** A structured partial report from the run graph
+(2) and a partial report that states established/open/why-stopped/next/links (9)
+are the same artifact described twice. Build once.
+
+**3 is the skeleton that 2/9 render, and 7 is a query over 3.** Conclusion
+builders produce the facts; the partial report formats them; the sufficiency
+gate asks whether they are enough. One dependency chain: **3 then 2/9 then 7.**
+
+**15 is the sum of 4 + 7 + 8**, not a separate build. It should be declared
+complete when those are, not started as its own thing.
+
+**1 and 12 and 13 are independent** of the chain above and can run alongside.
+
+**11 and 14 are two faces of one read path** and both depend on 6.
+
+## STANDING CONSTRAINTS FOR WAVE 3
+
+- The GENERALIZATION GATE in `LOOP.md` binds every item. An item helpful to only
+  2-3 tasks is a benchmark-specific fix and is removed.
+- **Concurrency rule, learned the hard way** (`BUILD_HYGIENE.md`): builders may
+  edit the shared tree but MUST measure in their own detached worktree. Three
+  builders editing `app/` while suites ran produced a phantom "cross-file
+  pollution" that four agents triaged and that did not exist. "Passes alone,
+  fails in the full run" and "passes now, failed ten minutes ago" are
+  indistinguishable from the inside.
+- Standing Order 2 still governs: the comment is the specification, and it has
+  now been right-while-the-code-was-wrong three times in one day.
