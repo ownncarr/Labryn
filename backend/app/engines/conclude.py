@@ -80,6 +80,7 @@ from app.engines.antihallucination import (
     EvidenceLedger,
     GateResult,
     AntiHallucinationEngine,
+    Verdict,
     _is_grounded_number,
 )
 from app.engines.reproduce import tolerance_of_written
@@ -217,6 +218,173 @@ class Conclusion:
         check has to be available to every caller and not only to the suite.
         """
         return AntiHallucinationEngine.check(self.statement, ledger)
+
+    def declares(self, ledger: EvidenceLedger) -> "Declaration":
+        """The six fields an engine output owes a composer. See `Declaration`.
+
+        A ledger is REQUIRED and that is the contract, not an inconvenience.
+        Two of the six -- what evidence this rests on, and which claim kinds it
+        licenses -- are not properties of the conclusion alone; they are what
+        the JUDGE said when it read this conclusion's own sentence against this
+        run's own evidence. `to_dict()` has no ledger, so it cannot carry them,
+        and a version of them that did would be an author's assertion rather
+        than a measurement. That is also why `to_dict()` still emits its eight
+        keys and this is a second method rather than two more of them.
+        """
+        return declaration_of(self, ledger)
+
+
+# ======================================================================
+# THE OUTPUT CONTRACT -- Wave 3 item 5
+# ======================================================================
+#: WHO OWNS "THE NEXT RECOMMENDED CAPABILITY", AND WHAT IT WAS MEASURED AT.
+#:
+#: Carried as an ADDRESS and never as a capability name. There are already TWO
+#: producers of this at run level -- `AgentLoop._route`, live and inside the
+#: turn, and `partial_report.next_action`, post-mortem and out of the graph --
+#: and a third computed here would be a second opinion about a decision neither
+#: of them asked for. A conclusion does not hold the two things `_route` reads:
+#: the filed plan, and the set of capabilities reachable THIS TURN. Computing a
+#: recommendation without them would not be a worse version of the router, it
+#: would be a different function wearing the router's name.
+#:
+#: The accuracy travels WITH the address, because the number is the reason the
+#: field is a pointer. BUILDER-W8 measured the route over 85 runs / 301 turns
+#: of the run-graph corpus: it was the tool the run called next on 42.9% of the
+#: turns it fired, and a constraint built on it would have overruled the run on
+#: the other 57.1%. A recommendation is a fine thing to publish at that number.
+#: An authority is not, and a field a caller can read as a value is read as one.
+NEXT_CAPABILITY_PRODUCER = (
+    "agent_loop.AgentLoop._route -- RUN level, computed from the filed plan and "
+    "the capabilities reachable this turn. MEASURED over 85 runs / 301 turns of "
+    "the run-graph corpus: the route was the tool the run called next on 42.9% "
+    "of the turns it fired. A RECOMMENDATION, never an authority; "
+    "partial_report.next_action is the same question asked of the graph after "
+    "the run."
+)
+
+#: WHO OWNS "WHETHER ENOUGH EXISTS TO ANSWER", AND IN WHICH DIRECTION.
+#:
+#: Also an address, and for a stronger reason than the one above.
+#: `conclude.sufficiency()` computes `answerable` over a RUN's conclusions and
+#: BUILDER-W9 published it as a veto on measurements: a run took 36 steps
+#: against a requested budget of 8 because nothing distinguishes "evidence
+#: accumulated" from "nearer an answer", and the strong model's one correct step
+#: in that eval was an honest REFUSAL that a prefer-to-finish rule would have
+#: talked it out of. Re-exposing the same question as a positive per-output
+#: signal would undo that refusal by the back door -- a caller reading
+#: `answerable: true` off ONE engine's output would be finishing on strictly
+#: less than `sufficiency()` looked at.
+#:
+#: So the direction travels with the address too, in the imperative, because
+#: this is the field a hurried caller will misuse.
+ANSWERABLE_PRODUCER = (
+    "conclude.sufficiency(conclusions, ledger).answerable -- RUN level, over "
+    "ALL of a run's conclusions, and a VETO: necessary for finishing and never "
+    "sufficient. `if not answerable: refuse` is supported. `if answerable: "
+    "finish` is NOT, because nothing in this system can decide whether a "
+    "statable claim is the claim the objective asked for."
+)
+
+
+@dataclass(frozen=True)
+class Declaration:
+    """What one engine output declares about itself, so a composer needs no switch.
+
+    THE SIX FIELDS THE ITEM ASKS FOR, and the census that produced this shape is
+    in `ledgers/BUILD_CONTRACT.md` section 3. Four of the six were already on
+    `Conclusion` and are RESTATED here, not recomputed; two were not, and both
+    of those are MEASURED from the judge rather than declared by an author; and
+    the last two are ADDRESSES of the run-level producers that own them, because
+    a value there would be a second opinion (see the two constants above).
+
+        evidence         MEASURED. The EvidenceKinds the judge actually CITED
+                         when it grounded this output's own sentence, reached
+                         through `ledger.by_ref(verdict.supporting_ref)`. Empty
+                         when the statement grounded nothing -- including when
+                         the statement is empty, which is a real outcome and not
+                         a failure to compute.
+        supports         MEASURED. The ClaimKinds the judge returned GROUNDED
+                         for this output's own sentence. This is what the output
+                         LICENSES, evidenced rather than asserted: an engine
+                         cannot claim to support a causal sentence by saying so.
+        result           QUOTED. `Conclusion.verdict`, which is itself a string
+                         copied out of the producing engine's result dict.
+        caveats          QUOTED. `Conclusion.caveats`, the producing engine's
+                         own words. Their quality is the producing engine's.
+        next_capability  an ADDRESS + the accuracy it was measured at.
+        answerable       an ADDRESS + the direction it may be used in.
+
+    WHAT THIS IS NOT. It is not a parallel contract. Every field above is either
+    a field of `Conclusion` restated or a read of `GateResult`, and nothing here
+    computes a verdict, a figure, a sentence or a recommendation. `Conclusion`
+    remains the one shape; this is the question a composer asks OF one.
+    """
+
+    evidence: tuple[str, ...]
+    supports: tuple[str, ...]
+    result: str
+    caveats: tuple[str, ...] = ()
+    next_capability: str = NEXT_CAPABILITY_PRODUCER
+    answerable: str = ANSWERABLE_PRODUCER
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "evidence": list(self.evidence),
+            "supports": list(self.supports),
+            "result": self.result,
+            "caveats": list(self.caveats),
+            "next_capability": self.next_capability,
+            "answerable": self.answerable,
+        }
+
+
+def declaration_of(conclusion: Conclusion, ledger: EvidenceLedger) -> Declaration:
+    """`Conclusion.declares` as a free function, for callers holding one loose.
+
+    ONE PASS OVER THE JUDGE'S OWN VERDICTS. `survives` is called once and both
+    measured fields are read off the same `GateResult`, so the two can never
+    disagree about what was grounded -- two calls could, if a ledger were
+    mutated between them, and this module's whole rule is that a second, looser
+    copy of a judgement is where the disagreement starts.
+
+    UNGROUNDED, CONTRADICTED and UNVERIFIABLE verdicts contribute NOTHING. A
+    claim the judge refused is not a claim type this output supports, and an
+    UNVERIFIABLE one is explicitly not a pass -- counting either would make the
+    declaration GROW as an output got worse, which is the shape of every badge
+    this project has had to take back.
+
+    Sorted, because a declaration is a SET and two of them are meant to be
+    compared. Never raises: a composer that cannot read a declaration must still
+    be able to read the conclusion.
+    """
+    evidence: set[str] = set()
+    supports: set[str] = set()
+    try:
+        verdicts = conclusion.survives(ledger).verdicts
+    except Exception:  # pragma: no cover - a declaration must never fail a read
+        logger.debug("could not judge %s", conclusion.kind, exc_info=True)
+        verdicts = ()
+    for v in verdicts:
+        if v.verdict is not Verdict.GROUNDED:
+            continue
+        kind = getattr(getattr(v, "claim", None), "kind", None)
+        if kind is not None:
+            supports.add(str(getattr(kind, "value", kind)))
+        # PER ITEM, not per loop. A ledger that cannot resolve ONE address must
+        # not silently truncate the declaration at that address: a consumer
+        # grouping on `evidence` would then see a shorter list with no sign that
+        # anything was cut. Both fields only ever UNDER-report, and they
+        # under-report independently.
+        try:
+            cited = ledger.by_ref(getattr(v, "supporting_ref", None))
+        except Exception:  # pragma: no cover - an unresolvable ref names nothing
+            logger.debug("could not resolve a supporting ref", exc_info=True)
+            continue
+        if cited is not None:
+            evidence.add(str(getattr(cited.kind, "value", cited.kind)))
+    return Declaration(tuple(sorted(evidence)), tuple(sorted(supports)),
+                       conclusion.verdict, conclusion.caveats)
 
 
 # ======================================================================
