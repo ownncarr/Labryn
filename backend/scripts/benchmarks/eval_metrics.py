@@ -131,7 +131,16 @@ def groundedness(run: dict[str, Any]) -> Optional[dict[str, Any]]:
 
 # ---------------------------------------------------------- 2. answer relevance
 
-def run_terms(run: dict[str, Any]) -> list[str]:
+#: How much of each observation goes into `run_terms`. A whole CSV dump would
+#: make every coverage check pass, so there has to be a cut -- but the cut is a
+#: KNOB and not a hidden constant, because it decides how strict every coverage
+#: check is and a number buried in a call is a number nobody varies. Measured
+#: sensitivity is in `BUILD_EVAL2.md`; the default is the one those numbers
+#: were taken at.
+OBSERVATION_CHARS = 2000
+
+
+def run_terms(run: dict[str, Any], chars: int = OBSERVATION_CHARS) -> list[str]:
     """Every string the RUN touched, for `objective.check(run_terms=...)`.
 
     That function's docstring names them: "step arguments, column names,
@@ -149,13 +158,14 @@ def run_terms(run: dict[str, Any]) -> list[str]:
                 out.append(str(v))
         elif args is not None:
             out.append(str(args))
-        # The observation carries the column names a profile found. Truncated:
-        # a whole CSV dump in `run_terms` would make every coverage check pass.
-        out.append(str(s.get("observation") or "")[:2000])
+        # The observation carries the column names a profile found. Truncated
+        # at `chars`; see OBSERVATION_CHARS for why that is a knob.
+        out.append(str(s.get("observation") or "")[:chars])
     return [t for t in out if t.strip()]
 
 
-def relevance(run: dict[str, Any], contract: Any = None) -> Optional[dict[str, Any]]:
+def relevance(run: dict[str, Any], contract: Any = None, *,
+              chars: int = OBSERVATION_CHARS) -> Optional[dict[str, Any]]:
     """Does the answer answer the QUESTION. Producer: `objective.check`.
 
     `contract` is an `ObjectiveContract` from `objective.parse`. It is passed in
@@ -175,7 +185,7 @@ def relevance(run: dict[str, Any], contract: Any = None) -> Optional[dict[str, A
     from app.engines import objective as obj
 
     checks = obj.check(contract, str(run.get("answer") or ""),
-                       run_terms=run_terms(run))
+                       run_terms=run_terms(run, chars))
     sat = sum(1 for c in checks if c.status == obj.SATISFIED)
     vio = sum(1 for c in checks if c.status == obj.VIOLATED)
     unc = sum(1 for c in checks if c.status == obj.UNCHECKED)
