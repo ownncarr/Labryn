@@ -832,6 +832,16 @@ export interface ObjectiveContract {
   answerType: string;
   subjects: string[];
   aggregation: string;
+  /** How the answer is picked out of the column: `min` | `max` | `none`.
+   *  Paired with `measure`, and the pair is what makes group-then-select
+   *  decidable -- "lowest fee" is select=min/measure=none and a minimum is an
+   *  ELEMENT of its column, while "lowest AVERAGE fee" is select=min with
+   *  measure=mean and is not. */
+  select: string;
+  /** The per-group measure the question fixed, or `none` if it fixed one
+   *  explicitly. `none` and absent are DIFFERENT facts and the contract keeps
+   *  them apart, the same way it keeps two UNCHECKED kinds apart. */
+  measure: string;
   unit: string;
   outputFormat: string;
   constraints: ObjectiveConstraint[];
