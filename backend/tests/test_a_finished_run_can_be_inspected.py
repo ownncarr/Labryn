@@ -91,9 +91,15 @@ class _Result:
     stopped_detail = None
     completed = True
 
-    def __init__(self, answer, divergence, steps, state=None):
+    def __init__(self, answer, divergence, steps, state=None, gate=None):
         self.answer, self.divergence, self.steps = answer, divergence, steps
         self.state = state or {}
+        # `gate` CARRIES VERDICTS NOW, because `_bind_claims` reads them to
+        # write the `claim` and `evidence` nodes. It defaults to None so every
+        # existing case keeps exercising the no-claims shape; the run that
+        # supplies one is what proves the panel stops saying "nothing has
+        # written one".
+        self.gate = gate
 
     def to_dict(self):
         return {"answer": self.answer, "divergence": self.divergence,
@@ -110,7 +116,7 @@ def _write(project_id, rel, text):
 
 
 def _record_run(project_id, run_id, *, objective, source, derived, plan_action,
-                failing_tool=None, code_arg=None, state=None):
+                failing_tool=None, code_arg=None, state=None, gate=None):
     """One finished run, recorded exactly the way the product records one.
 
     `store.save_run_state` is called separately because `api/workflows.py` does
@@ -152,7 +158,7 @@ def _record_run(project_id, run_id, *, objective, source, derived, plan_action,
         store.append_step(run_id, project_id, step.index,
                           {"index": step.index, "tool": step.tool, "ok": step.ok,
                            "thought": f"thought-{step.index}"})
-    result = _Result(f"answer-{run_id}", divergence, steps, state=state)
+    result = _Result(f"answer-{run_id}", divergence, steps, state=state, gate=gate)
     rg.record_result(run_id, project_id, result, objective)
     store.save_run_state(run_id, {**result.to_dict(), "project_id": project_id,
                                   "objective": objective, **(state or {})})
@@ -312,6 +318,53 @@ def test_a_node_kind_nothing_writes_is_reported_empty_with_the_reason(client, do
     assert body["claimNodes"] == [] and body["evidenceNodes"] == []
     assert body["unwrittenNodeKinds"][rg.CLAIM]
     assert body["unwrittenNodeKinds"][rg.EVIDENCE]
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_the_panel_stops_saying_nothing_writes_it_once_something_does(client, domain):
+    """THE HALF THAT WAS MISSING, AND ITS ABSENCE WAS A FALSE PASS.
+
+    The test above asserts the panel SAYS "nothing has written one". For a
+    whole day it passed while a writer existed, because every fixture here
+    records a run with no gate verdicts -- so the panel was right about the
+    fixture and wrong about the codebase, and the fixture kept it green.
+
+    `run_graph._bind_claims` writes `claim` and `evidence` nodes from the
+    gate's own verdicts. This records a run that HAS them, and pins the
+    opposite direction: the nodes arrive AND the explanation for the empty box
+    disappears. One of the two assertions fails if the writer is removed; the
+    other fails if the explanation goes stale again.
+    """
+    project_id, source, derived, objective, plan_action = domain
+    store.upsert_project(project_id)
+    _write(project_id, source, "a,b\n1,2\n")
+    _write(project_id, derived, "x,y\n1,1\n")
+    _record_run(project_id, "run-gated", objective=objective, source=source,
+                derived=derived, plan_action=plan_action,
+                # The shape `ClaimVerdict.to_dict()` emits, which is what
+                # `_bind_claims` reads: `text` and `kind` are on the VERDICT,
+                # not nested under a claim object. A first draft nested them
+                # and the node was silently not written -- the writer skips a
+                # verdict with no text, so a malformed fixture looks exactly
+                # like a missing writer.
+                gate={"verdicts": [{
+                    "kind": "numeric",
+                    "text": "the mean is 1.5",
+                    "span": [0, 15],
+                    "verdict": "grounded",
+                    "reason": "matches a recorded observation",
+                    "supporting_ref": "step-0:profile_dataset",
+                    "blocks": False,
+                }]})
+
+    body = client.get("/api/runs/inspect",
+                      params={"projectId": project_id, "runId": "run-gated"}).json()
+
+    assert body["claimNodes"], "the gate had a verdict and no claim node was written"
+    assert rg.CLAIM not in body["unwrittenNodeKinds"], (
+        "a claim node exists in this project and the panel still explains the "
+        "empty box by saying nothing has ever written one"
+    )
 
 
 @pytest.mark.parametrize("domain", DOMAINS)

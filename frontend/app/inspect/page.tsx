@@ -180,11 +180,17 @@ function RunView({ data }: { data: RunInspection }) {
             </li>
           ))}
         </ul>
-        {/* The graph declares an `evidence` node kind and nothing writes one.
-            Stating that beats an empty panel that reads as a finding. */}
-        <p className="t-xs text-[var(--text-tertiary)]">
-          {data.unwrittenNodeKinds.evidence}
-        </p>
+        {/* ONLY WHEN THE SERVER SENDS ONE. This used to render the key
+            unconditionally, when the API hard-coded "no writer exists yet" for
+            both kinds. A writer landed and the sentence became false while it
+            was still on screen, so the API now derives the key from the data
+            and omits it once anything has written that kind. An absent key
+            means "this run had none", which the empty panel already says. */}
+        {data.unwrittenNodeKinds.evidence && (
+          <p className="t-xs text-[var(--text-tertiary)]">
+            {data.unwrittenNodeKinds.evidence}
+          </p>
+        )}
 
       </Section>
 
@@ -204,7 +210,9 @@ function RunView({ data }: { data: RunInspection }) {
             </li>
           ))}
         </ul>
-        <p className="t-xs text-[var(--text-tertiary)]">{data.unwrittenNodeKinds.claim}</p>
+        {data.unwrittenNodeKinds.claim && (
+          <p className="t-xs text-[var(--text-tertiary)]">{data.unwrittenNodeKinds.claim}</p>
+        )}
       </Section>
 
       <Section

@@ -92,6 +92,37 @@ _ATTEST_NOTE = (
 )
 
 
+#: Node kinds this inspector renders a dedicated panel for. A kind outside this
+#: set may be unwritten too, but nothing shows a reader an empty box for it, so
+#: there is no empty box to explain.
+_PANELLED_KINDS = (rg.CLAIM, rg.EVIDENCE)
+
+
+def _unwritten_kinds(project_id: str) -> dict[str, str]:
+    """Which panelled kinds nothing has EVER written, asked of the data.
+
+    THE WHOLE PROJECT'S GRAPH, NOT THIS RUN'S SLICE, and the distinction is the
+    point: empty-in-this-run and empty-everywhere are different sentences, and
+    only the second one is "nothing produces these". `load_run_graph(project)`
+    with no run id is the unfiltered read -- the same call `unchanged_since`
+    had to be corrected onto after the run-slice version returned `None` for
+    every file an earlier run had seen first.
+
+    Failure is silent and empty on purpose: an inspector that 500s because it
+    could not explain an empty panel is worse than one that shows the panel.
+    """
+    try:
+        g = store.load_run_graph(project_id)
+        seen = {getattr(n, "kind", None) for n in (getattr(g, "nodes", None) or [])}
+    except Exception:  # pragma: no cover - never worth failing the inspector
+        return {}
+    return {
+        kind: (f"no node of kind {kind!r} exists anywhere in this project, so "
+               f"nothing has written one yet")
+        for kind in _PANELLED_KINDS if kind not in seen
+    }
+
+
 def _run_of(project_id: str, run_id: str) -> dict[str, Any]:
     """The run row, or 404 -- and 404 for a run this project does not own.
 
@@ -241,15 +272,27 @@ async def inspect_run(
         # refuse to let the gap look like a finding.
         "evidenceNote": _EVIDENCE_NOTE,
         "claims": claims,
-        # DECLARED EMPTY RATHER THAN OMITTED. Both kinds are in `NODE_KINDS`
-        # and nothing writes either; a section that simply was not there would
-        # read as "this run had none".
+        # DECLARED EMPTY RATHER THAN OMITTED. A section that simply was not
+        # there would read as "this run had none", which is a different and
+        # weaker statement than "nothing in this codebase produces these".
+        #
+        # DERIVED, NOT ASSERTED, AND IT WENT STALE WITHIN A DAY BEFORE IT WAS.
+        # These two strings used to be a literal dict saying `claim` and
+        # `evidence` were "reserved; no writer exists yet". A writer landed for
+        # both (`run_graph._bind_claims`, from the gate's own verdicts), and the
+        # panel went on telling readers no writer existed while the panel beside
+        # it filled with rows. That is this project's dominant defect in its
+        # smallest form: a fact about the code, written down next to the code,
+        # with nothing tying the two together.
+        #
+        # So the question is now asked of the DATA. A kind is reported unwritten
+        # only when the whole project's graph -- not this run's slice -- holds
+        # no node of that kind. Empty here and non-empty elsewhere means "this
+        # run had none", which is the true sentence. The moment a writer lands
+        # for any other declared kind, this stops naming it, with no edit.
         "claimNodes": [n.to_dict() for n in nodes if n.kind == rg.CLAIM],
         "evidenceNodes": [n.to_dict() for n in nodes if n.kind == rg.EVIDENCE],
-        "unwrittenNodeKinds": {
-            rg.CLAIM: "run_graph declares this kind and writes none",
-            rg.EVIDENCE: "reserved in run_graph; no writer exists yet",
-        },
+        "unwrittenNodeKinds": _unwritten_kinds(projectId),
         # THE PROMOTION. `run_graph.obligations` is a typed, durable, per-run
         # read that no doorway called. What the run said it would measure and
         # did not, with the harness's own reason for each.
