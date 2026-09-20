@@ -1266,3 +1266,74 @@ product already generates:
 Step 1 is the unified fix: it serves the eval (same model, different profiles),
 SaaS switching (same run, different model), the tiny packet protocol, the
 large-context profile, AND gives step 2 its fourth key component.
+
+---
+
+# TYPED RUN HANDOFF (user, 2026-09-20) — THE MODULE EXISTS AND PREDATES THE ENGINES
+
+> **"Model hot-swapping without losing research continuity."** The model never
+> owned the memory, so a switch should cost nothing.
+
+## CENSUS: `app/engines/handoff.py` IS ALREADY THE RIGHT SHAPE
+
+It is model-facing by design (`partial_report.py:19` distinguishes them: the
+handoff is *"what a fresh context window needs"*, the partial report is
+user-facing), it is called from `agent_loop.py:10543`, the compiler already
+consumes it, and it already has three of the properties the ask names:
+
+- **a reduction ladder**, "cheapest-to-rediscover first", walked until the
+  render fits a budget -- `default_handoff_budget()`;
+- **an omitted-context manifest**, `not_included`, defaulted **on the ARTIFACT
+  rather than filled in by `build`**, with the reason recorded: a `Handoff`
+  constructed any other way rendered the "NOT IN THIS HANDOFF" header with
+  nothing under it, *"which reads as 'nothing was omitted' -- the exact
+  misreading this block exists to prevent"*;
+- **two absence distinctions already respected**: `files_written: None` means
+  the index could not be read and *"is NOT the same fact as an empty list"*,
+  and `plan_provisional` marks progress INFERRED by tool-name matching rather
+  than recorded, *"carried, not smoothed over"*.
+
+## SO THE WORK IS AN UPGRADE, NOT A NEW MODULE — AND THE GAP IS TYPED vs PROSE
+
+`Handoff` carries: project_id · run_id · run_status · **`objective: str`** ·
+constraints · standing · plan_approach · plan_steps · plan_provisional ·
+findings · ruled_out · open_question · files_written · not_included.
+
+Against the ask, field by field:
+
+| asked for | state |
+|---|---|
+| objective contract | **PROSE ONLY.** `objective: str`, while `objective.py` landed today with the typed contract |
+| answer target slots | **absent** |
+| completed steps | `plan_steps` with status (provisional flag carried) |
+| open obligations | `open_question` is prose; `run_graph.obligations` is the typed one and is not read |
+| candidate answers | `findings` |
+| rejected candidates | `ruled_out`, *"never dropped"* |
+| evidence refs | **absent** |
+| recovery facts | **absent**, though `recovery.py` and its map exist |
+| files/artifacts WITH HASHES | paths only; the run graph addresses files as `file:<path>@<sha256[:12]>` |
+| known failures and why | partly, via `ruled_out` |
+| recommended next capability | **absent**, though `_route` exists |
+| active prompt profile | **absent** -- and it cannot be carried until step 1 of the chain exists |
+| budget/context limits | `constraints` + the render budget |
+
+**The handoff was built before the engines it should now read.** Every absent
+row above has a typed producer that landed in Waves 3-5: `objective.check`,
+`run_graph.obligations`, `conclude.Conclusion`, `recovery`'s map, content
+hashes, `_route`. This is the disclosure boundary once more -- the engines are
+right and their output does not reach the artifact that carries a run across a
+model change.
+
+## SEQUENCING
+It is **blocked on step 1** for the `active prompt profile` row, and BUILDER-Y1
+holds `agent_loop.py` and `prompt_compiler.py`, both of which reference the
+handoff -- changing `Handoff`'s fields under that work risks breaking it. So
+this goes out when Y1 lands, and it inherits Y3's distillation
+(`f2b4582`) for the history half, which is what makes "not the old transcript"
+achievable rather than aspirational.
+
+**And the ask's own rule is the acceptance test:** *"If an LLM helps distill,
+its output must be verified against run graph/evidence before becoming state."*
+`distill.py` already meets the stronger version of that -- it calls no model at
+all, refuses any ref that does not resolve, and an AST scan forbids it importing
+the engines that could let it mint a verdict.
