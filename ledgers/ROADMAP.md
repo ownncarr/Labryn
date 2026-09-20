@@ -1912,3 +1912,66 @@ The ledger did not carry that it had.
     read**, not a missed one -- a different defect shape from the dash.
   - `_IDENT_RE`'s 48-char cap is exactly where it was, now pinned so the next
     person who widens a pattern finds out whether they moved it.
+
+## E1 LANDED -- A-3 (recall prose leak) + A-4 (uniform step persistence)
+
+### A-3: the leak was wider than reported, and the fix is upstream of where it was looked for
+C1 found prose on one prompt. Instrumented, it was on **four** -- both prompts
+of run 2 and both of run 3, across two models. Every step document in the
+project opened with a model's sentence, because `mem.body` was
+`description + stdout`.
+
+One line in `app/engines/retriever.py`: `_step_doc`'s indexed body is
+`_clean(stdout)` alone, `DOC_VERSION` 1 -> 2. **Not** at the writer, for a
+reason worth keeping: a fix at the writer reaches only NEW rows, while the
+version bump rewrites the 15 step rows already in the live index -- the same
+mechanism `v0 -> v1` used for `codeSnippet`. And `_step_doc` is the one
+chokepoint both index readers pass through, so a filter inside `recall` would
+have left the prose in the index for everyone else. **Promote before you add,
+again.**
+
+C1's tripwire did NOT go red, and that is information rather than a miss: the
+fix landed downstream of its assertion and the row still holds the thought on
+purpose (`ChatPanel.AgentMessage` renders `step.description`). Kept verbatim,
+extended with two assertions that do bite; 7 of 9 new tests fail on revert.
+
+### A-4: one writer, and the patch is written out rather than applied
+`store.append_step` had two callers, both behind `on_step` -- an **optional**
+constructor argument, so 92 of 98 runs hold no `steps` rows at all. The one
+place both paths pass through is `AgentLoop.run` at agent_loop.py:6418, beside
+`_run_graph.record_agent_step` -- put there for the identical reason.
+
+`agent_loop.py` is D1's, so the patch is **verbatim in BUILD_CONTINUITY §3.3
+and NOT applied.** `test_the_direct_path_persists_its_steps` ships
+**xfail(strict)**: it XPASSES -- and so fails -- the day D1 lands it, which is
+the signal to delete the marker. Verified both ways. That is the right shape
+for a cross-owner handoff and should be the house pattern for the rest.
+
+Measured cost: 0 -> 2 rows on a 2-step run, **2,327 bytes/row**, 10.2-16.6 ms
+per append. A 40-step run: ~93 KB, ~0.4-0.7 s.
+
+Nothing blocks: same run filed twice, both domains, outcome tuples identical
+on all nine fields; **12 prompts compared byte for byte, the only differences
+are the `matched:` lines** -- prose out, measurement in. Preamble still 9,244
+through `alpha_reachable`.
+
+### A PRODUCT CALL THAT IS THE USER'S, NOT A BUILDER'S
+`_message_doc` indexes assistant chat messages `source='llm'`; measured, they
+are returned by `search` and eligible for recall. E1 did not close it, and was
+right not to: unlike a step's thought this is **honestly labelled**
+(`[said in this workspace]`, not `[measured output]`) and it is the
+user-visible conversation. Findings and hypotheses likewise cross by design,
+carrying their gate's verdict.
+
+The question to answer: is a previous run's conversation legitimate context
+for a later run in the same workspace, or is a run boundary a hard wall?
+A-3 was unambiguous because prose was **masquerading as a measurement**. This
+one is not, and no measurement settles it.
+
+## AGENT_LOOP QUEUE (updated -- one owner at a time, D1 holds it)
+  1. E1's §3.3 two-line patch at line 6418  [written out, xfail(strict) armed]
+  2. statistical_test items carry empty meta -> `_judge_relational` blind to
+     the Welch ANOVA the same run ran  [highest value on the t3 trace]
+  3. `_run_terms` drops structured args     [one line; objective.py:492 pairs]
+  4. narrow `finish_with_claims`            [order item 2]
+  5. typed `read_step`                      [order item 3]
