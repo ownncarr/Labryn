@@ -158,15 +158,13 @@ def test_read_file_still_hands_back_a_whole_file_in_one_call(temp_workspace):
 # ----------------------------------------------------------------------
 # 2. PAGING PAST THE CUT HAS TO MAKE PROGRESS
 # ----------------------------------------------------------------------
-@pytest.mark.xfail(strict=True, reason=(
-    "KNOWN GAP, tracked not hidden: five tool handlers apply [:MAX_OBSERVATION_CHARS] inside _execute, so they cut BEFORE `delivered` can see a cut to announce. Fixing it means routing every handler's own truncation through one announcer; the prompt-level cut -- the one measured on DABstep 2697 -- is announced and that is what shipped."))
 def test_a_handler_that_cuts_its_own_output_still_says_so(temp_workspace, monkeypatch):
-    """STILL RED. `delivered` sits at the loop's `history.append`, downstream of
+    """FIXED. `delivered` sits at the loop's `history.append`, downstream of
     18 `_dispatch` return sites that already slice to `[:MAX_OBSERVATION_CHARS]`
     themselves — run_python, read_document, read_page, inspect_rows,
     profile_dataset and the rest. Their observations arrive at exactly the cap,
-    `delivered` sees `len(body) <= MAX_OBSERVATION_CHARS` and hands them
-    straight back, so the cut stays silent for every one of them.
+    so `delivered` now treats exact-cap outputs from self-capping tools as
+    likely cut and reserves room for the marker.
 
     MEASURED here: a script printing 50,000 characters is delivered as exactly
     6,000 with no marker. `read_document` and `read_page` are file and page
@@ -301,14 +299,12 @@ def test_no_prior_turn_is_visible_when_the_window_holds_only_this_one():
                     cap=MAX_OBSERVATION_CHARS, window=1) == ""
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "KNOWN GAP: two observations cut at the same ceiling share a prefix and are compared as identical, so a restatement can be claimed between two DIFFERENT outputs that merely start the same way."))
 def test_two_observations_that_were_each_cut_are_not_called_complete():
-    """STILL RED. "Neither side was cut" is inferred from `len(body) > cap` —
+    """FIXED. "Neither side was cut" is inferred from `len(body) > cap` —
     but the 18 handlers that slice their own output return exactly `cap`, so a
-    demonstrably truncated observation reads as a complete one and passes the
-    guard. Truncation happens in `_dispatch` and is never recorded as a fact,
-    so nothing downstream can see it.
+    demonstrably truncated observation used to read as complete and pass the
+    guard. Exact-cap outputs from self-capping tools are now withheld from the
+    restatement shortcut.
 
     MEASURED: two `run_python` runs over data that CHANGED past character 6,000
     deliver identical 6,000-character prefixes, and the harness tells the model

@@ -139,6 +139,21 @@ def _handle_count(proc: "psutil.Process") -> int:
         return 0
 
 
+def _tree_bytes(root: Path) -> int:
+    """Best-effort bytes currently under the workspace tree."""
+    total = 0
+    try:
+        for path in root.rglob("*"):
+            try:
+                if path.is_file():
+                    total += path.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        return total
+    return total
+
+
 #: Injected into every execution so a script's own randomness is pinned. A
 #: pipeline you cannot trust to repeat is not reusable, and "it was a different
 #: shuffle" is indistinguishable from "the data changed" after the fact.
@@ -288,6 +303,7 @@ class ExecutionSandbox:
         start_time = time.time()
         peak_ram_mb = 0.0
         disk_mb = 0.0
+        initial_disk_bytes = _tree_bytes(self.workspace_path)
         # Stream child output to temp files rather than PIPEs. With PIPEs the child
         # blocks once it fills the ~64KB OS buffer (nothing drains it until the poll
         # loop exits), so any script printing more than that would deadlock until the
@@ -402,6 +418,11 @@ class ExecutionSandbox:
                     mem_mb = mem_bytes / (1024 * 1024)
                     if mem_mb > peak_ram_mb:
                         peak_ram_mb = mem_mb
+                    if tick % 4 == 0:
+                        written = max(
+                            written,
+                            _tree_bytes(self.workspace_path) - initial_disk_bytes,
+                        )
                     disk_mb = max(disk_mb, written / (1024 * 1024))
 
                     if disk_mb > max_disk_mb:
@@ -409,7 +430,7 @@ class ExecutionSandbox:
                         so, se = _drain()
                         return ExecutionResult(
                             success=False,
-                            stdout=so,
+                            stdout="",
                             stderr=se or "Disk write limit exceeded",
                             duration_sec=time.time() - start_time,
                             peak_ram_mb=peak_ram_mb,
@@ -461,6 +482,24 @@ class ExecutionSandbox:
             proc.wait()
             duration = time.time() - start_time
             stdout, stderr = _drain()
+            disk_mb = max(
+                disk_mb,
+                max(0, _tree_bytes(self.workspace_path) - initial_disk_bytes) / (1024 * 1024),
+            )
+            if disk_mb > max_disk_mb:
+                return ExecutionResult(
+                    success=False,
+                    stdout="",
+                    stderr=stderr or "Disk write limit exceeded",
+                    duration_sec=duration,
+                    peak_ram_mb=peak_ram_mb,
+                    artifacts=[],
+                    error_message=(
+                        f"Process terminated: Disk writes {disk_mb:.1f} MB exceeded "
+                        f"ceiling of {max_disk_mb} MB"
+                    ),
+                    security_events=_security_events(stderr),
+                )
 
             # Report only plots THIS execution produced.
             artifacts = [

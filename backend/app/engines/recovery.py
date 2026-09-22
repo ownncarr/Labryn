@@ -317,7 +317,6 @@ def assess(
     args: Any,
     history: Sequence[Attempt],
     *,
-    persistence_mode: bool = False,
     steps: Sequence[Any] = (),
     root: str = "",
 ) -> Recovery:
@@ -326,23 +325,15 @@ def assess(
     Consulted BEFORE execution, because the whole value is in not spending a
     step on a call the taxonomy already proved cannot work.
 
-    `persistence_mode` IS KEYWORD-ONLY AND DEFAULTS OFF, and the default path
-    below is the same function it always was — `_assess` is the old body,
-    unedited, and when the mode is off its return value is handed back
-    untouched. `tests/test_persistence_mode.py` replays all 261 recorded steps
-    of the run corpus and asserts the verdict tuple is identical field for
-    field, note byte for byte.
-
-    WHAT THE MODE CHANGES, AND WHAT IT DOES NOT. It does not un-refuse
-    anything. A doomed retry is still a loop, that is what `Response.REFUSE`
-    was measured to prevent, and the refused shape stays refused in both
-    modes. What it adds is `Recovery.options`: the alternatives the HARNESS can
-    name, from the capability registry, the input schemas and the workspace
-    listing. See `next_options` for which of the six kinds in the ask are
-    computable and which are not.
+    Persistence is not a mode. It is the public recovery contract: a refused
+    futile retry still refuses, and that refusal always carries the alternatives
+    the harness can compute from the capability registry, input schemas and
+    workspace listing. `_assess` remains the private raw verdict for attribution
+    tests, but product code gets a refusal with next routes rather than a dead
+    end.
     """
     verdict = _assess(tool, args, history)
-    if not (persistence_mode and verdict.refuses):
+    if not verdict.refuses:
         return verdict
     ex = exhaustion(tool, args, history, steps=steps, root=root)
     return replace(verdict, options=ex.untried,
@@ -575,6 +566,18 @@ def _refusal_note(tool: str, kind: ErrorClass, steps: tuple, last: Attempt) -> s
 #: spend anyway. A floor, not a measured constant.
 MIN_RESTATEMENT_CHARS = 200
 
+SELF_CAPPING_TOOLS = frozenset({
+    "run_python",
+    "read_document",
+    "read_page",
+    "inspect_rows",
+    "profile_dataset",
+    "transform_data",
+    "test_hypothesis",
+    "rank_signals",
+    "screen_leakage",
+})
+
 
 def _content_key(text: str) -> str:
     """Identity of an observation's BYTES.
@@ -646,6 +649,8 @@ def restated(
     # `agent_loop`, not a comparison operator. See BUILD_WIRESTAT §6.
     if not (MIN_RESTATEMENT_CHARS <= len(body) <= cap):
         return ""
+    if tool in SELF_CAPPING_TOOLS and len(body) == cap:
+        return ""
     key = _content_key(body)
     # Only the turns the next prompt will actually carry. `steps` excludes the
     # step being judged and the prompt's window includes it, so the visible
@@ -665,10 +670,13 @@ def restated(
     for s in visible:
         get = _field(s)
         prior = str(get("observation", "") or "")
-        if not get("ok", True) or len(prior) > cap or _content_key(prior) != key:
+        prior_tool = str(get("tool", "") or "")
+        if (not get("ok", True) or len(prior) > cap
+                or (prior_tool in SELF_CAPPING_TOOLS and len(prior) == cap)
+                or _content_key(prior) != key):
             continue
         where = int(get("index", 0) or 0)
-        prior_tool = str(get("tool", "") or "an earlier step")
+        prior_tool = prior_tool or "an earlier step"
         return (
             f"ALREADY IN FRONT OF YOU: this {tool} returned, byte for byte, what step "
             f"{where}'s {prior_tool} returned — and step {where} is still in the HISTORY "
@@ -1101,12 +1109,11 @@ def transform_rewrite_note(ops: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# PERSISTENCE MODE: THE REFUSAL STANDS, AND IT NAMES SOMEWHERE ELSE TO GO
+# PERSISTENT RECOVERY: THE REFUSAL STANDS, AND IT NAMES SOMEWHERE ELSE TO GO
 # ---------------------------------------------------------------------------
 # THE ASK. "Labrynn blocks futile retries too early for work-for-hours mode.
-# Keep this for bounded benchmark runs, but add a persistence_mode where
-# failure triggers an option search, not stop/refusal." So this is a new mode,
-# not a retune, and the default above does not move.
+# Failure should trigger an option search, not a dead-end refusal." So this is
+# a public recovery contract, not a retune or a caller-selectable mode.
 #
 # WHY IT IS NOT "RAISE THE THRESHOLD". Re-derived over the 261 recorded steps
 # of the 37 run artifacts in this tree (5 `scripts/blade/blade_*_run.json` +

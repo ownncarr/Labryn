@@ -34,7 +34,7 @@ from __future__ import annotations
 import ast
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Optional, Sequence
 
 import numpy as np
@@ -952,7 +952,8 @@ def _load_for_recomputation(dataset_path: Optional[str]) -> tuple[Optional[pd.Da
     if not dataset_path:
         return None, "No dataset path supplied; the independent recomputation channel is unavailable."
     path = Path(dataset_path)
-    if not path.is_absolute():
+    windows_absolute = PureWindowsPath(str(dataset_path)).is_absolute()
+    if not path.is_absolute() and not windows_absolute:
         return None, (
             f"Dataset path {dataset_path!r} is relative, and this channel has no workspace "
             "to resolve it against. Pass an absolute path (the caller that owns the project "

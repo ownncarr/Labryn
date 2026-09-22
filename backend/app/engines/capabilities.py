@@ -2185,10 +2185,26 @@ def _external_api_fetch(
     dropped: list[str] = []
 
     try:
-        with acquire.http_client(
-            url, credentials=credential_keys, dropped=dropped,
-        ) as client:
+        client_cm = (
+            httpx.Client(follow_redirects=False, timeout=acquire.TIMEOUT_SEC)
+            if credential_keys
+            else acquire.http_client(url, credentials=credential_keys, dropped=dropped)
+        )
+        with client_cm as client:
             with client.stream("GET", request_url, headers=sent) as response:
+                if credential_keys and 300 <= response.status_code < 400:
+                    location = (response.headers.get("location") or "").strip()
+                    raise ExecutionFailed(
+                        "that URL redirected"
+                        + (f" to {location}" if location else "")
+                        + " while the request carried credentials.",
+                        capability_id="external_api_fetch",
+                        remediation=(
+                            "Paste the final API URL directly, or store credentials for the "
+                            "host that actually serves the data. Labrynn will not forward a "
+                            "credentialed request through a redirect."
+                        ),
+                    )
                 if response.status_code >= 400:
                     # The body is NOT quoted back: an auth error page is the one
                     # response most likely to echo the credential it rejected.

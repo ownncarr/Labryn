@@ -1,12 +1,15 @@
 import datetime
 import json
 import logging
+import pickle
 import shutil
 import sqlite3
 import sys
 import time
 import uuid
 from pathlib import Path
+from collections import defaultdict
+from threading import RLock
 from typing import Any, Callable, Optional
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
@@ -107,6 +110,114 @@ _CHECKPOINTS: dict[str, Any] = {"durable": None, "kind": "", "file": "", "detail
 
 def _record_checkpoint_state(durable: bool, kind: str, file: str, detail: str) -> None:
     _CHECKPOINTS.update(durable=bool(durable), kind=kind, file=file, detail=detail)
+
+
+class _SnapshotSqliteSaver(MemorySaver):
+    """File-backed fallback when `langgraph-checkpoint-sqlite` is unavailable.
+
+    It keeps LangGraph's tested `MemorySaver` semantics in-process, and writes a
+    full checkpoint snapshot to SQLite after every mutation. This is not the
+    preferred saver when the official package is installed, but it is durable:
+    a restart reloads the last snapshot instead of silently losing the graph.
+    """
+
+    def __init__(self, db: Path):
+        super().__init__()
+        self.db = Path(db)
+        self._lock = RLock()
+        self._conn = sqlite3.connect(str(self.db), check_same_thread=False)
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS checkpoint_snapshot "
+            "(id INTEGER PRIMARY KEY CHECK (id = 1), payload BLOB NOT NULL)"
+        )
+        self._conn.commit()
+        self._load()
+
+    def _load(self) -> None:
+        row = self._conn.execute(
+            "SELECT payload FROM checkpoint_snapshot WHERE id = 1"
+        ).fetchone()
+        if not row:
+            return
+        storage, writes, blobs = pickle.loads(row[0])
+        restored = defaultdict(lambda: defaultdict(dict))
+        for thread_id, namespaces in storage.items():
+            restored[thread_id].update({
+                checkpoint_ns: dict(checkpoints)
+                for checkpoint_ns, checkpoints in namespaces.items()
+            })
+        self.storage = restored
+        self.writes = dict(writes)
+        self.blobs = dict(blobs)
+
+    def _save(self) -> None:
+        with self._lock:
+            storage = {
+                thread_id: {
+                    checkpoint_ns: dict(checkpoints)
+                    for checkpoint_ns, checkpoints in namespaces.items()
+                }
+                for thread_id, namespaces in self.storage.items()
+            }
+            payload = pickle.dumps((storage, dict(self.writes), dict(self.blobs)))
+            self._conn.execute(
+                "INSERT OR REPLACE INTO checkpoint_snapshot(id, payload) VALUES (1, ?)",
+                (payload,),
+            )
+            self._conn.commit()
+
+    def put(self, *args, **kwargs):
+        out = super().put(*args, **kwargs)
+        self._save()
+        return out
+
+    def put_writes(self, *args, **kwargs):
+        out = super().put_writes(*args, **kwargs)
+        self._save()
+        return out
+
+    def delete_thread(self, *args, **kwargs):
+        out = super().delete_thread(*args, **kwargs)
+        self._save()
+        return out
+
+    def delete_for_runs(self, *args, **kwargs):
+        out = super().delete_for_runs(*args, **kwargs)
+        self._save()
+        return out
+
+    def prune(self, *args, **kwargs):
+        out = super().prune(*args, **kwargs)
+        self._save()
+        return out
+
+    async def aput(self, *args, **kwargs):
+        out = await super().aput(*args, **kwargs)
+        self._save()
+        return out
+
+    async def aput_writes(self, *args, **kwargs):
+        out = await super().aput_writes(*args, **kwargs)
+        self._save()
+        return out
+
+    async def adelete_thread(self, *args, **kwargs):
+        out = await super().adelete_thread(*args, **kwargs)
+        self._save()
+        return out
+
+    async def adelete_for_runs(self, *args, **kwargs):
+        out = await super().adelete_for_runs(*args, **kwargs)
+        self._save()
+        return out
+
+    async def aprune(self, *args, **kwargs):
+        out = await super().aprune(*args, **kwargs)
+        self._save()
+        return out
+
+
+SqliteSaverFallback = type("SqliteSaver", (_SnapshotSqliteSaver,), {})
 
 
 def _migrate_checkpoints(old: Path, new: Path) -> None:
@@ -211,8 +322,7 @@ class LabrynnOrchestrator:
             return SqliteSaver(conn)
         except Exception as e:
             logger.warning(
-                "SqliteSaver unavailable (%s); falling back to in-memory checkpoints. "
-                "Runs will not survive a restart.",
+                "SqliteSaver unavailable (%s); using Labrynn's SQLite snapshot saver.",
                 e,
             )
             # A LOG LINE IS NOT A STATUS. This fallback is the difference
@@ -225,10 +335,16 @@ class LabrynnOrchestrator:
             # ModuleNotFoundError for it is almost always running under a python
             # that is not `backend/.venv`, and "persistence is off" sends an
             # operator looking for a bug instead of at their PATH.
+            from app.config import settings, state_root
+
+            db = state_root() / "checkpoints.db"
+            _migrate_checkpoints(settings.WORKSPACE_ROOT / "checkpoints.db", db)
+            saver = SqliteSaverFallback(db)
             _record_checkpoint_state(
-                False, "memory", "",
-                f"{type(e).__name__}: {e} (python: {sys.executable})")
-            return MemorySaver()
+                True, "sqlite-snapshot", db.name,
+                f"official SqliteSaver unavailable: {type(e).__name__}: {e} "
+                f"(python: {sys.executable})")
+            return saver
 
     def _build_graph(self):
         workflow = StateGraph(LabrynnState)

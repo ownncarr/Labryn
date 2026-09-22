@@ -1079,7 +1079,8 @@ class ResearchMemoryRetriever:
         alter a memory.
         """
         listing = "\n".join(
-            f"{i}: [{h['kind']}] {h['title']} :: {(h['snippet'] or '')[:200]}" for i, h in enumerate(hits)
+            f"{i}: [{h['kind']}] {h['title']} :: {(h['snippet'] or '')[:200]}"
+            for i, h in enumerate(hits, start=1)
         )
         plan = PromptPlan(
             # Stable first so the cached prefix stays byte-identical across the
@@ -1108,9 +1109,12 @@ class ResearchMemoryRetriever:
             return hits, "no real model result; lexical order kept: empty order returned"
         seen, ordered = set(), []
         for idx in order:
-            if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(hits) and idx not in seen:
-                seen.add(idx)
-                ordered.append(hits[idx])
+            if not (isinstance(idx, int) and not isinstance(idx, bool)):
+                continue
+            zero_based = idx - 1
+            if 0 <= zero_based < len(hits) and zero_based not in seen:
+                seen.add(zero_based)
+                ordered.append(hits[zero_based])
         ordered += [h for i, h in enumerate(hits) if i not in seen]
         return ordered, None
 

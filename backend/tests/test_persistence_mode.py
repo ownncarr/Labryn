@@ -1,9 +1,8 @@
 """A refusal that names somewhere else to go, and a stop that has to earn it.
 
 THE ASK. "Labrynn blocks futile retries too early for work-for-hours mode.
-Keep this for bounded benchmark runs, but add a `persistence_mode` where
-failure triggers an option search, not stop/refusal. Make giving up require an
-exhaustion ledger."
+Failure should trigger an option search, not a dead-end refusal. Make giving up
+require an exhaustion ledger."
 
 THE NUMBER THAT SHAPED IT, RE-DERIVED RATHER THAN INHERITED. Replaying the 261
 recorded steps of the 37 run artifacts in this tree through `recovery.assess`:
@@ -27,6 +26,9 @@ anywhere in `ledgers/` (checked), so neither is one of the ~55 spent pairs.
 """
 import pytest
 
+import inspect
+
+from app.engines import agent_loop as AL
 from app.engines import recovery as R
 from app.engines.capabilities import ErrorClass
 from app.engines.moonshot import DeadEnd, Exhaustion
@@ -74,22 +76,25 @@ def _circling(first, second):
 # WHAT MUST NOT MOVE
 # ----------------------------------------------------------------------
 @DOMAINS
-def test_the_default_mode_is_the_function_it_always_was(first, second, column):
-    """Byte-identical, field for field, with the flag absent or off.
+def test_the_default_mode_includes_the_persistent_options(first, second, column):
+    """The public path is now the useful path: refuse AND name alternatives.
 
-    *Mutant:* enriching the note unconditionally. Then the two calls below
-    differ by the whole options block and this fails on both domains.
+    The verdict itself still comes from `_assess`; what changed is that a run
+    hitting the refusal no longer receives a dead-end sentence with no next
+    route. The old byte-for-byte refusal is a private attribution helper, not a
+    product mode.
     """
     history = _circling(first, second)
     implicit = assess("train_model", first, history)
-    explicit = assess("train_model", first, history, persistence_mode=False)
-    assert implicit == explicit
-    assert implicit.note == explicit.note
-    assert implicit.options == ()
-    assert "STILL OPEN" not in implicit.note
-    # And the filed record gains no key. A dict that grows `"options": []` on
-    # every recovery is a change to what a DEFAULT run writes down.
-    assert "options" not in implicit.to_dict()
+    old = R._assess("train_model", first, history)
+    assert implicit.response is old.response
+    assert implicit.refuses is old.refuses
+    assert (implicit.identical, implicit.similar, implicit.kind,
+            implicit.blocked_steps) == (
+                old.identical, old.similar, old.kind, old.blocked_steps)
+    assert implicit.options
+    assert "STILL OPEN" in implicit.note
+    assert "options" in implicit.to_dict()
 
 
 @DOMAINS
@@ -103,7 +108,7 @@ def test_nothing_the_default_refused_is_allowed_through_by_the_new_mode(
     history = _circling(first, second)
     for args in (first, second, {**first, "family": "poisson"}):
         plain = assess("train_model", args, history)
-        persistent = assess("train_model", args, history, persistence_mode=True)
+        persistent = assess("train_model", args, history)
         assert plain.response is persistent.response
         assert plain.refuses is persistent.refuses
         assert persistent.refuses, "a third shape is still not run"
@@ -116,10 +121,16 @@ def test_nothing_the_default_refused_is_allowed_through_by_the_new_mode(
 @DOMAINS
 def test_a_call_that_was_going_to_proceed_still_proceeds(first, second, column):
     """The mode touches refusals only. A PROCEED is not decorated."""
-    r = assess("train_model", first, [], persistence_mode=True)
+    r = assess("train_model", first, [])
     assert r.response is Response.PROCEED
     assert r.options == ()
     assert r.note == ""
+
+
+def test_persistence_has_no_public_off_switch():
+    """Product callers cannot opt out of persistent recovery."""
+    assert "persistence_mode" not in inspect.signature(assess).parameters
+    assert "persistence_mode" not in inspect.signature(AL.AgentLoop).parameters
 
 
 # ----------------------------------------------------------------------
@@ -406,5 +417,59 @@ def test_the_error_taxonomy_is_still_the_only_source_of_futility():
     flaky = [_failed("train_model", CORACLE_A, ErrorClass.RETRYABLE_TRANSIENT.value, 1),
              _failed("train_model", CORACLE_B, ErrorClass.RETRYABLE_TRANSIENT.value, 2)]
     assert assess("train_model", {"path": "data/crossings.csv", "target": "x"},
-                  flaky, persistence_mode=True).response is not Response.REFUSE
+                  flaky).response is not Response.REFUSE
     assert all(a.kind is ErrorClass.RETRYABLE_TRANSIENT for a in flaky)
+
+
+class _OneAction:
+    def __init__(self, action):
+        self.action = action
+        self.used = False
+
+    def __call__(self, *a, **k):
+        return self
+
+    def complete(self, *a, **k):
+        from app.engines.llm import CompletionResult
+
+        if self.used:
+            return CompletionResult(ok=False, source="unavailable", reason="done")
+        self.used = True
+        return CompletionResult(ok=True, source="model", data=self.action)
+
+
+def test_the_loop_passes_recovery_context_to_recovery(monkeypatch, temp_workspace):
+    """Engine-level persistence is not enough; real runs must call it."""
+    seen = {}
+
+    def fake_assess(tool, args, history, *, steps=(), root=""):
+        seen.update({
+            "tool": tool,
+            "steps": steps,
+            "root": root,
+        })
+        return R.Recovery(
+            Response.REFUSE,
+            note="refused with options",
+            options=("ANOTHER TOOL: inspect_rows(path='data/x.csv')",),
+        )
+
+    monkeypatch.setattr(AL, "LabrynnLLM", _OneAction({
+        "thought": "try the fitted route",
+        "tool": "train_model",
+        "path": "data/x.csv",
+        "target": "y",
+    }))
+    monkeypatch.setattr(AL._recovery, "assess", fake_assess)
+
+    loop = AL.AgentLoop(
+        "proj-persistent-loop",
+        max_steps=1,
+        save_pipeline=False,
+    )
+    result = loop.run("fit something if possible")
+
+    assert seen["tool"] == "train_model"
+    assert seen["root"].endswith("proj-persistent-loop")
+    assert result.steps[0].error_class == "RefusedAsFutile"
+    assert "refused with options" in result.steps[0].observation

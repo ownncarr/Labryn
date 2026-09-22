@@ -151,9 +151,9 @@ def unknown_turn_mode(raw: Any) -> str:
         )
     if asked == "persistent_execute":
         return (
-            "'persistent_execute' is not wired to this route. Recovery behaviour "
-            "belongs to a run, and this route does not start runs. Turn modes are: "
-            f"{known}."
+            "'persistent_execute' is no longer a separate chat turn mode: persistent "
+            "recovery is always enabled for agent runs. Answering a message still "
+            f"does not start runs. Turn modes are: {known}."
         )
     return f"Unknown turn mode {raw!r}. It is one of: {known} — or omit it."
 

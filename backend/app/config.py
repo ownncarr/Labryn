@@ -1,6 +1,7 @@
 import logging
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -289,10 +290,10 @@ def resolve_state_root() -> tuple[Path, str]:
         try:
             user.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            root = sibling
+            root = Path(tempfile.gettempdir()) / f"labrynn-state-{os.getuid() if hasattr(os, 'getuid') else 'user'}"
             why = (
                 f"per-user state directory {user} could not be created "
-                f"({type(e).__name__}: {e}); degraded to the workspace sibling"
+                f"({type(e).__name__}: {e}); degraded to the temp state directory"
             )
             if why not in _WARNED_STATE_REASONS:
                 _WARNED_STATE_REASONS.add(why)

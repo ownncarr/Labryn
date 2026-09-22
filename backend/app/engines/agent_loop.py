@@ -111,6 +111,23 @@ logger = logging.getLogger("labrynn.agent_loop")
 MAX_STEPS = 24
 MAX_OBSERVATION_CHARS = 6_000
 
+# Tools whose handlers already cap their own observation before `delivered()`
+# sees it. For these tools, an observation landing exactly on the cap is not
+# proof that it fit; it is the one length at which hidden truncation is most
+# likely. `read_file` is deliberately absent because the workspace reader
+# returns whole chunks and carries its own explicit truncation fields.
+_SELF_CAPPING_TOOLS = frozenset({
+    "run_python",
+    "read_document",
+    "read_page",
+    "inspect_rows",
+    "profile_dataset",
+    "transform_data",
+    "test_hypothesis",
+    "rank_signals",
+    "screen_leakage",
+})
+
 #: The share of the HISTORY budget one observation may occupy.
 #:
 #: A sixth, so six full-size observations still fit beside each other in the
@@ -460,7 +477,8 @@ def delivered(observation: str, tool: str = "", start: int = 0,
     # `cap` from the caller, which knows this model's window; the constant is
     # only the floor for a caller that does not. See `observation_cap`.
     limit = max(cap or 0, MAX_OBSERVATION_CHARS)
-    if len(body) <= limit:
+    maybe_self_capped = bool(tool in _SELF_CAPPING_TOOLS and len(body) == limit)
+    if len(body) < limit or (len(body) == limit and not maybe_self_capped):
         return body
 
     # RESERVED, NOT APPENDED AND HOPED FOR — the pattern the grounding note
@@ -2384,7 +2402,7 @@ SYSTEM_RULES = [
     # situation most turns never hit — and the cut marker itself (`delivered`)
     # spells out the exact offset to use at the only moment it matters. The
     # preamble is at its measured ceiling; just-in-time beats always-on.
-    "  read_file(path, offset)       — read a text file back. Use it on anything you or a "
+    "  read_file(path, offset)       — read a file/step ref. Use it on anything you or a "
     "tool wrote; run_python's stdout is truncated and its interpreter is gone next step",
     "  write_file(path, content)     — put a script, a note or a table in the workspace. "
     "This is the ONLY way a file outlives the step that made it in a form the user can "
@@ -3766,6 +3784,10 @@ def schema_properties(schema: dict[str, Any]) -> dict[str, Any]:
                     if value not in existing["enum"]:
                         existing["enum"].append(value)
             else:
+                if "type" not in spec:
+                    declared = ACTION_SCHEMA.get("properties", {}).get(name, {})
+                    if "type" in declared:
+                        spec = {**spec, "type": declared["type"]}
                 merged.setdefault(name, spec)
     return merged
 
@@ -6022,6 +6044,9 @@ class AgentLoop:
             # every path and a name bound only inside the executing branch
             # carries silently from the previous iteration on a refused step.
             _prov: Optional[_Check] = None
+            # Initialised on EVERY path: recovery refusals skip `_execute`, but
+            # the Step construction below still reads the grounding label.
+            _declared_kind = None
             recovery_steps = result.steps
             if tool == "test_hypothesis":
                 reset_after = self._last_matching_registration_step(result.steps, action)
@@ -6031,7 +6056,10 @@ class AgentLoop:
                         if int(getattr(s, "index", -1) or -1) > reset_after
                     ]
             recovery = _recovery.assess(
-                tool, action, _recovery.attempts_from_steps(recovery_steps))
+                tool, action, _recovery.attempts_from_steps(recovery_steps),
+                steps=result.steps,
+                root=str(wt.resolve_in_project(self.project_id, ".")),
+            )
             if recovery.refuses:
                 observation, ok, error_class = recovery.note, False, "RefusedAsFutile"
             else:
@@ -6052,10 +6080,6 @@ class AgentLoop:
                 # watched" and "could not be checked" are different facts.
                 _watch = tool in _SNAPSHOT_TRIGGER or _tainted_source
                 _before = self._workspace_snapshot() if _watch else None
-                # Initialised on EVERY path: the grounding label below is read
-                # unconditionally, and a name bound only inside the branch that
-                # writes a file raises on every step that does not.
-                _declared_kind = None
                 # WHAT THIS STEP WROTE, as the tool reports it. Reset here and
                 # read into the Step below, so a tool that chooses its own
                 # output name can still say what that name was. See
@@ -12813,6 +12837,23 @@ class AgentLoop:
                     # cut marker will name the offset that works.
                     offset = 0
                 raw = str(action.get("path") or "")
+                step_ref = raw.strip()
+                if re.match(r"^step-\d+:[A-Za-z_][A-Za-z0-9_]*$", step_ref):
+                    text = distill.resolve(self.run_id, step_ref)
+                    if not text:
+                        return (
+                            f"read_file could not resolve step ref {step_ref!r} in this "
+                            "run's persisted step store. Use a ref printed in the current "
+                            "handoff, distilled block or gate citation.",
+                            False,
+                            "InvalidArguments",
+                        )
+                    return (
+                        f"OBSERVATION {step_ref}\n"
+                        "This is persisted evidence fetched from the run store. If you use "
+                        f"a figure from it, cite {step_ref}.\n\n"
+                        + str(text)
+                    ), True, None
                 path, repaired, found_offset = _repaired_path(pid, raw)
                 # PAGING A QUERYABLE FILE IS THE WRONG TOOL, and the refusal
                 # goes here rather than after the read so the run does not pay
