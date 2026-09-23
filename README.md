@@ -36,7 +36,17 @@ Labryn/
 ├── backend/app/api/         HTTP routes (+ /v1 public signal API)
 ├── backend/tests/           2,566 cases; mutation-checked, see below
 ├── frontend/                Next.js — 6 pages, chat-first
+├── web/                     Next.js product/demo site
 └── docs/                    VISION.md, ARCHITECTURE.md, research/
+```
+
+The JavaScript apps are npm workspaces from the repo root:
+
+```bash
+npm run dev:app     # product app in frontend/
+npm run dev:web     # product/demo site in web/
+npm run build:app
+npm run build:web
 ```
 
 ---

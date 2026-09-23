@@ -457,7 +457,7 @@ export default function WelcomePage() {
             a ratio's. If the shelf count below ever changes, change it here in
             the same edit — that is the whole reason the track string is
             written identically in both places. */}
-        <div className="grid flex-1 grid-cols-1 items-start gap-4 lg:grid-cols-3">
+        <div className="home-hero-grid grid flex-1 grid-cols-1 items-stretch gap-4 xl:grid-cols-3">
           {/* ── The ask ─────────────────────────────────────────────────── */}
           {/* `lg:self-stretch` on THIS item only, not `items-stretch` on the
               grid. Stretching the grid stretched the rail too, and the rail's
@@ -467,7 +467,7 @@ export default function WelcomePage() {
               rail defines instead of clinging to the top with 300px of nothing
               under them — and the rail's panes still each end where their own
               content ends. */}
-          <div className="flex min-w-0 flex-col justify-center lg:col-span-2 lg:self-stretch">
+          <div className="flex min-w-0 flex-col justify-center self-stretch xl:col-span-2">
             {/* The origin. `justify-center` on the column and `mx-auto` here
                 put this block on both centre lines of the hero row — and the
                 hero row IS the blank space, because it is `flex-1` inside a
@@ -479,7 +479,7 @@ export default function WelcomePage() {
                 composer and the status line all narrow together and keep the
                 one spine they centre on. It is the single knob for how wide
                 the ask is. */}
-            <div className="mx-auto w-full max-w-[44rem]">
+            <div className="mx-auto w-full max-w-[min(100%,52rem)]">
             {/* Heading. Display tracking is tight (-0.03em) because letters read
                 too far apart as they grow. CENTRED over the composer, not on
                 the shell's left edge: the explanatory paragraph that used to
@@ -489,9 +489,11 @@ export default function WelcomePage() {
                 is now the spine, and the heading and the status line both
                 centre on it. The field's own text stays left — a caret that
                 starts in the middle is a typing surface nobody recognises. */}
-            <h1 className="t-display mb-5 text-center text-[var(--text-primary)]">
-              What are we investigating?
-            </h1>
+            <div className="mb-6 flex flex-col items-center text-center">
+              <h1 className="hero-title t-display text-[var(--text-primary)]">
+                Ask Labrynn to investigate anything.
+              </h1>
+            </div>
 
             {/* Composer — the single most prominent object on this screen. Focus
                 physically lifts it off the page rather than only recolouring a
@@ -622,7 +624,7 @@ export default function WelcomePage() {
               number — the hero row is `flex-1` inside a `min-h-full` shell, so
               it is exactly "the screen, minus the shelves", and it re-solves
               itself on every window size instead of looking right on one. */}
-          <div className="flex flex-col gap-4 lg:self-stretch">
+        <div className="flex flex-col gap-4 self-stretch xl:col-span-1">
             <section className="pane flex flex-1 flex-col">
               <header className="pane-header shrink-0">
                 <span className="section-head">
@@ -779,7 +781,7 @@ export default function WelcomePage() {
         </div>
 
         {/* ── The shelves: what already exists ──────────────────────────── */}
-        <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="home-shelf-grid grid shrink-0 grid-cols-1 gap-4 xl:grid-cols-3">
           <Shelf
             // BOUNDED, and identical across the three. The body already
             // scrolls; it simply had no height to scroll inside, so 183

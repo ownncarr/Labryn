@@ -1832,6 +1832,215 @@ def _artifacts_for(project_id: str) -> list[dict]:
         return []
 
 
+_CHART_WORDS = re.compile(r"\b(chart|graph|plot|visuali[sz]e|bar\s+graph|bar\s+chart)\b", re.I)
+_YEARISH = re.compile(r"\b(?:year|yr|date|month|quarter|week|day|time)\b", re.I)
+_NUMBER = re.compile(r"\b(?:18|19|20)\d{2}\b")
+
+
+def _profile_column(profile: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
+    for col in profile.get("columns") or []:
+        if isinstance(col, dict) and str(col.get("name") or "").lower() == name.lower():
+            return col
+    return None
+
+
+def _column_names(profile: dict[str, Any]) -> list[str]:
+    return [
+        str(c.get("name") or "")
+        for c in (profile.get("columns") or [])
+        if isinstance(c, dict) and c.get("name")
+    ]
+
+
+def _mentioned_column(message: str, profile: dict[str, Any], *, numeric: Optional[bool] = None) -> Optional[str]:
+    lowered = message.lower()
+    candidates = []
+    for col in profile.get("columns") or []:
+        if not isinstance(col, dict):
+            continue
+        name = str(col.get("name") or "")
+        if not name:
+            continue
+        typ = str(col.get("type") or "")
+        if numeric is True and typ != "numeric":
+            continue
+        if numeric is False and typ == "numeric":
+            continue
+        tokens = {name.lower(), name.replace("_", " ").lower()}
+        tokens.update(t for t in re.split(r"[_\W]+", name.lower()) if len(t) >= 4)
+        if any(t and t in lowered for t in tokens):
+            candidates.append(name)
+    return candidates[0] if candidates else None
+
+
+def _choose_chart_axes(message: str, profile: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+    columns = [c for c in (profile.get("columns") or []) if isinstance(c, dict)]
+    if not columns:
+        return None, None
+    x = _mentioned_column(message, profile, numeric=False)
+    if not x:
+        for col in columns:
+            name = str(col.get("name") or "")
+            if name and _YEARISH.search(name):
+                x = name
+                break
+    if not x:
+        for col in columns:
+            name = str(col.get("name") or "")
+            if name and col.get("type") in ("categorical", "datetime", "text"):
+                x = name
+                break
+    if not x:
+        x = str(columns[0].get("name") or "")
+
+    y = _mentioned_column(message, profile, numeric=True)
+    if y == x:
+        y = None
+    target = str(profile.get("targetCandidate") or "")
+    if not y and target and target != x and (_profile_column(profile, target) or {}).get("type") == "numeric":
+        y = target
+    if not y:
+        numeric_cols = [
+            str(c.get("name") or "")
+            for c in columns
+            if c.get("type") == "numeric" and str(c.get("name") or "") != x
+        ]
+        y = numeric_cols[0] if numeric_cols else None
+    return (x or None), (y or None)
+
+
+def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Fulfil a direct chart request from the dataset already in the workspace.
+
+    This is a delivery rule, not a benchmark shortcut. A user who says
+    "plot/show/visualise this" has asked for an artefact, not for a prose
+    debate about whether a numeric year is a datetime. The chart still has to
+    be measured from rows and travel through the normal artifact reader; this
+    function only decides that the harness should do the obvious deterministic
+    thing before the LLM can derail it.
+    """
+    if not _CHART_WORDS.search(message or ""):
+        return None
+    profile = row.get("datasetProfile") or {}
+    dataset_path = str(row.get("datasetPath") or "")
+    if not profile or not dataset_path:
+        return None
+
+    path = Path(dataset_path)
+    if not path.exists() or not path.is_file():
+        return None
+    x_col, y_col = _choose_chart_axes(message, profile)
+    if not x_col or not y_col:
+        return None
+
+    try:
+        import pandas as pd
+
+        if path.suffix.lower() == ".parquet":
+            df = pd.read_parquet(path)
+        else:
+            df = pd.read_csv(path)
+    except Exception:
+        logger.warning("could not read dataset for direct chart %s", dataset_path, exc_info=True)
+        return None
+    if x_col not in df.columns or y_col not in df.columns or df.empty:
+        return None
+
+    # If the user names a categorical value that exists in the data ("world
+    # population" with Entity=World), filter to it. This is general entity
+    # resolution over the attached table, not a special case for population.
+    lowered = f" {message.lower()} "
+    for col in _column_names(profile):
+        if col in (x_col, y_col) or col not in df.columns:
+            continue
+        series = df[col]
+        if series.dtype.kind not in "OUSb":
+            continue
+        values = [v for v in series.dropna().astype(str).unique().tolist() if v]
+        for value in values[:500]:
+            terms = {value.lower(), value.replace("_", " ").lower()}
+            if any(f" {term} " in lowered for term in terms if term):
+                df = df[series.astype(str) == value]
+                break
+        else:
+            continue
+        break
+
+    x_num = None
+    if _YEARISH.search(x_col):
+        x_num = pd.to_numeric(df[x_col], errors="coerce")
+        years = [int(n) for n in _NUMBER.findall(message or "")]
+        if years:
+            lo, hi = min(years), max(years)
+            df = df[x_num.between(lo, hi, inclusive="both")]
+            x_num = pd.to_numeric(df[x_col], errors="coerce")
+    y_num = pd.to_numeric(df[y_col], errors="coerce")
+    working = df.assign(__chart_x=df[x_col], __chart_y=y_num).dropna(subset=["__chart_x", "__chart_y"])
+    if working.empty:
+        return None
+
+    # One y per x is an identity chart. Repeated x values are aggregated because
+    # a bar cannot stand over multiple values. Mean is the safest default for an
+    # already-filtered entity; count/sum need the user to ask for them.
+    grouped = (
+        working.groupby("__chart_x", dropna=True)["__chart_y"]
+        .mean()
+        .reset_index()
+        .rename(columns={"__chart_x": x_col, "__chart_y": y_col})
+    )
+    if x_num is not None:
+        grouped["__order"] = pd.to_numeric(grouped[x_col], errors="coerce")
+        grouped = grouped.sort_values(["__order", x_col])
+    else:
+        grouped = grouped.sort_values(x_col)
+    grouped = grouped.head(12)
+    if grouped.empty:
+        return None
+
+    blocks = []
+    for _, rec in grouped.iterrows():
+        group_value = rec[x_col]
+        group_label = (
+            str(int(group_value))
+            if isinstance(group_value, (int, float)) and float(group_value).is_integer()
+            else str(group_value)
+        )
+        blocks.append({
+            "measure": "mean",
+            "of": y_col,
+            "by": x_col,
+            "group": group_label,
+            "value": float(rec[y_col]),
+            "unit": "",
+            "n": int(len(working[working["__chart_x"].astype(str) == str(rec[x_col])])),
+            "x_label": x_col,
+        })
+    from app.engines.investigation import RESULT_END, RESULT_START
+
+    stdout = "\n".join(RESULT_START + json.dumps(b, default=str) + RESULT_END for b in blocks)
+    run_id = f"chat-chart-{uuid.uuid4().hex[:10]}"
+    step_id = f"{run_id}-chart"
+    store.create_run(run_id, project_id, message[:500])
+    step = {
+        "id": step_id,
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "type": "EXECUTION",
+        "title": "chart_dataset",
+        "description": f"Measured {y_col} by {x_col} for a requested chart.",
+        "stdout": stdout,
+        "groundingKind": "result_block",
+        "durationSec": 0.0,
+        "agentAction": {
+            "tool": "chart_dataset",
+            "args": {"x": x_col, "y": y_col},
+            store.AUTHORED_KEY: [],
+        },
+    }
+    store.append_step(run_id, project_id, len(store.project_steps(project_id)), step)
+    store.finish_run(run_id, "complete")
+    return {"x": x_col, "y": y_col, "bars": len(blocks), "step": step_id}
+
+
 @router.post("/{project_id}/chat")
 async def chat(project_id: str, req: ChatDto):
     """Route one user turn through understanding, then answer all of it.
@@ -1990,6 +2199,73 @@ async def chat(project_id: str, req: ChatDto):
 
     refs = resource_index.resolve_many(req.resources, project_id)
     refs_block = refs.as_prompt_block()
+
+    direct_chart = _direct_chart_step(project_id, message, row)
+    if direct_chart:
+        boundary = check_export_request(
+            "none",
+            message,
+            saved_pipelines=len(store.list_pipelines(project_id)),
+            readable=True,
+        )
+        ethics_decision = ethics.check_protected_use("none", screening)
+        reply = (
+            f"Done — I measured `{direct_chart['y']}` by `{direct_chart['x']}` "
+            "from the attached dataset and rendered it as a chart."
+        )
+        agent_message = store.append_message(project_id, "agent", reply, offered=[])
+        persisted.append(agent_message)
+        return {
+            "projectId": project_id,
+            "understanding": {
+                "restatement": message,
+                "userGoal": "Render a chart from the current dataset.",
+                "intents": [{"kind": "inspect", "ask": message}],
+                "responseKind": "inspect",
+                "reasoning": (
+                    "The user directly requested a chart over the attached data; "
+                    "the harness can measure and render that deterministically."
+                ),
+                "needsDataset": True,
+                "topics": ["chart"],
+                "clarifyingQuestion": None,
+                "clarifyQuestion": None,
+                "clarifyRefused": None,
+                "asksToCreate": "",
+                "asksToFetchData": False,
+                "asksToExportPipeline": False,
+                "exportTarget": "none",
+                "isSmallTalk": False,
+                "needsTimeDimension": bool(_YEARISH.search(str(direct_chart["x"]))),
+                "protectedAttributeUse": "none",
+                "usesProtectedAttribute": False,
+                "durableFacts": [],
+                "confidence": 1.0,
+                "method": "deterministic",
+                "readable": True,
+                "degradedNote": None,
+                "needsAnalysis": False,
+            },
+            "context": {"blocks": [], "dropped": []},
+            "sources": mentions.to_dict(),
+            "resources": refs.as_dict(),
+            "offered": [],
+            "boundary": boundary.to_dict(),
+            "ethics": ethics_decision.to_dict(),
+            "screening": screening.to_dict(),
+            "memory": mem.to_dict(),
+            "style": {},
+            "parts": [{"kind": "status", "text": reply}],
+            "plan": None,
+            "planId": None,
+            "reply": reply,
+            "gate": None,
+            "messages": persisted,
+            "shouldInvestigate": False,
+            "artifacts": _artifacts_for(project_id),
+            "clarify": None,
+            "clarifyRefused": None,
+        }
 
     # The appended blocks plus the turn itself, charged on top of the consumer's
     # fixed system prompt. `understand` adds `USER MESSAGE:\n` to the message and

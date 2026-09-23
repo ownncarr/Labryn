@@ -107,6 +107,53 @@ def test_the_export_refusal_suppresses_a_plan_but_not_the_other_asks(client, mon
     assert "can't leave Labrynn" in body["reply"]
 
 
+def test_a_direct_chart_request_delivers_a_chart_over_numeric_year(client, temp_workspace):
+    """A numeric year is a valid bar-chart axis when the user asks for one."""
+    path = temp_workspace / "proj-chat" / "data" / "population.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "Entity,Code,Year,Population\n"
+        + "\n".join(
+            [
+                f"World,OWID_WRL,{year},{7_000_000_000 + (year - 2016) * 50_000_000}"
+                for year in range(2016, 2027)
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "population.csv",
+            "rowCount": 11,
+            "columnCount": 4,
+            "targetCandidate": "Population",
+            "columns": [
+                {"name": "Entity", "type": "text", "nullCount": 0, "distinctCount": 1},
+                {"name": "Code", "type": "text", "nullCount": 0, "distinctCount": 1},
+                {"name": "Year", "type": "numeric", "nullCount": 0, "distinctCount": 11},
+                {"name": "Population", "type": "numeric", "nullCount": 0, "distinctCount": 11},
+            ],
+        },
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Take year as year, so from 2016 to 2026, show me a bar graph"},
+    ).json()
+
+    assert body["understanding"]["method"] == "deterministic"
+    assert body["shouldInvestigate"] is False
+    assert body["plan"] is None
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "grouped-bar"
+    assert chart["xLabel"] == "Year"
+    assert [g["label"] for g in chart["groups"]] == [str(y) for y in range(2016, 2027)]
+    assert body["gate"] is None, "the chart delivery path should not gate prose about unseen bars"
+
+
 def test_a_refused_turn_with_nothing_else_asked_is_only_the_refusal(client, monkeypatch):
     """No composed paragraph beside it to soften or contradict it."""
     _stub(monkeypatch, _u(

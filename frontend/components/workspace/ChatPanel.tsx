@@ -75,6 +75,15 @@ const Body: React.FC<{ text: string; items: Artefact[]; className?: string }> = 
   </>
 );
 
+const isPipelineWorthy = (step: InvestigationStep | null, stepCount: number): boolean => {
+  if (stepCount < 2 || !step) return false;
+  const gate = step.gate;
+  if (!gate) return false;
+  if (!gate.safe || !gate.certifiable) return false;
+  if (gate.blocking_count > 0 || gate.claims_checked === 0) return false;
+  return true;
+};
+
 type ChatEntry =
   | { kind: 'user'; id: string; text: string; at: string }
   | { kind: 'agent'; id: string; step: InvestigationStep };
@@ -277,6 +286,10 @@ export const ChatPanel: React.FC = () => {
   // total is the plan's own length where a plan was filed, and the capability
   // line is the attached file plus the run's declared budget.
   const steps = activeProject?.steps ?? [];
+  const lastAgentStep =
+    [...transcript].reverse().find((entry): entry is Extract<ChatEntry, { kind: 'agent' }> => entry.kind === 'agent')
+      ?.step ?? null;
+  const canOfferPipeline = isPipelineWorthy(lastAgentStep, steps.length);
   const plannedTotal = activePlan?.steps?.length ?? 0;
   const stepTotal = Math.max(plannedTotal, steps.length);
   const constraints = activeProject?.constraints;
@@ -524,25 +537,31 @@ export const ChatPanel: React.FC = () => {
           </div>
         )}
 
-        {/* What to do with what just ran. The primary action is the one that
-            makes the work reusable, and it is `--projected` because it is the
-            action NOT YET TAKEN rather than a measurement of anything.
-            Saving goes through the agent, which is the only thing that can
-            write a pipeline — the button asks in words, and the reply says
-            what happened. */}
+        {/* What to do with what just ran.
+
+            Pipeline saving is deliberately EARNED, not pushed. A failed,
+            withheld or unverified answer is not a reusable workflow; offering
+            "save this as a pipeline" there tells the user Labrynn values
+            packaging over solving. The CTA appears only after the newest agent
+            answer is certified by the gate and there is enough work to reuse.
+
+            The neutral actions stay available because inspecting what happened
+            is useful even when the answer failed. */}
         {steps.length > 0 && !locked && (
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            <button
-              onClick={() =>
-                submitCustomPrompt(
-                  `Save these ${steps.length} steps as a pipeline in this workspace.`
-                )
-              }
-              className="btn-primary t-sm px-3 py-2"
-              style={{ background: 'var(--projected)', color: 'var(--bg-base)' }}
-            >
-              Save these {steps.length} step{steps.length === 1 ? '' : 's'} as a pipeline
-            </button>
+            {canOfferPipeline && (
+              <button
+                onClick={() =>
+                  submitCustomPrompt(
+                    `Save these ${steps.length} steps as a pipeline in this workspace.`
+                  )
+                }
+                className="btn-primary t-sm px-3 py-2"
+                style={{ background: 'var(--projected)', color: 'var(--bg-base)' }}
+              >
+                Save this successful workflow as a pipeline
+              </button>
+            )}
             <button
               onClick={() => setActiveCanvasTab('activity')}
               className="raised t-sm rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"

@@ -1,0 +1,14 @@
+{
+  "name": "labryn",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "web"
+  ],
+  "scripts": {
+    "dev:app": "npm --workspace frontend run dev",
+    "build:app": "npm --workspace frontend run build",
+    "dev:web": "npm --workspace web run dev",
+    "build:web": "npm --workspace web run build"
+  }
+}

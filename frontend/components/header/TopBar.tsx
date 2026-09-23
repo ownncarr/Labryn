@@ -66,10 +66,19 @@ const Stat: React.FC<{
   </div>
 );
 
+const workspaceSurfaces = [
+  { value: 'route:/bench', label: 'bench', href: '/bench' },
+  { value: 'route:/design', label: 'design', href: '/design' },
+  { value: 'route:/reproduction', label: 'paper', href: '/reproduction' },
+  { value: 'route:/inspect', label: 'inspect', href: '/inspect' },
+  { value: 'route:/signals', label: 'signals', href: '/signals' },
+] as const;
+
 export const TopBar: React.FC = () => {
   const [modeSaving, setModeSaving] = useState(false);
   const [modeError, setModeError] = useState<string | null>(null);
   const router = useRouter();
+  const pathname = usePathname();
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   // Inline rename: the row becomes an input rather than opening a dialog,
   // because renaming is a correction, not a decision worth a modal.
@@ -164,7 +173,9 @@ export const TopBar: React.FC = () => {
   // you last had open. Showing a selected workspace there said the opposite,
   // and the highlighted row in the switcher implied your next question would
   // land in it.
-  const onHome = usePathname() === '/';
+  const onHome = pathname === '/';
+  const activeSurface = workspaceSurfaces.find((surface) => pathname.startsWith(surface.href));
+  const modeSelectValue = activeSurface?.value ?? `mode:${activeProject?.mode ?? 'build'}`;
 
   const pendingDelete = projects.find((p) => p.id === confirmDeleteId) || null;
 
@@ -427,13 +438,22 @@ export const TopBar: React.FC = () => {
                 <span className="t-sm text-[var(--text-muted)]">Mode</span>
                 <select
                   aria-label="Workspace mode"
-                  value={activeProject.mode ?? 'build'}
+                  value={modeSelectValue}
                   disabled={modeSaving}
                   onChange={(e) => {
-                    const next = e.target.value as 'build' | 'execute';
+                    const next = e.target.value;
                     setModeError(null);
+                    if (next.startsWith('route:')) {
+                      const surface = workspaceSurfaces.find((option) => option.value === next);
+                      if (surface) router.push(surface.href);
+                      return;
+                    }
+                    const nextMode = next.replace('mode:', '') as 'build' | 'execute';
                     setModeSaving(true);
-                    void setMode(activeProject.id, next)
+                    void setMode(activeProject.id, nextMode)
+                      .then(() => {
+                        if (!onHome) router.push('/');
+                      })
                       .catch((err: unknown) =>
                         setModeError(
                           err instanceof Error ? err.message : 'The mode could not be changed'
@@ -443,68 +463,15 @@ export const TopBar: React.FC = () => {
                   }}
                   className="inset-well t-sm px-2 py-1 text-[var(--text-secondary)]"
                 >
-                  <option value="build">build</option>
-                  <option value="execute">execute</option>
+                  <option value="mode:build">build</option>
+                  <option value="mode:execute">execute</option>
+                  {workspaceSurfaces.map((surface) => (
+                    <option key={surface.value} value={surface.value}>
+                      {surface.label}
+                    </option>
+                  ))}
                 </select>
               </label>
-              {/* Beside the switch, because the bench is what execute mode is
-                  FOR. Not on the home screen: that screen is not scoped to a
-                  workspace and the bench is. */}
-              <Link
-                href="/bench"
-                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
-                title="Run and test what this workspace has produced"
-              >
-                Bench
-              </Link>
-              {/* The node designer, in BOTH modes. It writes the same draft
-                  `pipeline_design.apply` writes, through `app/api/graph.py`,
-                  and no route it uses consults a model — so it is the one
-                  construction surface execute mode does not have to take
-                  away. */}
-              <Link
-                href="/design"
-                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
-                title="Edit this workspace's pipeline node by node"
-              >
-                Design
-              </Link>
-              {/* The reproduction ledger. Beside Bench and Design because it is
-                  the same kind of thing — a workspace-scoped surface — and in
-                  BOTH modes, because it only reads: every verdict on it was
-                  decided during the run and nothing there can issue one. */}
-              <Link
-                href="/reproduction"
-                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
-                title="What became of every figure the paper claimed"
-              >
-                Paper
-              </Link>
-              {/* The run inspector. In BOTH modes and beside the other
-                  workspace-scoped surfaces, because it only reads: every fact
-                  on it was written during a run and nothing there can change
-                  one. It is the first screen that can open a run OTHER than
-                  the latest — `/workflows/{id}/state` serves exactly one per
-                  workspace and every earlier run had no doorway at all. */}
-              <Link
-                href="/inspect"
-                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
-                title="Open any past run: graph, artifacts, evidence, obligations, failures"
-              >
-                Inspect
-              </Link>
-              {/* Signals are NOT workspace-scoped — staleness crosses
-                  workspaces — so this sits beside the others but leads to a
-                  global directory. It is here rather than only on the home
-                  screen because "is what I am about to act on still good?" is
-                  asked mid-work, not on the way in. */}
-              <Link
-                href="/signals"
-                className="btn-ghost t-sm rounded-[var(--radius)] px-2 py-1"
-                title="Figures Labrynn keeps current, and which need attention"
-              >
-                Signals
-              </Link>
               {/* A failed switch is stated. Silently reverting the box would
                   leave the user believing the agent is off. */}
               {modeError && (
