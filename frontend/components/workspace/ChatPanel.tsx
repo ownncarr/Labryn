@@ -114,6 +114,7 @@ export const ChatPanel: React.FC = () => {
     // PROJECT's steps, so they say what the workspace has measured rather than
     // what any one reply claimed. Rendered under the newest agent turn.
     artifacts = [],
+    messageArtifacts = {},
     unresolvedRefs = [],
   } = useLabryn();
   const [input, setInput] = useState('');
@@ -454,10 +455,11 @@ export const ChatPanel: React.FC = () => {
             <AgentMessage
               key={entry.id}
               step={entry.step}
-              // The run's own tables, shown with the answer they arrived
-              // with. Only the newest turn carries them: a table repeated
-              // under every reply would be claiming each reply produced it.
-              artefacts={i === transcript.length - 1 ? artifacts : []}
+              // Figures belong to the reply that delivered them. A single
+              // response-level `artifacts` array made an older graph vanish
+              // and then reappear under the next answer, which rewrote history
+              // in the transcript.
+              artefacts={messageArtifacts[entry.id] ?? (i === transcript.length - 1 ? artifacts : [])}
             />
           )
         )}

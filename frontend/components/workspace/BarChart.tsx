@@ -56,15 +56,19 @@ export interface BarChartData {
   kind?: 'chart';
   /** The only form this component draws. Declared rather than assumed, so a
    *  second form has to be an explicit change on both sides. */
-  form?: 'grouped-bar';
+  form?: 'grouped-bar' | 'line' | 'scatter' | 'heatmap' | 'geo-map';
   title: string;
   /** Caption under the x axis: what the groups ARE. */
   xLabel?: string | null;
   yLabel?: string | null;
   /** Appended to every y tick — the difference between "60" and "60%". */
   ySuffix?: string | null;
-  series: BarChartSeries[];
-  groups: BarChartGroup[];
+  series?: BarChartSeries[];
+  groups?: BarChartGroup[];
+  points?: { x?: number; y?: number; lat?: number; lon?: number; label?: string; value?: number | null }[];
+  xLabels?: string[];
+  yLabels?: string[];
+  cells?: { x: string; y: string; value: number }[];
 }
 
 const FILL: Record<SeriesColour, string> = {
@@ -103,14 +107,152 @@ const W = 880;
 const H = 250;
 const PAD = { top: 10, right: 8, bottom: 34, left: 40 };
 
+function extent(values: number[]): [number, number] {
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (!finite.length) return [0, 1];
+  const lo = Math.min(...finite);
+  const hi = Math.max(...finite);
+  return lo === hi ? [lo - 1, hi + 1] : [lo, hi];
+}
+
+function scale(v: number, lo: number, hi: number, outLo: number, outHi: number): number {
+  return outLo + ((v - lo) / (hi - lo || 1)) * (outHi - outLo);
+}
+
 export const BarChart: React.FC<{ data?: BarChartData | null; className?: string }> = ({
   data,
   className,
 }) => {
   // Nothing to draw is a state, not an empty frame with axes on it.
-  if (!data || !data.series?.length || !data.groups?.length) return null;
+  if (!data) return null;
 
-  const values = data.groups.flatMap((g) => g.values.filter((v): v is number => typeof v === 'number'));
+  if (data.form === 'scatter') {
+    const points = (data.points ?? []).filter((p): p is { x: number; y: number; label?: string } =>
+      typeof p.x === 'number' && typeof p.y === 'number'
+    );
+    if (!points.length) return null;
+    const [xMin, xMax] = extent(points.map((p) => p.x));
+    const [yMin, yMax] = extent(points.map((p) => p.y));
+    const plotW = W - PAD.left - PAD.right;
+    const plotH = H - PAD.top - PAD.bottom;
+    return (
+      <figure className={`card p-3 ${className ?? ''}`}>
+        <figcaption className="t-md font-medium text-[var(--text-primary)]">{data.title}</figcaption>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={data.title} className="mt-3 block h-auto">
+          {[0, 0.5, 1].map((t) => (
+            <g key={t}>
+              <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + plotH * t} y2={PAD.top + plotH * t} stroke="rgba(255,255,255,0.07)" />
+              <line x1={PAD.left + plotW * t} x2={PAD.left + plotW * t} y1={PAD.top} y2={PAD.top + plotH} stroke="rgba(255,255,255,0.04)" />
+            </g>
+          ))}
+          {points.map((p, i) => (
+            <circle
+              key={i}
+              cx={scale(p.x, xMin, xMax, PAD.left, W - PAD.right)}
+              cy={scale(p.y, yMin, yMax, PAD.top + plotH, PAD.top)}
+              r={3.5}
+              fill="var(--measured-bar)"
+              opacity={0.78}
+            />
+          ))}
+          <text x={PAD.left + plotW / 2} y={H - 4} textAnchor="middle" fill="var(--text-faint)" fontSize={9.5}>
+            {data.xLabel}
+          </text>
+          <text x={8} y={PAD.top + plotH / 2} fill="var(--text-faint)" fontSize={9.5} transform={`rotate(-90 8 ${PAD.top + plotH / 2})`}>
+            {data.yLabel}
+          </text>
+        </svg>
+      </figure>
+    );
+  }
+
+  if (data.form === 'heatmap') {
+    const xLabels = data.xLabels ?? [];
+    const yLabels = data.yLabels ?? [];
+    const cells = data.cells ?? [];
+    if (!xLabels.length || !yLabels.length || !cells.length) return null;
+    const [vMin, vMax] = extent(cells.map((c) => c.value));
+    const plotW = W - PAD.left - PAD.right;
+    const plotH = H - PAD.top - PAD.bottom;
+    const cellW = plotW / xLabels.length;
+    const cellH = plotH / yLabels.length;
+    const byKey = new Map(cells.map((c) => [`${c.x}\u0000${c.y}`, c.value]));
+    return (
+      <figure className={`card p-3 ${className ?? ''}`}>
+        <figcaption className="t-md font-medium text-[var(--text-primary)]">{data.title}</figcaption>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={data.title} className="mt-3 block h-auto">
+          {xLabels.map((xLabel, xi) =>
+            yLabels.map((yLabel, yi) => {
+              const value = byKey.get(`${xLabel}\u0000${yLabel}`);
+              const alpha = typeof value === 'number' ? scale(value, vMin, vMax, 0.16, 0.9) : 0.04;
+              return (
+                <rect
+                  key={`${xLabel}-${yLabel}`}
+                  x={PAD.left + xi * cellW}
+                  y={PAD.top + yi * cellH}
+                  width={Math.max(cellW - 1, 1)}
+                  height={Math.max(cellH - 1, 1)}
+                  fill={`color-mix(in srgb, var(--measured-bar) ${Math.round(alpha * 100)}%, transparent)`}
+                />
+              );
+            })
+          )}
+          {xLabels.map((label, i) => (
+            <text key={label} x={PAD.left + i * cellW + cellW / 2} y={H - PAD.bottom + 14} textAnchor="middle" fill="var(--text-muted)" fontSize={9.5} fontFamily="var(--font-mono)">
+              {label}
+            </text>
+          ))}
+          {yLabels.map((label, i) => (
+            <text key={label} x={PAD.left - 6} y={PAD.top + i * cellH + cellH / 2 + 3} textAnchor="end" fill="var(--text-muted)" fontSize={9.5} fontFamily="var(--font-mono)">
+              {label}
+            </text>
+          ))}
+        </svg>
+      </figure>
+    );
+  }
+
+  if (data.form === 'geo-map') {
+    const points = (data.points ?? []).filter((p): p is { lat: number; lon: number; label?: string; value?: number | null } =>
+      typeof p.lat === 'number' && typeof p.lon === 'number'
+    );
+    if (!points.length) return null;
+    const [latMin, latMax] = extent(points.map((p) => p.lat));
+    const [lonMin, lonMax] = extent(points.map((p) => p.lon));
+    const [valueMin, valueMax] = extent(points.map((p) => (typeof p.value === 'number' ? p.value : 1)));
+    const plotW = W - PAD.left - PAD.right;
+    const plotH = H - PAD.top - PAD.bottom;
+    return (
+      <figure className={`card p-3 ${className ?? ''}`}>
+        <figcaption className="t-md font-medium text-[var(--text-primary)]">{data.title}</figcaption>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={data.title} className="mt-3 block h-auto">
+          <rect x={PAD.left} y={PAD.top} width={plotW} height={plotH} rx={14} fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.08)" />
+          {points.map((p, i) => {
+            const radius = typeof p.value === 'number' ? scale(p.value, valueMin, valueMax, 3, 9) : 4;
+            return (
+              <circle
+                key={i}
+                cx={scale(p.lon, lonMin, lonMax, PAD.left + 16, W - PAD.right - 16)}
+                cy={scale(p.lat, latMin, latMax, PAD.top + plotH - 16, PAD.top + 16)}
+                r={radius}
+                fill="var(--measured-bar)"
+                opacity={0.76}
+              />
+            );
+          })}
+          <text x={PAD.left} y={H - 4} fill="var(--text-faint)" fontSize={9.5}>
+            latitude/longitude projection
+          </text>
+        </svg>
+      </figure>
+    );
+  }
+
+  if (!data.series?.length || !data.groups?.length) return null;
+  const series = data.series;
+  const groups = data.groups;
+
+  const values = groups.flatMap((g) => g.values.filter((v): v is number => typeof v === 'number'));
   if (values.length === 0) return null;
 
   const yTicks = ticks(Math.max(...values, 0));
@@ -118,12 +260,16 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
 
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
-  const bandW = plotW / data.groups.length;
+  const bandW = plotW / groups.length;
   // A tenth of the band each side, so groups read as groups rather than as one
   // continuous run of bars.
   const inner = bandW * 0.8;
-  const barW = inner / data.series.length;
+  const barW = inner / series.length;
   const y = (v: number) => PAD.top + plotH - (v / yMax) * plotH;
+  const x = (gi: number) =>
+    groups.length <= 1
+      ? PAD.left + plotW / 2
+      : PAD.left + (gi / (groups.length - 1)) * plotW;
   const fmt = (v: number) =>
     `${Number.isInteger(v) ? v : v.toFixed(v < 1 ? 2 : 1)}${data.ySuffix ?? ''}`;
 
@@ -133,9 +279,9 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
 
       {/* Legend. Only when there is more than one series — a legend for a
           single series names a thing the reader can already see. */}
-      {data.series.length > 1 && (
+      {series.length > 1 && (
         <div className="mt-2 flex flex-wrap items-center gap-4">
-          {data.series.map((s) => (
+          {series.map((s) => (
             <span key={s.label} className="flex items-center gap-2">
               <span
                 aria-hidden
@@ -179,37 +325,68 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
           </g>
         ))}
 
-        {data.groups.map((g, gi) => {
-          const x0 = PAD.left + gi * bandW + (bandW - inner) / 2;
-          return (
-            <g key={`${g.label}-${gi}`}>
-              {g.values.map((v, si) => {
-                if (typeof v !== 'number' || !data.series[si]) return null;
-                const h = Math.max((Math.abs(v) / yMax) * plotH, 1);
-                return (
-                  <rect
-                    key={si}
-                    x={x0 + si * barW}
-                    y={y(Math.abs(v))}
-                    width={Math.max(barW - 2, 1)}
-                    height={h}
-                    fill={fillOf(data.series[si])}
+        {data.form === 'line'
+          ? series.map((s, si) => {
+              const points = groups
+                .map((g, gi) => {
+                  const value = g.values[si];
+                  return typeof value === 'number'
+                    ? { x: x(gi), y: y(value), label: g.label, value }
+                    : null;
+                })
+                .filter((p): p is { x: number; y: number; label: string; value: number } => !!p);
+              if (!points.length) return null;
+              return (
+                <g key={s.label}>
+                  <polyline
+                    points={points.map((p) => `${p.x},${p.y}`).join(' ')}
+                    fill="none"
+                    stroke={fillOf(s)}
+                    strokeWidth={2.5}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
                   />
-                );
-              })}
-              <text
-                x={PAD.left + gi * bandW + bandW / 2}
-                y={H - PAD.bottom + 14}
-                textAnchor="middle"
-                fill="var(--text-muted)"
-                fontSize={9.5}
-                fontFamily="var(--font-mono)"
-              >
-                {g.label}
-              </text>
-            </g>
-          );
-        })}
+                  {points.map((p) => (
+                    <circle key={`${s.label}-${p.label}`} cx={p.x} cy={p.y} r={3} fill={fillOf(s)} />
+                  ))}
+                </g>
+              );
+            })
+          : groups.map((g, gi) => {
+              const x0 = PAD.left + gi * bandW + (bandW - inner) / 2;
+              return (
+                <g key={`${g.label}-${gi}`}>
+                  {g.values.map((v, si) => {
+                    if (typeof v !== 'number' || !series[si]) return null;
+                    const h = Math.max((Math.abs(v) / yMax) * plotH, 1);
+                    return (
+                      <rect
+                        key={si}
+                        x={x0 + si * barW}
+                        y={y(Math.abs(v))}
+                        width={Math.max(barW - 2, 1)}
+                        height={h}
+                        fill={fillOf(series[si])}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+        {groups.map((g, gi) => (
+          <text
+            key={`${g.label}-label`}
+            x={data.form === 'line' ? x(gi) : PAD.left + gi * bandW + bandW / 2}
+            y={H - PAD.bottom + 14}
+            textAnchor="middle"
+            fill="var(--text-muted)"
+            fontSize={9.5}
+            fontFamily="var(--font-mono)"
+          >
+            {g.label}
+          </text>
+        ))}
 
         {data.xLabel && (
           <text

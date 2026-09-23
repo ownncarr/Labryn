@@ -104,6 +104,7 @@ interface LabrynnContextType {
    *  Empty on most turns — 180 of 182 live projects support none — so
    *  rendering nothing is the normal path, not an edge case. */
   artifacts: Artefact[];
+  messageArtifacts: Record<string, Artefact[]>;
   /** References from the last turn that resolved to NOTHING.
    *
    *  The prompt block tells the model to say so, and that is not a guarantee
@@ -388,6 +389,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [thinking, setThinking] = useState<Understanding | null>(null);
   const [pendingClarify, setPendingClarify] = useState<ClarifyQuestion | null>(null);
   const [artifacts, setArtifacts] = useState<Artefact[]>([]);
+  const [messageArtifacts, setMessageArtifacts] = useState<Record<string, Artefact[]>>({});
   const [unresolvedRefs, setUnresolvedRefs] = useState<
     { kind: string; ref: string }[]
   >([]);
@@ -402,6 +404,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   /** The offer restored from cache, with its stamp, until the transcript lands
    *  and can say whether it is still the live question. */
   const pendingOffer = useRef<{ at: number; list: SourceCandidate[] } | null>(null);
+  const resumeAfterFetch = useRef<{ projectId: string; prompt: string } | null>(null);
   // Closes the live SSE stream. Discarding it leaked one open connection
   // per run, on both sides.
   const sseDisposer = useRef<(() => void) | null>(null);
@@ -1325,6 +1328,10 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       // the newest answer is complete, and merging would keep a table whose
       // measurement has since been superseded.
       setArtifacts(result.artifacts ?? []);
+      const agentRow = [...result.messages].reverse().find((m) => m.role === 'agent');
+      if (agentRow && result.artifacts?.length) {
+        setMessageArtifacts((prev) => ({ ...prev, [agentRow.id]: result.artifacts ?? [] }));
+      }
 
       // Swap the optimistic row for the persisted pair — WITHOUT re-adding a
       // row the transcript load already wrote.
@@ -1361,6 +1368,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       // this line the field was returned and dropped, so the whole
       // ask-before-downloading flow existed only as prose in the reply.
       rememberOffered(projectId, result.offered?.length ? result.offered : null);
+      resumeAfterFetch.current = result.offered?.length ? { projectId, prompt: text } : null;
 
       // The plan is PROPOSED, not executed. Auto-starting meant one vague
       // sentence ("analyze this file") spent twenty-five sandbox steps testing
@@ -1480,6 +1488,11 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         const rows = await listProjectsAPI().catch(() => null);
         const fresh = rows?.find((r: Project) => r.id === pid);
         if (fresh?.dataset) updateDataset(fresh.dataset, pid);
+        const resume = resumeAfterFetch.current;
+        resumeAfterFetch.current = null;
+        if (resume?.projectId === pid) {
+          await sendTurn(pid, resume.prompt);
+        }
       }
     } catch (e) {
       if (activeIdRef.current !== pid) return;
@@ -1752,6 +1765,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         pendingClarify,
         answerClarify,
         artifacts,
+        messageArtifacts,
         unresolvedRefs,
         sendTurn,
         resetActiveProjectDataset,

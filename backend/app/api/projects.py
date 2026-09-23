@@ -1832,9 +1832,23 @@ def _artifacts_for(project_id: str) -> list[dict]:
         return []
 
 
-_CHART_WORDS = re.compile(r"\b(chart|graph|plot|visuali[sz]e|bar\s+graph|bar\s+chart)\b", re.I)
+_CHART_WORDS = re.compile(
+    r"\b(chart|graph|plot|visuali[sz]e|bar\s+graph|bar\s+chart|line\s+graph|line\s+chart|"
+    r"scatter(?:\s+plot)?|heat\s*map|heatmap|histogram|map|growth|view)\b",
+    re.I,
+)
 _YEARISH = re.compile(r"\b(?:year|yr|date|month|quarter|week|day|time)\b", re.I)
 _NUMBER = re.compile(r"\b(?:18|19|20)\d{2}\b")
+_LINE_CHART_WORDS = re.compile(r"\bline\s+(?:chart|graph|plot)\b|\btrend\s+line\b", re.I)
+_BAR_CHART_WORDS = re.compile(r"\bbar\s+(?:chart|graph|plot)\b", re.I)
+_SCATTER_WORDS = re.compile(r"\bscatter(?:\s+plot)?\b", re.I)
+_HEATMAP_WORDS = re.compile(r"\bheat\s*map|heatmap\b", re.I)
+_HISTOGRAM_WORDS = re.compile(r"\bhistogram|distribution\b", re.I)
+_MAP_WORDS = re.compile(r"\bmap\b|\blocation(?:s)?\b|\bwhere\b", re.I)
+_GROWTH_WORDS = re.compile(r"\bgrowth|grow|increase|rise|change\b", re.I)
+_COUNTRY_WORDS = re.compile(r"\bcountry\s*wise|country-wise|by\s+country|countries\b", re.I)
+_LAT_NAMES = {"lat", "latitude", "y_lat", "ycoord", "y_coordinate"}
+_LON_NAMES = {"lon", "lng", "long", "longitude", "x_lon", "xcoord", "x_coordinate"}
 
 
 def _profile_column(profile: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
@@ -1873,6 +1887,52 @@ def _mentioned_column(message: str, profile: dict[str, Any], *, numeric: Optiona
     return candidates[0] if candidates else None
 
 
+def _columns_by_type(profile: dict[str, Any], typ: str) -> list[str]:
+    return [
+        str(c.get("name") or "")
+        for c in (profile.get("columns") or [])
+        if isinstance(c, dict) and c.get("type") == typ and c.get("name")
+    ]
+
+
+def _geo_columns(profile: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+    lat = lon = None
+    for name in _column_names(profile):
+        norm = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+        parts = set(norm.split("_")) | {norm}
+        if lat is None and parts & _LAT_NAMES:
+            lat = name
+        if lon is None and parts & _LON_NAMES:
+            lon = name
+    return lat, lon
+
+
+def _visual_context(message: str, transcript: list[dict[str, Any]]) -> str:
+    prior = [
+        str(m.get("content") or "")
+        for m in transcript[-8:]
+        if str(m.get("role") or "") == "user"
+    ]
+    return "\n".join([*prior[-4:], message])
+
+
+def _entity_axis(profile: dict[str, Any], message: str, df_columns: set[str]) -> Optional[str]:
+    mentioned = _mentioned_column(message, profile, numeric=False)
+    if mentioned and mentioned in df_columns:
+        return mentioned
+    names = _column_names(profile)
+    if _COUNTRY_WORDS.search(message or ""):
+        for preferred in ("Country", "Entity", "Location", "Name"):
+            for name in names:
+                if name.lower() == preferred.lower() and name in df_columns:
+                    return name
+    for name in names:
+        col = _profile_column(profile, name) or {}
+        if name in df_columns and str(col.get("type") or "") in {"categorical", "text"}:
+            return name
+    return None
+
+
 def _choose_chart_axes(message: str, profile: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
     columns = [c for c in (profile.get("columns") or []) if isinstance(c, dict)]
     if not columns:
@@ -1909,7 +1969,31 @@ def _choose_chart_axes(message: str, profile: dict[str, Any]) -> tuple[Optional[
     return (x or None), (y or None)
 
 
-def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Optional[dict[str, Any]]:
+def _chart_form(message: str) -> str:
+    if _HEATMAP_WORDS.search(message or ""):
+        return "heatmap"
+    if _SCATTER_WORDS.search(message or ""):
+        return "scatter"
+    if _HISTOGRAM_WORDS.search(message or ""):
+        return "histogram"
+    if _MAP_WORDS.search(message or ""):
+        return "geo-map"
+    if _LINE_CHART_WORDS.search(message or ""):
+        return "line"
+    if _BAR_CHART_WORDS.search(message or ""):
+        return "grouped-bar"
+    if any(w in (message or "").lower() for w in ("rise", "trend", "over time", "since")):
+        return "line"
+    return "grouped-bar"
+
+
+def _direct_chart_step(
+    project_id: str,
+    message: str,
+    row: dict[str, Any],
+    *,
+    context_text: str = "",
+) -> Optional[dict[str, Any]]:
     """Fulfil a direct chart request from the dataset already in the workspace.
 
     This is a delivery rule, not a benchmark shortcut. A user who says
@@ -1919,7 +2003,8 @@ def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Op
     function only decides that the harness should do the obvious deterministic
     thing before the LLM can derail it.
     """
-    if not _CHART_WORDS.search(message or ""):
+    intent_text = context_text or message
+    if not _CHART_WORDS.search(message or "") and not _CHART_WORDS.search(intent_text or ""):
         return None
     profile = row.get("datasetProfile") or {}
     dataset_path = str(row.get("datasetPath") or "")
@@ -1929,9 +2014,10 @@ def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Op
     path = Path(dataset_path)
     if not path.exists() or not path.is_file():
         return None
-    x_col, y_col = _choose_chart_axes(message, profile)
+    x_col, y_col = _choose_chart_axes(intent_text, profile)
     if not x_col or not y_col:
         return None
+    chart_form = _chart_form(message if _CHART_WORDS.search(message or "") else intent_text)
 
     try:
         import pandas as pd
@@ -1959,6 +2045,7 @@ def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Op
         values = [v for v in series.dropna().astype(str).unique().tolist() if v]
         for value in values[:500]:
             terms = {value.lower(), value.replace("_", " ").lower()}
+            terms = {term for term in terms if len(term) >= 3}
             if any(f" {term} " in lowered for term in terms if term):
                 df = df[series.astype(str) == value]
                 break
@@ -1966,55 +2053,226 @@ def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Op
             continue
         break
 
-    x_num = None
-    if _YEARISH.search(x_col):
-        x_num = pd.to_numeric(df[x_col], errors="coerce")
-        years = [int(n) for n in _NUMBER.findall(message or "")]
+    blocks = []
+    if _GROWTH_WORDS.search(intent_text or ""):
+        time_col = next(
+            (c for c in _column_names(profile) if c in df.columns and _YEARISH.search(c)),
+            None,
+        )
+        entity_col = _entity_axis(profile, message, set(df.columns))
+        value_col = y_col if y_col in df.columns else str(profile.get("targetCandidate") or "")
+        if not time_col or not entity_col or value_col not in df.columns:
+            return None
+        year_num = pd.to_numeric(df[time_col], errors="coerce")
+        value_num = pd.to_numeric(df[value_col], errors="coerce")
+        working = df.assign(__year=year_num, __value=value_num).dropna(
+            subset=[entity_col, "__year", "__value"]
+        )
+        years = [int(n) for n in _NUMBER.findall(intent_text or "")]
         if years:
             lo, hi = min(years), max(years)
-            df = df[x_num.between(lo, hi, inclusive="both")]
-            x_num = pd.to_numeric(df[x_col], errors="coerce")
-    y_num = pd.to_numeric(df[y_col], errors="coerce")
-    working = df.assign(__chart_x=df[x_col], __chart_y=y_num).dropna(subset=["__chart_x", "__chart_y"])
-    if working.empty:
-        return None
-
-    # One y per x is an identity chart. Repeated x values are aggregated because
-    # a bar cannot stand over multiple values. Mean is the safest default for an
-    # already-filtered entity; count/sum need the user to ask for them.
-    grouped = (
-        working.groupby("__chart_x", dropna=True)["__chart_y"]
-        .mean()
-        .reset_index()
-        .rename(columns={"__chart_x": x_col, "__chart_y": y_col})
-    )
-    if x_num is not None:
-        grouped["__order"] = pd.to_numeric(grouped[x_col], errors="coerce")
-        grouped = grouped.sort_values(["__order", x_col])
-    else:
-        grouped = grouped.sort_values(x_col)
-    grouped = grouped.head(12)
-    if grouped.empty:
-        return None
-
-    blocks = []
-    for _, rec in grouped.iterrows():
-        group_value = rec[x_col]
-        group_label = (
-            str(int(group_value))
-            if isinstance(group_value, (int, float)) and float(group_value).is_integer()
-            else str(group_value)
+            working = working[working["__year"].between(lo, hi, inclusive="both")]
+        if working.empty:
+            return None
+        rows = []
+        for entity, group in working.groupby(entity_col, dropna=True):
+            ordered = group.sort_values("__year")
+            if len(ordered) < 2:
+                continue
+            first = float(ordered.iloc[0]["__value"])
+            last = float(ordered.iloc[-1]["__value"])
+            if first == 0:
+                continue
+            growth = ((last - first) / abs(first)) * 100.0
+            rows.append((str(entity), growth, int(ordered.iloc[0]["__year"]), int(ordered.iloc[-1]["__year"])))
+        rows = sorted(rows, key=lambda r: abs(r[1]), reverse=True)[:12]
+        if not rows:
+            return None
+        for entity, growth, start_year, end_year in rows:
+            blocks.append({
+                "measure": "growth_pct",
+                "of": value_col,
+                "by": entity_col,
+                "group": entity,
+                "value": growth,
+                "unit": "%",
+                "n": end_year - start_year + 1,
+                "x_label": entity_col,
+                "chart_form": "grouped-bar",
+            })
+        x_col, y_col, chart_form = entity_col, f"{value_col} growth", "grouped-bar"
+    elif chart_form == "geo-map":
+        lat_col, lon_col = _geo_columns(profile)
+        if not lat_col or not lon_col or lat_col not in df.columns or lon_col not in df.columns:
+            return None
+        label_col = next(
+            (c for c in _column_names(profile)
+             if c not in {lat_col, lon_col, y_col} and c in df.columns
+             and str(df[c].dtype) in ("object", "string", "category")),
+            "",
         )
-        blocks.append({
-            "measure": "mean",
-            "of": y_col,
-            "by": x_col,
-            "group": group_label,
-            "value": float(rec[y_col]),
-            "unit": "",
-            "n": int(len(working[working["__chart_x"].astype(str) == str(rec[x_col])])),
-            "x_label": x_col,
-        })
+        working = df.assign(
+            __lat=pd.to_numeric(df[lat_col], errors="coerce"),
+            __lon=pd.to_numeric(df[lon_col], errors="coerce"),
+            __value=pd.to_numeric(df[y_col], errors="coerce") if y_col in df.columns else None,
+        ).dropna(subset=["__lat", "__lon"])
+        if working.empty:
+            return None
+        for _, rec in working.head(200).iterrows():
+            block = {
+                "chart_form": "geo-map",
+                "latitude": float(rec["__lat"]),
+                "longitude": float(rec["__lon"]),
+                "label": str(rec[label_col]) if label_col else "",
+                "of": y_col,
+            }
+            if y_col in df.columns and pd.notna(rec.get("__value")):
+                block["value"] = float(rec["__value"])
+            blocks.append(block)
+    elif chart_form == "scatter":
+        numeric_cols = _columns_by_type(profile, "numeric")
+        mentioned = [
+            c for c in numeric_cols
+            if c.lower() in message.lower() or c.replace("_", " ").lower() in message.lower()
+        ]
+        axes = []
+        for c in mentioned + numeric_cols:
+            if c not in axes and c in df.columns:
+                axes.append(c)
+            if len(axes) >= 2:
+                break
+        if len(axes) < 2:
+            return None
+        x_col, y_col = axes[0], axes[1]
+        label_col = next(
+            (c for c in _column_names(profile)
+             if c not in {x_col, y_col} and c in df.columns
+             and str(df[c].dtype) in ("object", "string", "category")),
+            "",
+        )
+        working = df.assign(
+            __x=pd.to_numeric(df[x_col], errors="coerce"),
+            __y=pd.to_numeric(df[y_col], errors="coerce"),
+        ).dropna(subset=["__x", "__y"])
+        if working.empty:
+            return None
+        for _, rec in working.head(200).iterrows():
+            blocks.append({
+                "chart_form": "scatter",
+                "x": float(rec["__x"]),
+                "y": float(rec["__y"]),
+                "x_label": x_col,
+                "y_label": y_col,
+                "label": str(rec[label_col]) if label_col else "",
+            })
+    elif chart_form == "heatmap":
+        categorical = [
+            c for c in _column_names(profile)
+            if c in df.columns and c != y_col and str((_profile_column(profile, c) or {}).get("type")) != "numeric"
+        ]
+        if len(categorical) < 2:
+            numeric = [c for c in _columns_by_type(profile, "numeric") if c in df.columns and c != y_col]
+            categorical += numeric[: 2 - len(categorical)]
+        if len(categorical) < 2:
+            return None
+        x_col, series_col = categorical[0], categorical[1]
+        y_num = pd.to_numeric(df[y_col], errors="coerce")
+        working = df.assign(__value=y_num).dropna(subset=[x_col, series_col, "__value"])
+        if working.empty:
+            return None
+        grouped = (
+            working.groupby([x_col, series_col], dropna=True)["__value"]
+            .mean()
+            .reset_index()
+            .head(144)
+        )
+        for _, rec in grouped.iterrows():
+            blocks.append({
+                "chart_form": "heatmap",
+                "measure": "mean",
+                "of": y_col,
+                "by": x_col,
+                "group": str(rec[x_col]),
+                "series_by": series_col,
+                "series": str(rec[series_col]),
+                "value": float(rec["__value"]),
+                "unit": "",
+                "x_label": x_col,
+                "y_label": series_col,
+            })
+    elif chart_form == "histogram":
+        hist_col = _mentioned_column(message, profile, numeric=True) or y_col
+        if hist_col not in df.columns:
+            return None
+        series = pd.to_numeric(df[hist_col], errors="coerce").dropna()
+        if series.empty:
+            return None
+        bins = min(12, max(4, int(len(series) ** 0.5)))
+        counts = pd.cut(series, bins=bins).value_counts(sort=False)
+        for interval, count in counts.items():
+            blocks.append({
+                "chart_form": "grouped-bar",
+                "measure": "count",
+                "of": hist_col,
+                "by": "bin",
+                "group": f"{interval.left:.3g}–{interval.right:.3g}",
+                "value": float(count),
+                "unit": "",
+                "x_label": hist_col,
+            })
+        x_col, y_col = hist_col, "count"
+    else:
+        x_num = None
+        if _YEARISH.search(x_col):
+            x_num = pd.to_numeric(df[x_col], errors="coerce")
+            years = [int(n) for n in _NUMBER.findall(intent_text or "")]
+            if years:
+                lo, hi = min(years), max(years)
+                df = df[x_num.between(lo, hi, inclusive="both")]
+                x_num = pd.to_numeric(df[x_col], errors="coerce")
+        y_num = pd.to_numeric(df[y_col], errors="coerce")
+        working = df.assign(__chart_x=df[x_col], __chart_y=y_num).dropna(subset=["__chart_x", "__chart_y"])
+        if working.empty:
+            return None
+
+        # One y per x is an identity chart. Repeated x values are aggregated because
+        # a bar cannot stand over multiple values. Mean is the safest default for an
+        # already-filtered entity; count/sum need the user to ask for them.
+        grouped = (
+            working.groupby("__chart_x", dropna=True)["__chart_y"]
+            .mean()
+            .reset_index()
+            .rename(columns={"__chart_x": x_col, "__chart_y": y_col})
+        )
+        if x_num is not None:
+            grouped["__order"] = pd.to_numeric(grouped[x_col], errors="coerce")
+            grouped = grouped.sort_values(["__order", x_col])
+        else:
+            grouped = grouped.sort_values(x_col)
+        grouped = grouped.head(12)
+        if grouped.empty:
+            return None
+
+        for _, rec in grouped.iterrows():
+            group_value = rec[x_col]
+            group_label = (
+                str(int(group_value))
+                if isinstance(group_value, (int, float)) and float(group_value).is_integer()
+                else str(group_value)
+            )
+            blocks.append({
+                "measure": "mean",
+                "of": y_col,
+                "by": x_col,
+                "group": group_label,
+                "value": float(rec[y_col]),
+                "unit": "",
+                "n": int(len(working[working["__chart_x"].astype(str) == str(rec[x_col])])),
+                "x_label": x_col,
+                "chart_form": chart_form,
+            })
+    if not blocks:
+        return None
     from app.engines.investigation import RESULT_END, RESULT_START
 
     stdout = "\n".join(RESULT_START + json.dumps(b, default=str) + RESULT_END for b in blocks)
@@ -2038,7 +2296,16 @@ def _direct_chart_step(project_id: str, message: str, row: dict[str, Any]) -> Op
     }
     store.append_step(run_id, project_id, len(store.project_steps(project_id)), step)
     store.finish_run(run_id, "complete")
-    return {"x": x_col, "y": y_col, "bars": len(blocks), "step": step_id}
+    from app.engines import artifacts as artifact_reader
+
+    return {
+        "x": x_col,
+        "y": y_col,
+        "form": chart_form,
+        "bars": len(blocks),
+        "step": step_id,
+        "artifacts": artifact_reader.from_steps([step]),
+    }
 
 
 @router.post("/{project_id}/chat")
@@ -2200,7 +2467,12 @@ async def chat(project_id: str, req: ChatDto):
     refs = resource_index.resolve_many(req.resources, project_id)
     refs_block = refs.as_prompt_block()
 
-    direct_chart = _direct_chart_step(project_id, message, row)
+    direct_chart = _direct_chart_step(
+        project_id,
+        message,
+        row,
+        context_text=_visual_context(message, transcript),
+    )
     if direct_chart:
         boundary = check_export_request(
             "none",
@@ -2209,9 +2481,17 @@ async def chat(project_id: str, req: ChatDto):
             readable=True,
         )
         ethics_decision = ethics.check_protected_use("none", screening)
+        form_name = {
+            "line": "line graph",
+            "grouped-bar": "bar chart",
+            "scatter": "scatter plot",
+            "heatmap": "heatmap",
+            "histogram": "histogram",
+            "geo-map": "map",
+        }.get(str(direct_chart.get("form") or ""), "visualization")
         reply = (
             f"Done — I measured `{direct_chart['y']}` by `{direct_chart['x']}` "
-            "from the attached dataset and rendered it as a chart."
+            f"from the attached dataset and rendered it as a {form_name}."
         )
         agent_message = store.append_message(project_id, "agent", reply, offered=[])
         persisted.append(agent_message)
@@ -2262,7 +2542,7 @@ async def chat(project_id: str, req: ChatDto):
             "gate": None,
             "messages": persisted,
             "shouldInvestigate": False,
-            "artifacts": _artifacts_for(project_id),
+            "artifacts": direct_chart.get("artifacts") or [],
             "clarify": None,
             "clarifyRefused": None,
         }

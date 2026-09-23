@@ -172,11 +172,69 @@ def _association_table(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
 #: this many the figure stops being readable inside a transcript.
 MAX_GROUPS = 12
 MAX_SERIES = 6
+MAX_POINTS = 200
 
 
 def _humanise(name: Any) -> str:
     """`support_tickets` -> `support tickets`. The column's own name, spaced."""
     return str(name or "").replace("_", " ").strip()
+
+
+def _scatter_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    points = []
+    x_label = y_label = ""
+    for b in blocks:
+        if str(b.get("chart_form") or b.get("form") or "") != "scatter":
+            continue
+        x = _num(b.get("x"))
+        y = _num(b.get("y"))
+        if x is None or y is None:
+            continue
+        x_label = x_label or str(b.get("x_label") or "x")
+        y_label = y_label or str(b.get("y_label") or "y")
+        points.append({
+            "x": x,
+            "y": y,
+            "label": str(b.get("label") or ""),
+        })
+    if not points:
+        return None
+    return {
+        "kind": "chart",
+        "form": "scatter",
+        "title": f"{_humanise(y_label)} by {_humanise(x_label)}",
+        "xLabel": _humanise(x_label),
+        "yLabel": _humanise(y_label),
+        "points": points[:MAX_POINTS],
+    }
+
+
+def _geo_map(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    points = []
+    subject = ""
+    for b in blocks:
+        if str(b.get("chart_form") or b.get("form") or "") != "geo-map":
+            continue
+        lat = _num(b.get("latitude"))
+        lon = _num(b.get("longitude"))
+        if lat is None or lon is None:
+            continue
+        subject = subject or str(b.get("of") or "locations")
+        point = {
+            "lat": lat,
+            "lon": lon,
+            "label": str(b.get("label") or ""),
+            "value": _num(b.get("value")),
+        }
+        points.append(point)
+    if not points:
+        return None
+    return {
+        "kind": "chart",
+        "form": "geo-map",
+        "title": f"{_humanise(subject) or 'Locations'} map",
+        "points": points[:MAX_POINTS],
+    }
 
 
 def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -237,6 +295,8 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
             "within": str(b.get("within") or "").strip(),
             "unit": str(b.get("unit") or "").strip(),
             "xLabel": str(b.get("x_label") or "").strip(),
+            "yLabel": str(b.get("y_label") or b.get("series_by") or "").strip(),
+            "form": str(b.get("chart_form") or b.get("form") or "").strip(),
         })
     if not rows:
         return None
@@ -302,9 +362,31 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
     if first["within"]:
         title = f"{title}, within {_humanise(first['within'])}"
 
+    if first["form"] == "heatmap":
+        return {
+            "kind": "chart",
+            "form": "heatmap",
+            "title": title,
+            "xLabel": first["xLabel"] or _humanise(by),
+            "yLabel": first["yLabel"] or "series",
+            "ySuffix": first["unit"] or None,
+            "xLabels": group_labels,
+            "yLabels": series_labels,
+            "cells": [
+                {
+                    "x": g,
+                    "y": s,
+                    "value": cells[(g, s)]["value"],
+                }
+                for g in group_labels
+                for s in series_labels
+                if (g, s) in cells
+            ],
+        }
+
     return {
         "kind": "chart",
-        "form": "grouped-bar",
+        "form": "line" if first["form"] == "line" else "grouped-bar",
         "title": title,
         "xLabel": first["xLabel"] or _humanise(by),
         "yLabel": None,
@@ -360,7 +442,7 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         if table:
             artifacts.append(table)
 
-    chart = _grouped_bar_chart(leftovers)
+    chart = _geo_map(leftovers) or _scatter_chart(leftovers) or _grouped_bar_chart(leftovers)
     if chart:
         artifacts.append(chart)
         # A block that became a bar is not also an association row: `by`/`group`
@@ -368,7 +450,10 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         # as a bar and once as a nameless statistic.
         leftovers = [
             b for b in leftovers
-            if not (b.get("by") and b.get("group") is not None)
+            if not (
+                (b.get("by") and b.get("group") is not None)
+                or str(b.get("chart_form") or b.get("form") or "") in {"scatter", "geo-map"}
+            )
         ]
 
     other = _association_table(leftovers)

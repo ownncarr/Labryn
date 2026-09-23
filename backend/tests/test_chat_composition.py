@@ -154,6 +154,254 @@ def test_a_direct_chart_request_delivers_a_chart_over_numeric_year(client, temp_
     assert body["gate"] is None, "the chart delivery path should not gate prose about unseen bars"
 
 
+def test_a_direct_line_graph_request_delivers_a_line_chart(client, temp_workspace):
+    """The requested chart form is part of the task, not decoration."""
+    path = temp_workspace / "proj-chat" / "data" / "population.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "Entity,Code,Year,Population\n"
+        + "\n".join(
+            [
+                f"World,OWID_WRL,{year},{7_000_000_000 + (year - 2016) * 50_000_000}"
+                for year in range(2016, 2027)
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "population.csv",
+            "rowCount": 11,
+            "columnCount": 4,
+            "targetCandidate": "Population",
+            "columns": [
+                {"name": "Entity", "type": "text", "nullCount": 0, "distinctCount": 1},
+                {"name": "Code", "type": "text", "nullCount": 0, "distinctCount": 1},
+                {"name": "Year", "type": "numeric", "nullCount": 0, "distinctCount": 11},
+                {"name": "Population", "type": "numeric", "nullCount": 0, "distinctCount": 11},
+            ],
+        },
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Show me a line graph of population by year from 2016 to 2026"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "line"
+    assert "line graph" in body["reply"]
+
+
+def test_a_followup_line_graph_keeps_the_prior_date_range(client, temp_workspace):
+    path = temp_workspace / "proj-chat" / "data" / "population.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "Entity,Code,Year,Population\n"
+        + "\n".join(
+            [
+                f"World,OWID_WRL,{year},{7_000_000_000 + (year - 2016) * 50_000_000}"
+                for year in range(2010, 2027)
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "population.csv",
+            "rowCount": 17,
+            "columnCount": 4,
+            "targetCandidate": "Population",
+            "columns": [
+                {"name": "Entity", "type": "text"},
+                {"name": "Code", "type": "text"},
+                {"name": "Year", "type": "numeric"},
+                {"name": "Population", "type": "numeric"},
+            ],
+        },
+    )
+
+    prior = client.post(
+        "/api/projects/proj-chat/messages",
+        json={"role": "user", "content": "Show population since 2016 till today"},
+    )
+    assert prior.status_code == 200
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "show me a line graph"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "line"
+    assert [g["label"] for g in chart["groups"]][0] == "2016"
+    assert "line graph" in body["reply"]
+
+
+def test_country_wise_growth_view_is_a_deterministic_chart(client, temp_workspace):
+    path = temp_workspace / "proj-chat" / "data" / "population.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "Entity,Code,Year,Population\n"
+        "A,AAA,2016,100\n"
+        "A,AAA,2026,150\n"
+        "B,BBB,2016,200\n"
+        "B,BBB,2026,260\n"
+        "World,OWID_WRL,2016,300\n"
+        "World,OWID_WRL,2026,410\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "population.csv",
+            "rowCount": 6,
+            "columnCount": 4,
+            "targetCandidate": "Population",
+            "columns": [
+                {"name": "Entity", "type": "text"},
+                {"name": "Code", "type": "text"},
+                {"name": "Year", "type": "numeric"},
+                {"name": "Population", "type": "numeric"},
+            ],
+        },
+    )
+
+    prior = client.post(
+        "/api/projects/proj-chat/messages",
+        json={"role": "user", "content": "Show population from 2016 to 2026"},
+    )
+    assert prior.status_code == 200
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Show me country wise growth"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "grouped-bar"
+    assert chart["xLabel"] == "Entity"
+    assert {g["label"] for g in chart["groups"]} >= {"A", "B"}
+    assert "can't compute growth" not in body["reply"]
+
+
+def test_a_direct_scatter_request_delivers_a_scatter_plot(client, temp_workspace):
+    path = temp_workspace / "proj-chat" / "data" / "cars.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "name,weight,mpg\n"
+        "a,2100,35\n"
+        "b,2500,31\n"
+        "c,3200,24\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "cars.csv",
+            "rowCount": 3,
+            "columnCount": 3,
+            "targetCandidate": "mpg",
+            "columns": [
+                {"name": "name", "type": "text"},
+                {"name": "weight", "type": "numeric"},
+                {"name": "mpg", "type": "numeric"},
+            ],
+        },
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Show me a scatter plot of weight and mpg"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "scatter"
+    assert chart["points"][0]["x"] == 2100
+    assert "scatter plot" in body["reply"]
+
+
+def test_a_direct_heatmap_request_delivers_a_heatmap(client, temp_workspace):
+    path = temp_workspace / "proj-chat" / "data" / "sales.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "region,segment,revenue\n"
+        "north,a,10\n"
+        "north,b,20\n"
+        "south,a,30\n"
+        "south,b,40\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "sales.csv",
+            "rowCount": 4,
+            "columnCount": 3,
+            "targetCandidate": "revenue",
+            "columns": [
+                {"name": "region", "type": "categorical"},
+                {"name": "segment", "type": "categorical"},
+                {"name": "revenue", "type": "numeric"},
+            ],
+        },
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Show a heatmap of revenue by region and segment"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "heatmap"
+    assert set(chart["xLabels"]) == {"north", "south"}
+    assert set(chart["yLabels"]) == {"a", "b"}
+
+
+def test_a_direct_location_map_request_delivers_a_geo_map(client, temp_workspace):
+    path = temp_workspace / "proj-chat" / "data" / "stores.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "store,latitude,longitude,sales\n"
+        "alpha,19.076,72.877,100\n"
+        "beta,28.704,77.102,150\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "stores.csv",
+            "rowCount": 2,
+            "columnCount": 4,
+            "targetCandidate": "sales",
+            "columns": [
+                {"name": "store", "type": "text"},
+                {"name": "latitude", "type": "numeric"},
+                {"name": "longitude", "type": "numeric"},
+                {"name": "sales", "type": "numeric"},
+            ],
+        },
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Map store locations by sales"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "geo-map"
+    assert chart["points"][0]["lat"] == 19.076
+    assert "map" in body["reply"]
+
+
 def test_a_refused_turn_with_nothing_else_asked_is_only_the_refusal(client, monkeypatch):
     """No composed paragraph beside it to soften or contradict it."""
     _stub(monkeypatch, _u(
