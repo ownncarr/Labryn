@@ -3479,3 +3479,79 @@ today's budget.**
 tool -- `read_file` resolves a `step-8:inspect_rows` ref to a persisted
 observation, asserted to add no enum member and no schema property. Every one
 of the six should look for that shape first.
+
+## F1 CLOSED -- AND THE MEASUREMENT WENT AGAINST THE ASK
+
+The user asked for **"typed conversation state, not transcript guessing"**.
+Agent 2 built BOTH and measured them head to head -- same model, one process,
+two domains, three replicates each:
+
+    DESIGN M  parse each turn alone, merge the typed contracts     1 of 6
+    DESIGN S  one parse, handed the earlier asks as `context`      6 of 6
+
+And the single merge that worked was the **empty-subjects replicate** -- the
+exact trigger this round was forbidden to special-case. The other five keep a
+subject the extractor invented, **because the slot is not empty, it is filled
+with the wrong thing.** Every domain-A merge also carried TWO timeframes, the
+revoked one and the new one, because *"the same slot" is not expressible in a
+tuple of constraints.*
+
+So the typed merge loses for a reason worth keeping: **a merge has to decide
+what to inherit, and revocation is exactly the case where inheriting is
+wrong.** Handing the earlier asks to ONE extraction sidesteps the decision --
+the model resolves the reference BEFORE the slots are filled, and the harness
+contributes **no slot value at all**. Revocation is structural rather than a
+rule that could be got wrong.
+
+This is the second time this week a measurement has overturned the shape of
+the ask rather than the ask itself, and both times the reason was the same:
+the obvious design has to make a choice the harness has no grounds to make.
+
+### THE BOUND IS MEASURED, NOT CHOSEN
+A three-turn chain whose last ask refers past the middle turn:
+**K=1 wrong 6 of 6; K>=2 right 6 of 6.** `CONTINUITY_ASKS = 3`,
+`CONTINUITY_CHARS = 400`. Cost in the constrained call: 50 / 82 / 113 tokens
+at 1 / 2 / 3 asks, **322 at the clip ceiling** against that call's own 8,000
+budget -- and **it does not grow: turn 20 pays what turn 4 pays**, asserted by
+execution. That is the unbounded-context budget death, closed before it
+happened.
+
+### THE COST, REPORTED RATHER THAN BURIED
+A genuinely new self-contained follow-up now carries context it does not need.
+Measured: same subject with and without context 6 of 6, **but `aggregation`
+drifted count->none on 2 of 3 replicates in one domain.** Real, not zero.
+
+The trade is asymmetric and that is the argument: **a lost slot reports
+UNCHECKED; the failure it replaces files a WRONG slot and certifies it at
+confidence 1.0.**
+
+### SIZE AND SAFETY
+125 lines across two files. Preamble **9,244 equality**, 0 declared tools, 0
+schema properties -- `parse` is a separate constrained call, confirmed by
+reading it. Double judge **9,204 paired judgements, 0 runs differing**, with
+`antihallucination.py` md5-identical to the baseline worktree so zero was
+required rather than hoped for. A project with no earlier ask makes a
+**byte-identical** call to base.
+
+### WHAT F1's SECOND HALF STILL IS
+**The gate still certifies an empty contract.** This round removes the most
+common CAUSE; it does not change what the gate does when it gets one. That
+belongs to whoever owns the gate, and it is the same shape as F2 -- an
+abandonment certified at confidence 1.0 because the only claim checked was the
+verb of the refusal.
+
+### STILL OPEN FROM FIELD_01, RANKED BY WHAT THE TRACES SHOWED
+  - **F2** an abandonment certified at 1.0; the harness held the answer in 2 of
+    3 and said it could not.
+  - **F3** the gate adjudicates the harness's own partial report as model
+    prose, 11 of 12.
+  - **F4** the `SELF_CAPPING_TOOLS` announcement cannot fire at any window the
+    default model has -- 23 sites slice to a fixed 6,000, the announcer
+    compares against a window-derived 28,835. The 22 Sep fix is inert.
+  - **F5** `read_file` fetches 200KB to deliver 28.8KB, and the paging guard
+    counts PAGES while what it protects is TOKENS. Both budget deaths.
+  - **F6** the step-ref route: 0 of 2,555 recorded steps, including 67 after it
+    landed. Described to the model only on a DIFFERENT tool.
+  - **F7** a step consumes an index and leaves no record, 11 of 46 runs.
+  - **F8** recovery options arrive, are not taken, and the run is stopped for
+    exhaustion while three enumerated routes are on screen.
