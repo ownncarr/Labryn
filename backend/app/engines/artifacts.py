@@ -384,9 +384,25 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
             ],
         }
 
-    return {
+    # THE DOWNGRADE IS DISCLOSED, NOT SILENT. This read `"line" if form ==
+    # "line" else "grouped-bar"`, so a block declaring a form nothing can draw
+    # came back as a bar chart with a confident title and no note. Measured at
+    # the commit that changed it: `network`, `timeline` and `totally-made-up`
+    # all rendered as `grouped-bar`. It still renders as bars — refusing to
+    # draw a measured table helps nobody — but `formRequested` now says what
+    # was asked for, and it is ABSENT on every path where nothing was lost,
+    # including the empty form an ordinary measurement block carries.
+    # Imported here, like `store` in `from_steps`, because this module's
+    # module-scope import surface is stdlib-only on purpose and
+    # `test_the_model_is_never_the_source` reads it.
+    from app.engines import visualization
+
+    form, downgraded_from = visualization.render_form(
+        first["form"], {"line", "grouped-bar"}
+    )
+    chart = {
         "kind": "chart",
-        "form": "line" if first["form"] == "line" else "grouped-bar",
+        "form": form,
         "title": title,
         "xLabel": first["xLabel"] or _humanise(by),
         "yLabel": None,
@@ -394,6 +410,9 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
         "series": series,
         "groups": groups,
     }
+    if downgraded_from:
+        chart["formRequested"] = downgraded_from
+    return chart
 
 
 def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:

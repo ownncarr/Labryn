@@ -1,0 +1,244 @@
+"""The one chart vocabulary, and the precedence that picks one thing from it.
+
+Why this is an engine and not six more lines in the chat route
+--------------------------------------------------------------
+A chart form was decided in FOUR places that nothing kept in sync: the intent
+lexicon and the block builder in `api/projects.py`, the collapse at the end of
+`artifacts._grouped_bar_chart`, and the renderer's switch. Measured, at the
+commit that added this module::
+
+    artifacts.from_steps(chart_form='network')          -> grouped-bar
+    artifacts.from_steps(chart_form='timeline')         -> grouped-bar
+    artifacts.from_steps(chart_form='totally-made-up')  -> grouped-bar
+
+**A form nothing can draw was drawn as a bar chart, silently.** That is the
+expensive half. Adding a seventh form means editing four places, and forgetting
+one of them does not fail — it ships a bar chart with a confident title. So the
+value here is not the branches; it is that the vocabulary has ONE owner and an
+unsupported form is NAMED rather than guessed at.
+
+The precedence rule, which is the whole of the rest of this module
+------------------------------------------------------------------
+    current explicit  >  prior explicit  >  inferred default
+
+It reads like a truism and it was false in two of the three places it was
+applied. Both failures had the same shape — a slot that could be filled from
+the current turn was instead filled from a flat blob of the last five turns, in
+which the current turn is indistinguishable from the previous four:
+
+  * **COLUMN.** The old resolver returned the first match in *dataset column
+    order*, so with `region, revenue, headcount` a turn 1 of "bar chart of
+    revenue by region" followed by a turn 2 of "now headcount" charted
+    **revenue** and said so: *"Done — I measured `revenue` by `region`."* Every
+    number in it was real. It answered a question nobody asked.
+  * **FORM.** The old gate was "does the current turn contain any chart word",
+    not "does the current turn name a form". So "now show me a chart of
+    headcount" after "show me a line graph" discarded the prior explicit style
+    and returned the inferred default.
+
+And one level below that, inside a single turn, an incidental word beat an
+explicit instruction because the cascade was flat::
+
+    "a bar chart of revenue by region where sales happened"  -> geo-map
+    "a line graph of the distribution of revenue"            -> histogram
+
+`where` and `distribution` describe a shape; `bar chart` and `line graph` are
+the user naming the chart. So the lexicon is in TWO TIERS and the rule is the
+same one: what the user NAMED outranks what the harness INFERRED.
+
+What this module deliberately does not hold
+-------------------------------------------
+Not the 326-line block builder in the chat route. Extracting a live route is a
+mechanical move that needs a byte-identical proof of its own, and mixing it
+with a behaviour change would make both unreviewable.
+
+Not `network` and not `timeline`. Nothing measured says anyone asked for them.
+`KNOWN_FORMS` is what makes adding one cheap and loud when someone does.
+"""
+from __future__ import annotations
+
+import re
+from typing import Iterable, Optional
+
+#: Every form the harness has both a producer and a renderer for. A string
+#: outside this set is not silently redrawn; see `render_form`.
+KNOWN_FORMS = frozenset({"grouped-bar", "line", "scatter", "heatmap", "geo-map", "histogram"})
+
+#: Forms with no geometry of their own. A histogram IS bars over bins, which is
+#: why the chat route already rewrote its own blocks to `grouped-bar` by hand —
+#: that rewrite was the fourth uncoordinated copy of this fact.
+ALIASES = {"histogram": "grouped-bar"}
+
+#: What a producer draws when it was told nothing.
+DEFAULT_FORM = "grouped-bar"
+
+#: Does this text ask for a picture at all? The ROUTING gate, kept here with
+#: the rest of the vocabulary rather than beside the route that consumes it.
+#: Deliberately wide — `view`, `growth` and `map` are in it — because the cost
+#: of a false positive is a deterministic chart nobody wanted and the cost of a
+#: false negative is the model improvising one.
+MENTIONS_A_CHART = re.compile(
+    r"\b(chart|graph|plot|visuali[sz]e|bar\s+graph|bar\s+chart|line\s+graph|line\s+chart|"
+    r"scatter(?:\s+plot)?|heat\s*map|heatmap|histogram|map|growth|view)\b",
+    re.I,
+)
+
+#: TIER 1 — the user NAMED the chart. Ordered, and the order is load-bearing
+#: only where two names can occur in one phrase: "heat map" contains "map", so
+#: heatmap is tested first and geo-map cannot steal it.
+_EXPLICIT: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("heatmap", re.compile(r"\bheat\s*map\b|\bheatmap\b", re.I)),
+    ("histogram", re.compile(r"\bhistogram\b", re.I)),
+    ("scatter", re.compile(r"\bscatter(?:\s*plot)?\b", re.I)),
+    ("geo-map", re.compile(r"\bmap\b", re.I)),
+    ("line", re.compile(r"\bline\s+(?:chart|graph|plot)\b|\btrend\s+line\b", re.I)),
+    ("grouped-bar", re.compile(r"\bbar\s+(?:chart|graph|plot)\b", re.I)),
+)
+
+#: TIER 2 — the user described a shape or a place and left the form to us.
+#: Every one of these lost to tier 1 the moment the tiers existed, and each one
+#: had beaten an explicit instruction before that.
+_HINTED: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("geo-map", re.compile(r"\blocations?\b|\bwhere\b", re.I)),
+    ("histogram", re.compile(r"\bdistribution\b", re.I)),
+    ("line", re.compile(r"\brise\b|\btrend\b|\bover\s+time\b|\bsince\b", re.I)),
+)
+
+#: How a resolution was reached. Returned beside every answer, because a slot
+#: that silently inherited a previous turn and a slot the user just typed are
+#: the same string and must not be the same fact.
+CURRENT_EXPLICIT = "current_explicit"
+PRIOR_EXPLICIT = "prior_explicit"
+INFERRED_DEFAULT = "inferred_default"
+
+
+def named_form(text: str) -> Optional[str]:
+    """The form this text NAMES, or None. Tier 1 only — never a guess."""
+    for form, pattern in _EXPLICIT:
+        if pattern.search(text or ""):
+            return form
+    return None
+
+
+def hinted_form(text: str) -> Optional[str]:
+    """The form this text's shape words suggest, or None. Tier 2 only."""
+    for form, pattern in _HINTED:
+        if pattern.search(text or ""):
+            return form
+    return None
+
+
+def resolve_form(current: str, prior: str = "") -> tuple[str, str]:
+    """`(form, how)` under `current explicit > prior explicit > inferred`.
+
+    The hint tiers sit BELOW both explicit tiers, in both turns, because a
+    hint is the harness reading between the lines and an explicit name is not.
+    A prior turn's hint still outranks the bare default: "population since
+    2016" then "show me that" keeps the line.
+    """
+    for text, how in ((current, CURRENT_EXPLICIT), (prior, PRIOR_EXPLICIT)):
+        form = named_form(text)
+        if form:
+            return form, how
+    # A HINT IS INFERENCE, AND SAYS SO. Both tiers of hint report
+    # `inferred_default`, because the invariant has exactly three levels and a
+    # caller that treated "the harness read `where` and guessed a map" as a
+    # user instruction would be inheriting the confusion this module removed.
+    for text in (current, prior):
+        form = hinted_form(text)
+        if form:
+            return form, INFERRED_DEFAULT
+    return DEFAULT_FORM, INFERRED_DEFAULT
+
+
+def _terms_for(name: str) -> set[str]:
+    """The strings that count as naming this field.
+
+    Whole name, the name with separators spaced out, and any word part of four
+    characters or more. The four-character floor is `objective`'s
+    `_DISTINCTIVE_CHARS` argument in a second place: a substring route is
+    promiscuous, and `id`, `at` or `of` inside a compound name would match
+    almost any sentence.
+    """
+    lowered = name.lower()
+    terms = {lowered, lowered.replace("_", " ")}
+    terms.update(t for t in re.split(r"[_\W]+", lowered) if len(t) >= 4)
+    return {t for t in terms if t}
+
+
+def mentions_in_order(text: str, names: Iterable[str]) -> list[str]:
+    """Every one of `names` this text mentions, IN THE TEXT'S OWN ORDER.
+
+    The order is the fix, and it had gone missing in three separate places. All
+    three walked the DATASET's columns and kept the first that appeared
+    anywhere in the text, so which field a sentence "meant" depended on the
+    order of the columns rather than the order of the words. Executed at the
+    commit before this one, with columns `region, revenue, headcount`::
+
+        first match in "headcount and revenue" -> revenue
+        first match in "revenue and headcount" -> revenue
+
+    Both wrong the same way, and a scatter plot built from the same rule put
+    its axes in dataset order however the user phrased it. Ties go to the
+    longer name, so `net_revenue` beats `revenue` at the same offset instead of
+    the caller's iteration order deciding it.
+    """
+    lowered = (text or "").lower()
+    if not lowered:
+        return []
+    found: list[tuple[int, int, str]] = []
+    for name in names:
+        if not name:
+            continue
+        offsets = [lowered.find(t) for t in _terms_for(name)]
+        offsets = [o for o in offsets if o >= 0]
+        if not offsets:
+            continue
+        found.append((min(offsets), -len(name), name))
+    return [name for _at, _neg, name in sorted(found)]
+
+
+def first_mentioned(text: str, names: Iterable[str]) -> Optional[str]:
+    """The first of `names` this text mentions, or None."""
+    ordered = mentions_in_order(text, names)
+    return ordered[0] if ordered else None
+
+
+def resolve_mention(
+    current: str, prior: str, names: Iterable[str]
+) -> tuple[Optional[str], str]:
+    """`(name, how)` under the same precedence, for a field the user named.
+
+    A prior turn is consulted only for a slot THIS turn left empty. That is the
+    half that keeps a follow-up useful — "now as a line graph" still knows
+    which timeframe — and the half that stops it being wrong, because a field
+    the user just typed can no longer lose to one they typed a minute ago.
+    """
+    names = list(names)
+    found = first_mentioned(current, names)
+    if found:
+        return found, CURRENT_EXPLICIT
+    found = first_mentioned(prior, names)
+    if found:
+        return found, PRIOR_EXPLICIT
+    return None, INFERRED_DEFAULT
+
+
+def render_form(
+    requested: str, supported: Iterable[str], *, default: str = DEFAULT_FORM
+) -> tuple[str, Optional[str]]:
+    """`(form to draw, the form that was asked for and cannot be drawn)`.
+
+    `supported` is required and has no default: a renderer that cannot state
+    what it draws is the condition this function exists to end. The second
+    element is None on every path where nothing was lost — including the empty
+    request, which is what an ordinary measurement block carries and which must
+    never be reported as a downgrade.
+    """
+    want = (requested or "").strip()
+    want = ALIASES.get(want, want)
+    if not want or want == default:
+        return default, None
+    if want in set(supported):
+        return want, None
+    return default, want

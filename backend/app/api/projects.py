@@ -17,7 +17,7 @@ from fastapi.routing import APIRoute, request_response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field
 
-from app.engines import modes
+from app.engines import modes, visualization
 
 from app import store
 from app.config import settings
@@ -1832,19 +1832,14 @@ def _artifacts_for(project_id: str) -> list[dict]:
         return []
 
 
-_CHART_WORDS = re.compile(
-    r"\b(chart|graph|plot|visuali[sz]e|bar\s+graph|bar\s+chart|line\s+graph|line\s+chart|"
-    r"scatter(?:\s+plot)?|heat\s*map|heatmap|histogram|map|growth|view)\b",
-    re.I,
-)
+# THE CHART VOCABULARY HAS ONE OWNER, `engines/visualization`, and it is not
+# this file. It was decided in four uncoordinated places, and the fourth —
+# `artifacts._grouped_bar_chart` — drew an unsupported form as a bar chart in
+# silence. The form regexes that used to sit here are now two TIERS there,
+# because `where` beat `bar chart` and `distribution` beat `line graph`.
+_CHART_WORDS = visualization.MENTIONS_A_CHART
 _YEARISH = re.compile(r"\b(?:year|yr|date|month|quarter|week|day|time)\b", re.I)
 _NUMBER = re.compile(r"\b(?:18|19|20)\d{2}\b")
-_LINE_CHART_WORDS = re.compile(r"\bline\s+(?:chart|graph|plot)\b|\btrend\s+line\b", re.I)
-_BAR_CHART_WORDS = re.compile(r"\bbar\s+(?:chart|graph|plot)\b", re.I)
-_SCATTER_WORDS = re.compile(r"\bscatter(?:\s+plot)?\b", re.I)
-_HEATMAP_WORDS = re.compile(r"\bheat\s*map|heatmap\b", re.I)
-_HISTOGRAM_WORDS = re.compile(r"\bhistogram|distribution\b", re.I)
-_MAP_WORDS = re.compile(r"\bmap\b|\blocation(?:s)?\b|\bwhere\b", re.I)
 _GROWTH_WORDS = re.compile(r"\bgrowth|grow|increase|rise|change\b", re.I)
 _COUNTRY_WORDS = re.compile(r"\bcountry\s*wise|country-wise|by\s+country|countries\b", re.I)
 _LAT_NAMES = {"lat", "latitude", "y_lat", "ycoord", "y_coordinate"}
@@ -1866,9 +1861,23 @@ def _column_names(profile: dict[str, Any]) -> list[str]:
     ]
 
 
-def _mentioned_column(message: str, profile: dict[str, Any], *, numeric: Optional[bool] = None) -> Optional[str]:
-    lowered = message.lower()
-    candidates = []
+def _mentioned_column(
+    message: str,
+    profile: dict[str, Any],
+    *,
+    numeric: Optional[bool] = None,
+    prior: str = "",
+) -> Optional[str]:
+    """The column this turn named, falling back to an earlier turn's.
+
+    THE ORDER IS THE WHOLE FIX and it used to be the dataset's. This returned
+    the first PROFILE column found anywhere in the text, so a follow-up turn of
+    "now headcount" after "bar chart of revenue by region" charted revenue and
+    said so — grounded, rendered, and about the wrong column. `prior` is
+    consulted only for a turn that named nothing, which is what keeps
+    "now as a line graph" carrying the previous timeframe.
+    """
+    eligible = []
     for col in profile.get("columns") or []:
         if not isinstance(col, dict):
             continue
@@ -1880,11 +1889,9 @@ def _mentioned_column(message: str, profile: dict[str, Any], *, numeric: Optiona
             continue
         if numeric is False and typ == "numeric":
             continue
-        tokens = {name.lower(), name.replace("_", " ").lower()}
-        tokens.update(t for t in re.split(r"[_\W]+", name.lower()) if len(t) >= 4)
-        if any(t and t in lowered for t in tokens):
-            candidates.append(name)
-    return candidates[0] if candidates else None
+        eligible.append(name)
+    found, _how = visualization.resolve_mention(message, prior, eligible)
+    return found
 
 
 def _columns_by_type(profile: dict[str, Any], typ: str) -> list[str]:
@@ -1907,17 +1914,29 @@ def _geo_columns(profile: dict[str, Any]) -> tuple[Optional[str], Optional[str]]
     return lat, lon
 
 
-def _visual_context(message: str, transcript: list[dict[str, Any]]) -> str:
+def _prior_user_turns(transcript: list[dict[str, Any]]) -> str:
+    """The last four user turns, WITHOUT this one.
+
+    It used to return the four plus the current message as one blob, and every
+    decision downstream read the blob — so the turn the user had just typed was
+    indistinguishable from the four before it, and precedence could not be
+    expressed at all. The blob is still built where a CONSTRAINT is being
+    looked for (a timeframe survives a follow-up); it is the two halves being
+    separable that makes "current explicit beats prior explicit" a rule rather
+    than an aspiration.
+    """
     prior = [
         str(m.get("content") or "")
         for m in transcript[-8:]
         if str(m.get("role") or "") == "user"
     ]
-    return "\n".join([*prior[-4:], message])
+    return "\n".join(prior[-4:])
 
 
-def _entity_axis(profile: dict[str, Any], message: str, df_columns: set[str]) -> Optional[str]:
-    mentioned = _mentioned_column(message, profile, numeric=False)
+def _entity_axis(
+    profile: dict[str, Any], message: str, df_columns: set[str], *, prior: str = ""
+) -> Optional[str]:
+    mentioned = _mentioned_column(message, profile, numeric=False, prior=prior)
     if mentioned and mentioned in df_columns:
         return mentioned
     names = _column_names(profile)
@@ -1933,11 +1952,13 @@ def _entity_axis(profile: dict[str, Any], message: str, df_columns: set[str]) ->
     return None
 
 
-def _choose_chart_axes(message: str, profile: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+def _choose_chart_axes(
+    message: str, profile: dict[str, Any], *, prior: str = ""
+) -> tuple[Optional[str], Optional[str]]:
     columns = [c for c in (profile.get("columns") or []) if isinstance(c, dict)]
     if not columns:
         return None, None
-    x = _mentioned_column(message, profile, numeric=False)
+    x = _mentioned_column(message, profile, numeric=False, prior=prior)
     if not x:
         for col in columns:
             name = str(col.get("name") or "")
@@ -1953,7 +1974,7 @@ def _choose_chart_axes(message: str, profile: dict[str, Any]) -> tuple[Optional[
     if not x:
         x = str(columns[0].get("name") or "")
 
-    y = _mentioned_column(message, profile, numeric=True)
+    y = _mentioned_column(message, profile, numeric=True, prior=prior)
     if y == x:
         y = None
     target = str(profile.get("targetCandidate") or "")
@@ -1969,22 +1990,10 @@ def _choose_chart_axes(message: str, profile: dict[str, Any]) -> tuple[Optional[
     return (x or None), (y or None)
 
 
-def _chart_form(message: str) -> str:
-    if _HEATMAP_WORDS.search(message or ""):
-        return "heatmap"
-    if _SCATTER_WORDS.search(message or ""):
-        return "scatter"
-    if _HISTOGRAM_WORDS.search(message or ""):
-        return "histogram"
-    if _MAP_WORDS.search(message or ""):
-        return "geo-map"
-    if _LINE_CHART_WORDS.search(message or ""):
-        return "line"
-    if _BAR_CHART_WORDS.search(message or ""):
-        return "grouped-bar"
-    if any(w in (message or "").lower() for w in ("rise", "trend", "over time", "since")):
-        return "line"
-    return "grouped-bar"
+def _chart_form(message: str, prior: str = "") -> str:
+    """Delegated. The precedence and the two tiers live in the engine."""
+    form, _how = visualization.resolve_form(message, prior)
+    return form
 
 
 def _direct_chart_step(
@@ -1992,7 +2001,7 @@ def _direct_chart_step(
     message: str,
     row: dict[str, Any],
     *,
-    context_text: str = "",
+    prior_text: str = "",
 ) -> Optional[dict[str, Any]]:
     """Fulfil a direct chart request from the dataset already in the workspace.
 
@@ -2002,8 +2011,16 @@ def _direct_chart_step(
     be measured from rows and travel through the normal artifact reader; this
     function only decides that the harness should do the obvious deterministic
     thing before the LLM can derail it.
+
+    TWO TEXTS, NOT ONE BLOB. `prior_text` is the earlier turns and `message` is
+    this one. Anything the user is CHOOSING — the form, the columns — resolves
+    against this turn first and falls back to the earlier ones; anything they
+    are CONSTRAINING — a year range, a growth framing — still reads
+    `intent_text`, the two joined, because a constraint set two turns ago is
+    meant to still hold. Those were the same string until this commit, which is
+    why a follow-up of "now headcount" redrew the previous column.
     """
-    intent_text = context_text or message
+    intent_text = "\n".join(t for t in (prior_text, message) if t) or message
     if not _CHART_WORDS.search(message or "") and not _CHART_WORDS.search(intent_text or ""):
         return None
     profile = row.get("datasetProfile") or {}
@@ -2014,10 +2031,10 @@ def _direct_chart_step(
     path = Path(dataset_path)
     if not path.exists() or not path.is_file():
         return None
-    x_col, y_col = _choose_chart_axes(intent_text, profile)
+    x_col, y_col = _choose_chart_axes(message, profile, prior=prior_text)
     if not x_col or not y_col:
         return None
-    chart_form = _chart_form(message if _CHART_WORDS.search(message or "") else intent_text)
+    chart_form = _chart_form(message, prior_text)
 
     try:
         import pandas as pd
@@ -2059,7 +2076,7 @@ def _direct_chart_step(
             (c for c in _column_names(profile) if c in df.columns and _YEARISH.search(c)),
             None,
         )
-        entity_col = _entity_axis(profile, message, set(df.columns))
+        entity_col = _entity_axis(profile, message, set(df.columns), prior=prior_text)
         value_col = y_col if y_col in df.columns else str(profile.get("targetCandidate") or "")
         if not time_col or not entity_col or value_col not in df.columns:
             return None
@@ -2131,10 +2148,13 @@ def _direct_chart_step(
             blocks.append(block)
     elif chart_form == "scatter":
         numeric_cols = _columns_by_type(profile, "numeric")
-        mentioned = [
-            c for c in numeric_cols
-            if c.lower() in message.lower() or c.replace("_", " ").lower() in message.lower()
-        ]
+        # IN THE USER'S ORDER, not the dataset's. This filtered `numeric_cols`,
+        # so "plot mpg against weight" and "plot weight against mpg" produced
+        # the same axes — the third copy of the ordering defect, and the one
+        # where it shows up as a transposed picture rather than a wrong column.
+        mentioned = visualization.mentions_in_order(message, numeric_cols) or (
+            visualization.mentions_in_order(prior_text, numeric_cols)
+        )
         axes = []
         for c in mentioned + numeric_cols:
             if c not in axes and c in df.columns:
@@ -2201,7 +2221,7 @@ def _direct_chart_step(
                 "y_label": series_col,
             })
     elif chart_form == "histogram":
-        hist_col = _mentioned_column(message, profile, numeric=True) or y_col
+        hist_col = _mentioned_column(message, profile, numeric=True, prior=prior_text) or y_col
         if hist_col not in df.columns:
             return None
         series = pd.to_numeric(df[hist_col], errors="coerce").dropna()
@@ -2471,7 +2491,7 @@ async def chat(project_id: str, req: ChatDto):
         project_id,
         message,
         row,
-        context_text=_visual_context(message, transcript),
+        prior_text=_prior_user_turns(transcript),
     )
     if direct_chart:
         boundary = check_export_request(
