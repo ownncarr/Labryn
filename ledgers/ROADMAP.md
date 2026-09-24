@@ -3386,3 +3386,96 @@ looked at.
 **Five builders in a row have now refused or narrowed their brief, and in four
 of them my premise was measurably false.** The refusals are the most valuable
 output of this loop.
+
+# THE GOVERNANCE LOOP (user, 2026-09-24)
+
+The milestone, in the user's words: **"Labrynn becomes a strong harness before
+it becomes a benchmark scorer. Benchmarks then become symptoms, not targets."**
+
+Two agents, not one QA pass.
+
+  **AGENT 1 — FIELD SCIENTIST.** Breaks Labrynn with real tasks and
+  benchmarks. Produces TRACES, not opinions. Labels failure by layer:
+  objective understanding / capability routing / tool args / recovery /
+  composition / verification / persistence / UX. Extracts the smallest failing
+  behaviour and names the real-user equivalent. **Forbidden from proposing
+  fixes or patching toward an expected answer.**
+
+  **AGENT 2 — HARNESS ARCHITECT.** Converts failures into product invariants
+  and engine boundaries. Adds SYNTHETIC regressions, never benchmark-specific
+  ones. **Rejects fixes that only improve one benchmark case.**
+
+Mutual check: Agent 1 challenges every fix with *"would this help if the
+benchmark disappeared?"* and reruns on an ADJACENT domain. If the adjacent
+case fails, the fix was too narrow.
+
+## THE ACCEPTANCE GATE
+Generality (>=3 domains) - Determinism (logic out of the prompt) - Persistence
+(state recorded for replay) - Reachability (the agent can actually invoke it) -
+Verification (output checkable) - User value - **Benchmark neutrality**.
+
+## HARD ANTI-OVERFITTING RULES
+No benchmark ids - no dataset-name logic - no expected-answer constants - no
+column-name hardcoding beyond generic semantic aliases (`year`, `date`, `lat`,
+`lon`) - no prompt-only fix where deterministic logic is possible - no
+`if BLADE/DABstep` branch - **no fix without a synthetic non-benchmark
+regression** - no fix that does not help a real user workflow.
+
+## DECISION RULES (failure -> owner)
+    "what was asked"                  -> objective_contract_engine
+    "which tool to use"               -> capability_router
+    "tool failed and stopped"         -> recovery_manager
+    "facts held but not combined"     -> composition_engine
+    "grounded but irrelevant"         -> slot_verifier
+    "worked once but vanished"        -> persistence / artifact registry
+    "model switched and forgot"       -> handoff_engine
+    "visual output"                   -> visualization_engine
+
+## WHAT ALREADY EXISTS, MEASURED BEFORE BRIEFING ANYONE
+The six asks are not six greenfield builds. **Promote before you add has bitten
+five times in a row** -- `_judge_superlative` existed and a builder nearly
+added a fourth spelling; `discuss` was half-implemented behind a set no caller
+could reach.
+
+    objective.py     1,748 lines    capabilities.py  4,235 lines
+    recovery.py      1,490          handoff.py         971
+    formalize.py       639          sandbox.py         577
+    artifacts.py       462          distill.py         417
+
+  1. **Objective Contract Engine** -- `objective.py` exists with typed slots
+     (answer_type, subjects, aggregation, select, measure, unit, output_format,
+     constraints, grouping). `parse` is called at `agent_loop.py:5452`, **once
+     per ask, before any step**. So the compile-before-tool-call requirement is
+     already met. The real gap is that the contract is CHECKED after the run,
+     and that `_profiled_columns()` is empty at parse time, so the extractor
+     names fields having been shown none.
+  2. **Capability Router** -- `capabilities.py` is the largest engine in the
+     tree and `_route` exists at `agent_loop.py:10528`. Reachability, not
+     absence, is the open question.
+  3. **Recovery Manager** -- the user shipped this themselves on 2026-09-22:
+     persistence stopped being a mode and every refusal now carries computed
+     alternatives. **Open question: does the LOOP use them, or merely receive
+     them?**
+  4. **Visualization Engine** -- the one genuine gap. MEASURED: `projects.py`
+     (3,057 lines) holds ~50 chart references, `artifacts.py` (462) holds 24,
+     and **no visualization module exists**. The intelligence is in the route.
+  5. **Slot-Level Verification** -- `objective.check` + `statname` +
+     `_cited_observations` exist. Bounded by a measured fact: **94.8% of runs
+     resolve no evidence ref at all**, and a bare categorical answer produces
+     ZERO claims, so the slots are blindest on the family they were built for.
+  6. **Terminal Execution Harness** -- `sandbox.py` (577 lines) is the nearest
+     thing. This is the largest genuinely-new build of the six.
+
+So the honest shape of the work is **extract, name and reach** for 1-3 and 5,
+and **build** for 4 and 6.
+
+## THE BUDGET THAT CONSTRAINS EVERY ONE OF THEM
+`ALPHA_RUN_CEILING = 9,280`, alpha measures **9,244**, headroom **36 TOKENS**.
+A new top-level `ACTION_SCHEMA` property costs **+644 to +1,225**; a declared
+tool **+94 even unoffered**. **No new engine can announce itself as a tool at
+today's budget.**
+
+`read_step` is the shape that works and it landed 2026-09-22: it is NOT a new
+tool -- `read_file` resolves a `step-8:inspect_rows` ref to a persisted
+observation, asserted to add no enum member and no schema property. Every one
+of the six should look for that shape first.
