@@ -1072,3 +1072,156 @@ door to use has now failed eight times, and `3977a8a` fixed it by pricing both
 doors the same. The sentence survives only as a lie about a rule that no
 longer exists. Deleting it is not advice tuning; it is removing the last copy
 of a fact the harness has stopped needing the model to hold.
+
+---
+
+# GATE 3 - VISUALIZATION (AGENT 2, 2026-09-24). Committed BEFORE the code.
+
+The brief: *"visualization needs a real engine; current fixes are still too
+route-level."* Target: a `visualization_engine` owning chart intent, schema,
+data validation, chart selection, artifact persistence and a render contract
+over nine forms. The invariant offered for test, not assumption:
+*current explicit > prior explicit > inferred default.*
+
+## THE THREE QUESTIONS THE BRIEF ASKED FOR FIRST, ANSWERED BY EXECUTION
+
+### Q1 - how much of the route is chart INTELLIGENCE?
+47 `chart` references, 548 chart-owned lines in `app/api/projects.py`.
+
+    intelligence + artifact persistence   37 refs   471 lines   79% / 86%
+    HTTP plumbing + response shaping      10 refs    77 lines   21% / 14%
+    auth                                   0 refs      0 lines
+
+The 10 plumbing references are the call site (2), the form-to-English label map
+and reply string (3), the synthetic `understanding` dict (4), and handing
+`artifacts` to the response (1). **Nothing here is auth and almost nothing is
+plumbing.** So the brief's premise survives: the route holds the intelligence.
+
+### Q2 - what is the follow-up state today?
+**Transcript guessing, and the guess is 7 lines.** `_visual_context`
+(`projects.py:1910`) concatenates the last FOUR user messages with the current
+one into one string, and `_direct_chart_step` then sets
+`intent_text = context_text or message` - so **every downstream decision reads
+one flat blob in which the current turn is indistinguishable from the last
+four.** There is no typed conversation state, no per-slot provenance, nothing
+recording which turn a constraint came from.
+
+### Q3 - which of the nine forms already exist?
+**Seven. Two do not.**
+
+    bar        yes  (grouped-bar; route + artifacts + renderer)
+    line       yes
+    scatter    yes  (own block builder, own artifacts builder, own renderer branch)
+    histogram  yes  (binned in the route, then EMITTED AS grouped-bar)
+    heatmap    yes
+    map        yes  (geo-map)
+    table      yes  (kind=table, a different artefact kind entirely)
+    network    NO
+    timeline   NO
+
+So *"build a visualization engine"* is mostly **move and name**, not write -
+and the brief's own warning applies to its own target.
+
+## THE INVARIANT DID NOT SURVIVE EXECUTION. It holds in one of three places.
+
+Driven through the real functions, and end to end through the live route.
+
+    FORM,   current turn names a form         current explicit WINS    correct
+    FORM,   current turn says "chart" only    INFERRED DEFAULT WINS    WRONG
+    COLUMN, current turn names a column       PRIOR EXPLICIT WINS      WRONG
+
+Live route, two turns, WORKSPACE_ROOT in a tmpdir, columns
+region / revenue / headcount:
+
+    turn 1  "bar chart of revenue by region"
+    turn 2  "now headcount"
+    reply   "Done - I measured `revenue` by `region` ... as a bar chart."
+
+Every number in that chart is real. The chart is grounded, rendered, labelled
+`revenue`, and **answers a question nobody asked.** That is the
+grounded-but-wrong shape at the product surface.
+
+Both defects have one mechanism each, and neither is a chart bug:
+
+  * `_mentioned_column` returns `candidates[0]` in **profile column order**, so
+    when the blob holds two candidate columns the one that sorts earlier in the
+    dataset wins regardless of which turn said it. Executed:
+    `_mentioned_column("headcount and revenue")` and
+    `_mentioned_column("revenue and headcount")` **both return `revenue`.**
+    Text order - and therefore recency - is discarded before precedence can be
+    applied to it.
+  * form reads `message if _CHART_WORDS.search(message) else intent_text` - an
+    all-or-nothing switch on whether the current turn contains ANY chart word,
+    not on whether it names a FORM. So *"now show me a chart of headcount"*
+    after *"show me a line graph"* returns `grouped-bar`: the prior explicit
+    style is discarded in favour of the inferred default. The third probe
+    (*"and headcount"*, no chart word at all) keeps `line` **by accident** -
+    it falls through to the whole blob.
+
+And one level down, inside a single turn, the same rule is violated by a fixed
+regex cascade:
+
+    "show me a bar chart of revenue by region where sales happened" -> geo-map
+    "give me a line graph of the distribution of revenue"           -> histogram
+
+`where` and `distribution` are HINTS; `bar chart` and `line graph` are the user
+naming the form. The cascade has no notion of that difference, so an incidental
+word beats an explicit instruction.
+
+## THE FOURTH DEFECT, WHICH IS THE RENDER CONTRACT AND IS THE GENERAL ONE
+
+`artifacts._chart` ends with a two-way collapse to line-or-bar. Executed
+against the real function:
+
+    line            -> line          network         -> grouped-bar
+    heatmap         -> heatmap       timeline        -> grouped-bar
+    grouped-bar     -> grouped-bar   totally-made-up -> grouped-bar
+
+**An unsupported form is silently drawn as a bar chart.** Nothing refuses it,
+nothing records it, and the reader is told nothing. The frontend agrees:
+`BarChart.tsx` branches on scatter / heatmap / geo-map / line and falls to bars
+for everything else.
+
+The consequence for the brief's own nine-form target: adding `network` means
+editing **four places that nothing keeps in sync** - the intent lexicon and the
+block builder in the route, the form collapse in `artifacts.py`, and the
+renderer switch - and **forgetting any one of them fails SILENTLY as a bar
+chart.** That, not the missing branches, is why this needs an engine.
+
+## 1. DELETE BOTH BENCHMARKS FROM THE WORLD. WOULD A REAL USER FILE THIS?
+Yes, and the transcript above is the bug report. An analyst attaches a sales
+table, asks for a bar chart of revenue by region, then types *"now headcount"* -
+the shortest form of a follow-up there is - and is handed the previous chart
+with a sentence asserting it is what they asked for. No benchmark noun is
+needed to state it; the reproduction contains three ordinary column names.
+
+Frequency is not 1: this fires on **every follow-up turn whose requested column
+sorts later in the dataset than the previous turn's**, which is a property of
+column order, not of any task.
+
+## 2. WHAT DOES THIS STILL REFUSE?
+  * It still refuses to invent a form. An unknown form still renders as bars -
+    the change is that the downgrade is **recorded and disclosed**, never
+    silent. A form the harness cannot draw is not drawn as something else
+    without saying so.
+  * It still refuses to carry a prior turn's COLUMN when the current turn names
+    one. Prior turns remain available only for slots the current turn left
+    empty - which is what makes the timeframe case keep working.
+  * It refuses a prompt token. No enum member, no ACTION_SCHEMA property, no
+    SYSTEM_RULES sentence, no declared tool. Alpha preamble stays **9,244**,
+    asserted as EQUALITY.
+  * It refuses to move `_direct_chart_step`. See below.
+
+## 3. WOULD THIS EXIST IF THE MODEL WERE BETTER?
+**Harness.** The whole chart path exists specifically to run BEFORE the model -
+its own docstring says it decides *"the obvious deterministic thing before the
+LLM can derail it."* A better model never sees these inputs. And the render
+contract is arithmetic over a registry: no model is consulted, so no model can
+be better at it.
+
+## WHAT I AM NOT BUILDING, AND WHY
+Not the 326-line extraction of `_direct_chart_step`, not in this pass. It is a
+live chat route, Agent 1 is running against this tree, and a mechanical move
+needs a byte-identical proof on the recorded asks that is a step of its own.
+Not `network` and not `timeline`: no measurement says anyone asked for them,
+and the registry is what makes adding one cheap and loud when someone does.
