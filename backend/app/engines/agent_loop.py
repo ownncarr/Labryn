@@ -5448,9 +5448,24 @@ class AgentLoop:
         # design -- a guessed contract would refuse correct answers for reasons
         # nobody could trace. Never worth the run: an extraction that raises
         # leaves the run exactly as it was before this seam existed.
+        #
+        # AND WHAT THE CONVERSATION ALREADY ASKED, which is the other half of
+        # the same sentence and had no caller. `parse` has always taken
+        # `context` and always rendered it; this line is the first production
+        # call that passes one. Until it did, every ask after the first was
+        # extracted as if the project had no past -- the follow-up's own words
+        # survived, everything it referred BACK to was dropped, and the empty
+        # contract that resulted let the answer gate certify a confidence-1.0
+        # answer to a question nobody asked. Nothing is MERGED: the filed
+        # contract is whatever this turn's extraction returned, so an operation
+        # the user just revoked cannot be inherited. See
+        # `objective.continuity_context` for the bound and the measurement that
+        # chose text over a merged contract.
         try:
             self._objective_contract = _objective.parse(
-                objective, known_fields=self._profiled_columns())
+                objective, known_fields=self._profiled_columns(),
+                context=_objective.continuity_context(
+                    self._prior_asks(), current=objective))
         except Exception:  # pragma: no cover - a contract is never worth the run
             logger.debug("could not file the objective contract", exc_info=True)
             self._objective_contract = None
@@ -12474,6 +12489,42 @@ class AgentLoop:
             return names
         except Exception:  # pragma: no cover - annotation is never worth the run
             logger.debug("could not read the profiled columns", exc_info=True)
+            return []
+
+    def _prior_asks(self) -> list[str]:
+        """What this PROJECT was asked before, oldest first, for `parse`.
+
+        The state was already durable and nothing read it: `store.create_run`
+        files every run's objective against its project, and a project is the
+        conversation. Reading it HERE rather than taking it from a caller is
+        what makes the continuity reach every entry point -- the chat route,
+        the scripts that drive `AgentLoop` directly, a resumed run -- instead
+        of the one branch of the one route that stitches a transcript today.
+
+        `plrun-` rows are a pipeline REPLAY, not something a user asked, and
+        `latest_run` already excludes them for the same reason. This run's own
+        row is excluded by id, and `continuity_context` drops any ask equal to
+        the current one, so neither bookkeeping nor a resume can quote this ask
+        back to the extractor as its own context.
+
+        An empty list is the ordinary case on a fresh project and costs the
+        contract exactly what it costs today: `parse` renders no context block
+        at all, and the call is byte-identical to the one this line replaced.
+        """
+        try:
+            from app import store
+
+            rows = store.project_runs(self.project_id, limit=12)
+            asks = [
+                str(row.get("objective") or "")
+                for row in rows
+                if row.get("id") != self.run_id
+                and not str(row.get("id") or "").startswith("plrun-")
+            ]
+            asks.reverse()  # `project_runs` is newest first; `parse` reads oldest first
+            return asks
+        except Exception:  # pragma: no cover - continuity is never worth the run
+            logger.debug("could not read the project's earlier asks", exc_info=True)
             return []
 
     def _cited_observations(self, gate: Optional[dict[str, Any]]) -> list[str]:

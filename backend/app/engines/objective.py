@@ -1616,6 +1616,79 @@ def _derive_aggregation(
     return stated, ()
 
 
+#: How many earlier asks of the same conversation reach :func:`parse`, and how
+#: much of each. A BOUND, not a transcript: turn 20 costs what turn 4 costs.
+#:
+#: Both numbers are measured, not chosen. `openai/gpt-oss-20b`, two domains
+#: sharing no vocabulary, three replicates each, one process:
+#:
+#:   * a three-turn chain whose last ask refers past the middle turn --
+#:     **K=1 was wrong 6 of 6** (it recovered the middle turn's restriction and
+#:     invented a quantity), **K>=2 correct 6 of 6.** One prior ask is not
+#:     enough, and that is the whole argument for a number above 1.
+#:   * the third slot is slack, priced at ~31 tokens. The rendered block costs
+#:     113 tokens at three ordinary asks and 322 at the clip ceiling, inside a
+#:     call whose budget is 8,000 and which is NOT the run preamble.
+CONTINUITY_ASKS = 3
+CONTINUITY_CHARS = 400
+
+
+def continuity_context(prior_asks: Sequence[str], *, current: str = "") -> str:
+    """The earlier asks of this conversation, as text :func:`parse` can resolve.
+
+    THE FAILURE THIS EXISTS FOR. `parse` has always taken `context` and always
+    rendered it. Nothing ever passed one, so every ask after the first was
+    extracted as if the conversation had no past: the follow-up's own words
+    survived and everything it referred BACK to was dropped, then filled with
+    an invented target and certified at confidence 1.0 against the empty
+    contract that resulted. A follow-up keeps exactly what it restates and
+    loses exactly what it refers back to -- which is the definition of a
+    follow-up, so the loss is structural and not a model weakness.
+
+    WHY TEXT AND NOT A MERGED CONTRACT, which is the design question and was
+    decided by execution rather than by preference. Parsing each turn alone and
+    merging the typed contracts -- filling any slot the current turn left at its
+    default, unioning the constraints -- was **correct on 1 of 6 replicates**,
+    and that one was the empty-subjects case. The other five keep a subject the
+    extractor invented, because the slot is not empty, it is filled with the
+    wrong thing. Every merge also carries two timeframes, the revoked one and
+    the new one, because "the same slot" is not expressible in a tuple of
+    constraints. Handing the earlier asks to ONE extraction was correct on 6 of
+    6, including the revocation case.
+
+    **REVOCATION IS STRUCTURAL HERE.** This function contributes no slot value.
+    The contract `parse` files is whatever THIS turn's extraction returned, so a
+    quantity the user just overrode cannot be inherited by a rule that has to be
+    right -- there is no rule and nothing to inherit. Measured: an earlier turn
+    asking for the *highest* and a follow-up saying *"actually I meant the
+    lowest"* filed `min` in 3 of 3 replicates in each of two domains, while the
+    quantity named only in the earlier turn came back correctly.
+
+    `prior_asks` are oldest first. Nothing here decides whether this turn IS a
+    follow-up: there is no phrase list, no empty-slot trigger and no model asked
+    to classify. Every ask after the first gets the same bytes, because two
+    doors that return the same bytes may not be priced differently.
+
+    `current` is dropped if it appears among the earlier asks, so a resumed or
+    re-filed run cannot quote itself back to the extractor as its own context.
+    """
+    seen: set[str] = set()
+    kept: list[str] = []
+    for ask in reversed([str(a or "").strip() for a in prior_asks]):
+        if not ask or ask == str(current or "").strip() or ask in seen:
+            continue
+        seen.add(ask)
+        kept.append(ask if len(ask) <= CONTINUITY_CHARS
+                    else ask[:CONTINUITY_CHARS].rstrip() + "...")
+        if len(kept) == CONTINUITY_ASKS:
+            break
+    if not kept:
+        return ""
+    kept.reverse()
+    return "\n".join(["Earlier asks in this conversation, oldest first:"]
+                     + [f"{i}. {ask}" for i, ask in enumerate(kept, 1)])
+
+
 def _validated(
     contract: ObjectiveContract, known_fields: Sequence[str] = (),
 ) -> ObjectiveContract:
