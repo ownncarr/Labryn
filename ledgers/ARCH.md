@@ -1310,3 +1310,124 @@ Not a typed `ConversationState` object. Measured above: a per-slot merge is
 wrong on 5 of 6 replicates and cannot express revocation at all. Not a
 carry-forward of the prior CONTRACT. Not the prior answer. Not a second call.
 Not a follow-up detector.
+
+---
+
+# GATE 3 — F4 · F5 · F6 · F7 · F8, ANSWERED BEFORE THE CODE (2026-09-25)
+
+Written at `c2231db`, before any edit to `app/`. Five findings from FIELD_01.
+Two of F8's three defects are REFUSED below, with the measurement.
+
+## THE SHARED DEFECT, NAMED FIRST
+
+F4 and F5 are the same organ and **not the same invariant**. Both are a
+producer and a checker disagreeing, which is this codebase's stated dominant
+class — *a fact is written in two places; one is the truth, the other is what
+the system acts on* — but they disagree about different things:
+
+  * **F4 is a NUMBER disagreement.** 23 handlers cut at `MAX_OBSERVATION_CHARS`;
+    the announcer tests against `observation_cap(window)`. Same unit
+    (characters), two values. Invariant: *the announcer tests the limit the
+    PRODUCER applied.*
+  * **F5 is a UNIT disagreement.** The guard counts PAGES; what it protects is
+    the characters each page puts in history and re-sends every later turn.
+    Same fact, two units. Invariant: *a guard's threshold is expressed in the
+    unit of the thing it protects.*
+
+One invariant covering both would have to say "producer and checker agree",
+which is true of every bug in this file and therefore tests nothing. They ship
+as two.
+
+## Q1 — DELETE BOTH BENCHMARKS. WOULD A REAL USER HAVE FILED THIS?
+
+**F5.** "Here is our 40 MB order export, what is the total by region?" The agent
+reads the first 28 KB of the CSV, reads the next 28 KB, carries both through
+every remaining turn and returns a partial report. The user names no benchmark:
+they name an export. A file that cannot be finished inside the most pages this
+harness will ever pay for is a route that cannot complete, and the harness knows
+that before it takes the first page.
+
+**F7.** "Why did this run take 14 steps? Three of them are not in the log." A
+support engineer reading the artifact of a customer's run. `len(steps)` is the
+step count on the face of the record and it is short.
+
+**F4.** "The script printed 40 KB of diagnostics and the agent kept reasoning
+about output it never saw." Anyone who has run a verbose script through a tool
+call. Already recorded once in this project as the `manual.md` incident, and
+still live for every tool that is not `read_file`.
+
+**F6.** A long session; an early measurement scrolls out of the window. The
+harness tells the model the observation is "recorded unchanged as
+`step-8:inspect_rows`" and never tells it that anything can fetch that. The user
+pays a step for a re-read, or loses the figure.
+
+**F8 (shipped half).** "The tool failed twice, and the third message quotes the
+second message quoting the first." A user reading a refusal that is three
+refusals deep. The tool was NOT RUN on steps 6 and 7 — the observation says so
+in its first two words — and the harness counted them as attempts anyway.
+
+## Q2 — WHAT DOES THIS STILL REFUSE?
+
+**F5.** Still refuses the 4th page of any queryable file (unchanged). Now also
+refuses the FIRST page of a queryable file that cannot be finished inside
+`_PAGES_BEFORE_A_SCRIPT` pages — and refuses to refuse anything else: a document
+suffix is untouched, a queryable file that fits in one page is untouched, a
+queryable file needing two or three pages is untouched, and the refusal still
+declines to fire when no grounded or scripted route is reachable, because naming
+a route the run cannot take is a trap. **The measured win of the raised cap — a
+22 KB document arriving whole in one call — is not a queryable suffix and cannot
+reach this branch at all.**
+
+**F4.** Still refuses to announce a cut that did not happen: a body shorter than
+either limit returns unchanged. It now announces the self-capped case honestly
+and **refuses to claim the rest is still there**, which is what the existing
+marker says and what is false for a handler that discarded it.
+
+**F6.** Refuses nothing new. It is a sentence in a block that already exists,
+and the block is only built when the ref has already resolved against the store.
+
+**F7.** Refuses nothing. It records what was already happening.
+
+**F8.** Still refuses a futile retry, on the same threshold, from the same
+counter. What it stops doing is counting its own refusal as a failed attempt:
+`NOT RUN` is not a run.
+
+## Q3 — WOULD THIS EXIST IF THE MODEL WERE BETTER?
+
+**F5 — no.** A better model still cannot read a 23 MB file through a 28 KB
+window. This is arithmetic.
+
+**F4 — no.** The model cannot see what it was not sent.
+
+**F7 — no.** The record is written by the harness.
+
+**F6 — partly, and that is why it is one sentence and not a tool.** A better
+model might guess that a ref is a path. The harness naming the exact call is
+free and the guess is not, which is the `read_step` shape.
+
+**F8 — no.** The nesting is the harness quoting itself.
+
+## WHAT IS REFUSED, AND WHY
+
+**F8 defect 1 — "the loop does not TAKE an option".** Refused on frequency.
+ONE opportunity is recorded (`f01-dove-r1` turn 2, 1 of 1). This project's own
+measured noise floor is three tasks, and its standing rule is *frequency,
+measured, before capability*. Worse, the round that closed F1 measured the exact
+design this would need: **a merge has to decide what to inherit, and the harness
+has no grounds to make that choice** — 1 of 6 against 6 of 6. Choosing one of
+three enumerated routes for the model is that same decision. What would be built
+if the frequency were there is named below.
+
+**F8 defect 2 — "the stop does not read the option set".** Refused as briefed,
+and the refusal is the measurement rather than the principle: the contract is
+right, and **every correct implementation of it changes a filed stop reason.**
+Gating the stop on `recovery.exhausted` makes it unreachable whenever the
+registry names any adjacent tool — which is nearly always, and `dabstep_19`'s
+four consecutive refusals are the case the gate exists for. The version that
+works is to **withdraw the tool from `reachable` instead of ending the run**, at
+`agent_loop.py:11611`, where the grounding gate already narrows the offered set
+— the model then cannot re-send it, which is this project's measured lesson that
+a harness beats advice. That is ~15 lines and it converts `futile_loop_partial`
+into some other ending on every run that reaches it. **One recorded opportunity
+is not enough to authorise changing how every futile run ends.** It needs a
+frequency first, and the frequency is one.
