@@ -3555,3 +3555,41 @@ verb of the refusal.
   - **F7** a step consumes an index and leaves no record, 11 of 46 runs.
   - **F8** recovery options arrive, are not taken, and the run is stopped for
     exhaustion while three enumerated routes are on screen.
+
+## ROUND 2 OF THE LOOP -- ALL SEVEN REMAINING, PLUS THE MUTUAL CHECK
+
+Assigned by file, so three run in parallel with no contention:
+
+    AGENT A  antihallucination.py            F1b, F2, F3   the gate trio
+    AGENT B  agent_loop / recovery /
+             capabilities                    F4,F5,F6,F7,F8
+    AGENT 1  read-and-run only               the mutual check
+
+**The mutual check has been skipped twice and that is a gap in the loop, not
+an optimisation.** Steps 5, 7 and 8 -- *challenge the fix, rerun the original,
+run an ADJACENT task in a different domain* -- were never run against
+`BUILD_VIZ` or `BUILD_CONTINUITY2`. Agent 1 is doing them now and returns a
+one-word verdict per fix: **HOLDS / NARROW / REFUTED**.
+
+Both fixes name their own unfixed edges, and those are what the challenge
+targets first:
+  - `MENTIONS_A_CHART` is wide enough that *"what was the growth rate?"*
+    reportedly takes the deterministic chart path.
+  - **Nothing validates DATA against form** -- scatter over three distinct
+    values, a 400x400 heatmap.
+  - Continuity's ceiling is 3 asks; **past it a slot is lost silently**.
+  - A reference to the ANSWER rather than the question is not recovered.
+  - A genuinely new self-contained turn-2 carries context it does not need --
+    admitted drift, `count -> none` on 2 of 3 replicates in one domain.
+
+### THE HYPOTHESIS AGENT B WAS GIVEN, TO CONFIRM OR REFUTE
+F4 and F5 may be **one** invariant, not two. F5's guard counts PAGES while
+what it protects is TOKENS; F4's announcer compares a **fixed** 6,000-char
+slice against a **window-derived** cap. Both are a unit mismatch between a
+producer and a checker -- this codebase's dominant defect class in its own
+words: *a fact is written in two places; one is the truth, the other is what
+the system acts on.* Found roughly fifteen times now.
+
+Sequencing given: **F5 first** (two of two budget deaths), **F7 second**
+(small, and every later measurement is more trustworthy once the step record
+is complete). Shipping three well beats five badly.
