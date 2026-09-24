@@ -1225,3 +1225,88 @@ live chat route, Agent 1 is running against this tree, and a mechanical move
 needs a byte-identical proof on the recorded asks that is a step of its own.
 Not `network` and not `timeline`: no measurement says anyone asked for them,
 and the registry is what makes adding one cheap and loud when someone does.
+
+---
+
+# GATE 3 — FOLLOW-UP CONTINUITY (round 2), ANSWERED BEFORE THE CODE
+
+AGENT 2, 2026-09-24, against `05a03ae`. Model `openai/gpt-oss-20b` via
+openrouter, `is_mock: False`, verified by a real call (`PONG`, 4.40 s) before
+any measurement below.
+
+## THE MEASUREMENT THAT DECIDES THE SHAPE, RE-DERIVED BY EXECUTION
+
+`objective.parse(question, *, known_fields=(), context="")` renders `context`
+at `objective.py:1699`. `agent_loop.py:5452` is the only production call and
+does not pass it. Two designs, measured on the same six replicates, one
+process, real model:
+
+    DESIGN M -- parse each turn alone, then MERGE the typed contracts
+                (fill any slot the current turn left at its default,
+                 union the constraints)
+      6 replicates, 2 domains:  1 CORRECT, 5 WRONG
+      and the 1 correct is the empty-subjects replicate, which is the exact
+      trigger this round is forbidden to special-case. The other five keep a
+      subject the current turn named that no turn asked about, because the
+      slot is NOT empty -- it is filled with the wrong thing. Every merged
+      contract also carries TWO timeframes, the revoked one and the new one,
+      because "the same slot" is not expressible in a tuple of constraints.
+
+    DESIGN S -- ONE parse, handed the earlier asks as `context`
+      6 replicates, 2 domains:  6 CORRECT, 0 WRONG
+      including the revocation case: the earlier turn's `max` is NOT
+      inherited when the current turn says the opposite, 3 of 3.
+
+**A merge cannot express revocation and a sentence does not have to**, because
+the model resolves the reference BEFORE the slots are filled, and the harness
+contributes no slot value at all. That is the whole argument, and it is the
+reason this is not "pass the transcript": nothing downstream reads the joined
+string, and the one call that reads it emits one typed contract.
+
+## 1. DELETE BOTH BENCHMARKS FROM THE WORLD. WOULD A REAL USER FILE THIS?
+
+Yes, and it is the second sentence of every analyst session. "Same again for
+Q2." "Now excluding the trial accounts." "Do that per region instead." Today
+each of those starts a different investigation, with the contract empty, so
+the answer gate has nothing to check against and certifies the result at
+confidence 1.0. The user cannot detect it by reading the answer.
+
+Frequency is not 1 and is not a lexicon: it is **every ask after the first in
+a project**, because `context` has zero callers. The condition is structural.
+
+## 2. WHAT DOES THIS STILL REFUSE?
+
+  * **It refuses to carry a slot.** There is no merge anywhere. The filed
+    contract is exactly what this turn's `parse` returned; the harness supplies
+    only the earlier asks' TEXT. A revoked operation therefore cannot be
+    inherited by construction, not by a rule that has to be right.
+  * **It refuses the transcript.** 3 asks, 400 characters each, oldest first.
+    Turn 20 costs what turn 4 costs.
+  * **It refuses to judge whether a turn is a follow-up.** No phrase list, no
+    empty-slot trigger, no model asked to decide. Every ask after the first
+    gets the same bytes, because two doors that return the same bytes may not
+    be priced differently.
+  * **It refuses the prior ANSWER.** Only asks. An answer is model-written
+    prose and is not a requirement anybody stated.
+  * **It refuses to splice.** The `question` argument stays byte-identical to
+    the ask the user typed.
+  * **It refuses a preamble token.** `parse` is a separate schema-constrained
+    call with its own `SYSTEM` and `Budget(max_total_tokens=8_000)`; the alpha
+    preamble stays **9,244**, asserted as EQUALITY.
+  * **It refuses to fire on a fresh project.** No earlier ask, no context, and
+    the call is byte-identical to today's.
+
+## 3. WOULD THIS EXIST IF THE MODEL WERE BETTER?
+
+**Harness, and this one is not arguable.** The earlier turn is not in the
+prompt. No model, however good, can resolve a reference to a sentence it was
+never shown. The defect is what the call is GIVEN, not how well it reasons —
+which is why seven measured attempts to fix continuity with a prompt sentence
+failed, and why `context=""` on the only call site is the whole bug.
+
+## WHAT I AM NOT BUILDING
+
+Not a typed `ConversationState` object. Measured above: a per-slot merge is
+wrong on 5 of 6 replicates and cannot express revocation at all. Not a
+carry-forward of the prior CONTRACT. Not the prior answer. Not a second call.
+Not a follow-up detector.
