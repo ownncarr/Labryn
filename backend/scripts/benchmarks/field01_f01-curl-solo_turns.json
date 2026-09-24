@@ -1,0 +1,496 @@
+{
+  "project": "f01-curl-solo",
+  "turns": [
+    {
+      "turn": 1,
+      "objective": {
+        "contract": {
+          "question": "Now do the same for February.",
+          "answerType": "number",
+          "subjects": [
+            "February"
+          ],
+          "aggregation": "none",
+          "select": "none",
+          "measure": "none",
+          "unit": "",
+          "outputFormat": "value_only",
+          "constraints": [],
+          "grouping": [],
+          "parsed": true,
+          "notes": []
+        },
+        "checks": [
+          {
+            "slot": "answer_type",
+            "status": "satisfied",
+            "detail": "a quantity was asked for; the answer carries a figure"
+          },
+          {
+            "slot": "unit",
+            "status": "unchecked",
+            "detail": "no unit was asked for"
+          },
+          {
+            "slot": "output_format",
+            "status": "violated",
+            "detail": "the value alone was asked for; the answer is 26 tokens"
+          },
+          {
+            "slot": "subject:February",
+            "status": "satisfied",
+            "detail": "named by the run or the answer"
+          },
+          {
+            "slot": "aggregation",
+            "status": "unchecked",
+            "detail": "the question fixed no aggregation, so there is nothing to check"
+          },
+          {
+            "slot": "measure",
+            "status": "unchecked",
+            "detail": "the question fixed no per-group summary and singles out no row, so nothing here is selected from anything"
+          }
+        ],
+        "violations": [
+          "output_format"
+        ]
+      },
+      "wallSec": 51.9,
+      "artifact": 3,
+      "status": "complete",
+      "stopped": "unanswerable",
+      "detail": "",
+      "answer": "The available draw_sheet.csv contains only January 2026 draw dates; there is no February data to analyze, so the question cannot be answered with the current data.",
+      "health": {
+        "run_health": true,
+        "answer_certified": false,
+        "evidence_count": 2,
+        "stopped_reason": "unanswerable",
+        "next_action": "Read the answer; the run finished under its own power."
+      },
+      "gate": {
+        "safe": false,
+        "certifiable": false,
+        "vacuous": false,
+        "confidence": 0.0,
+        "summary": "1 unsupported claim(s)",
+        "claims_checked": 2,
+        "blocking_count": 1,
+        "verdicts": [
+          {
+            "kind": "temporal",
+            "text": "January",
+            "span": [
+              43,
+              50
+            ],
+            "verdict": "ungrounded",
+            "reason": "'January' describes change over time, but the evidence covers no time point(s); a single snapshot cannot show a trend",
+            "supporting_ref": null,
+            "blocks": true,
+            "unresolved": false,
+            "provenance": null
+          },
+          {
+            "kind": "numeric",
+            "text": "2026",
+            "span": [
+              51,
+              55
+            ],
+            "verdict": "grounded",
+            "reason": "matches a recorded observation",
+            "supporting_ref": "step-0:profile_dataset",
+            "blocks": false,
+            "unresolved": false,
+            "provenance": "measured"
+          }
+        ]
+      },
+      "evidence_count": 2,
+      "gate_refusals": 0,
+      "usage": {
+        "input_tokens": 19640,
+        "output_tokens": 208,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "total_tokens": 19848,
+        "calls": 2,
+        "measured": true
+      },
+      "route_log": [
+        {
+          "action": "profile_dataset",
+          "source": "plan",
+          "planStep": 1,
+          "purpose": "Generate summary statistics and visualisations to understand data structure and missingness.",
+          "turn": 0
+        },
+        {
+          "action": "test_hypothesis",
+          "source": "plan",
+          "planStep": 5,
+          "purpose": "Quantify the statistical significance and effect size of each hypothesis.",
+          "turn": 1
+        }
+      ],
+      "divergence": [
+        {
+          "kind": "abandoned",
+          "planStep": 2,
+          "action": "screen_leakage",
+          "purpose": "Check for columns that contain future information or directly encode the churn label.",
+          "reason": "unreachable",
+          "detail": "Planned step 2 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+        },
+        {
+          "kind": "abandoned",
+          "planStep": 3,
+          "action": "rank_signals",
+          "purpose": "Identify the top 5 features most strongly associated with churn.",
+          "reason": "unreachable",
+          "detail": "Planned step 3 (rank_signals) never ran because this workspace never offered 'rank_signals' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+        },
+        {
+          "kind": "abandoned",
+          "planStep": 4,
+          "action": "record_hypothesis",
+          "purpose": "Document pre\u2011registered hypotheses for the top 3 features.",
+          "reason": "unreachable",
+          "detail": "Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+        },
+        {
+          "kind": "abandoned",
+          "planStep": 5,
+          "action": "test_hypothesis",
+          "purpose": "Quantify the statistical significance and effect size of each hypothesis.",
+          "reason": "declined",
+          "detail": "Planned step 5 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose finish instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it."
+        }
+      ],
+      "pre_registration": [
+        {
+          "key": "plan-h1",
+          "hypothesis": "Higher monthly usage reduces the probability of churn.",
+          "falsifier": "Monthly usage shows no significant association with churn after adjustment.",
+          "feature": "",
+          "source": "plan",
+          "registeredAtStep": -1,
+          "firstTestedAtStep": null,
+          "tested": false,
+          "preRegistered": null,
+          "matchedBy": null,
+          "verdict": null,
+          "structured": {
+            "id": "plan-h1",
+            "claim": "Higher monthly usage reduces the probability of churn.",
+            "feature": "",
+            "target": "",
+            "direction": "nonzero",
+            "effect_measure": "unspecified",
+            "controls": [],
+            "stratify_by": null,
+            "falsifiers": [
+              {
+                "statistic": "p_value",
+                "comparator": ">=",
+                "threshold": 0.05
+              }
+            ],
+            "alpha": 0.05,
+            "registered_at_step": -1,
+            "history": []
+          }
+        },
+        {
+          "key": "plan-h2",
+          "hypothesis": "Customers with longer tenure are less likely to churn.",
+          "falsifier": "Tenure shows no significant association with churn after adjustment.",
+          "feature": "",
+          "source": "plan",
+          "registeredAtStep": -1,
+          "firstTestedAtStep": null,
+          "tested": false,
+          "preRegistered": null,
+          "matchedBy": null,
+          "verdict": null,
+          "structured": {
+            "id": "plan-h2",
+            "claim": "Customers with longer tenure are less likely to churn.",
+            "feature": "",
+            "target": "",
+            "direction": "nonzero",
+            "effect_measure": "unspecified",
+            "controls": [],
+            "stratify_by": null,
+            "falsifiers": [
+              {
+                "statistic": "p_value",
+                "comparator": ">=",
+                "threshold": 0.05
+              }
+            ],
+            "alpha": 0.05,
+            "registered_at_step": -1,
+            "history": []
+          }
+        },
+        {
+          "key": "plan-h3",
+          "hypothesis": "Customers who have made a recent support call are more likely to churn.",
+          "falsifier": "Support call frequency shows no significant association with churn after adjustment.",
+          "feature": "",
+          "source": "plan",
+          "registeredAtStep": -1,
+          "firstTestedAtStep": null,
+          "tested": false,
+          "preRegistered": null,
+          "matchedBy": null,
+          "verdict": null,
+          "structured": {
+            "id": "plan-h3",
+            "claim": "Customers who have made a recent support call are more likely to churn.",
+            "feature": "",
+            "target": "",
+            "direction": "nonzero",
+            "effect_measure": "unspecified",
+            "controls": [],
+            "stratify_by": null,
+            "falsifiers": [
+              {
+                "statistic": "p_value",
+                "comparator": ">=",
+                "threshold": 0.05
+              }
+            ],
+            "alpha": 0.05,
+            "registered_at_step": -1,
+            "history": []
+          }
+        }
+      ],
+      "partial": {
+        "projectId": "f01-curl-solo",
+        "runId": "loop-08fba3c116",
+        "established": [
+          {
+            "text": "profile_dataset ran and the harness admitted its output as dataset_profile evidence.",
+            "source": "run_graph:step.attrs.evidence",
+            "refs": [
+              "step:loop-08fba3c116:0"
+            ]
+          }
+        ],
+        "open": [
+          {
+            "text": "Planned step 2 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+            "source": "agent_loop._abandonment_reason via run_graph.obligations",
+            "refs": []
+          },
+          {
+            "text": "Planned step 3 (rank_signals) never ran because this workspace never offered 'rank_signals' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+            "source": "agent_loop._abandonment_reason via run_graph.obligations",
+            "refs": []
+          },
+          {
+            "text": "Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+            "source": "agent_loop._abandonment_reason via run_graph.obligations",
+            "refs": []
+          },
+          {
+            "text": "Planned step 5 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose finish instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+            "source": "agent_loop._abandonment_reason via run_graph.obligations",
+            "refs": []
+          },
+          {
+            "text": "'January' describes change over time, but the evidence covers no time point(s); a single snapshot cannot show a trend",
+            "source": "antihallucination.ClaimVerdict via run_graph.record_result",
+            "refs": []
+          }
+        ],
+        "stop": {
+          "reason": "unanswerable",
+          "explanation": "The question cannot be answered from the data available. This is a FINDING, not a failure: the run established what is missing and says so, rather than assembling an answer the evidence does not support.",
+          "source": "agent_loop.STOP_REASONS['unanswerable'] via run_graph:output.attrs.stoppedReason"
+        },
+        "nextAction": null,
+        "links": [
+          "step:loop-08fba3c116:0",
+          "output:loop-08fba3c116"
+        ],
+        "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at unanswerable.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - profile_dataset ran and the harness admitted its output as dataset_profile evidence.\n\nWHAT REMAINS OPEN\n  - Planned step 2 (screen_leakage) never ran because this workspace never offered 'screen_leakage' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 3 (rank_signals) never ran because this workspace never offered 'rank_signals' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - Planned step 5 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose finish instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.\n  - A further line is in the structured report and is not quoted here, because the check that judges the agent's own answers refused something in it against this run's evidence.\n\nWHY IT STOPPED\n  - The question cannot be answered from the data available. This is a FINDING, not a failure: the run established what is missing and says so, rather than assembling an answer the evidence does not support.\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+      },
+      "uncounted_tests": [],
+      "state": {
+        "gate_refusals": 0,
+        "rate_refusals": 0,
+        "sensitivity_clashes": [],
+        "reading_refusals": 0,
+        "exploratory_tests": [],
+        "quarantined_endpoints": [],
+        "rate_clashes": [],
+        "refused_finish": null,
+        "finish_bounced": false,
+        "abstention_bounced": false,
+        "told_last_step": false,
+        "unwalked_paths": [],
+        "prompt_growth": 1211,
+        "last_prompt_tokens": 10018,
+        "objective": "Now do the same for February.",
+        "last_reason": null,
+        "budget_notes": [],
+        "tokens_were_derived": true,
+        "tests_run": [],
+        "first_test_step": {},
+        "uncounted_tests": [],
+        "adjudications": {},
+        "walk_forward": {},
+        "notCarried": [
+          "acquired",
+          "flow",
+          "ledger",
+          "model_written",
+          "refused_grounding",
+          "registered",
+          "steps_so_far"
+        ]
+      },
+      "context_usage": {
+        "window": 131072,
+        "windowSource": "observed row for openrouter/openai/gpt-oss-20b",
+        "exact": false,
+        "categories": [
+          {
+            "label": "system",
+            "title": "System prompt",
+            "tokens": 2809,
+            "stableTokens": 2809,
+            "volatileTokens": 0,
+            "blocks": 57,
+            "share": 0.02143
+          },
+          {
+            "label": "tools",
+            "title": "Tool specifications",
+            "tokens": 1582,
+            "stableTokens": 1582,
+            "volatileTokens": 0,
+            "blocks": 33,
+            "share": 0.01207
+          },
+          {
+            "label": "schema",
+            "title": "Action schema",
+            "tokens": 3830,
+            "stableTokens": 3830,
+            "volatileTokens": 0,
+            "blocks": 1,
+            "share": 0.02922
+          },
+          {
+            "label": "objective",
+            "title": "Objective",
+            "tokens": 10,
+            "stableTokens": 0,
+            "volatileTokens": 10,
+            "blocks": 1,
+            "share": 8e-05
+          },
+          {
+            "label": "state",
+            "title": "Workspace state",
+            "tokens": 279,
+            "stableTokens": 0,
+            "volatileTokens": 279,
+            "blocks": 4,
+            "share": 0.00213
+          },
+          {
+            "label": "recall",
+            "title": "Recalled memory",
+            "tokens": 60,
+            "stableTokens": 0,
+            "volatileTokens": 60,
+            "blocks": 1,
+            "share": 0.00046
+          },
+          {
+            "label": "plan",
+            "title": "Plan & hypotheses",
+            "tokens": 485,
+            "stableTokens": 0,
+            "volatileTokens": 485,
+            "blocks": 2,
+            "share": 0.0037
+          },
+          {
+            "label": "history",
+            "title": "Observations",
+            "tokens": 836,
+            "stableTokens": 0,
+            "volatileTokens": 836,
+            "blocks": 1,
+            "share": 0.00638
+          },
+          {
+            "label": "affordances",
+            "title": "Affordances",
+            "tokens": 166,
+            "stableTokens": 0,
+            "volatileTokens": 166,
+            "blocks": 1,
+            "share": 0.00127
+          },
+          {
+            "label": "instruction",
+            "title": "Instruction",
+            "tokens": 9,
+            "stableTokens": 0,
+            "volatileTokens": 9,
+            "blocks": 1,
+            "share": 7e-05
+          }
+        ],
+        "contentTokens": 10066,
+        "stableTokens": 8221,
+        "volatileTokens": 1845,
+        "outputReserve": 2000,
+        "compactionReserve": 3932,
+        "usedTokens": 15998,
+        "freeTokens": 115074,
+        "share": 0.12206,
+        "overWindow": 0,
+        "spend": {
+          "tokens": 9146,
+          "calls": 1,
+          "ceiling": 351000,
+          "maxCalls": 41,
+          "remaining": 341854,
+          "share": 0.02606,
+          "measured": true,
+          "cacheReadTokens": 0,
+          "cacheHitRate": 0.0
+        }
+      },
+      "bindings": null,
+      "steps": [
+        {
+          "index": 0,
+          "thought": "Profile the dataset to learn schema, missingness, and ordering.",
+          "tool": "profile_dataset",
+          "args": {
+            "path": "draw_sheet.csv"
+          },
+          "observation": "fileName: draw_sheet.csv\nfileSize: 9501\nrowCount: 215\ncolumnCount: 7\ncolumns[7]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  draw_date,datetime,2026-01-01|2026-01-01|2026-01-01|2026-01-03|2026-01-03,[],0,87,null,null,null\n  sheet,categorical,B|C|D|A|B,A|B|C|D,0,4,null,null,null\n  league,categorical,Thursday Mens|Friday Social|Sunday Juniors|Sunday Juniors|Tuesday Mixed,Friday Social|Sunday Juniors|Thursday Mens|Tuesday Mixed,0,4,null,null,null\n  ends_played,numeric,10|2|8|4|8,[],0,5,2,10,6.26\n  stones_delivered,numeric,160|32|128|64|128,[],0,5,32,160,100.17\n  sheet_fee_gbp,numeric,36.5|6.5|26.0|17.0|30.0,[],0,10,6.5,36.5,22.39\n  pebble_temp_c,numeric,-4.5|-5.5|-3.2|-3.8|-5.6,[],0,36,-6.5,-3,-4.87\npreviewRows[10]{draw_date,sheet,league,ends_played,stones_delivered,sheet_fee_gbp,pebble_temp_c}:\n  2026-01-01,B,Thursday Mens,10,160,36.5,-4.5\n  2026-01-01,C,Friday Social,2,32,6.5,-5.5\n  2026-01-01,D,Sunday Juniors,8,128,26,-3.2\n  2026-01-03,A,Sunday Juniors,4,64,17,-3.8\n  2026-01-03,B,Tuesday Mixed,8,128,30,-5.6\n  2026-01-03,D,Friday Social,8,128,26,-5\n  2026-01-04,A,Tuesday Mixed,6,96,23.5,-3.6\n  2026-01-04,B,Friday Social,10,160,36.5,-4.2\n  2026-01-04,C,Sunday Juniors,4,64,13,-3.6\n  2026-01-04,D,Friday Social,10,160,32.5,-4.7\ntargetCandidate: pebble_temp_c\nfilePath: \"C:\\\\Users\\\\Admin\\\\Desktop\\\\Onkar\\\\Labryn\\\\backend\\\\workspace\\\\f01-curl-solo\\\\draw_sheet.csv\"\n\n=== DATASET NATURE (draw_sheet.csv; measured once from the file) ===\nOrdering: TEMPORAL - the rows are ordered by 'draw_date', which parses as a datetime (parsed) on 100% of its values over 87 distinct time points and arrives 100% non-decreasing (data_engine.order_column)\nOrdering completeness: INCOMPLETE - 'draw_date': 87 distinct values cover 215 row(s), so periods repeat (128 duplicate placement(s)) - these rows are a PANEL, and a series method would silently average rows sharing a period\nCONSEQUENCE: a level regression between two integrated series will be REFUSED; use the temporal path (test_hypothesis routes to timeseries.analyse when it is not stratified, and test_precedence answers ordering questions directly), or difference the series first.\nLeakage: verification_engine.screen_leakage quarantined nothing against target 'pebble_temp_c'; 1 advisory flag(s)\nSubgroup reversal candidates: 'sheet' has 4 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='sheet' checks that; 'league' has 4 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='league' checks that; 'ends_played' has 5 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='ends_played' checks that; 'stones_delivered' has 5 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='stones_delivered' checks that; 'sheet_fee_gbp' has 6 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='sheet_fee_gbp' checks that",
+          "ok": true,
+          "durationSec": 0.297,
+          "errorClass": null,
+          "groundingKind": "dataset_profile",
+          "produced": [],
+          "provenance": null
+        }
+      ]
+    }
+  ]
+}

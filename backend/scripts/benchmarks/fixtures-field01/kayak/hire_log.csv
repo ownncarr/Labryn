@@ -1,0 +1,241 @@
+hire_id,hull_type,launch_point,duration_min,paddlers,hire_fee
+HR-1000,inflatable,Boathouse,43,1,13.9
+HR-1001,tandem,Boathouse,82,2,20.67
+HR-1002,inflatable,Slipway,31,1,22.3
+HR-1003,sit-inside,North Steps,88,1,21.78
+HR-1004,tandem,Boathouse,94,2,21.42
+HR-1005,inflatable,Slipway,62,1,29.21
+HR-1006,sit-on-top,Slipway,49,1,30.75
+HR-1007,tandem,North Steps,112,2,29.38
+HR-1008,tandem,Boathouse,110,2,20.0
+HR-1009,tandem,North Steps,97,2,20.37
+HR-1010,tandem,Boathouse,109,2,27.7
+HR-1011,sit-inside,Slipway,69,1,20.69
+HR-1012,inflatable,Boathouse,38,1,25.57
+HR-1013,inflatable,North Steps,59,1,25.82
+HR-1014,inflatable,Slipway,33,1,17.32
+HR-1015,sit-on-top,Slipway,47,1,12.1
+HR-1016,sit-inside,North Steps,63,1,20.18
+HR-1017,tandem,North Steps,82,2,25.82
+HR-1018,tandem,North Steps,110,2,28.33
+HR-1019,sit-inside,Boathouse,78,1,27.01
+HR-1020,inflatable,Slipway,35,1,29.49
+HR-1021,inflatable,Boathouse,49,1,30.46
+HR-1022,tandem,Boathouse,112,2,21.36
+HR-1023,sit-on-top,North Steps,72,1,15.21
+HR-1024,sit-inside,Boathouse,72,1,21.1
+HR-1025,tandem,Boathouse,83,2,25.39
+HR-1026,sit-inside,Slipway,68,1,15.41
+HR-1027,sit-inside,Slipway,83,1,21.76
+HR-1028,inflatable,North Steps,53,1,11.17
+HR-1029,sit-on-top,Slipway,68,1,11.95
+HR-1030,tandem,Boathouse,103,2,29.05
+HR-1031,sit-on-top,Slipway,70,1,16.45
+HR-1032,sit-on-top,North Steps,54,1,29.04
+HR-1033,tandem,Slipway,114,2,28.96
+HR-1034,inflatable,Boathouse,63,1,23.09
+HR-1035,inflatable,Slipway,55,1,18.19
+HR-1036,inflatable,Boathouse,52,1,29.02
+HR-1037,sit-on-top,Slipway,57,1,26.22
+HR-1038,sit-inside,Slipway,67,1,30.3
+HR-1039,sit-inside,North Steps,92,1,12.9
+HR-1040,sit-inside,Boathouse,94,1,15.5
+HR-1041,inflatable,Slipway,44,1,22.02
+HR-1042,sit-on-top,North Steps,56,1,24.28
+HR-1043,sit-inside,Slipway,91,1,12.31
+HR-1044,inflatable,North Steps,61,1,16.06
+HR-1045,sit-on-top,Boathouse,64,1,11.15
+HR-1046,tandem,North Steps,83,2,14.26
+HR-1047,sit-inside,Boathouse,68,1,10.87
+HR-1048,sit-on-top,Boathouse,70,1,28.13
+HR-1049,inflatable,Boathouse,62,1,14.88
+HR-1050,inflatable,Boathouse,49,1,23.3
+HR-1051,tandem,Slipway,115,2,29.2
+HR-1052,inflatable,Boathouse,57,1,20.11
+HR-1053,inflatable,North Steps,45,1,25.91
+HR-1054,tandem,Boathouse,80,2,27.07
+HR-1055,inflatable,North Steps,33,1,17.94
+HR-1056,inflatable,Boathouse,32,1,18.32
+HR-1057,tandem,North Steps,96,2,30.38
+HR-1058,sit-inside,North Steps,70,1,20.33
+HR-1059,tandem,North Steps,112,2,12.71
+HR-1060,tandem,Slipway,99,2,20.55
+HR-1061,sit-on-top,Boathouse,67,1,17.01
+HR-1062,sit-inside,North Steps,79,1,14.23
+HR-1063,sit-inside,Boathouse,87,1,25.23
+HR-1064,tandem,North Steps,108,2,13.79
+HR-1065,sit-inside,Slipway,85,1,21.58
+HR-1066,sit-inside,North Steps,91,1,27.08
+HR-1067,sit-on-top,Slipway,72,1,24.0
+HR-1068,sit-inside,Boathouse,86,1,22.14
+HR-1069,tandem,Boathouse,93,2,28.89
+HR-1070,inflatable,Boathouse,62,1,27.32
+HR-1071,tandem,Slipway,94,2,26.74
+HR-1072,inflatable,North Steps,46,1,14.57
+HR-1073,sit-on-top,Boathouse,74,1,15.04
+HR-1074,sit-inside,Boathouse,64,1,10.83
+HR-1075,sit-inside,Slipway,91,1,29.55
+HR-1076,inflatable,Boathouse,50,1,10.18
+HR-1077,sit-inside,Slipway,93,1,24.16
+HR-1078,tandem,Slipway,96,2,26.02
+HR-1079,inflatable,Boathouse,58,1,13.91
+HR-1080,inflatable,North Steps,43,1,11.66
+HR-1081,sit-inside,North Steps,66,1,27.74
+HR-1082,tandem,Slipway,85,2,30.75
+HR-1083,sit-on-top,Boathouse,58,1,26.93
+HR-1084,sit-inside,Boathouse,98,1,11.72
+HR-1085,inflatable,Slipway,51,1,21.12
+HR-1086,sit-on-top,Boathouse,70,1,13.79
+HR-1087,inflatable,North Steps,36,1,22.12
+HR-1088,sit-on-top,Slipway,79,1,12.25
+HR-1089,sit-on-top,Boathouse,70,1,25.02
+HR-1090,inflatable,Boathouse,52,1,23.82
+HR-1091,tandem,North Steps,92,2,16.81
+HR-1092,sit-on-top,North Steps,72,1,30.11
+HR-1093,sit-on-top,Slipway,76,1,28.79
+HR-1094,inflatable,Boathouse,32,1,15.5
+HR-1095,sit-on-top,Slipway,69,1,25.56
+HR-1096,inflatable,Boathouse,58,1,19.37
+HR-1097,sit-inside,Slipway,78,1,9.37
+HR-1098,tandem,Slipway,88,2,25.15
+HR-1099,sit-inside,North Steps,77,1,15.54
+HR-1100,inflatable,North Steps,38,1,18.72
+HR-1101,inflatable,Boathouse,59,1,14.51
+HR-1102,tandem,Boathouse,95,2,25.57
+HR-1103,tandem,North Steps,113,2,17.96
+HR-1104,tandem,Boathouse,112,2,29.33
+HR-1105,tandem,Slipway,85,2,25.69
+HR-1106,inflatable,Boathouse,62,1,21.77
+HR-1107,tandem,North Steps,97,2,30.24
+HR-1108,tandem,Boathouse,103,2,11.21
+HR-1109,sit-on-top,North Steps,55,1,13.89
+HR-1110,sit-on-top,North Steps,70,1,19.23
+HR-1111,sit-on-top,Boathouse,82,1,27.75
+HR-1112,sit-on-top,Boathouse,69,1,25.64
+HR-1113,tandem,Boathouse,109,2,21.25
+HR-1114,sit-inside,Boathouse,72,1,9.66
+HR-1115,sit-on-top,North Steps,51,1,15.9
+HR-1116,tandem,Boathouse,98,2,28.32
+HR-1117,sit-on-top,Slipway,62,1,28.56
+HR-1118,sit-on-top,Slipway,76,1,14.84
+HR-1119,sit-inside,Slipway,86,1,20.31
+HR-1120,tandem,Boathouse,114,2,23.08
+HR-1121,inflatable,North Steps,63,1,15.0
+HR-1122,sit-inside,North Steps,78,1,10.53
+HR-1123,inflatable,North Steps,48,1,11.87
+HR-1124,sit-on-top,Slipway,65,1,11.72
+HR-1125,inflatable,Slipway,37,1,18.32
+HR-1126,sit-inside,North Steps,89,1,13.52
+HR-1127,tandem,North Steps,105,2,16.24
+HR-1128,sit-on-top,North Steps,50,1,17.81
+HR-1129,sit-inside,Boathouse,93,1,23.78
+HR-1130,sit-inside,Boathouse,68,1,14.9
+HR-1131,tandem,North Steps,95,2,14.21
+HR-1132,sit-inside,Boathouse,75,1,11.7
+HR-1133,sit-on-top,Slipway,49,1,14.0
+HR-1134,sit-on-top,North Steps,46,1,23.97
+HR-1135,sit-inside,North Steps,73,1,12.75
+HR-1136,sit-inside,North Steps,84,1,20.87
+HR-1137,inflatable,Boathouse,32,1,28.1
+HR-1138,sit-on-top,Slipway,69,1,19.41
+HR-1139,sit-inside,Boathouse,99,1,24.94
+HR-1140,sit-inside,North Steps,89,1,12.56
+HR-1141,sit-inside,Boathouse,66,1,22.0
+HR-1142,tandem,Slipway,90,2,22.05
+HR-1143,sit-on-top,North Steps,47,1,12.22
+HR-1144,inflatable,Slipway,55,1,22.75
+HR-1145,inflatable,North Steps,49,1,12.2
+HR-1146,sit-on-top,Boathouse,80,1,22.72
+HR-1147,tandem,Slipway,103,2,28.3
+HR-1148,tandem,Boathouse,99,2,9.97
+HR-1149,sit-on-top,Slipway,61,1,14.47
+HR-1150,sit-inside,North Steps,75,1,22.18
+HR-1151,tandem,North Steps,90,2,28.75
+HR-1152,sit-on-top,Slipway,68,1,27.95
+HR-1153,sit-inside,North Steps,90,1,16.5
+HR-1154,sit-on-top,North Steps,69,1,22.55
+HR-1155,sit-inside,Boathouse,93,1,12.23
+HR-1156,inflatable,Slipway,58,1,25.98
+HR-1157,tandem,Boathouse,90,2,9.62
+HR-1158,inflatable,Boathouse,41,1,11.11
+HR-1159,sit-on-top,North Steps,82,1,17.87
+HR-1160,sit-inside,Boathouse,79,1,10.62
+HR-1161,sit-inside,North Steps,72,1,15.83
+HR-1162,sit-inside,Slipway,68,1,23.69
+HR-1163,inflatable,Slipway,32,1,9.5
+HR-1164,inflatable,Boathouse,53,1,16.15
+HR-1165,sit-inside,Boathouse,82,1,24.32
+HR-1166,inflatable,North Steps,50,1,11.12
+HR-1167,tandem,Boathouse,91,2,21.68
+HR-1168,tandem,Slipway,104,2,25.87
+HR-1169,sit-on-top,North Steps,48,1,29.92
+HR-1170,tandem,North Steps,105,2,11.09
+HR-1171,inflatable,Slipway,36,1,17.87
+HR-1172,sit-on-top,North Steps,51,1,19.68
+HR-1173,inflatable,Slipway,67,1,23.13
+HR-1174,tandem,Boathouse,113,2,11.83
+HR-1175,inflatable,North Steps,38,1,30.74
+HR-1176,sit-on-top,Boathouse,59,1,20.56
+HR-1177,sit-on-top,Boathouse,67,1,9.37
+HR-1178,sit-inside,Boathouse,80,1,11.89
+HR-1179,sit-on-top,Boathouse,82,1,18.29
+HR-1180,sit-on-top,Slipway,73,1,21.63
+HR-1181,tandem,North Steps,106,2,30.28
+HR-1182,inflatable,Boathouse,42,1,25.64
+HR-1183,inflatable,Boathouse,43,1,30.44
+HR-1184,inflatable,North Steps,60,1,12.05
+HR-1185,inflatable,North Steps,66,1,15.29
+HR-1186,inflatable,Boathouse,44,1,20.88
+HR-1187,tandem,North Steps,108,2,15.51
+HR-1188,inflatable,Slipway,41,1,20.97
+HR-1189,sit-on-top,North Steps,75,1,29.86
+HR-1190,tandem,Slipway,81,2,28.17
+HR-1191,sit-on-top,Slipway,77,1,29.06
+HR-1192,inflatable,Boathouse,67,1,15.71
+HR-1193,inflatable,North Steps,44,1,25.51
+HR-1194,sit-inside,Slipway,70,1,26.33
+HR-1195,tandem,North Steps,95,2,15.91
+HR-1196,tandem,Boathouse,97,2,10.26
+HR-1197,sit-on-top,North Steps,65,1,10.82
+HR-1198,sit-on-top,Slipway,80,1,21.65
+HR-1199,tandem,Slipway,109,2,20.73
+HR-1200,sit-inside,Boathouse,93,1,25.4
+HR-1201,inflatable,Boathouse,51,1,16.81
+HR-1202,sit-inside,Boathouse,85,1,19.53
+HR-1203,tandem,Boathouse,95,2,14.78
+HR-1204,sit-inside,Boathouse,97,1,28.04
+HR-1205,sit-on-top,North Steps,53,1,13.41
+HR-1206,sit-inside,Boathouse,72,1,26.07
+HR-1207,inflatable,Slipway,52,1,25.48
+HR-1208,tandem,North Steps,94,2,30.49
+HR-1209,sit-inside,North Steps,99,1,20.6
+HR-1210,inflatable,Boathouse,44,1,30.0
+HR-1211,sit-on-top,Boathouse,72,1,25.4
+HR-1212,inflatable,Slipway,43,1,27.39
+HR-1213,sit-on-top,North Steps,50,1,14.81
+HR-1214,tandem,Slipway,87,2,12.17
+HR-1215,sit-on-top,North Steps,56,1,20.02
+HR-1216,tandem,Boathouse,114,2,15.9
+HR-1217,sit-on-top,Slipway,79,1,29.22
+HR-1218,inflatable,Slipway,52,1,21.53
+HR-1219,tandem,Slipway,99,2,9.49
+HR-1220,inflatable,Slipway,59,1,14.38
+HR-1221,sit-on-top,Slipway,57,1,19.11
+HR-1222,sit-on-top,Boathouse,58,1,24.55
+HR-1223,sit-on-top,Slipway,47,1,24.52
+HR-1224,inflatable,North Steps,37,1,26.11
+HR-1225,tandem,Boathouse,86,2,10.42
+HR-1226,sit-inside,North Steps,65,1,13.2
+HR-1227,sit-inside,North Steps,80,1,16.48
+HR-1228,inflatable,Boathouse,49,1,23.56
+HR-1229,sit-on-top,Boathouse,59,1,28.68
+HR-1230,tandem,Boathouse,107,2,20.71
+HR-1231,sit-inside,North Steps,77,1,12.79
+HR-1232,sit-inside,Slipway,84,1,28.13
+HR-1233,tandem,Boathouse,113,2,27.15
+HR-1234,inflatable,Slipway,53,1,16.71
+HR-1235,sit-on-top,North Steps,68,1,29.45
+HR-1236,tandem,Boathouse,96,2,24.41
+HR-1237,sit-on-top,Slipway,76,1,20.95
+HR-1238,inflatable,Boathouse,64,1,30.41
+HR-1239,inflatable,Slipway,61,1,10.35

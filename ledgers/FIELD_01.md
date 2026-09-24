@@ -15,23 +15,33 @@ Evidence only. No fixes proposed, nothing patched, `app/` and `tests/` untouched
 - Store: `C:\Users\Admin\AppData\Local\Labrynn\state\labrynn.db`.
 
       table          before   after
-      runs              107      131
-      run_nodes        1962     2483
-      run_edges        2739     3536
-      projects           92      100
-      steps              80       90
-      findings            4        7
-      gate_results        4        7
-      mem                80       88
-      socratic           10       11
+      runs              107      121
+      run_nodes        1962     2702
+      run_edges        2739     3924
+      projects           92      101
+      steps              80      147
+      mem                80      144
+      socratic           10       14
+      findings            4        4
+      gate_results        4        4
+      hypotheses          0        0
       messages            0        0
       plans               3        3
 
-  (after-counts re-read from the same read-only connection at the end of the session.)
-- Artifacts written: `scripts/benchmarks/field01_*_turns.json` (7 multi-turn runs),
-  `scripts/benchmarks/dabstep_{5,70,1871}_run.json` plus preserved copies
-  `scripts/benchmarks/field01_dabstep_{5,70,1871}_rep1.json`.
+  Both readings taken with `sqlite3.connect(f"file:{store.db_path()}?mode=ro", uri=True)`.
+  +14 `runs` is exactly the 14 run-units below. `gate_results` is unchanged because
+  `store.save_gate_result` has exactly one caller — `api/projects.py:3008`, the chat route —
+  and none of these runs went through it; a run's answer gate lives in the artifact and the
+  run graph only. Stated as an observation about where the record lives, not as a defect:
+  I did not measure whether anything needs it there.
+- Artifacts written (9 files, all new, nothing overwritten):
+  `field01_f01-{curl-r1,curl-r2,curl-r3,curl-solo,kayak-r1,dove-r1}_turns.json` — 5 two-turn
+  sessions plus one single-turn control, 11 run-units — and
+  `dabstep_{5,70,1871}_run.json`, preserved as
+  `field01_dabstep_{5,70,1871}_rep1.json`. 14 run-units in total.
   Fixtures: `scripts/benchmarks/fixtures-field01/{curling,kayak,dovecote}/`.
+- **`app/` and `tests/` are untouched**: `git status --porcelain -- backend/app backend/tests`
+  is empty. Nothing was patched toward an expected answer; no run was given a gold.
 
 ## HOW THE WORK WAS CHOSEN
 
@@ -225,8 +235,8 @@ of a follow-up.
 invented target (`pebble_temp_c` in 3/3 of the routing; the *contract* subject differed every
 time — `February` / `sheet_fee_gbp` / all-7-columns, so the spread is in *which* wrong answer,
 not in whether it is wrong). The kayak shape: 1 of 1. The engine-level probe: 3/3 vs 3/3.
-Turn-2 step counts 12 / 5 / 6 — a 58% spread on identical input, consistent with the 47%
-recorded in LOOP.md.
+Turn-2 step counts 12 / 5 / 6 on identical input — the largest is 2.4x the smallest, so the
+route spread LOOP.md records is fully present here; the failure is not.
 
 **Real-user equivalent.** Every analyst session after the first question. "Same again for
 Q2." "Now excluding the trial accounts." "Do that per region instead." This is the second
@@ -413,20 +423,26 @@ from.
 
 **Smallest failing behavior.** Every filed artifact whose answer begins `PARTIAL RESULT`:
 
-    artifact                       stopped                    claims block safe
-    dabstep_1679_run.json          budget_partial             101    2     False
-    dabstep_1753_run.json          budget_partial              49    2     False
-    dabstep_1871_run.json          budget_partial              49    2     False
-    dabstep_19_run.json            max_steps_partial           54    3     False
-    dabstep_2697_run.json          model_unavailable_partial   52    2     False
-    dabstep_5_run.json             model_unavailable_partial   49    2     False
-    dabstep_70_run.json            budget_partial              95    2     False
-    field_t1hb_run.json            max_steps_partial           23    1     False
+    artifact                            stopped                    claims block safe
+    dabstep_1679_run.json               budget_partial             101    2     False
+    dabstep_1753_run.json               budget_partial              49    2     False
+    dabstep_1871_run.json               budget_partial              49    2     False
+    dabstep_19_run.json                 max_steps_partial           54    3     False
+    dabstep_2697_run.json               model_unavailable_partial   52    2     False
+    dabstep_5_run.json                  model_unavailable_partial   49    2     False
+    dabstep_70_run.json                 budget_partial              95    2     False
+    field_t1hb_run.json                 max_steps_partial           23    1     False
+    field01_f01-curl-r2_turns.json  t1  model_unavailable_partial  135    8     False
+    field01_f01-curl-r3_turns.json  t1  model_unavailable_partial  100    6     False
+    field01_f01-dove-r1_turns.json  t2  futile_loop_partial         35    1     False
+    field01_f01-kayak-r1_turns.json t2  model_unavailable_partial   29    0     True
 
-    PARTIAL-REPORT artifacts: 8; with blocking claims against harness-authored prose: 8
+    PARTIAL-REPORT run-units: 12; with blocking claims against harness-authored prose: 11
 
-**8 of 8, 100%** — 3 of them runs I made today at `e2b5b13`, 5 pre-existing. Add
-`field01_f01-curl-r2_turns.json turn 1` (135 claims, 8 blocking) and it is 9 of 9.
+**11 of 12** — 4 of them runs I made today at `e2b5b13`, 8 pre-existing. Claim counts run
+from 23 to 135, all of them extracted from text `partial_report.py` composed. The single
+clean one (`f01-kayak-r1` turn 2, 29 claims, 0 blocking) is clean by luck of which numbers its
+quoted observation happened to contain, not by any rule.
 
 **Real-user equivalent.** A long job times out, the product shows what it managed to measure,
 and stamps its own honest fallback with "8 unsupported claims — not safe". The one screen
@@ -821,7 +837,7 @@ Reported because a failure I had to hunt for is not a failure.
   `model_unavailable_partial`: `dabstep_5` (step 1), `f01-curl-r2` turn 1 (471.2 s wall),
   `f01-curl-r3` turn 1 (237.0 s), `f01-kayak-r1` turn 2 (393.2 s). A trivial
   `llm.invoke` returned in 2.79 s in the same session. One occurrence was known; the rate
-  over a fresh sample is 4/12.
+  over a fresh sample is 4/14 (29%).
 - **`stopped` distribution over my 14 fresh run-units**:
   `model_unavailable_partial 4, finished 4, unanswerable 3, budget_partial 2, futile_loop_partial 1`.
   Steps filed: 67. errorClass: `None 60, terminal_permanent 2, RefusedAsFutile 2,
@@ -838,5 +854,8 @@ Identical two-turn curling input, three replicates:
     turn 2 steps: 12 / 5 / 6        stopped: finished / unanswerable / finished
     turn 2 contract subjects: ["February"] / ["sheet_fee_gbp"] / [all seven columns]
 
-Step-count spread on turn 2: 58% about the median. The *outcome* — every carried slot lost,
-an invented target adopted — was 3 of 3.
+Step counts on identical input: turn 1 is 4 / 7 / 2 (largest 3.5x smallest), turn 2 is
+12 / 5 / 6 (largest 2.4x smallest). Stated as a ratio rather than as a percentage, because
+LOOP.md's 47% is a median-spread over a different population and I am not inheriting its
+denominator. The *outcome* — every carried slot lost, an invented target adopted — was 3 of 3
+regardless of how many steps it took to get there.
