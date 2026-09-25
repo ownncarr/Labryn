@@ -598,8 +598,14 @@ hit**, `clarify.resume`, which rejoins one turn's text and is not a queue.
 boot and stops; 38 runs sit at `partial`, and nothing has ever picked one up.
 And a leased, resumable work queue **already exists**: `signals` has
 `next_due_at`, `claimed_at`, `consecutive_failures`, a claim-with-a-
-compare-and-swap in `tick()`, and `reclaim_expired()` for a refresh a restart
-interrupted — **0 rows, ever**. Building a second queue beside a zero-row first
+compare-and-swap (`UPDATE signals SET claimed_at = ? WHERE id = ? AND
+(claimed_at IS NULL OR claimed_at < ?)`), a serial drainer in `tick()`, and
+`reclaim_expired()` which counts an expired claim as a failure because *"an
+interrupted refresh that simply [vanishes] ... the same hole
+`reconcile_interrupted_runs()` fills"* — **0 rows, ever**. It even carries the
+upgrade note for the case this item describes: *"the claim column already makes
+parallel refresh of DIFFERENT signals correct; the workspace isolation is the
+missing half."* Building a second queue beside a zero-row first
 one, for a consumer nobody has written, is the defect this loop has found
 seven times. What would change this is a resumer: one thing that takes a
 `partial` run and continues it. There isn't one, and a queue in front of
