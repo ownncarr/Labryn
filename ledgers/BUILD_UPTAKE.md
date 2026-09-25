@@ -441,3 +441,31 @@ catch. The scope is entered either way now.
   * **The 195 s model-decision wall**, which fired on 4 of 7 run-units and is
     the thing actually ending these runs. Serving a step saves an execution, not
     a model decision, and the model decision is where the time goes.
+
+## THE FULL SUITE AT HEAD, AND THE FINAL ATTRIBUTION
+
+    base  26dc032   19 failed  7874 passed  38 skipped  3 xfailed  46:46
+    HEAD            33 failed  8026 passed   0 skipped  3 xfailed  43:14
+
+    red at base and green at HEAD                 0
+    red at base and still red at HEAD            19  (all of them)
+    NEW at HEAD                                  14
+
+**None of the 14 is mine, and that is executed, not argued.** One of them is in
+a test file that does not exist at the base commit (`1cacc19`, another
+Architect's). The other 13 live in seven files that DO exist at base, so I
+checked out the detached base worktree, copied **my `agent_loop.py` alone** into
+it, and ran those seven files:
+
+    176 passed, 3 skipped in 90.09s
+
+They are chart, chat-route, clarify, modes and deep tests, and the engine files
+that changed under them — `clarify.py`, `visualization.py`, `api/projects.py` —
+are all on my do-not-touch list. **`distill.py` has an empty diff against base
+and `agent_loop.py` is the only engine file I touched.**
+
+The four reds my change DID introduce were caught by the 174-file
+`agent_loop`-touching subset, attributed the same way, and all four are closed:
+two tests that used a byte-identical call to stand for two steps, one `run_scope`
+that had drifted inside an `else`, and my own probe script not spreading
+`result_fields`.
