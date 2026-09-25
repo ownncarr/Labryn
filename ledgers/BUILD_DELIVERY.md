@@ -565,3 +565,11 @@ four fail at the base commit or for a reason outside this seat**:
                                   why it cannot be compared there directly.
     test_a_benchmark_artifact_carries_the_whole_result[f03_run.py]
                                   fails at 28664cb (two cases there, one here)
+
+**THE WHOLE SUITE WAS NOT RUN TO COMPLETION AND I AM NOT CLAIMING IT WAS.** It
+was still at 59% after twenty minutes on this machine with three other agents
+driving live models through it, and I stopped waiting rather than report a
+number I did not have. What I ran is the blast radius, chosen mechanically:
+every test module whose source mentions the chat route, `visualization`,
+`_direct_chart_step` or `api_router`. Nothing outside it imports either file
+this build changed.
