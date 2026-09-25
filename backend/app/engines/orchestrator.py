@@ -337,9 +337,35 @@ class LabrynnOrchestrator:
             # operator looking for a bug instead of at their PATH.
             from app.config import settings, state_root
 
-            db = state_root() / "checkpoints.db"
-            _migrate_checkpoints(settings.WORKSPACE_ROOT / "checkpoints.db", db)
-            saver = SqliteSaverFallback(db)
+            # THE FALLBACK MAY NOT NEED THE THING IT IS FALLING BACK FROM.
+            # `_SnapshotSqliteSaver.__init__` opens `sqlite3.connect` itself, so
+            # every reason the official saver could not be built for a REASON
+            # OTHER THAN a missing package -- a locked database, an unwritable
+            # state root, a corrupt file -- raised straight back out of this
+            # handler and took the orchestrator with it. The comments above say
+            # "it must still start" and "a log line is not a status"; a fallback
+            # that re-raises does neither.
+            #
+            # So the second failure degrades too, to the plain in-memory saver,
+            # and BOTH reasons are recorded: the first says why durability was
+            # lost, the second says why the durable fallback could not be built
+            # either, and an operator needs both to know which to fix.
+            try:
+                db = state_root() / "checkpoints.db"
+                _migrate_checkpoints(settings.WORKSPACE_ROOT / "checkpoints.db", db)
+                saver = SqliteSaverFallback(db)
+            except Exception as e2:
+                logger.warning(
+                    "the snapshot checkpointer could not be built either (%s); "
+                    "running in memory, so graph state will not survive a restart",
+                    e2,
+                )
+                _record_checkpoint_state(
+                    False, "memory", "",
+                    f"official SqliteSaver unavailable: {type(e).__name__}: {e}; "
+                    f"and the snapshot fallback could not open its database: "
+                    f"{type(e2).__name__}: {e2} (python: {sys.executable})")
+                return MemorySaver()
             _record_checkpoint_state(
                 True, "sqlite-snapshot", db.name,
                 f"official SqliteSaver unavailable: {type(e).__name__}: {e} "
