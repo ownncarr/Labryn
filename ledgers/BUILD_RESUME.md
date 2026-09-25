@@ -751,3 +751,84 @@ Mechanical, so the veto does not depend on anyone's judgement.
     Acceptance criteria:
       The six above -- and criterion 6 is the one that matters: this build is
       INERT until `api/projects.py` calls it.
+
+---
+
+# MY OWN RED BASELINE, DERIVED — not relayed
+
+Detached worktree at my starting commit **`28664cb`**, `WORKSPACE_ROOT` on a
+tmpdir of its own, `pytest tests/ -q -p no:randomly -m "not slow" -o addopts=""`.
+The shared tree was never `stash`ed, `checkout --`ed or `restore`d.
+
+    22 failed, 7504 passed, 38 skipped, 415 deselected, 3 xfailed  (39m 44s)
+
+**The 22, by name, at `28664cb`, before I touched anything:**
+
+    test_a_benchmark_artifact_carries_the_whole_result.py
+      test_the_runner_does_not_spell_a_result_for_itself[f03_run.py]
+      test_the_runner_does_not_spell_a_result_for_itself[live_run.py]
+    test_a_run_reports_its_own_health.py
+      test_a_run_reports_the_count_its_ledger_actually_holds[3-6]
+      test_a_count_that_could_not_be_taken_is_not_reported_as_zero
+    test_a_run_that_observed_nothing_is_not_offered_the_tools_that_observe_nothing.py
+      test_an_empty_ledger_may_not_quit_and_then_may_not_read
+    test_behaviour_evals.py
+      test_each_scenario_still_produces_the_outcome_it_registered
+        [laziness_abandons_half_the_plan]
+    test_health_says_what_is_degraded.py
+      test_a_real_fallback_records_why_it_fell_back
+      test_the_fallback_reason_names_the_interpreter
+    test_integration_wiring.py
+      test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch
+      test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second
+    test_operational_state_is_out_of_the_agents_reach.py
+      test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so
+    test_promoted_tools_replay.py                                    (4 params)
+      test_the_three_measuring_tools_promote_and_then_run            x2
+      test_a_replayed_test_reads_the_new_data_and_not_the_old_answer x2
+    test_retriever.py
+      test_rerank_can_only_permute_never_invent
+    test_retriever_wiring.py
+      test_search_rerank_reaches_the_llm_layer
+      test_reranker_cannot_inject_an_id_lexical_search_never_returned
+      test_reranker_cannot_silently_drop_a_result
+    test_the_flow_record_spans_a_run.py
+      test_the_real_run_scopes_itself
+    test_welcome_layout_tracks.py
+      test_both_grids_declare_three_columns
+      test_the_ask_spans_two_of_the_three_tracks
+
+**Not one of them names `clarify`, `understanding`, either README, or anything
+this build touches.** They are somebody else's, or the tree's; I am reporting
+them because the instruction was to derive my own list, and because a red list
+that arrives without provenance is the thing that has been wrong twice.
+
+The same suite at my HEAD, in a second detached worktree, is reported below.
+
+## THE SAME SUITE AT MY HEAD — `9b3e48e`, second detached worktree
+
+    19 failed, 7587 passed, 38 skipped, 415 deselected, 3 xfailed  (42m 33s)
+
+`diff` of the two red sets, sorted:
+
+    ONLY IN THE BASELINE (green at my HEAD), 3:
+      test_a_benchmark_artifact_carries_the_whole_result.py
+        ::test_the_runner_does_not_spell_a_result_for_itself[live_run.py]
+      test_a_run_reports_its_own_health.py
+        ::test_a_run_reports_the_count_its_ledger_actually_holds[3-6]
+      test_the_flow_record_spans_a_run.py::test_the_real_run_scopes_itself
+
+    ONLY AT MY HEAD (new reds), 0.
+
+**Zero new reds.** The after set is a strict subset of the baseline.
+
+**I am NOT claiming the three flips.** The interval `28664cb..9b3e48e` holds
+ten other commits from three other Architects, and two of the three flipped
+tests were EDITED in it — `git diff --stat` over the interval shows
+`tests/test_a_run_reports_its_own_health.py` (+13/-…) and
+`tests/test_the_flow_record_spans_a_run.py` (+11/-…) changed by somebody else,
+and `live_run.py` is BUILD_UPTAKE's file. My own commits touch
+`app/engines/clarify.py`, the two READMEs, two new test files, this ledger and
+`scripts/benchmarks/clarify_resume/`. Nothing else.
+
+    +83 passing (7504 -> 7587), of which 24 are my two new test files.
