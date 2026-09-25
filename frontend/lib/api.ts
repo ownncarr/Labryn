@@ -1522,15 +1522,28 @@ export async function sendChatAPI(
   projectId: string,
   message: string,
   resources: ResourceRef[] = [],
-  mode?: ChatTurnMode
+  mode?: ChatTurnMode,
+  /** The clarify question this message answers, when it answers one.
+   *
+   *  The client is the only party that knows this for a FREE-TEXT answer: an
+   *  "Other" reply is by construction not one of the offered labels, so the
+   *  server cannot tell it from a new ask and refuses to resume on it. The id
+   *  is what makes it tellable. A clicked option needs none of this — it
+   *  already matches a label — so omitting the argument keeps today's bytes. */
+  answersClarify?: string
 ): Promise<ChatResult> {
   const res = await fetch(`${BACKEND}/api/projects/${projectId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // The conditional is load-bearing: an unset mode must put the SAME BYTES on
-    // the wire as before this field existed, which is what the default-path
-    // test on the server asserts.
-    body: JSON.stringify(mode ? { message, resources, mode } : { message, resources }),
+    // The conditionals are load-bearing: an unset field must put the SAME BYTES
+    // on the wire as before it existed, which is what the default-path test on
+    // the server asserts.
+    body: JSON.stringify({
+      message,
+      resources,
+      ...(mode ? { mode } : {}),
+      ...(answersClarify ? { answersClarify } : {}),
+    }),
   });
   if (!res.ok) throw await failure(res, 'The harness could not answer that message');
   // The transcript is the product's primary surface and was the one boundary in

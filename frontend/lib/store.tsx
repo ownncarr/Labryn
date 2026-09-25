@@ -114,7 +114,9 @@ interface LabrynnContextType {
    *  which is the whole reason this is not allowed to be silent. */
   unresolvedRefs: { kind: string; ref: string }[];
   answerClarify: (chosen: string[]) => void;
-  sendTurn: (projectId: string, text: string, refs?: ResourceRef[]) => Promise<void>;
+  sendTurn: (
+    projectId: string, text: string, refs?: ResourceRef[], answersClarify?: string
+  ) => Promise<void>;
   resetActiveProjectDataset: () => void;
   synthesizeDataset: (objective: string) => Promise<DatasetProfile>;
   // Socratic Thinking Partner (Jarvis Mode)
@@ -1287,7 +1289,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const sendTurn = async (
     projectId: string,
     text: string,
-    refs: ResourceRef[] = []
+    refs: ResourceRef[] = [],
+    /** Set only when this turn is the answer to a clarify question. */
+    answersClarify?: string
   ): Promise<void> => {
     const optimistic: ChatMessage = {
       id: `local-${Date.now()}`,
@@ -1309,7 +1313,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
 
     try {
       const { sendChatAPI } = await import('@/lib/api');
-      const result = await sendChatAPI(projectId, text, refs);
+      const result = await sendChatAPI(projectId, text, refs, undefined, answersClarify);
       // The user may have switched workspaces during the turn. Both halves of
       // the answer are persisted server-side, so dropping them here loses
       // nothing — writing them into the workspace now on screen would put one
@@ -1729,10 +1733,15 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
    */
   const answerClarify = (chosen: string[]) => {
     if (!pendingClarify || !chosen.length) return;
+    // Read BEFORE the clear. `setPendingClarify(null)` on the next line is what
+    // takes the buttons away, and reading after it would send `undefined` —
+    // which fails open to today's label matching and would look like a working
+    // build right up until the first "Other" answer.
+    const answering = pendingClarify.id;
     setPendingClarify(null);
     const id = activeIdRef.current;
     if (!id) return;
-    void sendTurn(id, chosen.join(', '));
+    void sendTurn(id, chosen.join(', '), [], answering);
   };
 
   return (

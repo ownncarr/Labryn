@@ -1419,6 +1419,14 @@ class ChatDto(BaseModel):
     #: forgetting to flip it back a silent behaviour change. See
     #: `converse.TURN_MODES` for why `execute` is not one of these.
     mode: Optional[str] = None
+    #: The clarify question this turn is ANSWERING, when the client knows --
+    #: it does, it is holding `pendingClarify`. `None` -- the field absent
+    #: entirely -- is today's behaviour byte for byte, and a client that never
+    #: sends it still resumes on any answer that matches one of the offered
+    #: labels. What the id buys is the FREE-TEXT answer: "Other" is by
+    #: definition not one of the labels, so without an id it is
+    #: indistinguishable from a brand new ask and `clarify.resume` refuses it.
+    answersClarify: Optional[str] = None
 
 
 #: Figures `verification_engine.cross_check_measurement` is CAPABLE of
@@ -2916,9 +2924,36 @@ async def chat(project_id: str, req: ChatDto):
     # request — including the SSE stream that makes a running agent look alive —
     # waited behind whichever chat happened to be talking to the model.
     await _progress(project_id, "reading what you asked for")
+    # A CLARIFY ANSWER IS NOT A NEW TURN. If the previous agent message asked a
+    # question with options and this turn answers it, what the harness READS is
+    # the task that question blocked, rejoined to the choice that unblocked it.
+    # The user's own words are what was persisted above and what the transcript
+    # shows; this substitution reaches `understand()` and nothing else.
+    #
+    # Placed AFTER the direct-chart early return on purpose: a turn that never
+    # reaches `understand()` must not consume the pending record.
+    #
+    # `transcript` was read before this turn's user row was appended, so
+    # `transcript[-1]` is still the agent message that asked. That identity is
+    # what makes staleness impossible: a question the user scrolled past cannot
+    # capture an unrelated turn later.
+    from app.engines import clarify as _clarify
+
+    _resumed = _clarify.resume(
+        store.latest_socratic(project_id, _clarify.STORE_KIND),
+        message,
+        last_message_id=(transcript[-1]["id"] if transcript else None),
+        answers_question_id=req.answersClarify,
+    )
+    if _resumed:
+        # Consumed here, not at the end: answering twice is one resumption, not
+        # two. `socratic` is append-only, so `{}` closes the record without
+        # erasing what was asked or when.
+        store.save_socratic(project_id, _clarify.STORE_KIND, {})
+        await _progress(project_id, "picking up where that question left off")
     u = await asyncio.to_thread(
         understand,
-        message,
+        _resumed or message,
         has_dataset=bool(profile),
         dataset_summary=dataset_summary,
         context_blocks=context_blocks,
@@ -3326,6 +3361,28 @@ async def chat(project_id: str, req: ChatDto):
             # The freshly-inserted row predates the gate write, so carry the
             # verdict on the copy the client renders this turn.
             agent_message["gate"] = gate
+
+        # THE QUESTION IS RECORDED, so the next turn can rejoin an answer to it.
+        # Measured before this existed: 0 rows anywhere in the store recorded
+        # that a question had ever been asked, which is why an answer had
+        # nothing to BE an answer to. `task` is the turn this question blocked
+        # -- the thing the transport never carried -- and `_resumed or message`
+        # keeps it intact when one question leads to another.
+        #
+        # Guarded and quiet, the same trade `_record_workspace_state` makes: a
+        # record of the turn must never be able to fail the turn.
+        if u.clarify_question and not small_talk:
+            try:
+                store.save_socratic(
+                    project_id, _clarify.STORE_KIND,
+                    _clarify.pending(
+                        _clarify.Question.from_dict(u.clarify_question),
+                        task=_resumed or message,
+                        asked_in_message=agent_message["id"],
+                    ),
+                )
+            except Exception:
+                logger.warning("could not journal the clarify question", exc_info=True)
 
     return {
         "projectId": project_id,
