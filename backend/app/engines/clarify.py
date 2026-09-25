@@ -342,16 +342,25 @@ def resume(
       case);
     * it was asked in the message the transcript still ends with, so a question
       the user scrolled past and ignored cannot capture an unrelated turn later;
-    * the answer is bound to it — either the client named the question's id, or
-      every comma-separated part of the text is one of the labels THIS question
-      offered. Labels are generated per question, so this is the opposite of a
-      vocabulary: nothing here knows any word in advance;
+    * the answer is bound to it — the whole text is one of the labels THIS
+      question offered, or every comma-separated part of it is, or the client
+      named the question's id. Labels are generated per question, so this is
+      the opposite of a vocabulary: nothing here knows any word in advance;
     * the record names a task to go back to.
 
-    A free-text "Other" answer does not match a label and therefore does not
-    resume unless the client names the id. That is stated rather than guessed
-    at: an arbitrary sentence is indistinguishable from a new ask, and a harness
-    that guessed would sometimes resume a task the user had abandoned.
+    TWO ANSWERS STILL DO NOT BIND WITHOUT THE ID, both stated rather than
+    guessed at, because an arbitrary sentence is indistinguishable from a new
+    ask and a harness that guessed would sometimes resume a task the user had
+    abandoned:
+
+    * a free-text "Other" answer, by construction — it is not one of the
+      labels, which is the whole point of offering it;
+    * a MULTI-SELECT answer to a question whose labels themselves contain
+      commas. Measured on the live route: 1 of 9 real questions, e.g. options
+      reading "Two predictive models (e.g., linear regression vs random forest)
+      …". `chosen.join(', ')` is then genuinely ambiguous text and where the
+      boundaries fall cannot be recovered. A single click on such a label binds
+      fine — that is what trying the whole string first buys.
     """
     if not isinstance(record, dict) or not record.get("question"):
         return None
@@ -383,9 +392,12 @@ def resume(
         # `chosen.join(', ')` — the live transport, for a multi-select answer.
         chosen = parts
     elif answers_question_id and answers_question_id == question.id:
-        # The "Other" path, and the ONLY thing the id buys. Kept whole and
-        # verbatim: the point of the escape hatch is that the enumeration was
-        # incomplete, so nothing here may tidy the sentence into an option.
+        # What the id buys, and it is exactly two things: a free-text "Other"
+        # answer, and a multi-select join the labels' own commas made
+        # ambiguous. Kept whole and VERBATIM either way — the point of the
+        # escape hatch is that the enumeration was incomplete, so nothing here
+        # may tidy the sentence into an option, and `format_answer` renders a
+        # multi-select join unchanged.
         chosen = [whole]
     else:
         return None
