@@ -2189,7 +2189,14 @@ def _direct_chart_step(
             categorical += numeric[: 2 - len(categorical)]
         if len(categorical) < 2:
             return None
-        x_col, series_col = categorical[0], categorical[1]
+        # THE FOURTH COPY OF THE ORDERING RULE, and the one no Gate-2 domain
+        # exercised. This was `categorical[0], categorical[1]` — DATASET order —
+        # so "heat map of X by A and B" and "... by B and A" drew the identical
+        # grid, over two columns the user had not named, on either axis.
+        axes = visualization.axes_in_order(message, prior_text, categorical)
+        if len(axes) < 2:
+            return None
+        x_col, series_col = axes[0], axes[1]
         y_num = pd.to_numeric(df[y_col], errors="coerce")
         working = df.assign(__value=y_num).dropna(subset=[x_col, series_col, "__value"])
         if working.empty:
