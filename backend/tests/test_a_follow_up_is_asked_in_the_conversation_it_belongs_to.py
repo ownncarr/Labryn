@@ -170,20 +170,25 @@ def test_one_enormous_ask_is_clipped_rather_than_dropped(d):
     *Mutant:* skipping an over-long ask entirely, which turns the bound into a
     silent loss of exactly the turn most likely to carry the requirements.
 
-    THE MARKER ASSERTION CHANGED, and the reason is a measurement rather than
-    taste. This read `rendered.endswith("...")`, which pinned HEAD-ONLY
-    truncation -- and AGENT 1 then measured what a head-only clip deletes: a
-    509-character ask whose last sentence was *"exclude every batch whose
-    soak_hours is below 24"* lost that sentence, and the follow-up filed
-    `constraints: []` on 3 of 3 replicates against 3 of 3 with it. An ask names
-    its subject first and its constraints last, so the clip now elides the
-    MIDDLE and keeps both ends within the same bound.
+    THE MARKER ASSERTION CHANGED ONCE AND ITS EXPLANATION HAS NOW CHANGED
+    AGAIN; the assertion itself has not moved either time. It first read
+    `rendered.endswith("...")`, which pinned HEAD-ONLY truncation -- and AGENT
+    1 measured what a head-only clip deletes: a 509-character ask whose last
+    sentence was *"exclude every batch whose soak_hours is below 24"* lost
+    that sentence, and the follow-up filed `constraints: []` on 3 of 3
+    replicates against 3 of 3 with it. So the marker became PRESENT rather
+    than final, because a reader still has to see that a gap exists.
 
-    This fixture's tail is five thousand `x`s, so middle-elision keeps padding
-    here -- the one shape where head-only did no worse. It is kept as the
-    bound-and-subject guard it always was, and the marker is now asserted to
-    be PRESENT rather than final, because a reader still has to see that a gap
-    exists.
+    The reason given for it then -- *an ask names its subject first and its
+    constraints last, so elide the MIDDLE* -- was measured FALSE in the next
+    mutual check: an ask with its requirement in the middle lost it, and the
+    tail budget bought the user's sign-off. The clip now ranks sentences by
+    what they NAME and drops the ones that name nothing (BUILD_CLIP2).
+
+    This fixture is five thousand `x`s after one real sentence, which is the
+    shape where every version of the clip is supposed to keep the sentence and
+    drop the padding: `x`s name nothing. It is kept as the bound-and-subject
+    guard it always was.
     """
     huge = d.t1 + " " + "x" * 5_000
     rendered = continuity_context([huge])

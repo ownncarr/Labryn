@@ -1,23 +1,33 @@
-"""A long ask is clipped from the MIDDLE, because its constraints are last.
+"""A long ask keeps the sentence that constrains it, wherever that sentence is.
 
 WHY. `continuity_context` clipped `ask[:CONTINUITY_CHARS]` -- head only. AGENT
 1 measured what that deletes: a 509-character opening ask ending "One thing
 matters more than the rest: exclude every batch whose soak_hours is below 24."
 was cut mid-sentence 109 characters earlier, and the follow-up came back with
 `constraints: []` on 3 of 3 replicates. Handed the same ask unclipped it
-recovers the filter, 3 of 3. Six of six, zero overlap.
+recovers the filter, 3 of 3. Six of six, zero overlap. **These fixtures are
+that measurement and they are unchanged.**
 
-The asymmetry is the point and it is not a preference. An ask names its
-SUBJECT first and its CONSTRAINTS last -- "report mean X by Y ... but exclude
-Z". The head is also the part a follow-up most often restates, so it is the
-half the harness can afford to lose; the tail is what the follow-up REFERS
-BACK TO, which is the definition of a follow-up and the thing the module
-exists for. Head-only truncation kept the recoverable half and threw away the
-other one.
+THE EXPLANATION ABOVE THEM WAS WRONG, AND ONLY THE EXPLANATION HAS CHANGED.
+This file used to say the asymmetry was the point: *an ask names its SUBJECT
+first and its CONSTRAINTS last*, so the clip should buy the tail. AGENT 1 then
+measured the clip built on that premise and returned the same 6-of-6
+separation INVERTED -- a 752-character ask with its requirement in the MIDDLE
+lost it, and the tail budget the premise bought was spent on *"thanks again
+for turning this round so quickly for us."* A requirement can sit anywhere in
+an ask; what sits last, reliably, is the courtesy. So the premise is measured
+false, the file name is now a historical spelling, and the clip selects on
+what a sentence NAMES rather than on where it sits (BUILD_CLIP2, and
+`test_a_clip_drops_what_names_nothing.py` for the head/middle/tail matrix).
+
+**No assertion below was weakened to make that change.** These two fixtures
+put the requirement in the TAIL, which is the position head-clipping loses;
+they pass under the naming rule for the same reason they were written, because
+`soak_hours`, `24`, `wick_trim_mm` and `3` are exactly what that rule ranks on.
 
 The budget does not move: `CONTINUITY_CHARS` still bounds the result, so the
-measured 322 tokens at the ceiling, flat in turn count, is unchanged. The tail
-is bought from the middle.
+measured 322 tokens at the ceiling, flat in turn count, is unchanged. The
+requirement is bought from the sentences that name nothing.
 """
 from __future__ import annotations
 
@@ -72,9 +82,10 @@ def test_the_constraint_at_the_end_survives_the_clip(_domain, ask, subject,
 
 @pytest.mark.parametrize("_domain,ask,subject,constraint", LONG_ASKS)
 def test_the_budget_did_not_move(_domain, ask, subject, constraint):
-    """The tail is bought from the MIDDLE, not by spending more. If this fails
-    the measured cost (322 tokens at the ceiling, flat in turn count) is no
-    longer true and the continuity ledger's budget argument needs re-taking."""
+    """The requirement is bought from the sentences that name nothing, not by
+    spending more. If this fails the measured cost (322 tokens at the ceiling,
+    flat in turn count) is no longer true and the continuity ledger's budget
+    argument needs re-taking."""
     body = continuity_context([ask]).split("\n", 1)[1]
     assert len(body) <= CONTINUITY_CHARS + 8, (
         f"clipped body is {len(body)} against a {CONTINUITY_CHARS} bound")
@@ -83,7 +94,11 @@ def test_the_budget_did_not_move(_domain, ask, subject, constraint):
 @pytest.mark.parametrize("_domain,ask,subject,constraint", LONG_ASKS)
 def test_something_was_actually_removed(_domain, ask, subject, constraint):
     """NON-VACUITY. If the whole ask fits, both assertions above pass for a
-    reason that has nothing to do with the fix."""
+    reason that has nothing to do with the fix.
+
+    What goes here is the stability sentence -- "keep the ordering stable
+    between runs so the report can be diffed" -- which names no field and no
+    value. That is the rule doing its job, not an accident of where it sat."""
     out = continuity_context([ask])
     assert ask not in out, "nothing was clipped, so this suite proves nothing"
     assert "[...]" in out, "the elision is not marked, so a reader cannot see a gap"

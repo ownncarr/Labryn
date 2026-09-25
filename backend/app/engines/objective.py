@@ -1633,37 +1633,99 @@ CONTINUITY_ASKS = 3
 CONTINUITY_CHARS = 400
 
 
+#: A SENTENCE, roughly: everything up to a terminator, or the last run of text
+#: without one. It does not have to be right about abbreviations -- a split
+#: that is one sentence out changes which bytes are dropped, never whether the
+#: rule below is applied.
+_CLIP_SENTENCE = re.compile(r"[^.!?\n]*[.!?\n]+|[^.!?\n]+")
+
+#: WHAT A SENTENCE NAMES, as a SHAPE and not as words: a token carrying a digit
+#: or an underscore. `holdfast_score`, `4`, `bed_a_cuts`, `2031`, `brake_block_
+#: mm`, `soak_hours`, `24`. There is deliberately **no letter in this pattern**
+#: -- `test_the_clip_has_no_vocabulary_in_it` greps this module to keep it that
+#: way, because every previous attempt at this problem became a word list.
+_CLIP_NAMED = re.compile(r"\w*[\d_]\w*")
+
+
 def _elide(ask: str) -> str:
-    """Clip a long ask from the MIDDLE, keeping both ends.
+    """Clip a long ask by DROPPING WHAT NAMES NOTHING, not by position.
 
-    THE BUG THIS REPLACES, measured by AGENT 1 in the mutual check. This was
-    `ask[:CONTINUITY_CHARS]` -- head only -- and it deleted exactly the half
-    that matters. A 509-character opening ask ended *"One thing matters more
-    than the rest: exclude every batch whose soak_hours is below 24."*; the
-    clip cut mid-sentence 109 characters earlier and the follow-up came back
-    with `constraints: []`, 3 of 3. Handed the same ask unclipped it recovers
-    the filter, 3 of 3. **Six of six, zero overlap.**
+    POSITION HAS NOW BEEN WRONG TWICE, IN OPPOSITE DIRECTIONS, and that is the
+    whole reason this function no longer reads one. Both are AGENT 1
+    measurements, both 6 of 6 with zero overlap, re-derived in BUILD_CLIP2:
 
-    WHY THE TAIL AND NOT THE HEAD, which is the whole reason this is not a
-    tuning knob: an ask names its SUBJECT first and its CONSTRAINTS last --
-    "...report mean X by Y" then "...but exclude Z". The head is also the part
-    a follow-up most often restates, so it is the part the harness can most
-    afford to lose; the tail is what the follow-up REFERS BACK TO, which is
-    the definition of a follow-up and the thing this whole module exists for.
-    Head-only truncation kept the recoverable half and dropped the other one.
+      * `ask[:CONTINUITY_CHARS]` -- head only -- lost a 509-character ask's
+        closing *"exclude every batch whose soak_hours is below 24"*, and the
+        follow-up filed `constraints: []` on 3 of 3.
+      * head + tail, keeping both ends, lost a 752-character ask whose
+        requirement sat in the MIDDLE -- and the tail budget it spent bought
+        *"thanks again for turning this round so quickly for us."* The premise
+        this module used to state, *"an ask names its subject first and its
+        constraints last"*, is measured FALSE. A requirement can sit anywhere.
+        What sits last, reliably, is the courtesy.
 
-    The BUDGET IS UNCHANGED. `CONTINUITY_CHARS` still bounds the result, so
+    Re-derived over two fresh domains x three requirement positions, plus the
+    shipped suite's own fixture and a requirement that names nothing:
+    **head-clipping 5 of 9, middle-elision 6 of 9, this rule 9 of 9.**
+
+    THE RULE. A sentence's claim on the budget is what it NAMES. Sentences are
+    ranked by how many tokens they carry that contain a digit or an underscore
+    -- a field, a file, a threshold, a year -- and at equal evidence the
+    CHEAPEST sentence wins, because the clip's job is to keep as much of the
+    ask as the bound allows and the sentence costing most per unit of named
+    content is the first thing that should go. The survivors are then restored
+    to the ASK'S OWN ORDER and every gap is marked. Nothing is reordered,
+    nothing is rewritten, nothing is inserted.
+
+    This is NOT "keep the sentences that look like constraints", which is the
+    lexicon this problem keeps attracting: no word is read, the subject
+    sentence scores as highly as the filter sentence, and a sentence naming
+    only a file or a year is kept with no constraint in it at all.
+
+    WHAT IT STILL LOSES, named rather than claimed absent: a requirement that
+    names neither a field nor a value, competing for the budget against filler
+    that also names nothing. There the evidence rule is silent and the tie
+    falls to cost, which recovered the measured case but is a heuristic and
+    not a proof.
+
+    THE BUDGET IS UNCHANGED. `CONTINUITY_CHARS` still bounds the result, so
     the measured cost -- 322 tokens at the clip ceiling, flat in turn count --
-    does not move. This buys the tail by giving up the middle, not by
-    spending more.
+    does not move. Nothing here is bought by spending more.
     """
-    marker = " [...] "
+    marker = "[...]"
     if CONTINUITY_CHARS <= len(marker) + 2:  # pathological bound; keep the head
         return ask[:CONTINUITY_CHARS].rstrip()
-    room = CONTINUITY_CHARS - len(marker)
-    head = room // 2
-    tail = room - head
-    return ask[:head].rstrip() + marker + ask[-tail:].lstrip()
+    sents = [m.group(0).strip() for m in _CLIP_SENTENCE.finditer(ask)]
+    sents = [s for s in sents if s]
+    if not sents:  # whitespace only
+        return ask[:CONTINUITY_CHARS].rstrip()
+    ranked = sorted(
+        range(len(sents)),
+        key=lambda i: (-len(_CLIP_NAMED.findall(sents[i])), len(sents[i]), i),
+    )
+    kept: set[int] = set()
+    spent = 0
+    for i in ranked:
+        # +8 per sentence pays for the join and for a marker on either side of
+        # it, so the truncation below is a guarantee rather than a scissor.
+        cost = len(sents[i]) + len(marker) + 3
+        if spent + cost <= CONTINUITY_CHARS:
+            kept.add(i)
+            spent += cost
+    if not kept:  # one sentence longer than the whole bound: keep its head
+        head = ranked[0]
+        room = CONTINUITY_CHARS - len(marker) - 1
+        return sents[head][:room].rstrip() + " " + marker
+    out: list[str] = []
+    previous = -1
+    for i in sorted(kept):
+        if i != previous + 1:
+            out.append(marker)
+        out.append(sents[i])
+        previous = i
+    if previous != len(sents) - 1:
+        out.append(marker)
+    return " ".join(out)[:CONTINUITY_CHARS].rstrip()
 
 
 def continuity_context(prior_asks: Sequence[str], *, current: str = "") -> str:
