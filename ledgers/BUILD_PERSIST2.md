@@ -44,6 +44,15 @@ named explicitly.
 uncommitted work. `git add` named my three files. Item 5 below is theirs and is
 attributed to them.
 
+**HEAD MOVED UNDER ME, and one of the commits corrected my own test.** Three
+other agents landed work between `bafa230` and the end of this round, including
+`bba34a2`, which deleted `assert ALPHA_RUN_CEILING == 9280` from my new test
+file. They were right: a literal there is a SECOND definition of the ceiling and
+`tests/test_prompt_compression.py::test_the_preamble_ceiling_has_one_definition`
+exists to forbid it. The headroom assertion pins the same fact against the
+imported value. **Kept with its reason, not reverted**, and it is theirs, not
+mine. My file is 14 passed either way, and the guard passes.
+
 **No model was called.** `backend/.env` is gitignored and `get_llm()` returns a
 MOCK silently without it; nothing in this round needs a provider, which is the
 honest version of "the harness records what the harness did".
