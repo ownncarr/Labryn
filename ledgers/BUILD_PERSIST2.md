@@ -910,10 +910,36 @@ ROUTE carries `selected` and no mode does is exactly what the old
 `"selected" in html` could never see, and it is now red. The rewrite is strictly
 stronger, not merely greener.
 
-**One honest wrinkle, because a refusal that fires for the wrong reason is a
-message that will mislead somebody.** The namespace mutation is caught as
-*"options are []"* — the parser finds no `mode:`-prefixed option, so it reports
-that none is OFFERED rather than that the namespace is gone. Red either way,
-which is what matters; but if the control ever reverts to bare values the
-failure will read as "no modes offered", which is not what happened. Not worth a
-change on its own, worth a line here.
+**The wrinkle I flagged is closed at `01a06cf`, and re-running my seven
+mutations against the fixed parser confirms it**: the dropped-namespace case now
+reads *"the selector offers options and not one of them is namespaced `mode:` —
+the values are [...]"* instead of *"options are []"*, and all seven are still
+caught with the control still passing. `test_modes`: 24 passed.
+
+### 9.6a THE NARROWER CASE THE FIX DOES NOT REACH, MEASURED
+
+The fix keys on **ALL** the values losing the prefix (`modes_offered or not
+options`). Two partial cases, executed against the guard at `01a06cf`:
+
+    one MODE loses its prefix        red -- but the message is "both modes must
+    (mode:build, execute,            be offered; a mode the reader cannot choose
+     route:/bench)                   is a state they cannot leave", and the
+                                     option IS there. Right verdict, wrong
+                                     sentence: the same class as the wrinkle
+                                     just fixed, one level down.
+
+    the ROUTES lose theirs and       SILENT. The parser filters on `mode:`, both
+    the modes keep (mode:build,      assertions pass, and nothing says the
+     mode:execute, /bench)           control is half-namespaced.
+
+**Severity is low and I am saying so**: no route can be READ as a mode in either
+case, because the filter is the prefix. What is lost is narrower — the guard's
+own comment says the namespace is *"the whole reason a mode and a route cannot
+be confused"*, and after these two it no longer PROVES the namespace is intact,
+only that at least one value carries it.
+
+**The one-line shape, named and not applied** (`test_modes.py` is not mine):
+assert every option is namespaced rather than that at least one mode is —
+`all(":" in v for v, _ in options)` subsumes the current condition and both
+cases above. Reproduced by
+`scripts/benchmarks/persist2/mutate_the_mode_guard.py`, which now carries them.

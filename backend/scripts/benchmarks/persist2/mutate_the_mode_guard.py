@@ -83,6 +83,22 @@ for name, html, mode in m:
     allok &= check(name, html, mode, must_fail=True)
 
 print()
+print("PARTIAL NAMESPACE LOSS — added after `01a06cf` closed the ALL-dropped case")
+print("  (the guard's comment says the namespace is what keeps a mode and a route")
+print("   apart; these ask whether it still proves that when only SOME values lose it)")
+for name, opts, expect in [
+    ("one MODE loses its prefix",
+     [("mode:build", True), ("execute", False), ("route:/bench", False)], "red, wrong sentence"),
+    ("the ROUTES lose theirs, the modes keep",
+     [("mode:build", True), ("mode:execute", False), ("/bench", False)], "SILENT"),
+]:
+    try:
+        guard(render(opts), "build")
+        print(f"  MISSED  {name:<38s} -> nothing said ({expect})")
+    except AssertionError as e:
+        print(f"  red     {name:<38s} -> {str(e)[:62]}")
+
+print()
 print("MUTATION — the selector itself is gone; the parser must REFUSE, not return {}")
 try:
     _modes("<header>no select here at all</header>")
