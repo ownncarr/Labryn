@@ -27,6 +27,12 @@ for item in sorted(a.fixture.iterdir()):
 from app.engines import distill
 from app.engines.agent_loop import AgentLoop
 from app.engines.llm_factory import describe_active_model
+# EVERY FIELD THE HARNESS PRODUCED, from the one writer that knows them all.
+# A runner that hand-copies `LoopResult` drops the fields its author did not
+# need, and a dropped field reads downstream as a zero -- guarded by
+# tests/test_a_benchmark_artifact_carries_the_whole_result.py.
+sys.path.insert(0, os.path.join("scripts", "benchmarks"))
+from run_artifact import result_fields
 
 OBS = {"distil_turns": [], "resolve_calls": [], "served": [], "asked": 0}
 _dh, _rs = distill.distil_history, distill.resolve
@@ -70,18 +76,12 @@ steps = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in (result.step
 model_uptake = [s for s in steps
                 if s.get("tool") == "read_file"
                 and str((s.get("args") or {}).get("path", "")).startswith("step-")]
-body = {
+body = dict(result_fields(result))
+body.update({
     "tag": a.tag, "project": project, "wall_sec": wall,
     "model": describe_active_model()["model"],
     "is_mock": describe_active_model()["is_mock"],
     "run_id": getattr(loop, "run_id", None),
-    "stopped_reason": getattr(result, "stopped_reason", None),
-    "stopped_detail": getattr(result, "stopped_detail", None),
-    "run_status": getattr(result, "run_status", None),
-    "completed": getattr(result, "completed", None),
-    "answer": (getattr(result, "answer", "") or "")[:1500],
-    "gate": getattr(result, "gate", None),
-    "evidence_count": getattr(result, "evidence_count", None),
     "n_steps": len(steps),
     "tools": [s.get("tool") for s in steps],
     "step_args": [{"i": s.get("index"), "tool": s.get("tool"), "ok": s.get("ok"),
@@ -95,7 +95,7 @@ body = {
     "MODEL_TOOK_THE_REF": model_uptake,
     "HARNESS_ASKED": OBS["asked"],
     "HARNESS_SERVED": OBS["served"],
-}
+})
 out = pathlib.Path("scripts/benchmarks/uptake/runs") / f"{a.tag}.json"
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(body, indent=2, default=str), encoding="utf-8")
@@ -103,4 +103,4 @@ print(f"{a.tag}: steps={len(steps)} blockTurns={body['TURNS_WITH_A_BLOCK']} "
       f"refs={len(body['DISTINCT_REFS_ADVERTISED'])} "
       f"modelTook={len(model_uptake)} harnessServed={len(OBS['served'])} "
       f"resolveCalls={len(OBS['resolve_calls'])} "
-      f"stop={body['stopped_reason']} wall={wall}s", flush=True)
+      f"stop={body['stopped']} wall={wall}s", flush=True)
