@@ -41,7 +41,9 @@ Five fields, and every one of them NAMES THE PRODUCER IT QUOTES:
                   the engine that computed it
     open          run_graph.obligations (which is `agent_loop._abandonment_reason`,
                   persisted) + the gate's own blocking verdicts + run_graph.attest
-                  + failed steps' `errorClass` + `Conclusion.caveats`, quoted
+                  + failed steps' `errorClass` -- with `recovery.NOT_RUN`
+                  separating a call the harness REFUSED before it executed from
+                  one that ran and failed -- + `Conclusion.caveats`, quoted
     stop          the stopped_reason the loop recorded, and the sentence
                   `agent_loop.STOP_REASONS` already keeps for that door
     next action   a plan step's own `action` field, where the loop classified
@@ -112,6 +114,7 @@ from app.engines.antihallucination import (
     GateResult,
 )
 from app.engines.conclude import Conclusion
+from app.engines.recovery import NOT_RUN as _NOT_RUN
 
 logger = logging.getLogger("labrynn.partial_report")
 
@@ -372,15 +375,39 @@ def _open(g: Any, run_id: str, out: Mapping[str, Any],
                 f"{row.get('verdict')}.",
                 "run_graph.attest via run_graph.record_result"))
 
-    # 4. Steps that were called and did not complete. The error CLASS, which the
-    #    step node already carries; no second classification of an exception.
+    # 4. Steps that did not complete. The error CLASS, which the step node
+    #    already carries; no second classification of an exception.
+    #
+    #    AND A CALL THAT WAS NOT RUN IS NOT A CALL THAT FAILED. `recovery`
+    #    already owns that distinction and states it in its own words --
+    #    "What the taxonomy reasons about is what a TOOL did when it ran; a
+    #    refusal is what this module already decided about those runs" -- and
+    #    it names the classes in ONE place, `recovery.NOT_RUN`. This section
+    #    did not read it, so every refusal the harness took before execution
+    #    was reported to the user as the tool having been called and failed.
+    #
+    #    MEASURED over the live store at `d73dfd0`, by building the report for
+    #    every run that has a step in its graph: **23 of 139 reports and 74 of
+    #    555 open items** said "was called and did not complete" about a class
+    #    in `recovery.NOT_RUN`. That is the harness blaming a tool for a
+    #    decision the harness made, in the one document a user reads when a run
+    #    has gone wrong -- and it is the same fact written in two places, which
+    #    is fixed here the way this codebase fixes it: one spelling, quoted
+    #    from the module that owns it, never restated as a literal.
     for node in _steps(g, run_id):
         attrs = node.attrs or {}
         if attrs.get("status") != "ok":
-            items.append(Item(
-                f"{attrs.get('tool')} was called and did not complete "
-                f"({attrs.get('errorClass') or 'error'}).",
-                "run_graph:step.attrs.errorClass", (node.id,)))
+            error_class = str(attrs.get("errorClass") or "")
+            if error_class in _NOT_RUN:
+                items.append(Item(
+                    f"{attrs.get('tool')} was NOT RUN: the harness refused the call "
+                    f"before it executed ({error_class}).",
+                    "recovery.NOT_RUN via run_graph:step.attrs.errorClass", (node.id,)))
+            else:
+                items.append(Item(
+                    f"{attrs.get('tool')} was called and did not complete "
+                    f"({error_class or 'error'}).",
+                    "run_graph:step.attrs.errorClass", (node.id,)))
 
     # 5. What the PRODUCING ENGINE says is open, quoted. Nothing here checks that
     #    a caveat is true or that the engine emitted the ones it should have: an

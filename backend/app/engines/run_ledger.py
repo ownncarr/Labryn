@@ -41,6 +41,17 @@ logger = logging.getLogger("labrynn.run_ledger")
 #: finished without executing — it is a finding about the run, not an absence.
 TASK_STATUSES = ("pending", "running", "done", "failed", "skipped")
 
+#: How many enumerated routes reach the prompt block, and how much of each. The
+#: FULL set is always on `executed[*].options` and on the run's steps -- this
+#: caps only what a context block spends, where every byte displaces real
+#: content. Deliberately the same shape as `recovery.MAX_OPTIONS_IN_NOTE` /
+#: `MAX_OPTION_CHARS`, and deliberately NOT imported from it: that pair caps an
+#: observation inside a run and this pair caps a chat context block, and one
+#: constant serving two budgets is how a change to one silently retunes the
+#: other.
+_ROUTES_IN_BLOCK = 3
+_ROUTE_CHARS = 160
+
 
 def _measuring_actions() -> frozenset[str]:
     """Tools whose execution changes what was TESTED, as opposed to the mechanics
@@ -100,6 +111,27 @@ def _failed(step: dict[str, Any]) -> bool:
     return "(failed)" in title or step.get("type") == "OBSERVATION" and step.get("error")
 
 
+def _routes(step: dict[str, Any]) -> list[str]:
+    """The alternatives the harness enumerated when it REFUSED this call.
+
+    QUOTED, NEVER RE-DERIVED. `recovery.next_options` made this list once, from
+    the capability registry, the input schemas and the workspace listing;
+    `agent_loop` put it on the step (`Step.options`) and `store.agent_step_
+    record` carries `step.to_dict()` into `agentAction`. Recomputing it here
+    would be a second opinion about one fact, and the two would disagree first
+    on the run that mattered -- which is the rule `Step.options` already states
+    for itself.
+
+    Absent, not empty, is the contract on the way in: `Step.to_dict` omits the
+    key when nothing was enumerated, so a missing key means "none was" and not
+    "the field was never wired".
+    """
+    action = step.get("agentAction")
+    if not isinstance(action, dict):
+        return []
+    return [str(o) for o in (action.get("options") or []) if str(o).strip()]
+
+
 def _executed_tasks(steps: list[dict[str, Any]], running_step_id: Optional[str]) -> list[dict[str, Any]]:
     """One task per step that actually ran, newest last."""
     tasks: list[dict[str, Any]] = []
@@ -118,6 +150,9 @@ def _executed_tasks(steps: list[dict[str, Any]], running_step_id: Optional[str])
             "stepId": step.get("id"),
             "durationSec": step.get("durationSec"),
             "grounding": step.get("groundingKind"),
+            # The routes the harness named INSTEAD of this call, when it refused
+            # it. Empty on every step that was not refused. See `_routes`.
+            "options": _routes(step),
             "planned": None,      # filled in below when a plan step claims it
         })
     return tasks
@@ -291,8 +326,23 @@ def build_ledger(
             "tested": sum(1 for h in tested if h["status"] != "untested"),
             "untested": sum(1 for h in tested if h["status"] == "untested"),
             "unplanned": sum(1 for t in tasks if t["planned"] is False),
+            # DISTINCT routes, not a sum of per-step lists: a run that refused
+            # the same call twice was offered the same alternatives twice and
+            # was not offered four things. Derived from `executed[*].options`,
+            # which is the one carrier -- this is a count, not a second copy.
+            "routesOffered": len(_distinct_routes(tasks)),
         },
     }
+
+
+def _distinct_routes(tasks: list[dict[str, Any]]) -> list[str]:
+    """Every route the harness named in this run, once each, in order.
+
+    `dict.fromkeys` keeps the order `recovery.next_options` enumerated them in,
+    which that function guarantees is deterministic -- so two readers of the
+    same run print the same list in the same order.
+    """
+    return list(dict.fromkeys(o for t in tasks for o in (t.get("options") or [])))
 
 
 def render_run_status(project_id: str, run_id: Optional[str] = None) -> str:
@@ -334,6 +384,43 @@ def render_run_status(project_id: str, run_id: Optional[str] = None) -> str:
     ]
     if ledger.get("error"):
         lines.append(f"  what it reported: {str(ledger['error'])[:300]}")
+    # WHAT THE HARNESS SAID TO DO INSTEAD, on a run that did not finish.
+    #
+    # THE TRACE. `recovery.assess` computes an option set on EVERY refusal --
+    # "the refusal of that tool with that shape arrives with a list of what
+    # else there is" -- and the only place it has ever been read is the
+    # observation of the step that was refused, which dies with the run. So the
+    # next chat turn is told the run stopped and is not told that the harness
+    # had already worked out where else to go, and it proposes the dead tool
+    # again. MEASURED over the 8 runs in the live store whose output node says
+    # `futile_loop*`: re-running the harness's own option search over each
+    # run's recorded graph returns 1-3 routes on 8 of 8, and an adjacent tool
+    # named by the refused tool's OWN registration on 7 of 8. `recovery.
+    # exhausted()` -- the function whose docstring asks "may this run be given
+    # up?" -- returns False on all 8 and has ZERO production callers.
+    #
+    # ONLY WHEN THE RUN DID NOT COMPLETE, so the 218 of 291 complete runs in
+    # the store pay nothing. A route a finished run walked past is history; a
+    # route a stopped run was handed is the next thing to do.
+    #
+    # CAPPED AND FIRST-LINE-ONLY because this block is composed into a prompt
+    # (`api/projects.py`, every non-small-talk turn). An option is a headline
+    # plus, sometimes, several lines of rewritten expression; the headline is
+    # the route and the rest is in the run's steps.
+    routes = _distinct_routes(ledger.get("executed") or [])
+    if routes and ledger.get("status") != "complete":
+        lines.append(
+            f"  the harness refused at least one call in this run and enumerated "
+            f"{len(routes)} alternative route(s) from its own capability registry, "
+            f"input schemas and workspace listing. None of this was proposed by a "
+            f"model:"
+        )
+        for route in routes[:_ROUTES_IN_BLOCK]:
+            lines.append(f"    - {route.splitlines()[0][:_ROUTE_CHARS]}")
+        if len(routes) > _ROUTES_IN_BLOCK:
+            lines.append(
+                f"    (+{len(routes) - _ROUTES_IN_BLOCK} more on the run's steps)"
+            )
     if ledger.get("provisional"):
         lines.append(
             "  NOTE: this run wrote no divergence record, so which planned steps "
