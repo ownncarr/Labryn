@@ -318,3 +318,47 @@ In a third detached worktree, one file swapped at a time:
      and `_ordering` would gain `objective: str = ""`. That is the ENTIRE
      plumbing change; the policy question of what to do with it is the one
      this ledger answers with "refuse, and name why".
+
+### THE RED BASELINE, DERIVED, NOT ACCEPTED
+
+Both runs full-suite in their own detached worktree, own `WORKSPACE_ROOT` and
+own `LABRYNN_STATE_DIR`, so neither touched the live store or the other
+agents' uncommitted edits.
+
+    26dc032 (start)   19 failed, 7874 passed, 38 skipped, 3 xfailed   46:33
+    94e1566 (mine)    19 failed, 7886 passed, 38 skipped, 3 xfailed   50:44
+
+`diff` of the two FAILED lists: **empty.** The 12 extra passes are this build's
+own tests. The 19, by name and parametrisation:
+
+    test_a_benchmark_artifact_carries_the_whole_result::test_the_runner_does_not_spell_a_result_for_itself[f03_run.py]
+    test_a_run_reports_its_own_health::test_a_count_that_could_not_be_taken_is_not_reported_as_zero
+    test_a_run_that_observed_nothing_is_not_offered_the_tools_that_observe_nothing::test_an_empty_ledger_may_not_quit_and_then_may_not_read
+    test_behaviour_evals::test_each_scenario_still_produces_the_outcome_it_registered[laziness_abandons_half_the_plan]
+    test_health_says_what_is_degraded::test_a_real_fallback_records_why_it_fell_back
+    test_health_says_what_is_degraded::test_the_fallback_reason_names_the_interpreter
+    test_integration_wiring::test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch
+    test_integration_wiring::test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second
+    test_operational_state_is_out_of_the_agents_reach::test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so
+    test_promoted_tools_replay::test_the_three_measuring_tools_promote_and_then_run[proofing-shed-ovens.csv-...]
+    test_promoted_tools_replay::test_the_three_measuring_tools_promote_and_then_run[platform-dwell-gates.csv-...]
+    test_promoted_tools_replay::test_a_replayed_test_reads_the_new_data_and_not_the_old_answer[proofing-shed-ovens.csv-...]
+    test_promoted_tools_replay::test_a_replayed_test_reads_the_new_data_and_not_the_old_answer[platform-dwell-gates.csv-...]
+    test_retriever::test_rerank_can_only_permute_never_invent
+    test_retriever_wiring::test_search_rerank_reaches_the_llm_layer
+    test_retriever_wiring::test_reranker_cannot_inject_an_id_lexical_search_never_returned
+    test_retriever_wiring::test_reranker_cannot_silently_drop_a_result
+    test_welcome_layout_tracks::test_both_grids_declare_three_columns
+    test_welcome_layout_tracks::test_the_ask_spans_two_of_the_three_tracks
+
+Nineteen, not the two or six that have been handed round. None is in
+`context_engine`, `data_engine` or `test_prompt_compression`.
+
+**The shared tree moved under this build twice**: `main` advanced from
+`26dc032` to `8938f67` while the mutant worktree was being created, and to
+`fd8ba91` by the time it was removed. Every number above names the commit it
+ran, and both suites ran from worktrees rather than the shared checkout for
+exactly that reason. `f2873a0` (a docstring paragraph, no executable change)
+landed after the `after` run and is covered by the targeted re-run of
+`test_context_engine`, `test_prompt_compression`, the new file and Gate 1: 69
+passed.
