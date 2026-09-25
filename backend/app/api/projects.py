@@ -8,7 +8,7 @@ import re
 import textwrap
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -1867,6 +1867,7 @@ def _mentioned_column(
     *,
     numeric: Optional[bool] = None,
     prior: str = "",
+    exclude: Iterable[str] = (),
 ) -> Optional[str]:
     """The column this turn named, falling back to an earlier turn's.
 
@@ -1890,7 +1891,9 @@ def _mentioned_column(
         if numeric is False and typ == "numeric":
             continue
         eligible.append(name)
-    found, _how = visualization.resolve_mention(message, prior, eligible)
+    found, _how = visualization.resolve_mention(
+        message, prior, eligible, exclude=exclude
+    )
     return found
 
 
@@ -1934,9 +1937,16 @@ def _prior_user_turns(transcript: list[dict[str, Any]]) -> str:
 
 
 def _entity_axis(
-    profile: dict[str, Any], message: str, df_columns: set[str], *, prior: str = ""
+    profile: dict[str, Any],
+    message: str,
+    df_columns: set[str],
+    *,
+    prior: str = "",
+    exclude: Iterable[str] = (),
 ) -> Optional[str]:
-    mentioned = _mentioned_column(message, profile, numeric=False, prior=prior)
+    mentioned = _mentioned_column(
+        message, profile, numeric=False, prior=prior, exclude=exclude
+    )
     if mentioned and mentioned in df_columns:
         return mentioned
     names = _column_names(profile)
@@ -1953,12 +1963,18 @@ def _entity_axis(
 
 
 def _choose_chart_axes(
-    message: str, profile: dict[str, Any], *, prior: str = ""
+    message: str,
+    profile: dict[str, Any],
+    *,
+    prior: str = "",
+    exclude: Iterable[str] = (),
 ) -> tuple[Optional[str], Optional[str]]:
     columns = [c for c in (profile.get("columns") or []) if isinstance(c, dict)]
     if not columns:
         return None, None
-    x = _mentioned_column(message, profile, numeric=False, prior=prior)
+    x = _mentioned_column(
+        message, profile, numeric=False, prior=prior, exclude=exclude
+    )
     if not x:
         for col in columns:
             name = str(col.get("name") or "")
@@ -1974,7 +1990,9 @@ def _choose_chart_axes(
     if not x:
         x = str(columns[0].get("name") or "")
 
-    y = _mentioned_column(message, profile, numeric=True, prior=prior)
+    y = _mentioned_column(
+        message, profile, numeric=True, prior=prior, exclude=exclude
+    )
     if y == x:
         y = None
     target = str(profile.get("targetCandidate") or "")
@@ -2031,7 +2049,31 @@ def _direct_chart_step(
     path = Path(dataset_path)
     if not path.exists() or not path.is_file():
         return None
-    x_col, y_col = _choose_chart_axes(message, profile, prior=prior_text)
+    # NOTHING DISTINGUISHED "CHOOSE THIS" FROM "ONLY WHERE THIS", so every
+    # mention was a choice and getting precedence right is what made constraint
+    # follow-ups wrong: "now only where X is above 0.8" drew a chart OF X,
+    # unfiltered, with bars below the threshold the user had just set. A field
+    # this turn compares to a LITERAL is dropped from this turn's choices; the
+    # prior turn keeps its meaning, which is what redraws the previous chart
+    # instead of inventing a new one.
+    names = _column_names(profile)
+    levels = [
+        str(v)
+        for c in (profile.get("columns") or [])
+        if isinstance(c, dict)
+        for v in (c.get("levels") or [])
+    ]
+    # A year inside a range this route APPLIES is not an abandoned literal.
+    consumable = (
+        _NUMBER.findall(message or "")
+        if any(_YEARISH.search(c) for c in names)
+        else []
+    )
+    literals = visualization.literals_in(message, levels, ignore=consumable)
+    constrained = visualization.constrained_mentions(message, names, literals)
+    x_col, y_col = _choose_chart_axes(
+        message, profile, prior=prior_text, exclude=constrained
+    )
     if not x_col or not y_col:
         return None
     chart_form = _chart_form(message, prior_text)
@@ -2052,6 +2094,8 @@ def _direct_chart_step(
     # If the user names a categorical value that exists in the data ("world
     # population" with Entity=World), filter to it. This is general entity
     # resolution over the attached table, not a special case for population.
+    applied: set[str] = set()
+    applied_where: list[tuple[str, str]] = []
     lowered = f" {message.lower()} "
     for col in _column_names(profile):
         if col in (x_col, y_col) or col not in df.columns:
@@ -2065,6 +2109,8 @@ def _direct_chart_step(
             terms = {term for term in terms if len(term) >= 3}
             if any(f" {term} " in lowered for term in terms if term):
                 df = df[series.astype(str) == value]
+                applied.add(value)
+                applied_where.append((col, value))
                 break
         else:
             continue
@@ -2076,7 +2122,9 @@ def _direct_chart_step(
             (c for c in _column_names(profile) if c in df.columns and _YEARISH.search(c)),
             None,
         )
-        entity_col = _entity_axis(profile, message, set(df.columns), prior=prior_text)
+        entity_col = _entity_axis(
+            profile, message, set(df.columns), prior=prior_text, exclude=constrained
+        )
         value_col = y_col if y_col in df.columns else str(profile.get("targetCandidate") or "")
         if not time_col or not entity_col or value_col not in df.columns:
             return None
@@ -2153,7 +2201,10 @@ def _direct_chart_step(
         # the same axes — the third copy of the ordering defect, and the one
         # where it shows up as a transposed picture rather than a wrong column.
         axes = visualization.axes_in_order(
-            message, prior_text, [c for c in numeric_cols if c in df.columns]
+            message,
+            prior_text,
+            [c for c in numeric_cols if c in df.columns],
+            exclude=constrained,
         )
         if len(axes) < 2:
             return None
@@ -2193,7 +2244,9 @@ def _direct_chart_step(
         # exercised. This was `categorical[0], categorical[1]` — DATASET order —
         # so "heat map of X by A and B" and "... by B and A" drew the identical
         # grid, over two columns the user had not named, on either axis.
-        axes = visualization.axes_in_order(message, prior_text, categorical)
+        axes = visualization.axes_in_order(
+            message, prior_text, categorical, exclude=constrained
+        )
         if len(axes) < 2:
             return None
         x_col, series_col = axes[0], axes[1]
@@ -2222,7 +2275,9 @@ def _direct_chart_step(
                 "y_label": series_col,
             })
     elif chart_form == "histogram":
-        hist_col = _mentioned_column(message, profile, numeric=True, prior=prior_text) or y_col
+        hist_col = _mentioned_column(
+            message, profile, numeric=True, prior=prior_text, exclude=constrained
+        ) or y_col
         if hist_col not in df.columns:
             return None
         series = pd.to_numeric(df[hist_col], errors="coerce").dropna()
@@ -2294,6 +2349,34 @@ def _direct_chart_step(
             })
     if not blocks:
         return None
+
+    # WHAT THE CHART COULD NOT DO, SAID OUT LOUD. A literal the user typed and
+    # this path never used was dropped in silence while the reply said "Done" —
+    # four realistic constraint follow-ups in a row redrew the previous picture
+    # byte for byte and reported success. Include and exclude are the same
+    # literal in the same position ("only the walnut ones" / "drop the walnut
+    # ones"), so nothing deterministic applies them; naming them is the honest
+    # floor and it is the whole of the relaxation.
+    notes: list[str] = []
+    seen: set[str] = set()
+    unapplied = [
+        lit for lit, _at in literals
+        if lit not in applied and not (lit in seen or seen.add(lit))
+    ]
+    if unapplied:
+        joined = ", ".join(f"`{lit}`" for lit in unapplied)
+        notes.append(
+            f"I did not apply {joined} — this chart is measured over every row "
+            f"the dataset holds."
+        )
+    # A FILTER THAT DID RUN IS DISCLOSED TOO, and for the same reason. This
+    # path matches a value anywhere in the turn and keeps those rows, which is
+    # right for "the walnut ones" and is the OPPOSITE of "drop the walnut
+    # ones" — one include-only rule serving two readings nothing here can tell
+    # apart. Saying which rows were kept is what lets the user see it; guessing
+    # the polarity is what this refuses to do.
+    for col, value in applied_where:
+        notes.append(f"Measured over the rows where `{col}` is `{value}`.")
     from app.engines.investigation import RESULT_END, RESULT_START
 
     stdout = "\n".join(RESULT_START + json.dumps(b, default=str) + RESULT_END for b in blocks)
@@ -2305,7 +2388,9 @@ def _direct_chart_step(
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "type": "EXECUTION",
         "title": "chart_dataset",
-        "description": f"Measured {y_col} by {x_col} for a requested chart.",
+        "description": " ".join(
+            [f"Measured {y_col} by {x_col} for a requested chart."] + notes
+        ),
         "stdout": stdout,
         "groundingKind": "result_block",
         "durationSec": 0.0,
@@ -2319,7 +2404,7 @@ def _direct_chart_step(
     store.finish_run(run_id, "complete")
     from app.engines import artifacts as artifact_reader
 
-    return {
+    out = {
         "x": x_col,
         "y": y_col,
         "form": chart_form,
@@ -2327,6 +2412,11 @@ def _direct_chart_step(
         "step": step_id,
         "artifacts": artifact_reader.from_steps([step]),
     }
+    # ABSENT WHEN THERE IS NOTHING TO SAY, like `formRequested`: a run this
+    # work does not concern files exactly the bytes it filed before.
+    if notes:
+        out["notes"] = notes
+    return out
 
 
 @router.post("/{project_id}/chat")
@@ -2514,6 +2604,11 @@ async def chat(project_id: str, req: ChatDto):
             f"Done — I measured `{direct_chart['y']}` by `{direct_chart['x']}` "
             f"from the attached dataset and rendered it as a {form_name}."
         )
+        # The route USED to stop at "Done" even when the turn asked for
+        # something it had quietly ignored. Anything the chart could not do is
+        # part of the same sentence the success is in.
+        for note in direct_chart.get("notes") or []:
+            reply += f" {note}"
         agent_message = store.append_message(project_id, "agent", reply, offered=[])
         persisted.append(agent_message)
         return {

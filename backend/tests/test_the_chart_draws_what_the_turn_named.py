@@ -47,17 +47,19 @@ SERICULTURE = {
     "axis": "mulberry_strain",
     "axis_levels": ["Kanva", "Sujata", "Victory"],
     "second_axis": "cocoon_grade",
-    "second_levels": ["A", "B", "C"],
+    # Three characters or more, because the route's own entity filter ignores
+    # anything shorter and this domain has to exercise a filter that RUNS.
+    "second_levels": ["Pierced", "Reelable", "Stained"],
     "measure": "leaf_kg",
     "other": "reel_speed",
     "distractor": "filament_len_m",
     "rows": [
-        ("R0001", "Kanva", "A", 41.0, 902.0, 0.81),
-        ("R0002", "Sujata", "B", 38.5, 880.0, 0.77),
-        ("R0003", "Victory", "C", 44.2, 935.0, 0.84),
-        ("R0004", "Kanva", "B", 39.9, 910.0, 0.79),
-        ("R0005", "Sujata", "A", 42.7, 894.0, 0.82),
-        ("R0006", "Victory", "A", 40.1, 921.0, 0.86),
+        ("R0001", "Kanva", "Reelable", 41.0, 902.0, 0.81),
+        ("R0002", "Sujata", "Pierced", 38.5, 880.0, 0.77),
+        ("R0003", "Victory", "Stained", 44.2, 935.0, 0.84),
+        ("R0004", "Kanva", "Pierced", 39.9, 910.0, 0.79),
+        ("R0005", "Sujata", "Reelable", 42.7, 894.0, 0.82),
+        ("R0006", "Victory", "Reelable", 40.1, 921.0, 0.86),
     ],
 }
 
@@ -204,6 +206,140 @@ def test_the_multi_axis_rule_has_one_owner():
     assert visualization.axes_in_order("redraw it", "beta_two then alpha_one", pair) == [
         "beta_two", "alpha_one"]
     assert visualization.axes_in_order("", "", pair + ["gamma"]) == pair
+
+
+# ------------------------------------------- V3, a constraint is not a choice
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_numeric_constraint_does_not_become_the_plotted_field(
+    client, temp_workspace, domain
+):
+    """THE CASE. "now only where X is above n" drew a chart OF X, unfiltered.
+
+    The bars it drew sat below the threshold the user had just typed, which is
+    the proof the filter never ran.
+    """
+    _stage(temp_workspace, domain)
+    first = "bar chart of {m} by {a}".format(m=domain["measure"], a=domain["axis"])
+    _remember(client, first)
+    _say(client, first)
+    body = _say(client, "now only where {o} is above 0.6".format(o=domain["other"]))
+    chart = _chart(body)
+    assert chart["xLabel"] == domain["axis"], chart
+    title = str(chart["title"]).lower()
+    assert domain["measure"].replace("_", " ") in title, chart
+    assert domain["other"].replace("_", " ") not in title, chart
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_constraint_the_chart_cannot_apply_is_said_out_loud(
+    client, temp_workspace, domain
+):
+    """The silent no-op. Four constraint follow-ups redrew the previous chart
+    byte for byte and the reply said Done."""
+    _stage(temp_workspace, domain)
+    first = "bar chart of {m} by {a}".format(m=domain["measure"], a=domain["axis"])
+    _remember(client, first)
+    _say(client, first)
+    body = _say(client, "exclude anything under 12")
+    reply = body["parts"][0]["text"]
+    assert "12" in reply and "did not apply" in reply, reply
+    # and the FILED step carries it too, so the evidence record is qualified
+    # rather than the chat alone.
+    described = [
+        str(s.get("description") or "") for s in store.project_steps("proj-viz2")
+    ]
+    assert any("did not apply" in d and "12" in d for d in described), described
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_value_named_before_a_field_does_not_move_the_axis(
+    client, temp_workspace, domain
+):
+    """"only the <value> <things>" put the ROW ID on the x axis, because the
+    plural of an id column's name is a four-character word part."""
+    _stage(temp_workspace, domain)
+    first = "bar chart of {m} by {a}".format(m=domain["measure"], a=domain["axis"])
+    _remember(client, first)
+    _say(client, first)
+    body = _say(client, "actually only the {v} {stem}s".format(
+        v=domain["axis_levels"][0], stem=domain["columns"][0].split("_")[0]))
+    chart = _chart(body)
+    assert chart["xLabel"] == domain["axis"], chart
+    assert chart["xLabel"] != domain["columns"][0]
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_filter_that_did_run_says_which_rows_it_kept(
+    client, temp_workspace, domain
+):
+    """The include-only rule serves two readings it cannot tell apart.
+
+    "only the lever ones" and "drop the lever ones" both keep the lever rows.
+    Nothing deterministic separates them, so the polarity is not guessed — but
+    the rows that were kept are stated, which is what lets a user see it.
+    """
+    _stage(temp_workspace, domain)
+    first = "bar chart of {m} by {a}".format(m=domain["measure"], a=domain["axis"])
+    _remember(client, first)
+    _say(client, first)
+    value = domain["second_levels"][0]
+    body = _say(client, "drop the {v} ones".format(v=value))
+    reply = body["parts"][0]["text"]
+    assert value in reply and domain["second_axis"] in reply, reply
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_plain_follow_up_is_still_a_choice(client, temp_workspace, domain):
+    """THE ASYMMETRY. A turn with no literal in it chooses, exactly as before:
+    the constraint rule must not cost a single one of these."""
+    _stage(temp_workspace, domain)
+    first = "bar chart of {m} by {a}".format(m=domain["measure"], a=domain["axis"])
+    _remember(client, first)
+    _say(client, first)
+    body = _say(client, "now {d}".format(d=domain["distractor"]))
+    chart = _chart(body)
+    assert chart["xLabel"] == domain["axis"]
+    assert domain["distractor"].replace("_", " ") in str(chart["title"]).lower()
+    assert not (body.get("notes") or [])
+
+
+def test_the_constraint_rule_is_positional_and_holds_no_words():
+    """No `only`, no `drop`, no `above`. A literal and an offset decide it."""
+    from pathlib import Path
+
+    source = Path("app/engines/visualization.py").read_text(encoding="utf-8")
+    body = source[source.index("def constrained_mentions"):]
+    body = body[: body.index("\ndef ")] if "\ndef " in body else body
+    # THE DOCSTRING AND THE COMMENTS GO FIRST. The prose explaining a rule
+    # quotes the sentences the rule handles, so a needle matched against raw
+    # source is matched against the explanation instead of the code.
+    code = body.split('"""')[2]
+    code = "\n".join(
+        line for line in code.splitlines() if not line.lstrip().startswith("#")
+    )
+    for word in ("only", "drop", "exclude", "above", "below", "under", "over"):
+        assert word not in code.lower(), word
+
+    names = ["reel_speed", "leaf_kg"]
+    lits = visualization.literals_in("now only where reel_speed is above 0.8")
+    assert lits == [("0.8", 35)], lits
+    assert visualization.constrained_mentions(
+        "now only where reel_speed is above 0.8", names, lits
+    ) == {"reel_speed": "0.8"}
+    # A field named BEFORE its own value is the axis, not the filter.
+    lits = visualization.literals_in("by reel_speed for fast", ["fast"])
+    assert visualization.constrained_mentions(
+        "by reel_speed for fast", names, lits) == {}
+    # ... and the same value in front of the field is a subset.
+    lits = visualization.literals_in("only the fast reel_speed ones", ["fast"])
+    assert visualization.constrained_mentions(
+        "only the fast reel_speed ones", names, lits) == {"reel_speed": "fast"}
+    # A literal the caller can consume is not evidence of anything undone.
+    assert visualization.literals_in("from 2015 to 2019", ignore=["2015", "2019"]) == []
+    # A digit inside a name is not a quantity.
+    assert visualization.literals_in("bench2 and R0004") == []
 
 
 # ---------------------------------------------------------------- the budget

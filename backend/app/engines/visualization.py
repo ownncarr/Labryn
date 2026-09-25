@@ -204,8 +204,117 @@ def first_mentioned(text: str, names: Iterable[str]) -> Optional[str]:
     return ordered[0] if ordered else None
 
 
+def _mention_offsets(text: str, names: Iterable[str]) -> dict[str, int]:
+    """Where each of `names` is first mentioned. Same terms as the order rule."""
+    lowered = (text or "").lower()
+    out: dict[str, int] = {}
+    for name in names:
+        if not name:
+            continue
+        offsets = [lowered.find(t) for t in _terms_for(name)]
+        offsets = [o for o in offsets if o >= 0]
+        if offsets:
+            out[name] = min(offsets)
+    return out
+
+
+#: A BARE number: a threshold, a cut-off, a count. Not a digit glued to a word,
+#: because `R0004` and `bench2` are names, not quantities.
+_BARE_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+
+#: The shortest value worth matching, taken from the chat route's own entity
+#: filter (`len(term) >= 3`) rather than invented here, so one rule governs
+#: what counts as naming a value in both places.
+_MIN_VALUE_CHARS = 3
+
+
+def literals_in(
+    text: str, values: Iterable[str] = (), *, ignore: Iterable[str] = ()
+) -> list[tuple[str, int]]:
+    """`(literal, offset)` for every LITERAL this text states.
+
+    A literal is a bare number, or one of `values` — the vocabulary the data
+    itself holds, which the profile carries as a column's `levels`. Both are
+    things a user compares a field TO. `ignore` is the literals the caller can
+    actually consume (a year inside a range it will apply), because a literal
+    the harness uses is not evidence of anything left undone.
+
+    Offsets are returned because WHERE a literal sits is the only deterministic
+    signal available for what it constrains; see `constrained_mentions`.
+    """
+    lowered = (text or "").lower()
+    if not lowered:
+        return []
+    skip = {str(i).lower() for i in ignore}
+    found: list[tuple[str, int]] = []
+    for match in _BARE_NUMBER.finditer(lowered):
+        if match.group(0) not in skip:
+            found.append((match.group(0), match.start()))
+    for value in values:
+        token = str(value or "").strip()
+        if len(token) < _MIN_VALUE_CHARS or token.lower() in skip:
+            continue
+        at = re.search(r"\b" + re.escape(token.lower()) + r"\b", lowered)
+        if at:
+            found.append((token, at.start()))
+    return sorted(found, key=lambda pair: pair[1])
+
+
+def constrained_mentions(
+    text: str, names: Iterable[str], literals: Iterable[tuple[str, int]]
+) -> dict[str, str]:
+    """`{field: literal}` for fields this text CONSTRAINS instead of CHOOSING.
+
+    **Nothing distinguished the two, so every mention was a choice**, and that
+    is why getting precedence right made constraint follow-ups wrong: a turn of
+    "now only where X is above 0.8" resolved X as `current_explicit` and drew a
+    chart OF X, unfiltered, whose bars sat below the threshold the user had
+    just set. "only the walnut ones" put the row-id column on the x axis.
+
+    THE RULE IS POSITIONAL AND THERE IS NO WORD LIST. A literal is something a
+    field is compared to, so the field mention beside it is under a comparison,
+    not under selection:
+
+      * a NUMBER constrains the nearest mention in either direction. A number
+        is never a thing to plot, so whichever field sits closest to it is the
+        one being measured against it.
+      * a VALUE constrains only a mention that FOLLOWS it. "the lever
+        escapements" is a subset named by an adjective; "by escapement ...
+        lever" names the axis first and the filter second, and those two must
+        not collapse into the same answer.
+
+    What this deliberately does NOT do is decide what the constraint MEANS.
+    `only the walnut ones` and `drop the walnut ones` are the same literal in
+    the same position, and no deterministic reading separates include from
+    exclude. The caller therefore reports the literal rather than applying it —
+    the relaxation is from silent to spoken, not from refused to applied.
+    """
+    offsets = _mention_offsets(text, names)
+    if not offsets:
+        return {}
+    out: dict[str, str] = {}
+    for literal, at in literals:
+        numeric = bool(_BARE_NUMBER.fullmatch(literal))
+        reachable = {
+            name: pos for name, pos in offsets.items() if numeric or pos > at
+        }
+        if not reachable:
+            continue
+        # ponytail: nearest mention only, with no distance ceiling. A chat turn
+        # is one clause; a rule that suppressed EVERY mention broke a first-turn
+        # "chart A where B over n" by dropping A as well.
+        nearest = min(reachable, key=lambda name: abs(reachable[name] - at))
+        out.setdefault(nearest, literal)
+    return out
+
+
 def axes_in_order(
-    current: str, prior: str, candidates: Iterable[str], *, count: int = 2
+    current: str,
+    prior: str,
+    candidates: Iterable[str],
+    *,
+    count: int = 2,
+    exclude: Iterable[str] = (),
 ) -> list[str]:
     """The `count` axes this conversation named, in the order it named them.
 
@@ -221,9 +330,11 @@ def axes_in_order(
     one. `candidates` is already filtered to what the caller can draw; the
     mentioned ones come first, in the TEXT's order, and the rest fill up.
     """
-    mentioned = mentions_in_order(current, candidates) or mentions_in_order(
-        prior, candidates
-    )
+    candidates = list(candidates)
+    blocked = {str(n) for n in exclude}
+    mentioned = mentions_in_order(
+        current, [c for c in candidates if c not in blocked]
+    ) or mentions_in_order(prior, candidates)
     axes: list[str] = []
     for name in list(mentioned) + list(candidates):
         if name and name not in axes:
@@ -234,7 +345,7 @@ def axes_in_order(
 
 
 def resolve_mention(
-    current: str, prior: str, names: Iterable[str]
+    current: str, prior: str, names: Iterable[str], *, exclude: Iterable[str] = ()
 ) -> tuple[Optional[str], str]:
     """`(name, how)` under the same precedence, for a field the user named.
 
@@ -242,9 +353,15 @@ def resolve_mention(
     half that keeps a follow-up useful — "now as a line graph" still knows
     which timeframe — and the half that stops it being wrong, because a field
     the user just typed can no longer lose to one they typed a minute ago.
+
+    `exclude` is `constrained_mentions`: fields THIS turn names under a
+    comparison. They are dropped from this turn's choices and from nowhere
+    else, so "now only where X is above 0.8" keeps the previous chart's field
+    instead of becoming a chart OF X — the prior turn's meaning is untouched.
     """
     names = list(names)
-    found = first_mentioned(current, names)
+    blocked = {str(n) for n in exclude}
+    found = first_mentioned(current, [n for n in names if n not in blocked])
     if found:
         return found, CURRENT_EXPLICIT
     found = first_mentioned(prior, names)
