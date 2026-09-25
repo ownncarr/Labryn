@@ -785,10 +785,20 @@ def _cited(project_id: str, run_ids: set[str]) -> list[dict[str, Any]]:
     try:
         from app.engines import distill
 
+        from app.engines import run_graph
+
         for run in store.project_runs(project_id):
             rid = str(run.get("id") or run.get("run_id") or "")
             state = run.get("state") if isinstance(run.get("state"), dict) else {}
-            for row in ((state or {}).get("bindings") or {}).get("cites") or []:
+            # THE NODE IS PREFERRED AND THE BLOB IS THE FALLBACK. Measured over
+            # 291 live runs, `state["bindings"]` has been written **zero**
+            # times -- the key has never existed in that column -- while
+            # `record_result` writes it onto the output node on every path. So
+            # this loop has always had nothing to iterate, and a handoff has
+            # never carried a single grounded citation forward.
+            node = run_graph.output_attrs(project_id, rid)
+            bindings = node.get("bindings") or (state or {}).get("bindings") or {}
+            for row in (bindings or {}).get("cites") or []:
                 if not isinstance(row, dict) or not row.get("grounded"):
                     continue
                 ref, value = str(row.get("ref") or ""), str(row.get("value") or "")
@@ -893,7 +903,17 @@ def build(
     # The live report wins while a run is in flight; the persisted one is the
     # record once it has ended. Both are the output of
     # `AgentLoop.pre_registration_report()`, so there is one shape to read.
-    pre_reg = list((live or {}).get("preRegistration") or state.get("preRegistration") or [])
+    # Three carriers, one stated precedence. The live report wins while a run
+    # is in flight; then the OUTPUT NODE, which `record_result` writes on every
+    # path; then the blob, which held `preRegistration` on 4 of 291 live runs
+    # because its other writer saves the per-run counters instead. Same key,
+    # same shape, same source -- never a second spelling.
+    from app.engines import run_graph
+
+    _node = run_graph.output_attrs(project_id, str(ledger.get("workflowId") or ""))
+    pre_reg = list((live or {}).get("preRegistration")
+                   or _node.get("preRegistration")
+                   or state.get("preRegistration") or [])
 
     plan_row = store.get_plan(str(ledger["planId"])) if ledger.get("planId") else None
     plan = (plan_row or {}).get("plan") or {}

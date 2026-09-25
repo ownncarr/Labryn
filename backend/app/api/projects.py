@@ -1265,9 +1265,19 @@ async def list_runs(project_id: str):
     """
     if not store.get_project(project_id):
         raise HTTPException(status_code=404, detail="Project not found")
+    # THE TABLES ARE THE TRUTH, the blob is the fallback — not the other way
+    # round, and not merged, which is the precedence `api/runs.py:230` already
+    # states. `runs.state` has two writers with two meanings:
+    # `run_graph.record_result` saves the per-run COUNTERS, `api/workflows`
+    # saves the whole result. Measured over 291 live runs, the counter form is
+    # what 137 of 143 rows hold, and this list therefore reported **0 steps for
+    # 285 of 291 runs, 280 of which have steps** — the product telling the user
+    # that almost every run it had ever done produced nothing.
+    counted = store.run_output_counts(project_id)
     out = []
     for run in store.project_runs(project_id):
         state = run.get("state") or {}
+        filed = counted.get(run.get("id")) or {}
         out.append({
             "id": run.get("id"),
             "projectId": run.get("projectId"),
@@ -1277,8 +1287,10 @@ async def list_runs(project_id: str):
             "startedAt": run.get("startedAt"),
             "finishedAt": run.get("finishedAt"),
             # Counts, so the UI can say what the run produced without the run.
-            "stepCount": len(state.get("steps") or []) if isinstance(state, dict) else 0,
-            "findingCount": len(state.get("findings") or []) if isinstance(state, dict) else 0,
+            "stepCount": filed.get("steps", (
+                len(state.get("steps") or []) if isinstance(state, dict) else 0)),
+            "findingCount": filed.get("findings", (
+                len(state.get("findings") or []) if isinstance(state, dict) else 0)),
         })
     return out
 

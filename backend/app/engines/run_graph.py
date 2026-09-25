@@ -1198,6 +1198,34 @@ def trace_answer(project_id: str, run_id: str, *, max_depth: int = 6) -> list[li
     return why(project_id, f"output:{run_id}", max_depth=max_depth)
 
 
+def output_attrs(project_id: str, run_id: str) -> dict[str, Any]:
+    """What this run RECORDED about its own result, or `{}`.
+
+    THE SECOND CARRIER, named once. `runs.state` has two writers with two
+    meanings — `record_result` saves the per-run counters, `api/workflows` saves
+    the whole result — so a reader that lifts a key out of the blob alone reads
+    a fact about the WRITER as a fact about the run. Measured over 291 live
+    runs: `pipelineId` present on 4, `preRegistration` on 4, `bindings.cites`
+    on **0**, a key that has never been written to that column at all.
+
+    `record_result` writes all of them onto the output node on every path,
+    because it is the one writer both execution paths go through. So the node
+    is preferred and the blob is the fallback — not the other way round, and
+    not merged: two carriers of one fact must have a stated precedence or they
+    become two facts. `api/runs.py` stated that precedence inline first; this
+    is the same rule with one spelling, because a second spelling of it is how
+    the four readers drifted apart in the first place.
+
+    Nothing is COMPUTED here. This reads a second recorded location for an
+    already-filed fact; it never re-derives one.
+    """
+    try:
+        node = store.load_run_graph(project_id, run_id).node(f"output:{run_id}")
+    except Exception:  # a run with no graph is a run with no second carrier
+        return {}
+    return dict(getattr(node, "attrs", None) or {}) if node else {}
+
+
 def unchanged_since(project_id: str, run_id: str, seq: int) -> Optional[bool]:
     """Do the files the step at `seq` touched still hold the bytes it saw?
 

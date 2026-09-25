@@ -509,12 +509,22 @@ def _replay(run: dict[str, Any], tools: list[str]) -> dict[str, Any]:
         }
 
     state = run.get("state") if isinstance(run.get("state"), dict) else {}
-    pipeline_id = (state or {}).get("pipeline_id") or (state or {}).get("pipelineId") or ""
+    # THE NODE IS PREFERRED AND THE BLOB IS THE FALLBACK, the same precedence
+    # `_relevance` states above. Measured over 291 live runs, `pipelineId` was
+    # present in `runs.state` on FOUR — so the one honest "re-run this" button
+    # a finished run can offer was missing from 287 runs that may well have
+    # earned it, because the blob's other writer saves the counters instead.
+    node = rg.output_attrs(str(run.get("projectId") or ""), str(run.get("id") or ""))
+    pipeline_id = (
+        node.get("pipelineId") or node.get("pipeline_id")
+        or (state or {}).get("pipeline_id") or (state or {}).get("pipelineId") or ""
+    )
     return {
         # The only action offered, and only when a run already earned one.
         "pipelineId": pipeline_id,
         "pipelineRunUrl": (f"/api/pipelines/{pipeline_id}/run" if pipeline_id else ""),
-        "pipelineNote": (state or {}).get("pipeline_note")
+        "pipelineNote": node.get("pipelineNote") or node.get("pipeline_note")
+        or (state or {}).get("pipeline_note")
         or (state or {}).get("pipelineNote") or "",
         # Recovering a version is a write too, and it is the one write this
         # codebase has already argued through end to end -- refusals included.

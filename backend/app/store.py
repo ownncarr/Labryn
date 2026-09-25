@@ -1007,6 +1007,38 @@ def project_steps(project_id: str) -> list[dict[str, Any]]:
     return [_loads(r["payload"]) for r in rows if r["payload"]]
 
 
+def run_output_counts(project_id: str) -> dict[str, dict[str, int]]:
+    """How many steps and findings each run of this project actually filed.
+
+    THE TABLES, which is where a step and a finding actually live. The run list
+    used to count `run["state"]["steps"]`, and `runs.state` has two writers with
+    two meanings: `run_graph.record_result` saves the per-run COUNTERS while
+    `api/workflows` saves the whole result. Measured over 291 live runs, the
+    counter form is what 137 of 143 rows hold — so the list reported **0 steps
+    for 285 of 291 runs, 280 of which have steps.** The product told the user
+    almost every run it had ever done produced nothing.
+
+    Counted in SQL rather than by loading payloads: this answers "how many",
+    and `run_steps` on a long run deserializes megabytes to answer it.
+    """
+    out: dict[str, dict[str, int]] = {}
+    with connect() as conn:
+        for table in ("steps", "findings"):
+            # `table` is a literal from the tuple above, never input.
+            for row in conn.execute(
+                "SELECT run_id, COUNT(*) AS n FROM %s "
+                "WHERE project_id = ? GROUP BY run_id" % table, (project_id,)
+            ).fetchall():
+                out.setdefault(row["run_id"], {})[table] = row["n"]
+    if read_jsonl():
+        # Parity, not improvement. `project_findings` has no JSONL branch, so
+        # findings are SQLite in both modes and the query above is already
+        # right for them; only steps have a mirror, and it has no GROUP BY.
+        for run in project_runs(project_id):
+            out.setdefault(run["id"], {})["steps"] = len(run_steps(run["id"]))
+    return out
+
+
 def is_admissible_step(step: Any) -> bool:
     """Whether ONE persisted step's output may be treated as MEASURED.
 
