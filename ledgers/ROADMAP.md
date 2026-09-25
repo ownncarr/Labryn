@@ -3964,3 +3964,85 @@ disk is not a reason to delete another seat's working directory; ask, or take
 the space from somewhere that is nobody's. This is the second time I have
 disturbed a live seat's files (the first was moving a gate Architect's probes
 while it ran).
+
+---
+
+# THE STANDING RED LIST, WORKED THROUGH (2026-09-25)
+
+The owed full-suite baseline, finally taken in an INSTALLED tree (so the nine
+node-gated files ran instead of skipping):
+
+    18 failed, 7,814 passed, 415 deselected, 3 xfailed   34m24s
+
+That is 21 minus the four `test_modes` / `test_welcome_layout_tracks` cases
+closed earlier in the day, and **no new red from anything this session landed**.
+
+Then all eighteen were worked through. **Five were the product; thirteen were
+the guard.** The ratio is the point: a red that has stood for weeks is much
+more often a test whose premise drifted than a defect nobody fixed -- and each
+of the thirteen was still worth the visit, because a guard asserting a stale
+premise is a guard not watching anything.
+
+## THE PRODUCT WAS WRONG — five
+
+    52037b1  THE CHECKPOINT FALLBACK NEEDED WHAT IT FELL BACK FROM.
+             `_build_checkpointer` caught a failed SqliteSaver and built
+             `SqliteSaverFallback`, whose `__init__` calls `sqlite3.connect`
+             itself. Every cause but a missing package -- a locked database, an
+             unwritable state root -- raised back out of the handler and took
+             the orchestrator down. Its own comments said "it must still start"
+             and "A LOG LINE IS NOT A STATUS".
+    2062b0a  A CLIPPED PIPELINE RECORD DROPPED THE NUMBER IT MEASURED.
+             `_summarise` clipped at 2,000 chars and returned
+             `{truncated, preview}` and nothing else, so
+             `results[0]["output"]["p_value"]` raised `KeyError` on exactly the
+             runs whose output was big enough to matter. Scalars now survive
+             the clip; the tables live on in `preview`. (4 reds, one cause.)
+    9ce4144  A PARTIAL REPORT CLAIMED IT HAD NOTHING WHEN IT HAD ROUTES.
+    ecf4771  A CONCLUSION DIED ON RELOAD.
+    07e3046  A FIELD PROBE INVENTED ITS OWN RESULT SHAPE, which is the fourth
+             writer the guard exists to catch, and its own print then read a
+             key it no longer wrote.
+
+## THE GUARD HAD DRIFTED — thirteen
+
+    607c40e  THE INDEX BASE IS WRITTEN IN TWO PLACES. The rerank listing is
+             `enumerate(hits, start=1)` and the parser subtracts one; both moved
+             together in `a05066b` and four fixtures stayed 0-based. Four
+             standing reds from one off-by-one IN A TEST.
+    dfc46e0  The count guard broke the LAST read of the ledger on the premise
+             that the last read is the count. Measured: 8 reads, the count is
+             at 4 or earlier.
+    744f6a2  The state resolver's DOCSTRING described a fallback the code
+             abandoned 56 commits earlier -- and the docstring contained the
+             argument against its own fallback.
+    262edac  A mismatched test is now REFUSED before it runs rather than run
+             and labelled; the guards demanded the old, worse design.
+    1471294  The recorded incentive inversion is CLOSED, so the eval that
+             records it went red. Working as designed.
+    c99cd7a  The gate test counted ATTEMPTS as executions, so it read the
+             gate's own refusal as the gate failing.
+    d99ca10  A README count I made stale myself, one commit earlier.
+
+## THE CONFIRMING RUN
+
+Same protocol, same installed tree, after all eighteen:
+
+    7,836 passed, 0 failed, 415 deselected, 3 xfailed   38m55s
+
+**Zero.** The standing red list is empty for the first time in this loop's
+record, and +22 passed is the cases the re-aimed guards added.
+
+## WHAT THIS SWEEP IS WORTH REMEMBERING FOR
+
+* **A red that stands for weeks is usually a stale premise, not a live bug** --
+  13 of 18 -- and the stale ones are worth fixing precisely because they were
+  watching nothing.
+* **Mutation-test every re-aimed guard.** Six of these were re-aimed, and every
+  one got its mutant run: revert the product behaviour and watch the guard go
+  red. One of my own re-aims PASSED its mutant (`744f6a2`) and had to be
+  rewritten -- the assertion read well and could not discriminate.
+* **A guard that fires on a rename and not on a disagreement is worse than
+  none.** Three of the thirteen were literals: `lg:grid-cols-3`,
+  `value="build"`, an index base. Each was replaced by a comparison between the
+  two copies of the fact rather than a restatement of one of them.
