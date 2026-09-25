@@ -99,6 +99,23 @@ for name, opts, expect in [
         print(f"  red     {name:<38s} -> {str(e)[:62]}")
 
 print()
+print("OVER-FIRING — three rounds tested whether the guard refuses too LITTLE.")
+print("  `c8ca616` widened it to \"every option is namespaced\", and widening is")
+print("  exactly what makes a guard refuse a correct control. A guard that cries")
+print("  wolf is deleted by the next person it annoys (LOOP.md, Gate 1).")
+for name, opts in [
+    ("empty placeholder value=\"\"", [("", False), ("mode:build", True), ("mode:execute", False)]),
+    ("disabled prompt row, a NON-empty value", [("placeholder", False), ("mode:build", True), ("mode:execute", False)]),
+    ("a third namespace, a future surface kind", [("mode:build", True), ("mode:execute", False), ("panel:notes", False)]),
+    ("a route whose path contains a colon", [("mode:build", True), ("mode:execute", False), ("route:/b:c", False)]),
+]:
+    try:
+        got = _modes(render(opts))
+        print(f"  passes   {name:<42s} -> {got}")
+    except AssertionError as e:
+        print(f"  REFUSES  {name:<42s} -> {str(e)[:52]}")
+
+print()
 print("MUTATION — the selector itself is gone; the parser must REFUSE, not return {}")
 try:
     _modes("<header>no select here at all</header>")

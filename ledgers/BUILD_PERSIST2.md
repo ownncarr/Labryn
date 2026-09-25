@@ -943,3 +943,50 @@ assert every option is namespaced rather than that at least one mode is —
 `all(":" in v for v, _ in options)` subsumes the current condition and both
 cases above. Reproduced by
 `scripts/benchmarks/persist2/mutate_the_mode_guard.py`, which now carries them.
+
+### 9.6b `c8ca616` CLOSES ALL THREE — AND WIDENING IS WHAT CREATES THE OPPOSITE RISK
+
+Re-run of the committed probe against the assertion at `c8ca616`
+(`bare = [v for v, _ in options if ":" not in v]`). **Every case red with the
+right sentence**, including the one that was silent:
+
+    all prefixes dropped        not namespaced: ['build', 'execute', '/bench']
+    one MODE loses its prefix   not namespaced: ['execute']
+    only the ROUTES lose theirs not namespaced: ['/bench']      <- was SILENT
+    control                     passes.  `test_modes`: 24 passed.
+
+**Three exchanges all asked whether the guard refuses too LITTLE. The fix is a
+strictly WIDER assertion, and widening is precisely what makes a guard refuse a
+correct control** — `LOOP.md`'s Gate 1 says it in as many words: *"a guard that
+cries wolf is deleted by the next person it annoys."* Nobody had tested that
+direction, so I did. Four renders a correct control could legitimately produce:
+
+    empty placeholder `value=""`              passes -- and by accident, which is
+                                              worth knowing: `_OPTION` is
+                                              `value="([^"]+)"`, so an empty value
+                                              never matches the regex at all and
+                                              never reaches the assertion.
+    a third namespace (`panel:notes`)         passes -- the rule is the colon, not
+                                              a list of known prefixes, so a future
+                                              surface kind costs nothing.
+    a route whose path holds a colon          passes.
+    a DISABLED PROMPT ROW with a non-empty
+      value (`<option value="placeholder"
+      disabled>Choose...</option>`)           **REFUSED.**
+
+**The one over-fire, priced.** The control does not have a prompt row today, so
+the rate is 0 of 1 renders that exist, and a false red is LOUD rather than
+silent — which is the safe direction and is why this is a line in a ledger and
+not a request. But it is the mirror image of the three defects just fixed: an
+assertion whose reach is slightly larger than the claim it is making. The claim
+is about the MODE/ROUTE namespace; a disabled prompt row is neither.
+
+**The one-line shape, named and not applied** (`test_modes.py` is not mine):
+exempt options the control cannot select — `if ":" not in v and "disabled" not
+in rest` — which keeps every case above red and stops the guard owning an
+opinion about a row nobody can choose.
+
+**And the generalisation, which is the only part that outlives `test_modes`:
+every round of this exchange tested one direction. A guard that has just been
+widened to fix an under-refusal has had its over-refusal untested by
+construction, and that is the moment to look.**
