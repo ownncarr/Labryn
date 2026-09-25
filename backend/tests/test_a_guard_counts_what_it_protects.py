@@ -217,7 +217,7 @@ def test_a_file_that_cannot_be_stat_ed_falls_through_rather_than_refusing(loop):
     """A guard built on a failed stat would be inventing a reason."""
     _read_steps(loop, "puppet_stage_plan.csv", 0)
     assert loop._paging_instead_of_querying("puppet_stage_plan.csv") == ""
-    assert loop._bytes_on_disk("nowhere/at/all.json") == 0
+    assert loop._chars_on_disk("nowhere/at/all.json") == 0
 
 
 # ---------------------------------------------------------------------------

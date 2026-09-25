@@ -506,11 +506,50 @@ def delivered(observation: str, tool: str = "", start: int = 0,
         # nothing is cut again; the note is trimmed into the cap only in the
         # case where the two limits coincide and there is no room, which is
         # exactly what this function already did at that window.
+        # AND THE REMEDY IS THE ONE THIS CALL CAN TAKE, not a fixed pair.
+        #
+        # MEASURED, FIELD_03 F4: this branch fires correctly and with zero
+        # false positives -- 21 firings in 169 self-capping observations on the
+        # pinned snapshot, and 21 of 21 are a tool whose ONLY argument is
+        # `path` (37 of 37 recorded calls). Both remedies it used to print
+        # need an argument that tool has not got, so the note was true about
+        # the cut and impossible about the fix, and a run following it spends a
+        # step learning that. The motivating story named a tool that has never
+        # come near this cap.
+        #
+        # DERIVED FROM `_dispatch`, NOT FROM A TOOL LIST. `_arguments_each_tool
+        # _reads` already parses which arguments each branch actually reads and
+        # `_wrong_tools_argument` already depends on it, so the remedy moves
+        # when the dispatch moves. A hand-written table beside it is the second
+        # answer this file has been bitten by three times.
+        _its_args = _arguments_each_tool_reads().get(tool) or frozenset()
+        # `limit`/`columns` bound what comes BACK; `output_path` sends the whole
+        # of it somewhere addressable; `code` means the work is a program the
+        # model wrote, so the program can write the file itself. Those are this
+        # harness's own schema names, and every one of them is checked for
+        # rather than assumed.
+        _remedies = []
+        _narrow = sorted(_its_args & {"limit", "columns"})
+        if _narrow:
+            _remedies.append(
+                "ask for less with " + " or ".join(f"`{a}`" for a in _narrow))
+        if "output_path" in _its_args:
+            _remedies.append("send the whole of it to a file with `output_path` "
+                             "and read that file back in pieces")
+        if "code" in _its_args:
+            _remedies.append("have the code write its full output to a file and "
+                             "read that file back in pieces")
         note = (
             "\n\n[CUT: this tool capped its own output at "
             f"{len(body):,} characters. The rest was not returned and no offset "
-            "brings it back. Ask for less, or have the work write its full "
-            "output to a file and read that file back in pieces.]"
+            "brings it back. "
+            + ("; or ".join(_remedies).capitalize() + "."
+               if _remedies else
+               "THIS CALL HAS NO REMEDY: it takes no argument that narrows what "
+               "it returns and none that sends its output anywhere but here, so "
+               "it surveys the whole of what it was pointed at or nothing. Ask "
+               "for the part you need from a tool that returns a SELECTION.")
+            + "]"
         )
         if len(body) + len(note) <= limit:
             return body + note
@@ -518,6 +557,37 @@ def delivered(observation: str, tool: str = "", start: int = 0,
 
     if len(body) <= limit:
         return body
+
+    # WHOSE NUMBER IS THE DENOMINATOR — the whole of F5b, decided here.
+    #
+    # MEASURED, FIELD_03 F5b, re-derived on a 140,579-character document at
+    # cap 28,835: before the fetch change this marker read "28,607 of 140,579
+    # characters"; after it, "28,608 of 28,877". The delivered bytes were
+    # identical; the denominator was not. `len(body)` is the size of what this
+    # function was HANDED, and once `read_file` fetches one page that is the
+    # page, not the file -- so the model was told it held 99.1% of a document
+    # it held 20.3% of. This is the incident in this function's own docstring,
+    # recreated from the opposite side: there the model knew bytes were missing
+    # and chased them; here it would not chase them, because the harness said
+    # there were none.
+    #
+    # NEITHER PRODUCER OWNS A CHARACTER TOTAL. The reader's own marker says
+    # "<max_bytes> bytes of <st_size>" -- a character count labelled bytes
+    # against a byte count from stat() -- and it is destroyed on every
+    # truncated read anyway, because it is appended PAST the cap. The file's
+    # length in characters is known to nobody without reading the whole file,
+    # and the paging guard exists to not pay for that read.
+    #
+    # So this states only what it owns: how much was shown, where the next one
+    # starts, and -- for an observation that is itself a window -- that the
+    # total is not in this message. A TOOL THAT TAKES AN `offset` IS A WINDOW;
+    # read off `_dispatch` rather than named, so a second paging tool inherits
+    # the honest sentence instead of silently regressing to the old one. With
+    # the map unavailable the answer to both questions is unknown, and the
+    # sentence that claims least is the one that ships.
+    _reads = _arguments_each_tool_reads()
+    _takes_offset = "offset" in (_reads.get(tool) or ())
+    _whole = bool(_reads) and not _takes_offset
 
     # RESERVED, NOT APPENDED AND HOPED FOR — the pattern the grounding note
     # below already uses, for the same reason: appending past the cap is a
@@ -572,17 +642,22 @@ def delivered(observation: str, tool: str = "", start: int = 0,
         #
         # So it is not asked to translate anything. The next action is printed
         # in the form it has to emit, filled in, ready to copy.
-        nxt = json.dumps({"tool": "read_file", "path": path or "<this file>",
+        nxt = json.dumps({"tool": tool or "read_file", "path": path or "<this file>",
                           "offset": start + shown})
         rest = (
             f" To continue from exactly where this stops, emit: {nxt}"
-            if tool == "read_file" else
+            if _takes_offset else
             " Write it to a file and read it back in pieces, or narrow what you "
             "asked for."
         )
         return (
-            f"\n\n[CUT: you were shown {shown:,} of {len(body):,} characters. "
-            "The rest is still there; it was dropped from this message only."
+            f"\n\n[CUT: you were shown {shown:,}"
+            + (f" of {len(body):,}" if _whole else "")
+            + " characters. The rest is still there; it was dropped from this "
+            "message only."
+            + ("" if _whole else
+               " This message is ONE WINDOW onto it and does not say how long "
+               "the whole is.")
             + rest + "]"
         )
 
@@ -5791,8 +5866,13 @@ class AgentLoop:
                     result.stopped_reason = "ungrounded"
                     result.stopped_detail = _UNGROUNDED_DETAIL
                     break
+                # THE SET THE NOTE WAS BUILT FROM, not a second one.
+                # `_ground_refusal` prints `self._ground_gate` as prose ("only
+                # these can run"); this files the same allow-list structured,
+                # so a reader of the artifact can ask what was open at the
+                # refusal without parsing the sentence. See `Step.options`.
                 self._refused_turn(result, history, i, tool, thought, action,
-                                   _ground_note)
+                                   _ground_note, sorted(self._ground_gate or ()))
                 continue
             self._ground_refusals = 0
 
@@ -12258,6 +12338,7 @@ class AgentLoop:
     def _refused_turn(
         self, result: "AgentRunResult", history: list[str], i: int, tool: str,
         thought: str, action: dict[str, Any], observation: str,
+        options: Collection[str] = (),
     ) -> None:
         """A turn the harness refused BEFORE the tool ran: to HISTORY and to the
         step record, in one call, because they are one event.
@@ -12283,7 +12364,29 @@ class AgentLoop:
         NOT A SECOND STEP LIST and not a second reason: the observation is the
         refusal the gate itself composed, and `error_class` is the ONE name for
         the event class, `RefusedBeforeExecution`. `recovery` reads that name to
-        keep a call that was never made out of the failure history.
+        keep a call that was never made out of the failure history, and
+        `_run_terms` reads it to keep one out of the EVIDENCE history -- a
+        refused turn's arguments are a proposal the harness declined, not a
+        record of anything the run touched.
+
+        `options` IS PASSED IN, NEVER RE-DERIVED HERE. MEASURED, FIELD_03 F8:
+        `Step.options` landed last round and was filed on 0 of 5 refusals,
+        because this constructor had no field for it -- so the record built to
+        let a reader tell an exhausted refusal from one taken with routes still
+        open was absent on exactly the refusals a reader looks at.
+        `Step.options` states the rule this keeps: "THE SAME TUPLE, NOT A
+        RESTATEMENT. Re-deriving the set here would be a second opinion about
+        one fact, and the two would disagree first on the run that mattered."
+
+        SO FOUR OF THE FIVE CALLERS STILL PASS NOTHING, AND THAT IS THE ANSWER
+        RATHER THAN A GAP. One of them refuses a CALL and holds an enumerated
+        route set already -- `self._ground_gate`, the allow-list that turn
+        computed, which `_ground_refusal` reads to build its own prose -- and
+        it hands that set straight through. The other four refuse an ANSWER:
+        the gate bounced what was written and no route set was enumerated for
+        them. `to_dict` omits the key when it is empty, so after this change an
+        absent `options` means "none was enumerated" instead of meaning "the
+        field was never wired".
         """
         history.append(
             f"[step {i}] {tool}\nthought: {thought}\nresult (REFUSED):\n{observation}"
@@ -12294,14 +12397,50 @@ class AgentLoop:
                   if k not in ("thought", "tool")},
             observation=observation, ok=False, duration_sec=0.0,
             error_class="RefusedBeforeExecution",
+            options=tuple(options or ()),
         )
         result.steps.append(step)
         # Same mirror the executed path keeps, same list object, for the same
         # reason: `_next_action` has no handle on `result`.
         self._steps_so_far = result.steps
 
-    def _bytes_on_disk(self, path: str) -> int:
-        """Size of a workspace file, or 0 when it cannot be asked.
+    #: How much of a file's head is sampled to learn its bytes-per-character.
+    #:
+    #: 64 KiB, which is two pages of a small window and most of a file anywhere
+    #: near the guard's threshold -- so the file this exists for is measured
+    #: from mostly-body rather than from a header. Small enough that the read
+    #: is a stat-and-a-bit and never the page the guard is protecting.
+    _RATIO_SAMPLE_BYTES = 65_536
+
+    def _chars_on_disk(self, path: str) -> int:
+        """How many CHARACTERS a workspace file holds, or 0 when it cannot be asked.
+
+        THE UNIT IS THE WHOLE FIX. This returned `st_size` until this round and
+        the one caller compares it against a budget in CHARACTERS -- a page is
+        `observation_cap`, and `workspace_tools.read_file` says the unit itself
+        in its own comment: "`size` is BYTES from stat() and `content` is
+        CHARACTERS". So the discriminator was the alphabet, not the size.
+
+        MEASURED, FIELD_03 F5a, re-derived: a supplier export of 52,043
+        characters in 94,809 bytes -- 1.82 bytes per character, an ordinary
+        shape and not a stunt -- was refused on page zero with "paging it would
+        take more than 3 reads". It takes 2. The same file in ASCII, the same
+        character count, was allowed. `BUILD_UNITS` priced that over-statement
+        as "the safe direction for an orders-of-magnitude test"; it is 1.8x,
+        and it refuses real files before the run ever sees one.
+
+        THE FILE IS NOT READ TO COUNT IT. That would spend the page this guard
+        exists to save. A fixed head sample gives the ratio the file is
+        actually written in, and `st_size` divided by that ratio is the
+        estimate. No encoding, language or suffix is named anywhere: the ratio
+        is measured, so a file in any script -- including one that does not
+        exist yet -- is measured rather than classified.
+
+        THE CEILING, STATED RATHER THAN DISCOVERED LATER: a file whose head is
+        not representative of its body is estimated from its head, so an ASCII
+        header over multibyte rows is still over-stated -- less than before,
+        not never. The sample is sized so a file near the threshold is mostly
+        body. A short file is sampled in full and the ratio is exact.
 
         NEVER RAISES, and 0 is the answer that changes nothing: a guard that
         could not stat a file falls through to the page count rather than
@@ -12309,7 +12448,24 @@ class AgentLoop:
         stat would be the harness inventing a reason.
         """
         try:
-            return wt.resolve_in_project(self.project_id, path).stat().st_size
+            target = wt.resolve_in_project(self.project_id, path)
+            size = target.stat().st_size
+            if size <= 0:
+                return 0
+            with open(target, "rb") as fh:
+                sample = fh.read(self._RATIO_SAMPLE_BYTES)
+            # `errors="replace"` is what the reader uses, so the count here is
+            # the count the reader would hand back rather than a stricter one.
+            chars = len(sample.decode("utf-8", errors="replace"))
+            if not chars:
+                return 0
+            # Bytes per character, >= 1 by construction. Rounding DOWN the
+            # character estimate would be the direction that refuses more, so
+            # the division is taken as it falls and the ratio is never allowed
+            # below 1 -- a decoder that expanded the text is not licence to
+            # refuse a file for being longer than it is on disk.
+            ratio = max(1.0, len(sample) / chars)
+            return int(size / ratio)
         except Exception:  # pragma: no cover - a guard must not kill a step
             return 0
 
@@ -12379,12 +12535,16 @@ class AgentLoop:
         # BOTH SIDES DERIVED, nothing about this file or this corpus. The page
         # size is the delivery cap for THIS model window and the page count is
         # the existing constant, so the threshold moves with the cap instead of
-        # being left behind by it. `st_size` is BYTES against a cap in
-        # CHARACTERS, which over-states a multibyte file; that is the safe
-        # direction for a coarse orders-of-magnitude test, and a file within
-        # one page of the boundary is not the case that kills runs.
+        # being left behind by it.
+        #
+        # AND BOTH SIDES ARE NOW THE SAME UNIT. This compared `st_size` in
+        # BYTES against a cap in CHARACTERS until FIELD_03 F5a measured what
+        # that costs: an ordinary export at 1.82 bytes per character was
+        # refused on page zero as needing more than three reads when it needs
+        # two, and the same file in ASCII was allowed. See `_chars_on_disk` for
+        # how the character count is estimated without paying for a read.
         reach = _PAGES_BEFORE_A_SCRIPT * observation_cap(self._window_tokens())
-        unreadable = self._bytes_on_disk(path) > reach
+        unreadable = self._chars_on_disk(path) > reach
         if len(pages) < _PAGES_BEFORE_A_SCRIPT and not unreadable:
             return ""
 
@@ -12882,12 +13042,55 @@ class AgentLoop:
         naming the column in the answer is a claim about it; appearing in a
         file the run opened is not.
 
+        AND NOT A TURN THAT NEVER REACHED A TOOL, which is the same lesson
+        arriving through the other door in the round after this one closed the
+        first. MEASURED, FIELD_03 F7: `_refused_turn` files a `Step` whose
+        `args` are the action the harness REFUSED, and for a bounced answer
+        that action is the draft answer itself. So a finish the evidence gate
+        threw away came back through this bag and SATISFIED the very coverage
+        slots it was thrown away over -- two VIOLATED became SATISFIED on a run
+        that measured neither field, on the tree that had just deleted
+        `known_columns()` for exactly this reason. A false PRESENCE, from the
+        answer side.
+
+        A REFUSED TURN'S ARGUMENTS ARE A PROPOSAL, NOT A RECORD. No tool
+        received them, no observation came back, and they are therefore
+        neither of the two things this list collects -- what the run asked a
+        TOOL for, and what the run REPORTED. The shipped answer is already
+        consulted, separately and deliberately, by `_check_coverage`'s answer
+        pool; a draft that never became the answer is not the answer.
+
+        `recovery.NOT_RUN` IS THE NAME, AND IT IS ALREADY WRITTEN. It is the
+        one name this codebase has for a call that was never made, and
+        `_refused_turn` says why it exists -- "`recovery` reads that name to
+        keep a call that was never made out of the failure history". This reads
+        the same name to keep it out of the EVIDENCE history. No tool-name
+        list: a filter keyed on which tool was refused would be the branch
+        `BUILD_TOUCHED` refused to write, and would miss the next tool whose
+        arguments are the model's own prose.
+
+        MEASURED ON THE PINNED SNAPSHOT, and the ship condition was fixed
+        before the numbers were seen -- zero satisfied->VIOLATED on any run
+        that finished and answered. 43 run-units filed a parsed contract, 337
+        slots, contract and answer held fixed and only the bag varying:
+
+            NOT_RUN (both classes)        12 steps dropped   0 slots move
+            RefusedBeforeExecution alone   8 steps dropped   0 slots move
+
+        **Zero, on all 43 units and on all 21 that finished and answered.** The
+        wider arm ships because it is one existing constant rather than a new
+        one, and it costs nothing the narrower one does not. Dropping terms can
+        only turn SATISFIED into VIOLATED or UNCHECKED, so this direction is
+        the one that could cry wolf; measured, on this corpus, it does not.
+
         AN EMPTY LIST IS SAFE AND SAYS SO: every coverage slot then reports
         UNCHECKED and `violations()` is empty, so a run this cannot assemble
         terms for degrades to the shape checks rather than to false alarms.
         """
         terms: list[str] = []
         for step in steps or ():
+            if str(getattr(step, "error_class", "") or "") in _recovery.NOT_RUN:
+                continue
             terms.append(str(getattr(step, "tool", "")))
             for value in (getattr(step, "args", None) or {}).values():
                 terms.extend(_argument_terms(value))

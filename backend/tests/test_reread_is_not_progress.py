@@ -129,11 +129,29 @@ def _scripted_run(monkeypatch, pid, actions, stdout=None):
 # ----------------------------------------------------------------------
 def test_an_observation_too_big_for_the_prompt_says_it_was_cut():
     """Silent is the whole defect: 2697 could not tell a short file from a
-    beheaded one, so it asked again in four different words."""
-    out = delivered(MANUAL, "read_file")
+    beheaded one, so it asked again in four different words.
+
+    THE TOTAL IS NO LONGER ASSERTED HERE, AND THE REASON IS THIS TEST'S OWN
+    DEFECT. `f"{len(MANUAL):,}" in out` says "the marker must say how much
+    there was" — but the only number this function holds is how much it was
+    HANDED, and once `read_file` began fetching one page that stopped being
+    the file. MEASURED, FIELD_03 F5b: the same assertion passed while the
+    marker read "28,608 of 28,877" on a 140,579-character document, because
+    28,877 was all `delivered` had been given. A test that reads a number back
+    out of the string the code just wrote can only ever agree with it.
+
+    What this test protects is what its own docstring says — that the cut is
+    NOT SILENT — and that is asserted below, in the two things a paged
+    observation genuinely owns: that it was cut, and where the next read
+    starts.
+    """
+    out = delivered(MANUAL, "read_file", 0, "manual.md")
     assert len(out) <= MAX_OBSERVATION_CHARS
     assert "[CUT:" in out, "the model was handed a prefix and told nothing"
-    assert f"{len(MANUAL):,}" in out, "the marker must say how much there was"
+    assert "ONE WINDOW" in out, (
+        "the model is not told that what it holds is a window rather than the "
+        "whole file, which is 2697 exactly")
+    assert '"offset"' in out, "the wall is named with no door"
 
 
 def test_an_observation_that_fits_is_handed_back_untouched():
