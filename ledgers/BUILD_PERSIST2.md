@@ -492,6 +492,50 @@ Notes for whoever lands it:
   `dest.exists()`. Files over 16 MB are skipped with `preserveSkipped:
   "size"`; 6 of the 167 nodes in the corpus already are. Two nodes and one edge
   per chart turn, ~200 bytes each.
+### 6.2.1 EXECUTED, NOT ONLY WRITTEN
+
+Two handover patches in this project shipped defects that only execution found,
+so this one was run. `scripts/benchmarks/persist2/` does not hold it — it writes
+rows, so it lives in the scratch record; the transcript is reproduced here.
+
+Against a real workspace at a scratch state root:
+
+    project_root_if_exists ->  <ws>/workspace/vb-check
+    relative label         ->  'data/bench_log.csv'
+    runs row               ->  ('chat-chart-afa18580d1', 'running', 'bar chart of ...')
+    dataset nodes          ->  [('file:data/bench_log.csv@6370247668bf',
+                                 'raw_data', 'structural', preserved=True)]
+    request nodes          ->  ['request:chat-chart-afa18580d1']
+    edges                  ->  [(file..., 'used_by', 'request:chat-chart-...')]
+    attest                 ->  verdict 'registered', knownVersions 1,
+                               recoverable True
+    attest AFTER rewriting the csv ->  'modified'
+
+**That last line is the whole capability.** A recorded chart can now say that
+the bytes it was drawn from are no longer the bytes on disk. Today it cannot,
+because there is no node to compare against.
+
+The run row comes back `running`, which is correct and not a leak:
+`_direct_chart_step` calls `store.finish_run(run_id, "complete")` four lines
+below the anchor, exactly as it does now.
+
+**The trap, confirmed by execution rather than argued.** Passing `str(path)`
+instead of the relative label creates a SECOND node:
+
+    dataset labels now -> ['C:\\Users\\...\\vb-check\\data\\bench_log.csv',
+                           'data/bench_log.csv']
+
+Two nodes, same bytes, and `attest`/`versions_of`/`unchanged_since` see only
+the relative one — so the absolute version would be invisible to every reader
+and to the loop path's node for the same file.
+
+**Both failure branches were run and both degrade correctly:**
+
+    dataset outside the project root  -> ValueError caught, rel='',
+                                         0 dataset nodes, 1 request node, no raise
+    project directory not on disk yet -> rel='', run row filed,
+                                         1 request node, no raise
+
 * `record_agent_step` and `record_result` are deliberately NOT in this patch.
   `record_agent_step` is duck-typed on a `Step` object and the chat route holds
   a dict, so it would need a shim at the call site — a place to get it wrong
