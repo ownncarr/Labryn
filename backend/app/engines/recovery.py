@@ -286,6 +286,29 @@ def _field(step: Any):
     return lambda k, d=None, _s=step: getattr(_s, k, d)
 
 
+#: Error classes the harness stamps on a turn it refused BEFORE the tool ran.
+#:
+#: MEASURED, FIELD_01 F8 defect 3: step 7 of `f01-dove-r1` turn 2 opened
+#: "What failed last time: NOT RUN. transform_data has failed 2 DIFFERENT ways
+#: this run ... What failed last time: InvalidArguments: column(s) ..." -- step
+#: 6's whole refusal nested inside step 7's, and a third refusal would nest a
+#: nested nest. The mechanism is that `attempts_from_steps` reads every `ok`
+#: False step as an attempt and quotes its observation as the reason the tool
+#: failed, and the observation of a refusal is the harness's own prose.
+#:
+#: A CALL THAT WAS NOT RUN IS NOT AN ATTEMPT. The observation says so in its
+#: first two words. What the taxonomy reasons about is what a TOOL did when it
+#: ran; a refusal is what this module already decided about those runs, so
+#: feeding it back in is the module reading its own output as evidence.
+#:
+#: `PagingInsteadOfQuerying` is deliberately NOT here, and the distinction is
+#: not caution. That refusal names a route the run can take on its very next
+#: turn with a different tool, so its accumulation is the signal that a run is
+#: ignoring the redirection -- the escalation is the point. These two carry no
+#: such route, because they ARE the escalation.
+NOT_RUN = frozenset({"RefusedAsFutile", "RefusedBeforeExecution"})
+
+
 def attempts_from_steps(steps: Iterable[Any]) -> list[Attempt]:
     """The failure history, DERIVED from the run's own steps.
 
@@ -298,6 +321,12 @@ def attempts_from_steps(steps: Iterable[Any]) -> list[Attempt]:
     for s in steps or []:
         get = _field(s)
         if get("ok", True):
+            continue
+        # NOT RUN IS NOT AN ATTEMPT. See `NOT_RUN`: the counts and the quoted
+        # reason both belong to what a tool DID, and a refused turn did
+        # nothing. Dropped here rather than at the call sites because this is
+        # the one place the run's steps become failure history.
+        if str(get("error_class", "") or "") in NOT_RUN:
             continue
         tool = str(get("tool", "") or "")
         if not tool:
