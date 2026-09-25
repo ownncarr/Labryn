@@ -856,6 +856,33 @@ class ClaimVerdict:
     #: of 55 fabrications then certified at confidence 0.75-1.0 under
     #: "All 3 checkable claim(s) traced to recorded evidence."
     unresolved: bool = False
+    #: A WITHDRAWN CLAIM: the writer unmade it, so there was nothing to trace
+    #: and nothing was traced. Four judges return GROUNDED on a negation —
+    #: "causal wording is negated by 'not', so it asserts no causal finding" —
+    #: and they are RIGHT to: a stated limitation must not block, and this file
+    #: exists partly to reward the writing that states one. GROUNDED was doing
+    #: two jobs: "this assertion reached the evidence" and "there is no
+    #: assertion here". Only the first may certify.
+    #:
+    #: `_judge_absence` already carries this rule in prose, for the same
+    #: sentence, and refuses GROUNDED outright because it "would let an answer
+    #: manufacture certification for any refusal it cared to write. That is the
+    #: exact defect being fixed — 'cannot be answered' was the one claim this
+    #: engine accepted with no evidence behind it, and it was the claim that
+    #: ends the conversation." The negation branches reach the same outcome
+    #: through the certification door instead of the verdict door.
+    #:
+    #: MEASURED over the 245 recorded (answer, ledger) pairs in `workspace/`:
+    #: 81 carry a withdrawn claim, 17 of those certify, and **6 certify on
+    #: nothing else**. Every one of the 6 is an abandonment or a refusal, and
+    #: in `field-c2-refuse` the badge rests on the withdrawn `because` while
+    #: the one claim the gate COULD check — the absence of `sales_rep` —
+    #: abstained.
+    #:
+    #: NOT `unresolved`: that flag denies certification to the WHOLE text, and
+    #: a limitation stated beside three traced figures must still certify.
+    #: This one only declines to BE the traced figure.
+    withdrawn: bool = False
     #: WHOSE figure this rests on — see `Provenance`. Stamped in ONE place,
     #: `check()`, after every judge has run, because a field set by nine
     #: judges is a field that disagrees with itself by the third one. None for
@@ -891,6 +918,13 @@ class ClaimVerdict:
             # serialisation. Disclosure only: nothing about what blocks or
             # certifies changes.
             "unresolved": self.unresolved,
+            # THE THIRD CONJUNCT, DISCLOSED ON THE SAME TERMS as `unresolved`
+            # above, and for the same reason it was added: a reader seeing
+            # "All 1 checkable claim(s) ..." beside `certifiable: false` must
+            # be able to see which clause denied it. Nothing about what blocks
+            # changes; a withdrawn verdict is still GROUNDED and still counts
+            # toward `confidence`, because it is not a failure.
+            "withdrawn": self.withdrawn,
             # THE SAME DISCLOSURE ONE LAYER OUT. `supporting_ref` names the
             # observation; only a consumer holding the ledger can tell whether
             # that observation is a document or a measurement, and the two
@@ -976,10 +1010,33 @@ class GateResult:
         an answer carrying 248 traced figures loses none of them. The one thing
         that changes is whether a text with nothing predicated in it may wear
         the badge.
+
+        AND THE GROUNDED CLAIM MUST NOT BE ONE THE WRITER WITHDREW. The costume
+        the paragraph above predicted arrived, and it is the FOURTH. A negation
+        makes four judges return GROUNDED without consulting the ledger at all
+        — correctly, because a stated limitation must not block — and GROUNDED
+        is the certification currency, so:
+
+            check("I could not determine the totals from the available data.")
+              -> safe=True certifiable=True confidence=1.0,
+                 verdicts: [causal 'determine' GROUNDED
+                            "negated by 'not', so it asserts no causal finding"]
+
+        on a run whose step 3 had already recorded the whole answer table. The
+        badge was bought by the one word the writer took back. The claim that
+        was actually MADE in that class of sentence — the absence — abstains,
+        by `_judge_absence`'s design and for this very reason.
+
+        WHICH IS WHY THE FIX IS `withdrawn` AND NOT A FIFTH PHRASE LIST. Same
+        lesson as ENTITY: the buyable thing was never the phrase, it was the
+        claim's STATUS. Rewording the refusal does not move it — the three
+        other spellings FIELD_01 measured produce ZERO claims and were already
+        uncertifiable through `vacuous`.
         """
         return (
             self.safe
             and any(v.verdict is Verdict.GROUNDED and v.claim.kind is not ClaimKind.ENTITY
+                    and not v.withdrawn
                     for v in self.verdicts)
             and not any(v.unresolved for v in self.verdicts)
         )
@@ -995,6 +1052,20 @@ class GateResult:
         """
         grounded = [v for v in self.verdicts if v.verdict is Verdict.GROUNDED]
         return bool(grounded) and all(v.claim.kind is ClaimKind.ENTITY for v in grounded)
+
+    @property
+    def withdrawn_only(self) -> bool:
+        """Something grounded, and the only thing predicated was TAKEN BACK.
+
+        The third costume of the invisible refusal reason, arriving declared
+        rather than being found later — see `mentions_only`, which is the same
+        property for the same reason. The two are mutually exclusive: a
+        withdrawn causal verdict is not an ENTITY, so `mentions_only` is False
+        wherever this is True.
+        """
+        predicating = [v for v in self.verdicts
+                       if v.verdict is Verdict.GROUNDED and v.claim.kind is not ClaimKind.ENTITY]
+        return bool(predicating) and all(v.withdrawn for v in predicating)
 
     @property
     def unresolved(self) -> list[ClaimVerdict]:
@@ -1071,14 +1142,16 @@ class GateResult:
             return "no checkable claims found in this text"
         if self.safe and not self.unverifiable:
             base = f"All {len(self.verdicts)} checkable claim(s) traced to recorded evidence."
-            return base + self._reproduction_clause() + self._mention_clause()
+            return (base + self._reproduction_clause() + self._mention_clause()
+                    + self._withdrawal_clause())
         parts = []
         if self.blocking:
             parts.append(f"{len(self.blocking)} unsupported claim(s)")
         if self.unverifiable:
             parts.append(f"{len(self.unverifiable)} unverifiable claim(s)")
         return (("; ".join(parts) or "no checkable claims found")
-                + self._reproduction_clause() + self._mention_clause())
+                + self._reproduction_clause() + self._mention_clause()
+                + self._withdrawal_clause())
 
     def _mention_clause(self) -> str:
         """Why a text that traced everything it said still did not certify.
@@ -1090,6 +1163,20 @@ class GateResult:
             return ""
         return (" Every claim traced here is a NAME that exists in the data and not a "
                 "statement about it, so there is nothing here to certify.")
+
+    def _withdrawal_clause(self) -> str:
+        """Why a text that "traced" everything it said still did not certify.
+
+        Same terms as the two clauses above: EMPTY unless the case is live, so
+        every other summary string is unchanged to the byte. Without it the
+        six recorded runs this denies read "All 1 checkable claim(s) traced to
+        recorded evidence" beside `certifiable: false` — the exact reader
+        experience `unresolved` and `mentions_only` were each added to end.
+        """
+        if not self.withdrawn_only:
+            return ""
+        return (" The only statement traced here is one the text WITHDRAWS (a negated "
+                "claim asserts nothing), so nothing was established to certify.")
 
     def _reproduction_clause(self) -> str:
         """The sentence "traced to recorded evidence" leaves out.
@@ -3700,6 +3787,7 @@ class AntiHallucinationEngine:
             return ClaimVerdict(
                 claim, Verdict.GROUNDED,
                 f"causal wording is {qualifier}, so it asserts no causal finding",
+                withdrawn=True,
             )
         if qualifier:
             # A HEDGE is not evidence. "The analysis suggests that raising ticket
@@ -3780,7 +3868,8 @@ class AntiHallucinationEngine:
         """
         qualifier = _qualified_before(claim.context or "", claim.span[0])
         if qualifier and qualifier.startswith("negated"):
-            return ClaimVerdict(claim, Verdict.GROUNDED, f"superlative is {qualifier}")
+            return ClaimVerdict(claim, Verdict.GROUNDED, f"superlative is {qualifier}",
+                                withdrawn=True)
         if qualifier:
             return _hedged(claim, "superlative", qualifier)
         rankings = [
@@ -3864,7 +3953,8 @@ class AntiHallucinationEngine:
     def _judge_universal(claim: Claim, ledger: EvidenceLedger) -> ClaimVerdict:
         qualifier = _qualified_before(claim.context or "", claim.span[0])
         if qualifier and qualifier.startswith("negated"):
-            return ClaimVerdict(claim, Verdict.GROUNDED, f"quantifier is {qualifier}")
+            return ClaimVerdict(claim, Verdict.GROUNDED, f"quantifier is {qualifier}",
+                                withdrawn=True)
         if qualifier:
             return _hedged(claim, "quantifier", qualifier)
         if ledger.population_is_complete():
@@ -3886,7 +3976,8 @@ class AntiHallucinationEngine:
         # a gate that refuses correct writing is a gate that gets switched off.
         qualifier = _qualified_before(claim.context or "", claim.span[0])
         if qualifier and qualifier.startswith("negated"):
-            return ClaimVerdict(claim, Verdict.GROUNDED, f"temporal claim is {qualifier}")
+            return ClaimVerdict(claim, Verdict.GROUNDED, f"temporal claim is {qualifier}",
+                                withdrawn=True)
         if qualifier:
             return _hedged(claim, "temporal claim", qualifier)
         points = ledger.time_points()
