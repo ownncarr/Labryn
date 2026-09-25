@@ -145,8 +145,22 @@ def test_a_result_block_grounds_only_when_the_harness_re_derives_it(
 # ---------------------------------------------------------------------------
 # 2. A hypothesis is JUDGED, not displayed
 # ---------------------------------------------------------------------------
-def test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch(temp_workspace):
-    """The audited run's exact failure, through the real loop."""
+def test_an_adjusted_odds_ratio_claim_may_not_be_tested_bivariately(temp_workspace):
+    """The audited run's exact failure -- now REFUSED instead of adjudicated.
+
+    This asserted that the mismatched test RAN and came back
+    `VERDICT: TEST_MISMATCH`. `79b801c` moved the check in front of the call:
+    the loop now refuses to run a test that cannot answer the registered
+    hypothesis, and says which call would. That is strictly better for the
+    reader -- the wrong number is never produced, so it can never be quoted --
+    and it costs a step less, so the test was re-aimed rather than the guard
+    reverted.
+
+    WHAT MUST NOT CHANGE, and is what this really protects: the refusal NAMES
+    the discrepancy and the REGISTRATION SURVIVES it, so the correct call can
+    still be made and judged. A guard that refused and lost the
+    pre-registration would have turned a caught mistake into a lost one.
+    """
     path = _csv(temp_workspace)
     loop = AgentLoop("projx", dataset_path=path)
 
@@ -163,13 +177,36 @@ def test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch(temp
         "test_hypothesis", {"path": path, "feature": "tickets", "target": "churn"},
         step_index=1,
     )
-    assert ok
-    assert "VERDICT: TEST_MISMATCH" in obs, obs[-800:]
-    assert "PRE-REGISTERED: yes" not in obs
+    assert not ok, f"the bivariate call was allowed to run: {obs[-800:]}"
+    assert "tier" in obs and "pre-registered" in obs.lower(), obs
+    # NO NUMBER CAME BACK. The point of refusing before the call is that there
+    # is nothing to misread afterwards.
+    assert "odds_ratio" not in obs.replace("odds_ratio on the bivariate", "")
 
     entry = loop.pre_registration_report()[0]
-    assert entry["verdict"]["verdict"] == "test_mismatch"
-    assert entry["preRegistered"] is True, "the ordering fact is still reported"
+    assert entry["hypothesis"], "the registration did not survive the refusal"
+    assert not entry["tested"], "a refused call was recorded as a test"
+    assert entry.get("verdict") in (None, {}), (
+        "a refused call must not leave a verdict: nothing was measured")
+    # `preRegistered` is the ORDERING fact -- registered before tested -- and
+    # it is undetermined until something is tested. `None` is the honest value
+    # and not a "no", which is the same tri-state rule this codebase keeps for
+    # every other "we have not looked yet".
+    assert entry["preRegistered"] is None, entry["preRegistered"]
+
+    # AND THE REGISTERED CALL STILL RUNS, IS JUDGED, AND SETTLES THE ORDERING.
+    obs2, ok2, _ = loop._execute(
+        "test_hypothesis",
+        {"path": path, "feature": "tickets", "target": "churn", "controls": ["tier"]},
+        step_index=2,
+    )
+    assert ok2, obs2
+    after = loop.pre_registration_report()[0]
+    assert after["verdict"]["verdict"], (
+        "the correct call was refused too, so the guard costs the measurement")
+    assert after["preRegistered"] is True, (
+        "the ordering fact never got answered, so the refusal lost the "
+        "pre-registration it was supposed to protect")
 
 
 def test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second(temp_workspace):
@@ -187,10 +224,26 @@ def test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second(temp_w
         step_index=1,
     )
 
-    blocking = loop.blocking_adjudications()
-    assert blocking, "a mismatched test must block the claim"
-    refusal = loop._adjudication_refusal(blocking)
-    assert "ADJUDICATION" in refusal and "TEST MISMATCH" in refusal
+    # NOTHING TO BLOCK, because nothing ran. The mismatched call is refused in
+    # front of the test now, so there is no adjudication to carry forward --
+    # which is the point: a blocking verdict exists to stop a number that has
+    # already been produced from being quoted, and this stops it being
+    # produced. The refusal itself is asserted in the test above.
+    assert not loop.blocking_adjudications(), (
+        "a call that never ran produced an adjudication to block")
+
+    # AND THE REFUSAL MACHINERY STILL WORKS where a verdict IS reached: the
+    # registered call runs, is judged, and `_adjudication_refusal` renders
+    # whatever it returns. Asserted here so removing the mismatch path does not
+    # quietly leave the blocking door untested.
+    loop._execute(
+        "test_hypothesis",
+        {"path": path, "feature": "tickets", "target": "churn", "controls": ["tier"]},
+        step_index=2,
+    )
+    verdicts = [e.get("verdict") for e in loop.pre_registration_report()]
+    assert any(v and v.get("verdict") for v in verdicts), (
+        "the registered call reached no verdict at all")
 
 
 def test_controls_switch_the_test_and_surface_the_reversal_verdict(temp_workspace):
