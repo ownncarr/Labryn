@@ -321,3 +321,123 @@ profile from the store every turn, and it exists precisely because "9,054 rows,
 target 'churned'" used to scroll out. Whether the 81% costs anything once that
 block is on screen is a FREQUENCY question, and frequency measured before
 capability is the rule that outranks the three gates. It belongs to AGENT 1.
+
+---
+
+# PART THREE — THE LIVE ROUND, AND THE RED BASELINE
+
+## THE MODEL, VERIFIED BEFORE `describe_active_model()`
+
+`invoke("Reply with exactly the word: PONG")` -> `'PONG'` in **1.56 s**, then
+`{'provider': 'openrouter', 'model': 'openai/gpt-oss-20b', 'is_mock': False,
+'reason': 'ok', 'max_input_tokens': 131072, 'capability_provenance':
+'observed'}`. Every filed run records `is_mock=False`.
+
+## SEVEN INSTRUMENTED RUN-UNITS, TWO FRESH DOMAINS
+
+Deliberately the same shape as FIELD_03's Part 1 — seven run-units, two
+domains, the same observer-only driver — so the two rounds' numbers sit beside
+each other. `scripts/benchmarks/uptake/live_run.py`, `runs/*.json`.
+
+    run     steps  blkT  refs  MODEL took  HARNESS served  resolve()  wall  stop
+    bw-r1       9     7     1           0               0          0   741  model_unavailable_partial
+    bw-r2      10     6     1           0               0          0   713  finished
+    bw-r3       4     2     1           0               0          0   180  finished
+    tg-r1       5     2     2           0               0          0   357  model_unavailable_partial
+    tg-r2      10     7     3           0               1          1   336  uncertified
+    tg-r3       7     5     1           0               1          1   675  model_unavailable_partial
+    tg-r4      10     8     3           0               0          0   494  model_unavailable_partial
+
+    run-units 7   filed steps 55
+    MODEL took the advertised ref             0   (FIELD_03: 0 of 58 turns)
+    HARNESS served a persisted observation    2   (3.6% of steps)
+    distill.resolve() calls                   2   (FIELD_03: 0)
+    run-units with at least one               2 of 7
+    block-turn spread                         min 2, max 8, median 6
+    the 195 s wall                            4 of 7 (57%; FIELD_03: 71%)
+
+**The advertisement is still at zero, and the route is now taken.** Both
+services are real and neither was arranged:
+
+    tg-r2  step 3 transform_data(filter line_condition == 'clear', aggregate
+           mean+count of words_per_minute by operator) -> ok
+           step 4 THE SAME CALL -> served step-3:transform_data, 1,983 chars
+           resolved out of the store, the transform not run
+    tg-r3  step 5 -> ok; step 6 the same call -> served step-5:transform_data,
+           1,979 chars
+
+Note what made tg-r2's match work: the model wrote `thought` and `tool` INTO the
+arguments, and `recovery.meaningful_args` drops both. A hand-rolled comparison
+would have called those two different calls.
+
+**What seven runs can and cannot say.** 3.6% of steps against the corpus's
+~6% before gating and ~1.7% after; the two agree, and neither is a measurement
+of a rate — this project's own figure is ~400 runs per task to detect a +10pp
+change, and the block-turn spread here is 2 to 8 across seven replicates of two
+tasks. What the live round establishes is that the mechanism fires in real runs
+on calls nobody arranged, and that nothing blocks. LOOP.md says that is what a
+re-run can show, and it is all I claim from it.
+
+## THE RED BASELINE, DERIVED
+
+Not accepted from anyone. Detached worktree at **`26dc032`**, full suite, no
+random ordering:
+
+    19 failed, 7874 passed, 38 skipped, 3 xfailed in 2806.86s (46:46)
+
+    test_a_benchmark_artifact_carries_the_whole_result [f03_run.py]
+    test_a_run_reports_its_own_health::..a_count_that_could_not_be_taken..
+    test_a_run_that_observed_nothing..::test_an_empty_ledger_may_not_quit..
+    test_behaviour_evals [laziness_abandons_half_the_plan]
+    test_health_says_what_is_degraded ::..a_real_fallback_records_why..
+                                      ::..the_fallback_reason_names_the_interpreter
+    test_integration_wiring ::..an_adjusted_odds_ratio_claim..
+                            ::..a_blocking_verdict_refuses_the_first_finish..
+    test_operational_state_is_out_of_the_agents_reach::..uncreatable_per_user..
+    test_promoted_tools_replay  x4  [proofing-shed-ovens / platform-dwell-gates]
+    test_retriever::test_rerank_can_only_permute_never_invent
+    test_retriever_wiring  x3
+    test_welcome_layout_tracks  x2
+
+## ATTRIBUTION, BY SINGLE-FILE SWAP
+
+The 174 `agent_loop`-touching test files, base 10 red / HEAD 16 red. The six new
+ones were attributed by copying **my `agent_loop.py` alone** into the detached
+base worktree, with the real `.env` copied in first so the LLM situation
+matched, running, and restoring. Base+my file: **exactly two new**.
+
+    MINE     test_a_run_reports_its_own_health::..the_count_its_ledger..[3-6]
+    MINE     test_the_flow_record_spans_a_run::test_the_real_run_scopes_itself
+    MINE     test_the_contract_reaches_the_durable_record::no_runner_writes_a_key..
+             and test_a_benchmark_artifact.. [live_run.py] — my own probe script
+    NOT MINE test_modes x2 — green at base with my file swapped in; the files
+             that can cause them (`api/projects.py`) are another Architect's
+
+**All four of mine are closed**, and the two in the loop were closed without
+weakening either anchor. Both tests had the same shape and neither is about
+repeats: one built its steps as `[_INSPECT] * (n - 1)` and the other scripted
+the same `transform_data` twice, so their "extra steps" were BYTE-IDENTICAL —
+one measurement asked for twice. Their subjects (does the report equal the
+ledger at three sizes; does `run()` establish the scope across more than one
+step) are untouched; the steps are now genuinely distinct calls and all three
+mutants named in the first docstring stay dead.
+
+**And one of them found a real defect in my own patch.** `run_scope` had gone
+inside the `else` branch, so a served step ran outside its own run's flow
+record — which is exactly what `test_the_real_run_scopes_itself` exists to
+catch. The scope is entered either way now.
+
+## WHAT A PERSISTED OBSERVATION STILL CANNOT SAVE A RUN FROM
+
+  * **A different route to the same fact.** The dominant recompute is a fresh
+    `run_python` re-deriving what an earlier profile held. Not an identical
+    call, not decidable, not served. This is the larger half and it is refused.
+  * **The graph's silence.** `None` is the ordinary answer for a script whose
+    arguments never name the paths it opens — 6 of 16 corpus repeats. Those run.
+  * **`read_file`.** The other compressor's, and its dispatch holds a guard that
+    depends on run state.
+  * **A run that never made the call twice.** Nothing here helps a first call,
+    and nothing here makes an answer better — it makes the same answer cheaper.
+  * **The 195 s model-decision wall**, which fired on 4 of 7 run-units and is
+    the thing actually ending these runs. Serving a step saves an execution, not
+    a model decision, and the model decision is where the time goes.
