@@ -27,8 +27,8 @@ measurement produced.
 
 Scored at `6ae73d8`: 28 of 64 turns impure, 24 of 64 with the two scopes
 disagreeing, both domains identical on every cell. The blank fourth row
-`FIELD_04` saw appears on only 6 of the 28 — which is why the verdict is
-purity and not a search for `""`.
+`FIELD_04` saw appears on only TWO of the 28 — one per domain, on one
+sequence — which is why the verdict is purity and not a search for `""`.
 
 ## THE TRAP, INHERITED FROM `../delivery/README.md`
 

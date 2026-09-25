@@ -39,7 +39,8 @@ A figure that is not pure was pooled out of more than one measurement, and a
 pooled figure can show a cell no measurement produced. That is the fabricated
 category stated as a property rather than as a symptom — and it is the right
 statement, because the symptom generalises badly: of the 28 impure figures only
-6 carry the blank fourth row FIELD_04 saw. The other 22 are silent.
+TWO carry the blank fourth row FIELD_04 saw — one per domain, both on the same
+sequence. The other 26 are silent.
 
 **THE PRIORITY, REPRODUCED EXACTLY, BOTH DOMAINS:**
 
@@ -253,7 +254,7 @@ GATE 3 this file, committed before any code.
 Three rules, one commit after Gate 3:
 
     23b6d1a  Gate 3 (everything above this line), before any code
-    <BUILD>  A1/A2/A3: a figure is one measurement, the route has one scope,
+    2c6c239  A1/A2/A3: a figure is one measurement, the route has one scope,
              and a filter records itself on the block it filtered
 
 `app/engines/artifacts.py` and `app/api/projects.py` only, plus
@@ -493,8 +494,10 @@ down inside a fresh `mkdtemp`, which is the shared-store trap
 
 ## WHAT IS FILED AS EVIDENCE, COUNTED AND NAMED
 
-The brief's load-bearing question, and the fabricated-category fix does change
-this. Three changes, no others:
+The brief's load-bearing question, answered exactly. **A1, the
+fabricated-category fix, changes what is SHOWN and files nothing new** -- it is
+a reader of rows already on disk. **A3 changes what is filed**, on the turns
+that apply a filter. Three changes, no others:
 
 1. **The result blocks of a chart turn that APPLIED A FILTER gain two keys**,
    `within_by` and `within`, which changes the filed step's `stdout` bytes.
@@ -644,3 +647,34 @@ project's scope IS what the panel was already being handed.
 `tests/test_a_figure_is_one_measurement.py` — 40 passed here, **27 of 40 fail
 at `6ae73d8`** in a detached worktree, both domains on every parametrised
 failure.
+
+**The blast radius, chosen mechanically**: every test module whose source
+mentions `from_steps`, `artifacts`, `_direct_chart_step` or `api_router` — 53
+modules, **1,150 passed, 3 failed**, and **all three fail at `6ae73d8` in the
+detached worktree too**, executed there rather than assumed:
+
+    test_a_run_reports_its_own_health::test_a_count_that_could_not_be_taken_is_not_reported_as_zero
+    test_integration_wiring::test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch
+    test_integration_wiring::test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second
+
+**THE WHOLE SUITE WAS NOT RUN TO COMPLETION AND I AM NOT CLAIMING IT WAS.**
+375 test files, three other agents driving live models through the same
+machine. What I ran is the blast radius above; nothing outside it imports
+either file this build changed.
+
+**A MEASUREMENT FAULT OF MINE, FOUND AND CORRECTED BEFORE IT REACHED A CLAIM.**
+My first blast-radius run reported a fourth failure,
+`test_artifacts::test_the_model_is_never_the_source`, which asserts on the
+module's import surface via `inspect.getsource`. It reads the FILE, not the
+loaded module — and I was editing a docstring in that file while the run was in
+flight. Re-run on a still tree: 1,150 passed and the failure is gone. A suite
+run over a tree you are still typing into is not a measurement.
+
+
+---
+
+GATE 1 `tests/test_no_benchmark_vocabulary_reaches_the_model.py` green.
+GATE 2 SUGARBUSH and PANTILE, on every case, including heatmap-then-bar.
+GATE 3 sections G3.0-G3.6, committed at 23b6d1a before any code -- and it
+predicted the build: one scope (the project's), one figure (the newest, not a
+list), and a stable id that already existed and was being dropped.
