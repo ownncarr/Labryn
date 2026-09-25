@@ -2531,7 +2531,34 @@ def _direct_chart_step(
     stdout = "\n".join(RESULT_START + json.dumps(b, default=str) + RESULT_END for b in blocks)
     run_id = f"chat-chart-{uuid.uuid4().hex[:10]}"
     step_id = f"{run_id}-chart"
-    store.create_run(run_id, project_id, message[:500])
+    # THE CHART SAYS WHICH BYTES IT WAS MEASURED FROM. `record_request` opens
+    # the same `runs` row this line always opened -- it calls
+    # `store.create_run` itself, first thing -- and additionally files a
+    # `request` node and a `dataset` node carrying the file's sha256, plus the
+    # `used_by` edge between them. Measured before this line existed: 148 of
+    # 291 runs in the store were `chat-chart-*` and every one of them held ZERO
+    # graph nodes, so a recorded chart could not name the version of the file
+    # it was drawn from, and `run_graph.attest` had nothing to check it
+    # against. It is @_safe: it logs and returns, and cannot fail a turn.
+    #
+    # THE PATH IS RELATIVISED, AND THIS IS THE TRAP. `row["datasetPath"]` is
+    # ABSOLUTE; every dataset node the loop path has ever written carries a
+    # workspace-relative label (all 8 distinct labels in the corpus look like
+    # `data/x.csv`). `_resolve` accepts an absolute path and would hash the
+    # right bytes under the wrong label, and `attest`, `versions_of` and
+    # `unchanged_since` all key on the label -- so the chat route's node would
+    # be invisible to every one of them and to the loop's node for the same
+    # file. Relative, or nothing.
+    from app.engines import run_graph as _rg
+    from app.engines import workspace_tools as _wt
+
+    try:
+        _root = _wt.project_root_if_exists(project_id)
+        _rel = str(path.resolve().relative_to(_root.resolve())) if _root else ""
+    except Exception:  # a path outside the project root, or no root yet
+        _rel = ""
+    _rg.record_request(run_id, project_id, message[:500],
+                       dataset_path=_rel.replace("\\", "/"))
     step = {
         "id": step_id,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
