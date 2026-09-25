@@ -400,15 +400,21 @@ def test_the_loop_sees_a_repeated_script_too(temp_workspace, monkeypatch):
 def test_a_read_that_reaches_the_end_of_the_file_is_not_reported_as_truncated(
     temp_workspace,
 ):
-    """STILL RED. `truncated = size > max_bytes` compares the WHOLE file's byte
-    size against the read budget and takes no account of where this read
-    started, so the last chunk of a long file — the complete remainder — is
-    stamped truncated and carries a marker naming a cut point it never reached.
+    """FIXED, and the prose is kept because it names what the fix replaced.
 
-    MEASURED: a 300-character file read with max_bytes=100 at offset=250
-    returns the final 50 characters, reports `truncated: True`, and appends
-    "[TRUNCATED at 100 bytes of 300]". The model is told there is more past the
+    `truncated = size > max_bytes` compared the WHOLE file's byte size against
+    the read budget and took no account of where this read started, so the last
+    chunk of a long file — the complete remainder — was stamped truncated and
+    carried a marker naming a cut point it never reached.
+
+    MEASURED THEN: a 300-character file read with max_bytes=100 at offset=250
+    returned the final 50 characters, reported `truncated: True`, and appended
+    "[TRUNCATED at 100 bytes of 300]". The model was told there is more past the
     end of the file, which invites the re-read this argument exists to end.
+
+    `read_file` now asks the FILE — one more `read(1)` — instead of comparing a
+    byte count against a character budget, so this is green and the assertion
+    below is what keeps it green.
     """
     _file("tail", "m.md", "A" * 300)
     out = wt.read_file("tail", "m.md", max_bytes=100, offset=250)
@@ -423,6 +429,59 @@ def test_a_read_that_really_stops_short_still_says_truncated(temp_workspace):
     out = wt.read_file("short", "m.md", max_bytes=100, offset=0)
     assert out["truncated"] is True
     assert "TRUNCATED" in out["content"]
+
+
+# The cut marker's own units. Two documents sharing no vocabulary, each with a
+# different multibyte character in a different place — that character is the
+# only thing that makes `size_bytes` and the character offset disagree, and a
+# rule that worked on one position and not the other would be a rule that had
+# learned a file rather than a unit.
+CRESSET = ("Lamp room, cresset trimmed at dusk—wick drawn two fingers. "
+           "Oil lifted from the lower store. ")
+CORACLE = ("Coracle ferry tally: osier hoop re-pitched, hide seams sound. "
+           "Crossings logged against the fen lode· ")
+CUT_DOCS = [pytest.param(CRESSET, id="cresset"), pytest.param(CORACLE, id="coracle")]
+
+
+@pytest.mark.parametrize("body", CUT_DOCS)
+def test_the_cut_marker_names_an_offset_the_reader_can_use(temp_workspace, body):
+    """THE MARKER WAS IN NEITHER UNIT IT NAMED.
+
+    `max_bytes` is a CHARACTER budget — `fh.read(n)` on a text handle reads
+    characters — and `size` is real bytes from `stat()`, and the old marker
+    printed both under the word "bytes": `[TRUNCATED at 100 bytes of 301]`.
+    `read_file`'s own docstring says why that is a defect and not a wording
+    slip: the offset is in characters *"because an offset it cannot compute
+    from the marker it was shown is not an offset it can use"*. A reader that
+    took the larger number — the natural reading of "of 301" — seeks past the
+    end of a file it has barely started.
+
+    So the assertion is behavioural, not textual: the number in the marker,
+    fed straight back as `offset`, continues EXACTLY where the read stopped,
+    with nothing lost at the seam and nothing repeated.
+    """
+    doc = (body * 6)[:300]
+    _file("cut", "m.md", doc)
+    assert len(doc.encode("utf-8")) != len(doc), (
+        "this document has no multibyte character, so it cannot tell the two "
+        "units apart and would pass whatever the marker said"
+    )
+
+    first = wt.read_file("cut", "m.md", max_bytes=100, offset=0)
+    assert first["truncated"] is True
+    nxt = int(re.search(r"offset=(\d+)", first["content"]).group(1))
+
+    head = first["content"].split("\n\n... [TRUNCATED")[0]
+    second = wt.read_file("cut", "m.md", max_bytes=100, offset=nxt)
+    tail = second["content"].split("\n\n... [TRUNCATED")[0]
+    assert head + tail == doc[:nxt + 100], (
+        "the seam does not reconstruct the file: the marker's number is not "
+        "the unit `offset` takes"
+    )
+    assert str(len(doc.encode("utf-8"))) not in first["content"], (
+        "the marker still shows a BYTE count, which is the number a reader "
+        "would most naturally seek by and the one it must not"
+    )
 
 
 def test_an_offset_past_the_end_says_so_instead_of_returning_nothing(temp_workspace):

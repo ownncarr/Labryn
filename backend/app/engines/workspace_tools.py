@@ -276,12 +276,31 @@ def read_file(
         # The absolute offset is real and needed (see `agent_loop.delivered`),
         # but it travels BESIDE the content in the `offset` key above, never in
         # it.
+        # THE MARKER IS IN THE UNIT THE OFFSET IS IN, and it used to be in
+        # neither. `max_bytes` names a CHARACTER budget -- `fh.read(n)` on a
+        # text handle reads characters -- and `size` is real bytes from
+        # `stat()`, and the old marker printed both under the word "bytes".
+        # This function's own docstring eleven lines above says why that is the
+        # bug and not a wording slip: the offset is in characters *"because an
+        # offset it cannot compute from the marker it was shown is not an
+        # offset it can use"*. A reader that took either number as its next
+        # offset landed in the wrong place on any file with one multibyte
+        # character, and the number it would most naturally take -- the file
+        # size -- is past the end of a file it has barely started.
+        #
+        # So the marker states the one number that is directly reusable: where
+        # this read STOPPED, in characters, which is exactly what `offset`
+        # takes. `size_bytes` is still returned beside the content for anyone
+        # who wants the file's size; it is simply not something to seek by.
         "content": (
             content + (
-                f"\n\n... [TRUNCATED at {max_bytes} bytes of {size}]" if truncated else ""
+                f"\n\n... [TRUNCATED. Read to character {offset + len(content):,}; "
+                f"read again with offset={offset + len(content)} for the rest.]"
+                if truncated else ""
             )
             if content or not offset
-            else f"[offset {offset} is at or past the end of this {size}-byte file]"
+            else (f"[offset {offset:,} is at or past the end of this file: it "
+                  f"holds fewer than {offset:,} characters]")
         ),
         "line_count": content.count("\n") + 1,
     }
