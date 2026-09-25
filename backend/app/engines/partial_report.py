@@ -196,7 +196,21 @@ class PartialReport:
     stop: Stop
     #: None is a real answer. See the module docstring.
     next_action: Optional[Item]
-    links: tuple[str, ...]
+    #: The routes the harness ENUMERATED for a refused call and the run did not
+    #: take, quoted off `agentAction.options` -- the tuple `recovery.assess`
+    #: returned for that call, which `Step.options` already carries and which
+    #: `agent_step_record` already persists. QUOTED, NEVER RE-DERIVED: a second
+    #: option search here would be a second opinion about one fact, and the two
+    #: would disagree first on the run that mattered.
+    #:
+    #: It is NOT a recommendation and deliberately does not become one.
+    #: `_next_action`'s `action` is a capability name off the FILED PLAN,
+    #: because a next action derived from prose lands on the run's correct
+    #: refusals one time in eighteen. These strings are the harness's own, not
+    #: the model's, but parsing a tool name back out of them would be the same
+    #: move. They are DISCLOSED, and the reader decides.
+    routes_not_taken: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
     #: Prose every line of which the gate accepted. May be short; never invented.
     narrative: str = ""
 
@@ -208,6 +222,7 @@ class PartialReport:
             "open": [i.to_dict() for i in self.open],
             "stop": self.stop.to_dict(),
             "nextAction": self.next_action.to_dict() if self.next_action else None,
+            "routesNotTaken": list(self.routes_not_taken),
             "links": list(self.links),
             "narrative": self.narrative,
         }
@@ -476,6 +491,40 @@ def _stop(out: Mapping[str, Any]) -> Stop:
     return Stop(reason, explanation, source)
 
 
+def _routes_not_taken(run_id: str) -> tuple[str, ...]:
+    """The routes the harness enumerated for refused calls in this run.
+
+    READ FROM THE STEPS TABLE, which is where the fact already lives.
+    `recovery.assess` returns the tuple once, `Step.options` carries it, and
+    `store.agent_step_record` persists it under `agentAction.options`. Writing
+    it a second time onto the graph node would be a second carrier for one
+    fact, which is this codebase's standing defect -- and the report already
+    has both ids it needs to read the first one.
+
+    ORDERED AND DEDUPLICATED, first occurrence wins: a run that refuses the
+    same call twice enumerates the same routes twice, and a reader counting
+    them would read one route as two.
+
+    `()` on any failure. A report must never fail a run, which is the rule the
+    graph load above already follows.
+    """
+    try:
+        from app import store
+
+        rows = store.run_steps(run_id) or []
+    except Exception:  # pragma: no cover - a report must never fail a run
+        logger.warning("could not read steps for %s", run_id, exc_info=True)
+        return ()
+    seen: dict[str, None] = {}
+    for row in rows:
+        action = row.get("agentAction") if isinstance(row, Mapping) else None
+        for option in (action or {}).get("options") or []:
+            text = str(option or "").strip()
+            if text:
+                seen.setdefault(text, None)
+    return tuple(seen)
+
+
 def _next_action(obligations: Sequence[Mapping[str, Any]]) -> Optional[Item]:
     """What to do, DERIVED FROM STATE. One candidate, or nothing.
 
@@ -564,10 +613,30 @@ def _narrative(report_parts: Mapping[str, Any], ledger: EvidenceLedger) -> str:
     # reprinting it. A recommendation derived from prose lands on the run's
     # correct refusals one time in eighteen; a remedy printed twice is a second
     # copy of a sentence the door already owns.
-    parts += ([f"  - {nxt.text}"] if nxt and admits(nxt.text, ledger) else
-              ["  - The harness has no next action it can derive from this run's state. "
-               "What this run needs is under WHY IT STOPPED, in the words the harness "
-               "keeps for that door."])
+    routes: Sequence[str] = report_parts.get("routes_not_taken") or ()
+    if nxt and admits(nxt.text, ledger):
+        parts += [f"  - {nxt.text}"]
+    elif routes:
+        # THE SENTENCE THAT WAS FALSE. MEASURED over the live store's 8 runs
+        # whose output node says `futile_loop*`: re-running the harness's own
+        # option search against each run's recorded graph returns 1-3 routes on
+        # 8 OF 8 -- and SIX of those eight reports printed the line below,
+        # telling the reader the harness had nothing it could derive while its
+        # own ledger held routes it had enumerated and not taken.
+        #
+        # A COUNT AND A POINTER, NOT A RECOMMENDATION. The strings are not
+        # reprinted here: they are harness prose written for the model, and
+        # `admits` would have to judge every one of them against the ledger.
+        # They travel in `routesNotTaken`, a first-class field, the same answer
+        # this module already gives for evidence addresses.
+        parts += [f"  - The harness enumerated {len(routes)} route(s) for a call it "
+                  "refused and the run did not take them; they are in this report's "
+                  "`routesNotTaken`. It has no next action it can derive from the "
+                  "FILED PLAN, which is what this line otherwise reports."]
+    else:
+        parts += ["  - The harness has no next action it can derive from this run's state. "
+                  "What this run needs is under WHY IT STOPPED, in the words the harness "
+                  "keeps for that door."]
     # THE ADDRESSES ARE DATA AND THEY STAY IN A CELL. MEASURED, and it is the
     # one thing in this module I got wrong by reading instead of running: a
     # content-addressed file node id is `file:<path>@<sha256[:12]>`, and the gate
@@ -620,18 +689,26 @@ def build(project_id: str, run_id: str, *,
         g = None
     if g is None:
         stop = _stop({})
-        return PartialReport(project_id, run_id, (), (), stop, None, (),
-                             _narrative({"established": [], "open": [], "stop": stop,
-                                         "next_action": None, "links": []}, led))
+        # KEYWORDS, because a field was inserted into the middle of this
+        # dataclass once and this call silently handed the NARRATIVE to `links`
+        # -- a positional constructor is a list that two call sites have to
+        # agree about, and they did not.
+        return PartialReport(
+            project_id, run_id, (), (), stop, next_action=None,
+            narrative=_narrative({"established": [], "open": [], "stop": stop,
+                                  "next_action": None, "links": []}, led))
     obligations = run_graph.obligations(project_id, run_id) or []
     out = _output_attrs(g, run_id)
     established, links = _established(g, run_id, conclusions)
     open_items = _open(g, run_id, out, conclusions, obligations)
     stop = _stop(out)
     nxt = _next_action(obligations)
+    routes = _routes_not_taken(run_id)
     if out:
         links.append(f"output:{run_id}")
     parts = {"established": established, "open": open_items, "stop": stop,
-             "next_action": nxt, "links": links}
-    return PartialReport(project_id, run_id, tuple(established), tuple(open_items),
-                         stop, nxt, tuple(links), _narrative(parts, led))
+             "next_action": nxt, "routes_not_taken": routes, "links": links}
+    return PartialReport(
+        project_id, run_id, tuple(established), tuple(open_items), stop,
+        next_action=nxt, routes_not_taken=routes, links=tuple(links),
+        narrative=_narrative(parts, led))

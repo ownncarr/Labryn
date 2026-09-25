@@ -440,3 +440,117 @@ def test_the_futile_door_says_whether_anything_was_left(workspace):
     door = source[source.index('if error_class == "RefusedAsFutile":'):][:2000]
     assert "_recovery_options" in door or "exhausted" in door, (
         "the futile door still closes without consulting the option set")
+
+
+# ===========================================================================
+# 6. THE REPORT STOPS SAYING IT HAD NOTHING WHEN IT HAD ROUTES
+# ===========================================================================
+#
+# `partial_report` reads the run GRAPH, and the graph does not carry `options`.
+# So on a run whose refused call recorded routes, the report printed *"The
+# harness has no next action it can derive from this run's state"* -- MEASURED
+# over the live store's 8 runs whose output node says `futile_loop*`: the
+# harness's own option search returns 1-3 routes on 8 OF 8, and SIX of those
+# eight reports printed that line.
+#
+# The fix reads the STEPS table, where `Step.options` already lands through
+# `store.agent_step_record`. No second carrier, no `run_nodes.attrs` cost, and
+# the report already holds both ids it needs.
+NO_ROUTE_LINE = "no next action it can derive from this run's state"
+
+
+def _report(d):
+    return P.build(d.project, d.run)
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_a_report_does_not_claim_nothing_was_left_when_routes_were_filed(workspace, d):
+    _run(d, rows=[
+        _row(d.run, 0, d.tool, ok=False, options=d.routes,
+             error_class="RefusedAsFutile"),
+    ])
+    report = _report(d)
+    assert report.routes_not_taken == d.routes, (
+        "the routes the run filed did not reach the report"
+    )
+    assert NO_ROUTE_LINE not in report.narrative, (
+        "the report still tells the reader the harness had nothing it could "
+        "derive, on a run whose own ledger holds routes it enumerated"
+    )
+    assert str(len(d.routes)) in report.narrative
+    assert "routesNotTaken" in report.narrative, (
+        "the count is stated and the reader is not told where to find them"
+    )
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_a_run_that_filed_no_route_keeps_todays_sentence(workspace, d):
+    """NON-VACUITY, and the over-refusal direction. `None` is a real answer and
+    the common one; a line that fired on every stopped run would be noise."""
+    _run(d, rows=[_row(d.run, 0, d.tool, ok=False, error_class="ToolError")])
+    report = _report(d)
+    assert report.routes_not_taken == ()
+    assert NO_ROUTE_LINE in report.narrative
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_routes_are_quoted_never_re_derived(workspace, d):
+    """A second option search here would be a second opinion about one fact.
+
+    Asserted by filing a route the CURRENT search could not possibly produce:
+    if anything re-derived the set, this string could not survive to the report.
+    """
+    invented = "A ROUTE ONLY THIS RUN FILED, which no search would enumerate"
+    _run(d, rows=[
+        _row(d.run, 0, d.tool, ok=False, options=(invented,),
+             error_class="RefusedAsFutile"),
+    ])
+    assert _report(d).routes_not_taken == (invented,)
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_same_route_twice_is_one_route(workspace, d):
+    """A run that refuses the same call twice enumerates the same routes twice,
+    and a reader counting them would read one route as two."""
+    _run(d, rows=[
+        _row(d.run, 0, d.tool, ok=False, options=d.routes, error_class="RefusedAsFutile"),
+        _row(d.run, 1, d.tool, ok=False, options=d.routes, error_class="RefusedAsFutile"),
+    ])
+    report = _report(d)
+    assert report.routes_not_taken == d.routes
+    assert f"enumerated {len(d.routes)} route" in report.narrative
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_route_text_stays_out_of_the_prose(workspace, d):
+    """THE ADDRESSES ARE DATA AND THEY STAY IN A CELL -- the rule this module
+    already states for evidence addresses, for the same reason.
+
+    These strings are harness prose written for the MODEL, and every line of
+    the narrative is judged by the gate against the ledger. Reciting them would
+    make the report's certification depend on wording the harness chose for a
+    different reader.
+    """
+    _run(d, rows=[
+        _row(d.run, 0, d.tool, ok=False, options=d.routes, error_class="RefusedAsFutile"),
+    ])
+    report = _report(d)
+    for route in d.routes:
+        assert route not in report.narrative
+        assert route in report.to_dict()["routesNotTaken"]
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_report_still_builds_when_the_steps_cannot_be_read(workspace, d, monkeypatch):
+    """A report must never fail a run -- the rule the graph load already keeps."""
+    _run(d, rows=[
+        _row(d.run, 0, d.tool, ok=False, options=d.routes, error_class="RefusedAsFutile"),
+    ])
+
+    def boom(*a, **k):
+        raise RuntimeError("the steps table is on fire")
+
+    monkeypatch.setattr(store, "run_steps", boom)
+    report = _report(d)
+    assert report.routes_not_taken == ()
+    assert report.narrative
