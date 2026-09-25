@@ -3766,9 +3766,13 @@ started from, and report reds by name and parametrisation.** Two agents did
 that unprompted and both caught me.
 
 ### STILL OPEN
-  - `workspace_tools.read_file` prints a character count under the word
-    "bytes"; its own comment eleven lines above says so. Written out verbatim,
-    not applied.
+  - ~~`workspace_tools.read_file` prints a character count under the word
+    "bytes"~~ **CLOSED 5d4419c.** It was worse than a wording slip: the marker
+    was in NEITHER unit it named, and the number a reader would most naturally
+    seek by was the file's byte size. The marker now names the character offset
+    the read stopped at, which is exactly what `offset` takes, and the
+    regression asserts the seam reconstructs the file rather than asserting the
+    wording.
   - The step-ref route: **still 0 uses in 58 turns**, third measurement.
   - A satisfied coverage slot still cannot prove a measurement; `slotVerified`
     is still always `None`.
