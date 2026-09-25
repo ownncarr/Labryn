@@ -1435,6 +1435,15 @@ export async function fetchMessagesAPI(projectId: string): Promise<ChatMessage[]
   return cleanDeep(await res.json());
 }
 
+/** The figures this workspace's measured steps support, so a reload shows what
+ *  the last turn showed. The same derivation the chat route returns — one
+ *  definition, read twice, rather than the client keeping a parallel copy. */
+export async function fetchArtifactsAPI(projectId: string): Promise<Artefact[]> {
+  const res = await fetch(`${BACKEND}/api/projects/${projectId}/artifacts`);
+  if (!res.ok) throw await failure(res, 'The workspace figures could not be loaded');
+  return cleanDeep(await res.json()).artifacts ?? [];
+}
+
 /** What `POST /api/saved-models/{id}/score` returns.
  *
  *  Declared from the route's own result, not guessed. `coverage` is the half

@@ -374,6 +374,38 @@ def test_a_chart_reply_records_the_step_that_drew_it(
     assert agent[-1].get("stepId") in step_ids
 
 
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_reload_shows_the_figure_the_last_turn_showed(
+    client, temp_workspace, domain
+):
+    """The panel was React-only: a figure lived exactly as long as the tab.
+
+    The chat route derived the artifacts and returned them, and nothing could
+    read them back — so a reload emptied a panel whose numbers were measured
+    and persisted the whole time. ONE DEFINITION, read twice: this asserts the
+    reload route returns byte-identical output to the turn, because two
+    derivations that agree today are the defect class this codebase keeps
+    paying for.
+    """
+    _stage(temp_workspace, domain)
+    turn = _say(client, _ask(domain, "bar chart of {m} by {a}"))
+    reload = client.get(f"/api/projects/{PID}/artifacts")
+    assert reload.status_code == 200
+    assert reload.json()["artifacts"] == turn["artifacts"] != []
+    # And the newest turn's figure, not the first one's — the same scope rule
+    # the chat route follows, not a second one that happens to agree on turn 1.
+    turn2 = _say(client, _ask(domain, "heat map of {m} by {a} and {b}"))
+    assert client.get(f"/api/projects/{PID}/artifacts").json()["artifacts"] == turn2["artifacts"]
+
+
+def test_a_workspace_that_measured_nothing_reloads_nothing(client, temp_workspace):
+    """[] is the common case and must render as nothing, not as an empty shape."""
+    store.upsert_project("proj-bare", name="bare")
+    res = client.get("/api/projects/proj-bare/artifacts")
+    assert res.status_code == 200 and res.json()["artifacts"] == []
+    assert client.get("/api/projects/no-such-project/artifacts").status_code == 404
+
+
 # ------------------------------------------------------------- the controls
 
 

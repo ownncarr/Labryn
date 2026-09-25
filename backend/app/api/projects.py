@@ -1164,6 +1164,18 @@ async def list_messages(project_id: str):
     return store.project_messages(project_id)
 
 
+@router.get("/{project_id}/artifacts")
+async def list_artifacts(project_id: str):
+    """The renderable figures this workspace's measured steps support.
+
+    The same derivation the chat route returns, so a reload shows what the
+    last turn showed. [] when nothing was measured, which is the common
+    case, and the client must render nothing rather than an empty shape.
+    """
+    _require_project(project_id)
+    return {"artifacts": _artifacts_for(project_id)}
+
+
 @router.post("/{project_id}/messages")
 async def add_message(project_id: str, req: MessageDto):
     """Append one message to the transcript."""

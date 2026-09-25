@@ -632,6 +632,34 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     };
   }, [activeProjectId]);
 
+  // The figures the last turn showed, recovered from the harness.
+  //
+  // `artifacts` was React-only: the chat response carried them and a reload
+  // dropped them, so a measured figure lived exactly as long as the tab did.
+  // Its OWN effect rather than a line in the transcript loader above, because
+  // that loader's catch does `setMessages([])` — a figure that failed to load
+  // would have taken the whole conversation with it. A reply is worth more
+  // than its illustrations, which is the same trade `_artifacts_for` makes on
+  // the server.
+  useEffect(() => {
+    if (!activeProjectId) return;
+    let cancelled = false;
+    const forProject = activeProjectId;
+    void (async () => {
+      try {
+        const { fetchArtifactsAPI } = await import('@/lib/api');
+        const figures = await fetchArtifactsAPI(forProject);
+        if (!cancelled && activeIdRef.current === forProject) setArtifacts(figures);
+      } catch {
+        // Nothing. [] is the common case and the panel renders nothing for it,
+        // so a failed load and an empty workspace look the same on purpose.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProjectId]);
+
   // The plan waiting on your approval, recovered from the harness.
   //
   // `GET /api/projects/{id}/plans` has always existed and the frontend never
