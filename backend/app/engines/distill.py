@@ -231,12 +231,40 @@ class Distilled:
     role: Optional[str] = None
 
     def render(self) -> str:
-        """The bytes that go in the prompt. The block's only exit."""
+        """The bytes that go in the prompt. The block's only exit.
+
+        NAMES THE CALL, NOT ONLY THE ADDRESS, and that is the whole of
+        FIELD_01 F6. `read_file` has resolved a `step-{i}:{tool}` ref against
+        the persisted step store since 2026-09-22, and the corpus scan found it
+        reached ZERO times -- 217 artifact steps, 2,001 store rows, 270
+        workspace evidence files, and 67 steps taken after it landed. The form
+        is described to the model in exactly one place, the `cites` property of
+        a DIFFERENT tool, so the only way in was to write a citation string
+        into a path field nothing said accepts one.
+
+        This block is the moment the route is worth taking -- the observation
+        is leaving the window as these bytes are written -- and it already
+        printed the ref. An address with no verb is not reachability.
+
+        THE EXACT ACTION, AS JSON, which is `delivered`'s measured lesson one
+        layer down: told a signature, three runs wrote their arguments into the
+        path argument; given the object to emit, they emitted it.
+        `demote_finished_reads` already says this sentence for the tool it
+        owns, so it is the shape this prompt speaks rather than a new one.
+
+        COSTS NO PREAMBLE. It is part of a block only built when the ref has
+        ALREADY resolved against the store, on turns that would otherwise carry
+        the withheld bytes themselves -- not a rule, not a schema property, not
+        a tool. The ref is `step-{digits}:{identifier}` by construction, so it
+        needs no JSON escaping and this stays a literal.
+        """
         return (
             self.head
             + f"\n\n[… {self.withheld:,} characters of this observation are withheld "
               f"from THIS turn to keep the window for work you have not done yet. "
-              f"They are recorded unchanged as {self.ref} of run {self.run_id}."
+              f"They are recorded unchanged as {self.ref} of run {self.run_id}; to "
+              f"read this observation back in full, emit: "
+              f'{{"tool": "read_file", "path": "{self.ref}"}}.'
             + _figure_sentence(self.figures, self.over_figures)
             + " …]\n\n"
             + self.tail
