@@ -1,0 +1,1 @@
+Work from pugmill_output.csv. For the sound-grade batches only, give me the mean green_bricks by moulder. Then tell me which moulder has the highest mean green_bricks on that same sound-grade data, and say how many distinct clamp values the whole file contains.

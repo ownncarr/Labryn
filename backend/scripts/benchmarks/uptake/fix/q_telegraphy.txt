@@ -1,0 +1,1 @@
+Work from circuit_traffic.csv. For the clear-condition traffic only, give me the mean words_per_minute by operator. Then tell me which operator has the highest mean words_per_minute on that same clear-condition traffic, and say how many distinct sounder values the whole file contains.
