@@ -17,10 +17,23 @@ from tests.test_modes import _modes  # noqa: E402
 
 
 def render(options, label='aria-label="Workspace mode"'):
-    """A header containing one <select>, built from (value, selected) pairs."""
+    """A header containing one <select>.
+
+    An option is `(value, selected)` or `(value, selected, disabled)`.
+
+    THE THIRD ELEMENT WAS ADDED AFTER THIS PROBE GOT ITS OWN MEDICINE. It
+    emitted only `selected`, so the case named "a disabled prompt row" rendered
+    `<option value="placeholder">` -- a plain bare value with no `disabled`
+    attribute anywhere in it. The guard refused it, correctly, and this probe
+    reported that refusal under a name describing a render it had never built.
+    That is the defect this whole exchange was about -- a claim slightly larger
+    than what was checked -- committed by the probe that was hunting it.
+    """
     body = "".join(
-        f'<option value="{v}"{" selected" if s else ""}>{v}</option>'
-        for v, s in options
+        f'<option value="{v}"{" disabled" if (len(o) > 2 and o[2]) else ""}'
+        f'{" selected" if s else ""}>{v}</option>'
+        for o in options
+        for v, s in [(o[0], o[1])]
     )
     return (
         '<header><div class="pane-header">'
@@ -99,21 +112,25 @@ for name, opts, expect in [
         print(f"  red     {name:<38s} -> {str(e)[:62]}")
 
 print()
-print("OVER-FIRING — three rounds tested whether the guard refuses too LITTLE.")
-print("  `c8ca616` widened it to \"every option is namespaced\", and widening is")
-print("  exactly what makes a guard refuse a correct control. A guard that cries")
-print("  wolf is deleted by the next person it annoys (LOOP.md, Gate 1).")
-for name, opts in [
-    ("empty placeholder value=\"\"", [("", False), ("mode:build", True), ("mode:execute", False)]),
-    ("disabled prompt row, a NON-empty value", [("placeholder", False), ("mode:build", True), ("mode:execute", False)]),
-    ("a third namespace, a future surface kind", [("mode:build", True), ("mode:execute", False), ("panel:notes", False)]),
-    ("a route whose path contains a colon", [("mode:build", True), ("mode:execute", False), ("route:/b:c", False)]),
+print("OVER-FIRING — the direction the first four rounds never tested.")
+print("  `c8ca616` widened the rule to \"every option is namespaced\"; widening is")
+print("  what makes a guard refuse a CORRECT control (LOOP.md Gate 1). Every case")
+print("  below is re-rendered through the fixed helper, so a case that says")
+print("  `disabled` now actually carries the attribute.")
+for name, opts, should_pass in [
+    ("disabled prompt row, NON-empty value", [("placeholder", False, True), ("mode:build", True), ("mode:execute", False)], True),
+    ("the SAME row without `disabled`", [("placeholder", False, False), ("mode:build", True), ("mode:execute", False)], False),
+    ("empty placeholder value=\"\"", [("", False, False), ("mode:build", True), ("mode:execute", False)], True),
+    ("a third namespace, a future surface kind", [("mode:build", True), ("mode:execute", False), ("panel:notes", False)], True),
+    ("a route whose path contains a colon", [("mode:build", True), ("mode:execute", False), ("route:/b:c", False)], True),
 ]:
     try:
         got = _modes(render(opts))
-        print(f"  passes   {name:<42s} -> {got}")
+        verdict, why = "passes", str(got)
     except AssertionError as e:
-        print(f"  REFUSES  {name:<42s} -> {str(e)[:52]}")
+        verdict, why = "REFUSES", str(e)[:52]
+    mark = "ok " if (verdict == "passes") == should_pass else "BAD"
+    print(f"  {mark} {name:<42s} {verdict:<8s} {why[:56]}")
 
 print()
 print("MUTATION — the selector itself is gone; the parser must REFUSE, not return {}")

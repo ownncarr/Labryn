@@ -944,49 +944,74 @@ assert every option is namespaced rather than that at least one mode is —
 cases above. Reproduced by
 `scripts/benchmarks/persist2/mutate_the_mode_guard.py`, which now carries them.
 
-### 9.6b `c8ca616` CLOSES ALL THREE — AND WIDENING IS WHAT CREATES THE OPPOSITE RISK
+### 9.6b `cc5f93d` — THE GUARD IS RIGHT, AND TWO OF MY OWN CLAIMS WERE NOT
 
-Re-run of the committed probe against the assertion at `c8ca616`
-(`bare = [v for v, _ in options if ":" not in v]`). **Every case red with the
-right sentence**, including the one that was silent:
+The final state, re-run against `cc5f93d` (`bare = [v for v, rest in options if
+":" not in v and v and "disabled" not in rest]`, and `_OPTION` widened from
+`([^"]+)` to `([^"]*)` so an empty value is MATCHED and then exempted where a
+reader can see it, rather than passing by never matching):
 
-    all prefixes dropped        not namespaced: ['build', 'execute', '/bench']
-    one MODE loses its prefix   not namespaced: ['execute']
-    only the ROUTES lose theirs not namespaced: ['/bench']      <- was SILENT
-    control                     passes.  `test_modes`: 24 passed.
+    all prefixes dropped          not namespaced: ['build','execute','/bench']
+    one MODE loses its prefix     not namespaced: ['execute']
+    only the ROUTES lose theirs   not namespaced: ['/bench']
+    disabled prompt row           passes
+    THE SAME ROW without the
+      `disabled` attribute        REFUSED          <- the exemption's non-vacuity
+    empty placeholder             passes
+    a third namespace             passes
+    a route path holding a colon  passes
+    control                       passes.   `test_modes`: 24 passed.
 
-**Three exchanges all asked whether the guard refuses too LITTLE. The fix is a
-strictly WIDER assertion, and widening is precisely what makes a guard refuse a
-correct control** — `LOOP.md`'s Gate 1 says it in as many words: *"a guard that
-cries wolf is deleted by the next person it annoys."* Nobody had tested that
-direction, so I did. Four renders a correct control could legitimately produce:
+That pair in the middle is the check my original report did not contain, and it
+is the one that proves the exemption keys on the ATTRIBUTE rather than on the
+value.
 
-    empty placeholder `value=""`              passes -- and by accident, which is
-                                              worth knowing: `_OPTION` is
-                                              `value="([^"]+)"`, so an empty value
-                                              never matches the regex at all and
-                                              never reaches the assertion.
-    a third namespace (`panel:notes`)         passes -- the rule is the colon, not
-                                              a list of known prefixes, so a future
-                                              surface kind costs nothing.
-    a route whose path holds a colon          passes.
-    a DISABLED PROMPT ROW with a non-empty
-      value (`<option value="placeholder"
-      disabled>Choose...</option>`)           **REFUSED.**
+#### CORRECTION 1 — MY OVER-FIRING CASE RENDERED SOMETHING ELSE
 
-**The one over-fire, priced.** The control does not have a prompt row today, so
-the rate is 0 of 1 renders that exist, and a false red is LOUD rather than
-silent — which is the safe direction and is why this is a line in a ledger and
-not a request. But it is the mirror image of the three defects just fixed: an
-assertion whose reach is slightly larger than the claim it is making. The claim
-is about the MODE/ROUTE namespace; a disabled prompt row is neither.
+I reported *"a DISABLED PROMPT ROW with a non-empty value is REFUSED"* and a
+fix was built on it. **My probe's `render()` emitted only `selected`. It never
+emitted `disabled` at all.** So the render behind that claim was
+`<option value="placeholder">` — a plain bare value with no attribute anywhere
+in it — and the guard refusing it was CORRECT, not an over-fire.
 
-**The one-line shape, named and not applied** (`test_modes.py` is not mine):
-exempt options the control cannot select — `if ":" not in v and "disabled" not
-in rest` — which keeps every case above red and stops the guard owning an
-opinion about a row nobody can choose.
+**That is the defect this entire exchange was about — a claim slightly larger
+than what was checked — committed by the probe that was hunting it**, one turn
+after I wrote the sentence naming the shape. It was found by the only thing that
+ever finds it here: running the case again instead of reading it.
 
-**And the generalisation, which is the only part that outlives `test_modes`:
-every round of this exchange tested one direction. A guard that has just been
-widened to fix an under-refusal has had its over-refusal untested by
-construction, and that is the moment to look.**
+The exemption that was built on the bad evidence is **still right**, and now for
+a reason that has been executed rather than asserted: the pair above shows the
+same row passing with `disabled` and refused without it. `render()` now takes an
+optional third element and its docstring carries this paragraph, so the probe
+cannot make the claim again.
+
+#### CORRECTION 2 — THE "HOLE" I FLAGGED WAS MY HARNESS
+
+I also reported that a disabled row being the selected one slipped through.
+**My check ran the FIRST of the test's two assertions and stopped.** Re-run with
+both, every case is caught:
+
+    a disabled row is the only mode, none selected   box shows [], server says build
+    a MODE marked disabled loses its prefix          options are ['build']
+    a bare value hiding behind an empty one          not namespaced: ['bench']
+
+**No hole. The widening opened nothing.**
+
+#### WHAT SURVIVES, AND IT IS NOT ABOUT `test_modes`
+
+Five exchanges, alternating direction, each one a correct verdict under a claim
+slightly too large — and the last two were mine. The two sentences worth keeping:
+
+* **A guard just widened to fix an under-refusal has had its over-refusal
+  untested by construction**, and that is the moment to look.
+* **A probe is a guard too.** Its case NAMES are its comments, and a case whose
+  name describes a render it never built is the same defect one level further
+  out — where nothing else is looking, because the probe is the thing that
+  looks. The only defence is the one that worked here: re-run it against the
+  next version instead of quoting what it said last time.
+
+Both are the shape of this round's product fix, which is why they belong in this
+ledger and not only in a test file: `_record_step` wrote a node claiming *"nobody
+derived this"* while the same call drew its `produced_by` edge. A comment
+outrunning the code — in the product once, in a guard four times, and in my own
+probe once.
