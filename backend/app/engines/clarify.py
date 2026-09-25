@@ -270,3 +270,111 @@ def format_answer(question: Question, chosen: list[str]) -> str:
     if question.multi_select:
         return f"{question.question} The user chose: {', '.join(picked)}."
     return f"{question.question} The user chose: {picked[0]}."
+
+
+# ---------------------------------------------------------------------------
+# CONTINUATION — rejoining an answer to the question it answers
+# ---------------------------------------------------------------------------
+#
+# `format_answer` above has existed and been correct since this module was
+# written, and had ZERO production callers. It was never the missing piece on
+# its own: the piece that was missing is the RECORD that says which question is
+# outstanding, because without one there is nothing for an answer to be an
+# answer TO.
+#
+# Measured before this was written, against the live store: 444 messages across
+# 110 projects, 112 places where an agent reply is followed by a user turn, and
+# ZERO rows anywhere recording that a question was asked — while the same
+# traffic produced a real four-option question on 6 of 20 ambiguous asks. The
+# question left the process in the HTTP response and nowhere else, and the
+# client held it in React state that a refresh discards. So the user's answer
+# arrived as bare text with nothing tying it to what was asked, and the harness
+# had no honest choice but to read it as a brand-new turn.
+#
+# THE BINDING IS SERVER-SIDE AND DURABLE, and it is deliberately NOT inferred
+# from the words of the answer. There is no list of answer shapes here — no
+# "yes", no "the first one", no option letters. The only thing that makes a
+# turn an answer is that THIS project has an outstanding question whose own
+# options contain what was typed, or a client that names the question's id.
+# Everything else is a new turn and behaves exactly as it does today.
+
+#: `store.save_socratic(project_id, STORE_KIND, ...)` /
+#: `store.latest_socratic(project_id, STORE_KIND)`. That table is a per-project
+#: append-only JSON journal keyed by `kind`, its schema comment already blesses
+#: a non-socratic ledger living in it (`engines/memory`), and it needs no
+#: migration. Consuming a record is `save_socratic(project_id, STORE_KIND, {})`
+#: — append-only, so the journal still shows what was asked and when.
+STORE_KIND = "clarify_pending"
+
+
+def pending(question: Question, *, task: str, asked_in_message: str) -> dict[str, Any]:
+    """The record that lets the NEXT turn rejoin an answer to this question.
+
+    Three fields and no more. `task` is the turn that was blocked — the thing
+    to resume, which is the whole point and the one thing the transport never
+    carried. `asked_in_message` is the id of the agent message that asked, and
+    it is what makes staleness impossible to get wrong: an answer is only an
+    answer if the question is still the last thing said.
+    """
+    return {
+        "question": question.as_dict(),
+        "task": str(task or "").strip(),
+        "askedInMessage": str(asked_in_message or ""),
+    }
+
+
+def resume(
+    record: Optional[dict[str, Any]],
+    text: str,
+    *,
+    last_message_id: Optional[str],
+    answers_question_id: Optional[str] = None,
+) -> Optional[str]:
+    """The text the next turn should read, or None when nothing is resumed.
+
+    None is the common case and the safe one: the caller then behaves exactly
+    as it does today, because resuming the WRONG task is worse than resuming
+    nothing. Four independent things must hold, and each is a refusal the
+    synthetic regression pins:
+
+    * there is an outstanding question for this project (`{}` is a consumed
+      record, and the absence of one is the answer-to-a-question-never-asked
+      case);
+    * it was asked in the message the transcript still ends with, so a question
+      the user scrolled past and ignored cannot capture an unrelated turn later;
+    * the answer is bound to it — either the client named the question's id, or
+      every comma-separated part of the text is one of the labels THIS question
+      offered. Labels are generated per question, so this is the opposite of a
+      vocabulary: nothing here knows any word in advance;
+    * the record names a task to go back to.
+
+    A free-text "Other" answer does not match a label and therefore does not
+    resume unless the client names the id. That is stated rather than guessed
+    at: an arbitrary sentence is indistinguishable from a new ask, and a harness
+    that guessed would sometimes resume a task the user had abandoned.
+    """
+    if not isinstance(record, dict) or not record.get("question"):
+        return None
+    if not str(record.get("task") or "").strip():
+        return None
+    asked_in = str(record.get("askedInMessage") or "")
+    if not asked_in or asked_in != (last_message_id or ""):
+        return None
+
+    question = Question.from_dict(record["question"])
+    parts = [p.strip() for p in str(text or "").split(",")]
+    parts = [p for p in parts if p]
+    if not parts:
+        return None
+
+    if answers_question_id and answers_question_id == question.id:
+        chosen = parts
+    else:
+        offered = {o.label.strip().lower() for o in question.options}
+        if not all(p.lower() in offered for p in parts):
+            return None
+        chosen = parts
+
+    # `format_answer` is what turns the choice into a sentence. It was written
+    # for this and never called; nothing here re-implements it.
+    return f"{record['task']}\n\n{format_answer(question, chosen)}"

@@ -347,12 +347,25 @@ The replacement:
   observation: a run whose log does not contain the question it stopped on is a
   run nobody can reconstruct.
 
-**Status: BUILT, NOT WIRED.** The module is complete and tested
-(`tests/test_clarify.py`), and it is the only importer. Nothing in
-`app/engines/agent_loop.py`, `app/api/` or the tool schema calls it — there is no
-`ask_user` tool, no route that returns a pending question, and no path that
-resumes a run from an answer. `format_answer()` exists for the turn that would
-read it and has no caller.
+**Status: the QUESTION half is wired; the ANSWER half is not.** Corrected
+2026-09-25 by execution — the sentence that stood here said the module had no
+importer at all, and `app/engines/understanding.py:629` imports it.
+
+`understanding._structured_clarification` validates every model-proposed
+question through `clarify.build`, and `POST /api/projects/{id}/chat` returns it
+as `clarify` — a real four-option question with a `because` and `allowsOther`,
+rendered as buttons by `ClarifyChoice.tsx`. FIELD_04 measured 6 of 20 ambiguous
+asks producing one. There is still no `ask_user` tool in
+`agent_loop.ACTION_SCHEMA`, so a RUN cannot ask; only the chat route can.
+
+What remains unwired is the ANSWER. FIELD_04 claim 3 measured 6 of 6 blocked
+turns where the user picks an option and the task the question blocked is never
+resumed. `clarify.pending()` and `clarify.resume()` are the durable binding
+that fixes it — a pending question journalled per project, and one pure
+function that either returns the text the next turn reads or refuses — but
+`api/projects.py` does not call them yet, so the answer still arrives as bare
+text with nothing tying it to what was asked. `describe()` still has no caller.
+See `ledgers/BUILD_RESUME.md` for the exact call sites.
 
 ---
 

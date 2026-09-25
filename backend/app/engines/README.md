@@ -373,12 +373,30 @@ the reply as a plain sentence for the next turn, keeping an off-list answer
 **verbatim** rather than coercing it to the nearest option — the whole point of
 offering the escape hatch is that the enumeration was incomplete.
 
-**Status: not wired.** `clarify.py` is complete and covered by 28 tests, but no
-`ask_user` tool exists in `agent_loop.ACTION_SCHEMA` and nothing in `app/` imports
-the module. The live path to a question today is
-`understanding.clarifying_question` — a single free-text string with no options,
-no `because` and no column check — relayed through `api/projects.py`. Wiring
-`clarify` in is the remaining work.
+**Status: the QUESTION half is wired; the ANSWER half is not.** Corrected
+2026-09-25 by execution, not by reading — the two sentences that stood here
+were false in both directions, and a comment that lies about reachability is
+how a capability stays unreachable.
+
+*What is wired.* `understanding.py:629` imports `clarify` and
+`_structured_clarification` runs every model-proposed question through
+`clarify.build`, so `POST /api/projects/{id}/chat` returns a real four-option
+question with a `because` and `allowsOther`, which `ClarifyChoice.tsx` renders
+as buttons. `understanding.clarifying_question` is no longer the live path: it
+is the PROSE FORM, derived from the structured question by `_prose_form`, and
+it carries the turn only when the structured one is refused. FIELD_04 measured
+6 of 20 genuinely ambiguous asks producing one. There is still no `ask_user`
+tool in `agent_loop.ACTION_SCHEMA`, so the RUN loop cannot ask; only the chat
+route can.
+
+*What is not.* Answering the question resumes nothing —
+FIELD_04 claim 3, 6 of 6 blocked turns. `clarify.pending()` /
+`clarify.resume()` are the contract that fixes it and `format_answer()` is
+what they call, but **`api/projects.py` does not call them yet**, so today the
+answer still arrives as bare text (`chosen.join(', ')`) with no question, no
+task and no id attached. `describe()` still has no caller. The exact call sites
+are written out in `ledgers/BUILD_RESUME.md`; until they land, this paragraph
+is the status and not a plan.
 
 ---
 
