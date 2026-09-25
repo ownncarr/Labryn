@@ -14,6 +14,12 @@
         "value": "var(--spring-gentle)",
         "createdAt": "2026-09-17T07:31:33.631Z",
         "reason": "Claude measured the curve: peaks at 1.006, a 0.6% settle over one frame, not bounce or elastic. Pre-existing token in a committed design system."
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "var(--spring",
+        "createdAt": "2026-09-25T16:16:51.198Z",
+        "reason": "Same token, same curve, already sanctioned as `var(--spring)` on 2026-09-17 -- this escaped that ignore on a technicality: the call site is `var(--spring, ease-in-out)`, so the value string carries a fallback and no closing paren. Re-measured rather than assumed: `--spring` is a linear() whose stops rise monotonically 0.000 -> 1.000 with NO overshoot (a pure ease-out), and it degrades to `ease-out` at globals.css:862. The rule matches the token NAME 'spring', not its shape. Prefix form so the fallback spelling is covered too. 54 call sites; pre-existing committed design system, untouched by this session."
       }
     ]
   }
