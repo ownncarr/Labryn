@@ -105,6 +105,20 @@ interface LabrynnContextType {
    *  rendering nothing is the normal path, not an edge case. */
   artifacts: Artefact[];
   messageArtifacts: Record<string, Artefact[]>;
+  /** Whether each agent turn could be VERIFIED, keyed by message id.
+   *
+   *  `measured` | `unverified` | `not_attempted`, lifted out of the reply's
+   *  typed `parts`. Per-message because it is a fact about THAT answer, not
+   *  about the workspace — the mistake the response-level `artifacts` array
+   *  made before `messageArtifacts` existed.
+   *
+   *  NOT PERSISTED, and that is a stated gap rather than an oversight: a
+   *  message row has no `parts` column, so this is empty after a reload and
+   *  the chip disappears with it. The SENTENCE survives — it is part of
+   *  `reply`, which is stored — so a reload loses the badge and not the fact.
+   *  Inventing a carrier for the kind here would be a fourth spelling of it,
+   *  which `BUILD_DISCLOSE` refused on measurement. */
+  messageConclusion: Record<string, string>;
   /** References from the last turn that resolved to NOTHING.
    *
    *  The prompt block tells the model to say so, and that is not a guarantee
@@ -392,6 +406,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [pendingClarify, setPendingClarify] = useState<ClarifyQuestion | null>(null);
   const [artifacts, setArtifacts] = useState<Artefact[]>([]);
   const [messageArtifacts, setMessageArtifacts] = useState<Record<string, Artefact[]>>({});
+  const [messageConclusion, setMessageConclusion] = useState<Record<string, string>>({});
   const [unresolvedRefs, setUnresolvedRefs] = useState<
     { kind: string; ref: string }[]
   >([]);
@@ -1364,6 +1379,16 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       if (agentRow && result.artifacts?.length) {
         setMessageArtifacts((prev) => ({ ...prev, [agentRow.id]: result.artifacts ?? [] }));
       }
+      // WHETHER THIS ANSWER COULD BE VERIFIED, off the typed channel rather
+      // than parsed out of the prose. The server decides it from what the RUN
+      // recorded — see `converse.conclusion` — and ships it as a part kind;
+      // the client only reads it.
+      const verdictPart = result.parts?.find((p) =>
+        ['measured', 'unverified', 'not_attempted'].includes(p.kind)
+      );
+      if (agentRow && verdictPart) {
+        setMessageConclusion((prev) => ({ ...prev, [agentRow.id]: verdictPart.kind }));
+      }
 
       // Swap the optimistic row for the persisted pair — WITHOUT re-adding a
       // row the transcript load already wrote.
@@ -1803,6 +1828,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         answerClarify,
         artifacts,
         messageArtifacts,
+        messageConclusion,
         unresolvedRefs,
         sendTurn,
         resetActiveProjectDataset,

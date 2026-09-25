@@ -115,6 +115,7 @@ export const ChatPanel: React.FC = () => {
     // what any one reply claimed. Rendered under the newest agent turn.
     artifacts = [],
     messageArtifacts = {},
+    messageConclusion = {},
     unresolvedRefs = [],
   } = useLabryn();
   const [input, setInput] = useState('');
@@ -460,6 +461,7 @@ export const ChatPanel: React.FC = () => {
               // and then reappear under the next answer, which rewrote history
               // in the transcript.
               artefacts={messageArtifacts[entry.id] ?? (i === transcript.length - 1 ? artifacts : [])}
+              conclusion={messageConclusion[entry.id]}
             />
           )
         )}
@@ -840,9 +842,15 @@ const ThinkingRow: React.FC<{ understanding: Understanding | null }> = ({
   );
 };
 
-const AgentMessage: React.FC<{ step: InvestigationStep; artefacts?: Artefact[] }> = ({
+const AgentMessage: React.FC<{
+  step: InvestigationStep;
+  artefacts?: Artefact[];
+  /** `measured` | `unverified` | `not_attempted` for THIS answer. */
+  conclusion?: string;
+}> = ({
   step,
   artefacts = [],
+  conclusion,
 }) => {
   // A finding carries a verdict; surface it rather than making every result
   // look like a confirmation.
@@ -923,6 +931,28 @@ const AgentMessage: React.FC<{ step: InvestigationStep; artefacts?: Artefact[] }
             <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
               <ShieldCheck className="h-2.5 w-2.5" />
               {gateWording(gate)}
+            </span>
+          )}
+          {/* THE 94.8%. Both branches above need a gate that RAISED A CLAIM,
+              and measured over the live corpus 94.8% of runs resolve no
+              evidence ref at all — so on almost every turn this row was empty,
+              and an empty row is indistinguishable from a verified one. The
+              engine had the fact the whole time: the server decides it from
+              what the RUN recorded and ships it as a typed part kind, which
+              no component read. This is the reader, not a new channel.
+
+              Ordered after the gate branches on purpose: where the gate ran it
+              is the authority, and this speaks where it said nothing. */}
+          {!withheld && !gate && conclusion === 'unverified' && (
+            <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
+              <ShieldAlert className="h-2.5 w-2.5" />
+              not verified
+            </span>
+          )}
+          {!withheld && conclusion === 'not_attempted' && (
+            <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
+              <ShieldAlert className="h-2.5 w-2.5" />
+              not attempted
             </span>
           )}
           {!withheld && gate && !gate.certifiable && gate.claims_checked > 0 && (

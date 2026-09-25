@@ -478,30 +478,29 @@ def test_this_build_costs_the_alpha_preamble_nothing(alpha_reachable):
         assert name not in schema
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "THE HALF THIS SEAT MAY NOT SHIP. `parts` has been typed on the wire "
-        "since it was added and `frontend/lib/api.ts:1421` declares it, but no "
-        "component reads it — grepped across frontend/components, frontend/lib "
-        "and frontend/app at 671defa: zero hits. The conclusion therefore "
-        "reaches today's reader through `reply`, which is why every state that "
-        "needs a sentence has one. THE PATCH, VERBATIM, for whoever owns "
-        "frontend/: in ChatPanel's message render, read "
-        "`m.parts?.find(p => ['measured','unverified','not_attempted']"
-        ".includes(p.kind))?.kind` and pick the chip from THAT instead of from "
-        "`gate.certifiable && gate.claims_checked > 0`, which is silent on the "
-        "94.8% of turns that raise no claim. DELETE THIS MARKER the day it "
-        "lands — the xpass is the signal."
-    ),
-)
 def test_a_client_reads_the_conclusion_from_parts():
-    """XPASSES the day the renderer lands, and a strict xfail then fails."""
-    # THE NEEDLE IS THE PATCH. Both literals QUOTED, because the bare word
-    # `not_attempted` is already an object key in `ReproductionPanel.tsx` (a
-    # reproduction verdict, a different fact) and `unverified` already occurs as
-    # `unverifiedTiers` in `api.ts`. Quoted, together, in one .tsx: 0 files at
-    # `671defa`, and 1 the moment the patch in the reason above is applied.
+    """THE MARKER IS GONE BECAUSE THE HALF IT WAITED FOR LANDED.
+
+    This shipped as `xfail(strict=True)` carrying its own patch, because the
+    seat that measured the defect did not own `frontend/`. It XPASSED the day
+    the renderer landed, which failed the file — the designed signal — and the
+    marker was deleted then, as its reason instructed. What is left is an
+    ordinary guard: a component reads the conclusion out of `parts`, and if one
+    stops, this goes red rather than the product going quiet.
+
+    THE NEEDLE IS THE PATCH, and both literals are QUOTED: the bare word
+    `not_attempted` is already an object key in `ReproductionPanel.tsx` (a
+    reproduction verdict, a different fact) and `unverified` already occurs as
+    `unverifiedTiers` in `api.ts`. Quoted, together, in one .tsx: 0 files
+    before the renderer, 1 after.
+
+    NAMED RESIDUE, measured rather than assumed: `messages` has no `parts`
+    column, so the KIND is not persisted and the chip is absent after a reload.
+    The SENTENCE survives — it is part of `reply`, which `append_message`
+    stores — so a reload loses the badge, not the fact. Inventing a carrier for
+    the kind would be a fourth spelling of it, which this build refused on
+    measurement; the honest fix is a column, and it is not this test's to make.
+    """
     hits = [
         path.name
         for path in (REPO / "frontend").rglob("*.tsx")
