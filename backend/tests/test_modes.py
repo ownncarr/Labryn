@@ -390,7 +390,11 @@ def topbar():
 #: tests went red against a control that had become MORE correct, which is the
 #: failure mode a substring assertion has.
 _SELECT = re.compile(r'<select[^>]*aria-label="Workspace mode"[^>]*>(.*?)</select>', re.S)
-_OPTION = re.compile(r'<option value="([^"]+)"([^>]*)>')
+#: `[^"]*`, not `[^"]+`: an empty-valued placeholder row used to pass the
+#: namespace check by never MATCHING, which is a pass by accident and the
+#: same class of defect the assertion below exists to catch. It is now
+#: matched and exempted deliberately, where the exemption is readable.
+_OPTION = re.compile(r'<option value="([^"]*)"([^>]*)>')
 
 
 def _modes(html: str) -> dict[str, bool]:
@@ -422,7 +426,19 @@ def _modes(html: str) -> dict[str, bool]:
     # No route can be READ as a mode under any of them, because the filter is
     # the prefix — so the cost was never a wrong verdict, only a guard whose
     # comment claimed more than it checked.
-    bare = [v for v, _ in options if ":" not in v]
+    # WHAT THE RULE IS ABOUT: options the reader can CHOOSE. A disabled prompt
+    # row ("Choose a mode…") and an empty-valued placeholder are neither a mode
+    # to write nor a surface to route to, so the claim above does not reach
+    # them — and refusing them would be this guard owning an opinion about a
+    # row nobody can select. Found by a peer testing the direction none of the
+    # previous rounds did: every earlier fix here made the assertion WIDER, and
+    # a guard just widened to close an under-refusal has had its over-refusal
+    # untested by construction. `LOOP.md`: "a guard that cries wolf is deleted
+    # by the next person it annoys."
+    #
+    # Priced: 0 of the renders the control produces today, so this costs
+    # nothing now and stops costing a future placeholder everything.
+    bare = [v for v, rest in options if ":" not in v and v and "disabled" not in rest]
     assert not bare, (
         f"these options are not namespaced: {bare}. Every value in this "
         "control must say which KIND it is — a mode to write or a surface to "
