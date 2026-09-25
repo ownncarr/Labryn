@@ -3593,3 +3593,91 @@ the system acts on.* Found roughly fifteen times now.
 Sequencing given: **F5 first** (two of two budget deaths), **F7 second**
 (small, and every later measurement is more trustworthy once the step record
 is complete). Shipping three well beats five badly.
+
+## ROUND 3 -- "TOUCHED IS NOT MEASURED", AND A RULE WITH NO WORDS IN IT
+
+### THE ROOT OF "CORRECT CONTRACT, WRONG ANSWER, CERTIFIED AT 1.0"
+`_run_terms` fed `ledger.known_columns()` into the term bag, so **profiling a
+file satisfied every coverage slot over every column in it.**
+
+And the deleted block's own docstring was the bug's rationale, verbatim:
+*"A run can touch a column without ever naming it in an argument (a profile
+enumerates them), and without this the coverage check would call that an
+absence."* The comment was the specification and the specification was wrong.
+Standing Order 2 catching precisely the thing it exists for.
+
+**My framing was wrong too and the agent corrected it by reading the code**:
+`_run_terms` never read observation TEXT at all -- its sources were step
+arguments, tool names, and a catalogue from evidence `meta["columns"]`. So the
+question was which RECORDING SITE, settled by execution:
+
+    site              in step args   ONLY in the catalogue
+    transform_data          20                 0
+    profile_dataset         96               405
+    inspect_rows            10                 9
+
+`transform_data` is the only site meaning *"this run OPERATED on the column"*
+-- and it contributed **nothing the arguments did not already carry, 20 of
+20**. The narrower rule was a measured no-op. So: delete, not filter.
+
+**The ship condition was pre-registered in Gate 3 before any numbers were
+seen**: zero satisfied->VIOLATED on a run that finished and answered, other
+than one whose answer is off-target. Result over 40 run-units / 314 slots:
+**exactly ONE new VIOLATED on a healthy run, and it is the run C1 is about.**
+The true positive. Zero correct answers newly accused.
+
+> **Coverage is an ABSENCE detector** -- strong evidence a run ignored a
+> field, weak evidence it honoured one. This round removes a way of faking
+> the absence. The other half is `slotVerified`, which `_declared_bindings`
+> already records as permanently `None`, with its reason.
+
+### V3 -- A DETERMINISTIC CHOOSE/CONSTRAIN RULE, CONTAINING NO WORDS
+I asked whether one exists before permitting a lexicon. It does, and it keys
+on **literals and position**: a NUMBER is never a thing to plot, so the
+nearest field mention either side is being compared to it; a VALUE read from
+the profile's own `levels` constrains only a mention that FOLLOWS it; a
+literal the route consumes is exempt.
+
+20-turn corpus, committed BEFORE the rule existed, two domains, live route:
+
+                     plots correct   CHOOSE   CONSTRAIN   constraint spoken
+        before          14/20         10/10      4/10            0/10
+        after           19/20         10/10      9/10           10/10
+
+**Zero CHOOSE turns traded**, including two written to trap a numeral rule.
+And a source-scan tripwire **fails if `only/drop/exclude/above/below/under/
+over` appear in the rule's code** -- scoped to the function body with the
+docstring and comments stripped, because a needle matched against raw source
+matches the explanation instead of the code. Verified by execution.
+
+### V4 -- THE COUNT WAS ZERO, SO IT SHIPPED A NOTE AND NOT A REFUSAL
+2,145 workspace files and every step in the store: **0 artifacts carry a chart
+form**, so refusing to file a misfitting chart would have affected nothing
+recorded. It shipped three notes citing constants the file already drew with,
+and **no new threshold**.
+
+### V2 -- REFUSED, AND THE REASON IS STRUCTURAL
+The gate's two searches are one: `intent_text` contains `message`, so it reads
+*"any of the last five turns"*. The unwanted-chart side has a rate; the
+improvised-chart side has **no sample, because the `messages` table holds 0
+rows** -- the population the gate acts on is not recorded anywhere. *Refused,
+not deferred; what would change it is recording chat turns.*
+
+That is worth more than the item: **a whole class of product question is
+currently unanswerable because chat turns are not persisted.**
+
+### THE CORPUS MOVED MID-MEASUREMENT AND THE AGENT CAUGHT IT
+AGENT 1 re-ran a task at 11:17:39 while the Architect was reading that
+artifact; it flipped `partial`->`complete`, one flip vanished, the healthy
+population went 20->21. It pinned a snapshot, re-measured, and **corrected the
+docstring in a follow-up commit rather than leaving stale numbers in the
+file**. It also attributed a red to the other Architect's uncommitted route
+edit and was right -- green once that landed.
+
+### WHAT A CHART CAN STILL BE THAT NOBODY ASKED FOR
+  1. A chart at all (V2, refused for want of a corpus).
+  2. **A row-id axis via the PLURAL of its own name** -- the largest remaining
+     chart defect, and it lives in `_terms_for`, not the chart code.
+  3. The wrong half of a filter (include-only; now disclosed, still wrong).
+  4. A mean nobody named -- every bar is `.mean()`.
+  5. The first 12 groups: the bar path caps and, unlike the grid, does not say so.
