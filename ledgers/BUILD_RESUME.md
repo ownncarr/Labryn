@@ -460,3 +460,271 @@ two signatures do not drift:
     projectId: string, text: string, refs?: ResourceRef[], answersClarify?: string
   ) => Promise<void>;
 ```
+
+---
+
+# WHAT WAS MEASURED, ON THE LIVE ROUTE
+
+Real model on every run, checked by a real call BEFORE `describe_active_model()`:
+`PING: True PONG-8813`, then
+`{'provider': 'openrouter', 'model': 'openai/gpt-oss-20b', 'is_mock': False,
+'reason': 'ok'}`. No run below reports a mock.
+
+Store, snapshotted `mode=ro` before and read again after:
+
+    runs      289 -> 291      projects  226 -> 274   (46 of them mine, `bres-`)
+    messages  444 -> 557      steps     415 -> 426   socratic 17 -> 17
+
+`socratic` is unchanged at 17 because **none of the probes ran the wired route**
+— the end-to-end proof below ran in a detached worktree with `WORKSPACE_ROOT`
+repointed at a tmpdir, so its journal rows are in a throwaway database. Every
+project the probes made on the live store is named `bres-`.
+
+## 1. THE BINDING HOLDS ON REAL QUESTIONS — `binds_live.py`
+
+The one measurement here that is NOT noise-limited. Whether turn 2 does better
+work is a model outcome needing ~400 runs per task; whether the binding holds is
+deterministic given the question, so every blocked turn is one clean
+observation. 5 asks written in advance and all driven every rep, 2 fresh
+domains, 2 reps.
+
+    ambiguous asks driven                    20
+    produced a real four-option question      9      (FIELD_04: 6 of 20)
+
+    of those 9, `clarify.resume` bound:
+      a single click, `chosen.join(', ')`     9 / 9
+      every option joined (multi-select)      8 / 9
+      THE DISTRACTOR — same words, no
+        pending record                        0 / 9   (correct: binds nothing)
+      a stale record — the question is no
+        longer the last thing said            0 / 9   (correct: binds nothing)
+
+**The one refusal is real and its cause is named.** That question's labels
+contain commas:
+
+    "Two predictive models (e.g., linear regression vs random forest) to predict …"
+    "Two statistical tests (e.g., t-test vs ANOVA) to compare groups"
+
+so `chosen.join(', ')` for a MULTI-select answer is genuinely ambiguous text and
+the label matcher refuses it — correctly, because guessing where the boundaries
+are is how you resume the wrong task. Re-run with the question id supplied, the
+same answer binds and arrives whole:
+
+    "…The user chose: Two columns from the dataset as predictors for drip_ml_h,
+     Two predictive models (e.g., linear regression vs random forest) to …"
+
+**So the optional client edit is not optional for multi-select questions whose
+labels contain commas: 1 in 9 measured.** Single clicks are unaffected — the
+whole-string-first ordering already covers them, which is the fix the first A/B
+run turned up.
+
+## 2. END TO END, WITH THE ROUTE DIFF ACTUALLY APPLIED
+
+The three insertions in section A were applied by script to a **detached
+worktree** at my own HEAD, `WORKSPACE_ROOT` repointed at a tmpdir so the live
+store is untouched, and the two-turn flow driven through the real HTTP route.
+Anchors: each of the three appears exactly once, and the script refuses
+otherwise. `app/api/projects.py` in the shared tree was not touched.
+
+    [karst] "compare them"          blocked
+      JOURNALLED: True   task: "compare them"
+      SENT: "Numeric columns"                       <- what lib/store.tsx sends
+      T2 restatement: "compare numeric columns"
+      T2 kind: analyse
+      RECORD CONSUMED: True   journal len: 2        <- {} appended, not deleted
+      T3, THE SAME WORDS WITH NOTHING OUTSTANDING:
+        restatement: "List the numeric columns in the dataset."
+
+    [karst] "is it significant?"    blocked
+      JOURNALLED: True   task: "is it significant?"
+      SENT: "drip_ml_h vs depth_m"
+      T2 restatement: "They want to know if the relationship between drip_ml_h
+                       and depth_m is statistically significant."
+      RECORD CONSUMED: True   journal len: 2
+      T3, same words, nothing outstanding:
+        restatement: "They want to evaluate the relationship between drip_ml_h
+                      and depth_m."
+
+Read the first and third lines of each block together. **Turn 2 restates the
+task the question blocked, fused with the choice. Turn 3 sends the identical
+text with no pending record and is read as a brand new turn.** That is the
+invariant and its distractor, on the live route, not in a unit test.
+
+## 3. WHAT THIS DOES NOT DO, WITH THE NUMBER — `ab_resume.py`
+
+The A/B that would say whether turn 2 does better WORK cannot clear this
+system's noise floor, and I am not going to pretend otherwise.
+
+    rows (domain x ask)                    10
+    control arm blocked                     5
+    treatment arm blocked                   3
+    BOTH arms blocked — usable pairs        2
+
+`ledgers/LOOP.md`: three tasks is the noise floor and ~400 runs per task are
+needed to see a 10pp move. **Two pairs is not evidence of anything**, in either
+direction. What the two pairs show, recorded and not judged:
+
+    saddlery "is it significant?"
+      control    sent "Correlation between stirrup_g and girth_mm"
+                 -> analyse, plan filed, "Running Pearson correlation now."
+      treatment  sent the resumed text
+                 -> analyse, plan filed, "I haven't run it yet. Shall we run the
+                    plan to compute the Pearson correlation and p-value?"
+
+    saddlery "compare them"
+      control    -> "No comparison has been run yet"
+      treatment  -> the resume was REFUSED (comma-bearing label, pre-fix code in
+                    the running process — this is what found the defect in §1)
+
+**Both arms stop at "shall we run it?".** Rejoining the answer to its task does
+NOT, on its own, make the work happen. I am claiming the binding, not the
+outcome. The turn-2 refusals FIELD_04 recorded — *"I don't have the numeric
+values"* on a workspace whose file the chart path reads in 0.2 s — are claim 4's
+defect at the delivery boundary, and they live in the data path, which is
+another Architect's this round. A resumed task handed to a path that will not
+read the file is a resumed task that still says no.
+
+## 4. WHAT I REFUSED TO BUILD, WITH THE NUMBER
+
+FIELD_04 measured **1 of 6** resumed turns asking a SECOND clarify question
+instead of working. Suppressing the options on a turn that is itself an answer
+is three lines in `understanding.py` and I did not write them: 1 of 6 is below
+this repo's own stated noise floor of three, and removing an affordance on that
+evidence is how a gate stops refusing anything. If it is real it will show up
+again once the route change lands and questions are finally recorded — at which
+point the frequency is countable from the journal instead of from six turns.
+
+`understanding.py` is therefore **unchanged**. Its half already worked; the two
+READMEs were what was wrong with it.
+
+---
+
+# WHAT A RESUMED TASK CAN STILL GET WRONG
+
+Named so nobody reads this as "clarification now works".
+
+1. **It resumes the task; it does not do the work.** Measured in §3 — both arms
+   of the one usable pair end at *"shall we run it?"*. The delivery boundary
+   (FIELD_04 claim 4) is untouched by this, and a resumed task handed to a path
+   that will not read the file still answers *"I don't have the numeric
+   values"*.
+2. **A free-text "Other" resumes nothing until the client sends the id**, and
+   with comma-bearing labels a multi-select click does not either — 1 in 9
+   measured. Both are stated refusals with a named lift, not gaps.
+3. **The task journalled is the turn's raw text, not a contract.** If the user's
+   original ask was itself vague in a second way, the resumption carries that
+   vagueness forward faithfully. It answers ONE question, which is all one
+   question can answer.
+4. **`_direct_chart_step` still runs first.** A chart word anywhere in the last
+   four user turns routes the turn to the chart builder before `understand()`
+   is reached, so a clarify answer arriving on such a project is answered with a
+   picture and the pending record is left outstanding (correctly — A2 sits
+   after that early return, so nothing is consumed). That is FIELD_04 claim 4C
+   and it is not mine.
+5. **One question per project at a time.** `latest_socratic` is the newest
+   record; two questions outstanding cannot both be pending. `MAX_PER_TURN = 1`
+   already makes that the contract, but this is now a second place that assumes
+   it.
+6. **A user who answers honestly with an option's words while meaning something
+   new** will be resumed. The staleness guard makes this require the question to
+   be the immediately preceding message, which is as close to intent as a server
+   can honestly get. It is the residual risk, it is small, and it is bounded by
+   the fact that the resumed text contains the original ask verbatim — so the
+   user can see what happened and say so.
+
+# RISK
+
+**Low, and the shape of the risk is "nothing happens", not "something wrong
+happens".** Every one of the four conditions fails closed. A turn that cannot be
+rejoined takes today's path with today's bytes: same message to `understand()`,
+same filed tuple, same reply. The only behavioural difference is on a turn where
+a question was asked by this project, in the previous message, and answered with
+its own options.
+
+Three specific risks, each with what bounds it:
+
+* **A wrong resumption.** Bounded by the four conditions and pinned by five
+  refusal tests in two domains. The distractor — an answer to a question never
+  asked — is `None` on 9 of 9 live questions.
+* **The journal growing.** Two rows per question asked, ~440 bytes each,
+  append-only. `socratic` already holds the durable fact ledger this way.
+* **The route change being applied wrongly.** This is the real one, and it is
+  why the diff was applied by script to a detached worktree and driven live
+  before being handed over. The anchors are unique; the script refuses if any
+  appears other than exactly once.
+
+Not a risk: the preamble (untouched, 9244, headroom 36), the continuity budget
+(no file on that path edited), and the 195 s wall (the chat route does not hit
+it — 0 of 60 turns in FIELD_04, and my 60-odd turns had a median around 15 s).
+
+# ACCEPTANCE CRITERIA
+
+Mechanical, so the veto does not depend on anyone's judgement.
+
+1. `tests/test_clarify_resumes_the_task_it_asked_about.py` — 21 cases, no
+   model, no I/O. Two domains sharing no vocabulary, five distinct refusals, and
+   a source grep that fails if a lexicon of answer shapes is ever added.
+2. `tests/test_a_clarify_question_survives_the_turn_that_asked_it.py` — the
+   persistence half: write the record the way the route will, read it back
+   through a real store on a later turn, rejoin, consume, and prove the journal
+   keeps what was asked. Plus a collision test against the three kinds
+   `socratic` already holds.
+3. `agent_loop.preamble_tokens(alpha_reachable) == 9244` through the real
+   fixture, headroom 36, ceiling IMPORTED and never typed —
+   `test_the_preamble_ceiling_has_one_definition` caught a literal `9280` in my
+   first draft and the line is gone.
+4. Gate 1 `test_no_benchmark_vocabulary_reaches_the_model.py` green.
+5. A resumed turn costs `+23` volatile tokens in both domains, bounded by a test
+   at 60 so a later edit cannot quietly make it a paragraph.
+6. **The route change is not done until §A lands and a live turn shows
+   `JOURNALLED: True` followed by a turn-2 restatement that contains the
+   original ask.** Until then this build is inert and both READMEs say so.
+
+# THE OUTPUT FORMAT, ANSWERED
+
+    Invariant:
+      A turn that answers a question the harness asked is a continuation of the
+      task that question blocked -- and the harness must be able to PROVE which
+      question it answers before it resumes anything.
+
+    Engine boundary:
+      `app/engines/clarify.py`. It owned what a question is and what an answer
+      reads as; it did not own the record that says a question is outstanding.
+      `understanding.py` needed no change -- its half already worked, which is
+      what the two false READMEs were hiding.
+
+    General fix:
+      PROMOTE, do not add. A per-project pending record journalled through
+      `store.save_socratic` (no schema change, no `store.py` edit), and one pure
+      function that returns the text the next turn reads or None. It calls
+      `format_answer`, which has been correct and uncalled since the module was
+      written. Both READMEs corrected.
+
+    Why this helps real users:
+      Every user who clicks a button Labrynn offered them is in this. The
+      product asks a question, spends their turn, and arrives back where it
+      started -- 6 of 6 measured. A question the product cannot act on the
+      answer to is worse than not asking.
+
+    Why this is not benchmark-specific:
+      No benchmark noun appears in the sentence describing the bug; the user
+      filed it from using the product. Nothing in the binding knows a word in
+      advance -- the only vocabulary is the labels the question generated at
+      runtime. Two domains sharing no vocabulary, and the live probe bound 9 of
+      9 real questions the model wrote about datasets neither domain had seen.
+
+    Synthetic regression:
+      Two files, 21 + 6 cases, small fake data, no benchmark fixture. Two
+      domains: a cave survey and a saddler's bench. The distractor is the
+      centre of it -- an answer to a question that was never asked resumes
+      nothing, and so do a stale record, a consumed one, a label borrowed from
+      another question, and free text without an id.
+
+    Risk:
+      Low and fails closed. Every condition failing means today's behaviour,
+      byte for byte. The real risk is the hand-off, which is why the route diff
+      was applied by script to a detached worktree and driven live first.
+
+    Acceptance criteria:
+      The six above -- and criterion 6 is the one that matters: this build is
+      INERT until `api/projects.py` calls it.

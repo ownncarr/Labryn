@@ -1,0 +1,485 @@
+{
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-20b",
+  "is_mock": false,
+  "reason": "ok",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-20b",
+   "supports_response_schema": null,
+   "supports_tools": true,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "observed",
+   "notes": [
+    "window 131072 read from OpenRouter's model board",
+    "supports_tools=True observed from a provider rejection"
+   ]
+  },
+  "capability_provenance": "observed"
+ },
+ "rows": [
+  {
+   "rep": 0,
+   "domain": "karst",
+   "ask": "compare them",
+   "project": "bres-5b886816",
+   "wall": 40.6,
+   "blocked": false,
+   "refused": "a question needs to actually ask something"
+  },
+  {
+   "rep": 0,
+   "domain": "karst",
+   "ask": "which one is better?",
+   "project": "bres-bf944e88",
+   "wall": 3.8,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 0,
+   "domain": "karst",
+   "ask": "model it for me",
+   "project": "bres-3f49db44",
+   "wall": 12.5,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 0,
+   "domain": "karst",
+   "ask": "is it significant?",
+   "project": "bres-72c5fda9",
+   "wall": 6.5,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-df503644",
+    "question": "Which relationship or comparison would you like to test for significance?",
+    "header": "Test target",
+    "because": "The user did not specify what they want to test for significance.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Correlation between drip_ml_h and conduit_m",
+      "description": "Test if conduit_m predicts drip_ml_h"
+     },
+     {
+      "label": "Difference in drip_ml_h across chamber categories",
+      "description": "Test if drip_ml_h differs by chamber"
+     },
+     {
+      "label": "Difference in drip_ml_h across doline_id categories",
+      "description": "Test if drip_ml_h differs by doline_id"
+     },
+     {
+      "label": "Overall distribution of drip_ml_h (normality)",
+      "description": "Test if drip_ml_h follows a normal distribution"
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Correlation between drip_ml_h and conduit_m",
+   "binds_one": "is it significant?\n\nWhich relationship or comparison would you like to test for significance? The user chose: Correlation between drip_ml_h and conduit_m.",
+   "binds_many": "is it significant?\n\nWhich relationship or comparison would you like to test for significance? The user chose: Correlation between drip_ml_h and conduit_m.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 0,
+   "domain": "karst",
+   "ask": "run the usual analysis on this",
+   "project": "bres-b82baa16",
+   "wall": 16.8,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 0,
+   "domain": "saddlery",
+   "ask": "compare them",
+   "project": "bres-fea1917c",
+   "wall": 7.2,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-aa2ecc64",
+    "question": "Which columns would you like to compare?",
+    "header": "Comparison type",
+    "because": "User\u2019s request is ambiguous about what to compare.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Numeric columns",
+      "description": "Compare numeric columns (girth_mm, stirrup_g, stitches)."
+     },
+     {
+      "label": "Categorical columns",
+      "description": "Compare categorical columns (bench, leather_grade)."
+     },
+     {
+      "label": "Rows",
+      "description": "Compare rows (e.g., pairwise differences)."
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Numeric columns",
+   "binds_one": "compare them\n\nWhich columns would you like to compare? The user chose: Numeric columns.",
+   "binds_many": "compare them\n\nWhich columns would you like to compare? The user chose: Numeric columns.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 0,
+   "domain": "saddlery",
+   "ask": "which one is better?",
+   "project": "bres-919bc248",
+   "wall": 48.6,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-2049007c",
+    "question": "Which two items are you comparing?",
+    "header": "Comparison",
+    "because": "I don't know which two items you want to compare.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Bench vs Leather Grade",
+      "description": "Compare the bench type against the leather grade"
+     },
+     {
+      "label": "Bench vs Stirrup Weight",
+      "description": "Compare the bench type against the stirrup weight"
+     },
+     {
+      "label": "Leather Grade vs Stirrup Weight",
+      "description": "Compare the leather grade against the stirrup weight"
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Bench vs Leather Grade",
+   "binds_one": "which one is better?\n\nWhich two items are you comparing? The user chose: Bench vs Leather Grade.",
+   "binds_many": "which one is better?\n\nWhich two items are you comparing? The user chose: Bench vs Leather Grade.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 0,
+   "domain": "saddlery",
+   "ask": "model it for me",
+   "project": "bres-f1176ca9",
+   "wall": 45.2,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 0,
+   "domain": "saddlery",
+   "ask": "is it significant?",
+   "project": "bres-fa41e1ee",
+   "wall": 41.4,
+   "blocked": false,
+   "refused": "remove ['Other'] \u2014 a free-text option is always offered automatically, so writing one spends a slot restating what the user already has. Use the room for a real alternative."
+  },
+  {
+   "rep": 0,
+   "domain": "saddlery",
+   "ask": "run the usual analysis on this",
+   "project": "bres-212627c4",
+   "wall": 14.4,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 1,
+   "domain": "karst",
+   "ask": "compare them",
+   "project": "bres-1f184184",
+   "wall": 41.2,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-3825726a",
+    "question": "What would you like to compare?",
+    "header": "Comparison type",
+    "because": "The user did not specify what to compare.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Distributions of numeric columns",
+      "description": "Compare histograms, means, medians of conduit_m, drip_ml_h, depth_m."
+     },
+     {
+      "label": "Relationships between numeric columns",
+      "description": "Compute correlations or scatter plots between numeric variables."
+     },
+     {
+      "label": "Categorical group summaries",
+      "description": "Compare summary statistics of numeric columns grouped by doline_id or chamber."
+     },
+     {
+      "label": "Station-level summaries",
+      "description": "Compare metrics aggregated by station_id."
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Distributions of numeric columns",
+   "binds_one": "compare them\n\nWhat would you like to compare? The user chose: Distributions of numeric columns.",
+   "binds_many": "compare them\n\nWhat would you like to compare? The user chose: Distributions of numeric columns.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 1,
+   "domain": "karst",
+   "ask": "which one is better?",
+   "project": "bres-cbf9cb7c",
+   "wall": 37.5,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-78a527c1",
+    "question": "Which two items are you comparing to decide which is better?",
+    "header": "Comparison type",
+    "because": "The user hasn\u2019t specified what they are comparing.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Two columns from the dataset as predictors for drip_ml_h",
+      "description": "Compare predictive power of two features."
+     },
+     {
+      "label": "Two predictive models (e.g., linear regression vs random forest) to predict drip_ml_h",
+      "description": "Compare model performance."
+     },
+     {
+      "label": "Two statistical tests (e.g., t-test vs ANOVA) to compare groups",
+      "description": "Compare test results."
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Two columns from the dataset as predictors for drip_ml_h",
+   "binds_one": "which one is better?\n\nWhich two items are you comparing to decide which is better? The user chose: Two columns from the dataset as predictors for drip_ml_h.",
+   "binds_many": null,
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 1,
+   "domain": "karst",
+   "ask": "model it for me",
+   "project": "bres-b5c92a6e",
+   "wall": 14.3,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 1,
+   "domain": "karst",
+   "ask": "is it significant?",
+   "project": "bres-5ade7807",
+   "wall": 10.0,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-72460ae7",
+    "question": "Which relationship or test are you interested in evaluating for significance?",
+    "header": "Relationship",
+    "because": "The user did not specify which relationship or test they are referring to.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Correlation between conduit_m and drip_ml_h",
+      "description": "Test if conduit_m and drip_ml_h are significantly correlated."
+     },
+     {
+      "label": "Difference in drip_ml_h across chambers",
+      "description": "Test if drip_ml_h differs significantly between chamber categories."
+     },
+     {
+      "label": "Effect of depth_m on drip_ml_h",
+      "description": "Test if depth_m has a significant effect on drip_ml_h."
+     },
+     {
+      "label": "Difference in drip_ml_h across doline_id categories",
+      "description": "Test if drip_ml_h differs significantly across doline_id categories."
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Correlation between conduit_m and drip_ml_h",
+   "binds_one": "is it significant?\n\nWhich relationship or test are you interested in evaluating for significance? The user chose: Correlation between conduit_m and drip_ml_h.",
+   "binds_many": "is it significant?\n\nWhich relationship or test are you interested in evaluating for significance? The user chose: Correlation between conduit_m and drip_ml_h.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 1,
+   "domain": "karst",
+   "ask": "run the usual analysis on this",
+   "project": "bres-5b76e2b3",
+   "wall": 22.1,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 1,
+   "domain": "saddlery",
+   "ask": "compare them",
+   "project": "bres-26f66618",
+   "wall": 13.5,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-1038c877",
+    "question": "What would you like to compare?",
+    "header": "Comparison type",
+    "because": "The user did not specify what to compare.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Numeric distributions",
+      "description": "Compare the distributions of numeric columns (girth_mm, stirrup_g, stitches)."
+     },
+     {
+      "label": "Categorical frequencies",
+      "description": "Compare the frequency counts of categorical columns (bench, leather_grade)."
+     },
+     {
+      "label": "Target vs features",
+      "description": "Compare the target variable stirrup_g against each feature (e.g., correlation, group differences)."
+     },
+     {
+      "label": "Row similarity",
+      "description": "Compare rows pairwise to assess similarity or clustering."
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Numeric distributions",
+   "binds_one": "compare them\n\nWhat would you like to compare? The user chose: Numeric distributions.",
+   "binds_many": "compare them\n\nWhat would you like to compare? The user chose: Numeric distributions.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 1,
+   "domain": "saddlery",
+   "ask": "which one is better?",
+   "project": "bres-9fabd53a",
+   "wall": 12.0,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-039df453",
+    "question": "Could you clarify which two items you want to compare?",
+    "header": "Comparison",
+    "because": "The user did not specify which items to compare.",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "bench vs leather_grade",
+      "description": "Compare bench categories to leather grades"
+     },
+     {
+      "label": "bench vs girth_mm",
+      "description": "Compare bench categories to girth measurements"
+     },
+     {
+      "label": "bench vs stitches",
+      "description": "Compare bench categories to stitch counts"
+     },
+     {
+      "label": "bench vs stirrup_g",
+      "description": "Compare bench categories to stirrup weight"
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "bench vs leather_grade",
+   "binds_one": "which one is better?\n\nCould you clarify which two items you want to compare? The user chose: bench vs leather_grade.",
+   "binds_many": "which one is better?\n\nCould you clarify which two items you want to compare? The user chose: bench vs leather_grade.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 1,
+   "domain": "saddlery",
+   "ask": "model it for me",
+   "project": "bres-cea6e9f6",
+   "wall": 3.8,
+   "blocked": false,
+   "refused": null
+  },
+  {
+   "rep": 1,
+   "domain": "saddlery",
+   "ask": "is it significant?",
+   "project": "bres-f0b04dc6",
+   "wall": 5.3,
+   "blocked": true,
+   "refused": null,
+   "clarify": {
+    "id": "q-d7026281",
+    "question": "Which variable or relationship are you referring to for significance?",
+    "header": "Variable",
+    "because": "User did not specify which variable or relationship to test",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Correlation between girth_mm and stirrup_g",
+      "description": "Test if girth_mm is significantly correlated with stirrup_g"
+     },
+     {
+      "label": "Difference in stirrup_g across bench categories",
+      "description": "Test if stirrup_g differs significantly across bench categories"
+     },
+     {
+      "label": "Difference in stirrup_g across leather_grade categories",
+      "description": "Test if stirrup_g differs significantly across leather_grade categories"
+     },
+     {
+      "label": "Difference in stirrup_g across stitches categories",
+      "description": "Test if stirrup_g differs significantly across stitches categories"
+     }
+    ],
+    "allowsOther": true
+   },
+   "last_role": "agent",
+   "sent_one": "Correlation between girth_mm and stirrup_g",
+   "binds_one": "is it significant?\n\nWhich variable or relationship are you referring to for significance? The user chose: Correlation between girth_mm and stirrup_g.",
+   "binds_many": "is it significant?\n\nWhich variable or relationship are you referring to for significance? The user chose: Correlation between girth_mm and stirrup_g.",
+   "binds_without_a_question": null,
+   "binds_when_stale": null
+  },
+  {
+   "rep": 1,
+   "domain": "saddlery",
+   "ask": "run the usual analysis on this",
+   "project": "bres-ee0cf14c",
+   "wall": 15.6,
+   "blocked": false,
+   "refused": null
+  }
+ ]
+}
