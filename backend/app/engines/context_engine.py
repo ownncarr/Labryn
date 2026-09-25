@@ -612,10 +612,39 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
         constant date column that `order_kind` says no to, and the two answers
         reach the same chat turn.
     """
+    return _order_verdicts(profile)[0]
+
+
+def _order_verdicts(
+    profile: Optional[dict[str, Any]],
+) -> tuple[list[OrderColumn], list[tuple[int, str]]]:
+    """ONE pass, two views: the columns that qualified, and why the rest did not.
+
+    This is `order_columns`' whole body — see its docstring, which is the
+    specification for everything below. It is factored out for one reason: the
+    reasons were computed here and thrown away, so the sentence the USER reads
+    when nothing qualifies (`no_time_dimension_brief`) had to describe the
+    outcome without them, and it described it WRONGLY.
+
+    MEASURED, on the largest profile in the store (138,236 rows x 21 columns):
+    `year` holds `2023` in every row and `card_bin` holds `4802`. Both parse as
+    dates perfectly well; one is refused by `ORDER_MIN_DISTINCT` and the other
+    by the 1800-2200 window. The brief told the user "none of the sampled
+    values parse as a date or a period", which is false about both — so a user
+    whose clock was declined by a GUARD was told their file has nothing
+    date-shaped in it, and had nothing to push back on.
+
+    The declined list is `(rank, sentence)`; rank 0 is a plausible clock a
+    guard turned down and rank 1 is a column that never looked like one, so a
+    caller that can only afford a few names shows the ones worth disputing.
+    Nothing here re-detects anything: every sentence is built from a number
+    this function already had in its hand.
+    """
     from app.engines.data_engine import ORDER_MIN_DISTINCT
 
     rows = (profile or {}).get("rowCount")
     out: list[OrderColumn] = []
+    declined: list[tuple[int, str]] = []
     for col in (profile or {}).get("columns") or []:
         if not isinstance(col, dict):
             continue
@@ -634,6 +663,9 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
         # before, because "unknown" is not "one" (house rule 5).
         distinct = col.get("distinctCount")
         if isinstance(distinct, int) and distinct < ORDER_MIN_DISTINCT:
+            over = f" in {rows:,} rows" if isinstance(rows, int) else ""
+            declined.append((0, f"{name} holds {distinct} distinct value(s){over}, "
+                                "so it puts no row before another"))
             continue
         dtype = str(col.get("type") or col.get("dtype") or "").lower()
         if "date" in dtype or "time" in dtype:
@@ -647,13 +679,30 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
             # Every sampled value, or it is not an axis: one date in a column of
             # free text orders nothing, and a partial match is how a "possible"
             # becomes a promise.
+            #
+            # SAID AS WHAT THE DETECTOR DID, NOT AS WHAT THE VALUES ARE. A
+            # bank identification number parses as a date and is then refused
+            # for landing outside the calendar, so "these do not parse" is a
+            # claim this function has not measured and, on the corpus's largest
+            # file, is simply untrue. "Gave no usable time key" is the thing
+            # `_order_coverage` actually returned.
+            if coverage:
+                declined.append((0, f"{name}: only {coverage:.0%} of its sampled "
+                                    "values gave a usable time key"))
+            else:
+                declined.append((1, f"{name}: its sampled values "
+                                    f"({', '.join(samples[:2])}) gave no usable time key"))
             continue
         if all(len(s) == 4 and s.isdigit() for s in samples):
             distinct, count = col.get("distinctCount"), rows
             if isinstance(distinct, int) and isinstance(count, int) and count and distinct >= count:
-                continue  # unique per row: an identifier, not a clock
+                # unique per row: an identifier, not a clock
+                declined.append((0, f"{name}: four digits, and {distinct} distinct "
+                                    f"values in {count:,} rows — one per row makes it "
+                                    "an identifier, not a clock"))
+                continue
         out.append(OrderColumn(name, "parsed from the values", coverage))
-    return out
+    return out, declined
 
 
 def _order_coverage(samples: list[str], name: str = "") -> float:
@@ -824,17 +873,52 @@ def no_time_dimension_brief(profile: Optional[dict[str, Any]]) -> str:
     — "every column is a single snapshot per row" — about data the harness had
     not looked at, and the model repeated it to the user as a finding about
     their file.
+
+    AND THEN IT DID THE SAME THING ABOUT DATA THE HARNESS HAD LOOKED AT. It
+    said "none of the sampled values parse as a date or a period", which is a
+    fact about the VALUES; what the harness measured is a fact about the
+    DETECTOR, and the two part company exactly where the guards live. MEASURED
+    on the corpus's largest stored profile (138,236 rows): `2023` and `4802`
+    both parse, and were refused by `ORDER_MIN_DISTINCT` and by the 1800-2200
+    window respectively. The user was told their file had nothing date-shaped
+    in it.
+
+    So the declined candidates are NAMED, with the number that disqualified
+    each. That is the "name why" half of refuse-and-name, and it is the half a
+    user can answer: a person who can read "`year` holds 1 distinct value in
+    138,236 rows" can say "right, it is all one year, give me the within-year
+    shape instead", which is a conversation the old sentence made impossible.
+
+    COST: one extra `_order_verdicts` pass over the SAMPLED values, on the one
+    turn where the harness refuses and files no plan. Not a file read — the
+    48.32s stall this module records came from re-profiling from DISK, and
+    nothing here touches the disk.
+
+    ponytail: three names, ranked, not all of them. A 21-column file declines
+    21 columns and this brief is per-turn context paid against the observation
+    budget; rank 0 (a plausible clock a guard turned down) is what a user would
+    dispute. Upgrade path: let the caller pass the cap if a surface ever wants
+    the full list.
     """
     name = (profile or {}).get("fileName") or "this dataset"
     columns = [str(c.get("name")) for c in (profile or {}).get("columns") or [] if isinstance(c, dict)]
+    declined = [s for _, s in sorted(_order_verdicts(profile)[1], key=lambda d: d[0])]
+    why = ""
+    if declined:
+        more = len(declined) - 3
+        why = ("The nearest candidates and what disqualified each: "
+               + "; ".join(declined[:3])
+               + (f" (and {more} more column(s))" if more > 0 else "") + ". ")
     return (
-        f"you checked every column in {name} for a time axis: none is typed as a "
-        "date or a time by the profiler, and none of the sampled values parse as "
-        f"a date or a period ({len(columns)} column(s) checked). So a forecast, "
+        f"you checked every column in {name} for a time axis and none qualified "
+        f"({len(columns)} column(s) checked): none is typed as a date or a time "
+        f"by the profiler, and none passed the ordering check. {why}So a forecast, "
         "trend or before/after comparison cannot be ordered, and no plan was "
         "filed. Say exactly that — what was checked, not what their rows are — "
-        "then say what WOULD make it answerable (a dated file, or this same "
-        "table with a period column) and offer what this data can answer."
+        "NAME the declined column(s) and the measurement that declined each, so "
+        "they can tell you if one is wrong, then say what WOULD make it "
+        "answerable (a dated file, or this same table with a period column) and "
+        "offer what this data can answer."
     )
 
 

@@ -185,3 +185,136 @@ already the Gate-2 pair of `test_discuss_never_files_a_plan.py`.**
 `groyne`, `silt`, `estuary`, `foreshore`, `dredger`, `nock`, `fletcher`,
 `shaft_grain`, `hoof`, `farrier`, `teasel`, `woad`, `reedbed`, `campanile`,
 `tensile`, `hawser`: 0 occurrences each.
+
+---
+
+## WHAT SHIPPED
+
+`context_engine.order_columns`' body moved to `_order_verdicts(profile)`,
+which returns `(accepted, declined)` where `declined` is `(rank, sentence)`.
+`order_columns` is one line of it, unchanged in behaviour;
+`no_time_dimension_brief` uses the other half and names up to three declined
+columns with the measurement that declined each.
+
+**No second detector, no lexicon, no override, no new threshold.** Every
+sentence is built from a number the function already had in its hand —
+`distinctCount`, `rowCount`, the coverage `_order_coverage` returned. The
+`data_engine` side was not touched at all.
+
+    before:  "...and none of the sampled values parse as a date or a period
+              (21 column(s) checked)."
+    after:   "...and none passed the ordering check. The nearest candidates and
+              what disqualified each: year holds 1 distinct value(s) in 138,236
+              rows, so it puts no row before another; card_bin: its sampled
+              values (4802, 4920) gave no usable time key; ... (and 18 more
+              column(s))."
+
+### THE PRICE, MEASURED
+
+**Affordance block: zero.** `scripts/benchmarks/timeaxis/affordance_delta.py`,
+run in a detached worktree at the base commit and again in the working tree,
+over the three answers `_ordering` can give:
+
+    shape                       base 26dc032          working tree
+    accepted-clock              670 bytes / 166 tok   670 bytes / 166 tok
+    no-clock-at-all               0 bytes /   1 tok     0 bytes /   1 tok
+    clock-refused-by-a-guard      0 bytes /   1 tok     0 bytes /   1 tok
+
+Byte-identical, because the ACCEPTED list did not move; the reasons were
+already being computed and thrown away.
+
+**Preamble: unchanged, asserted as an EQUALITY** through the real
+`tests/test_prompt_compression.alpha_reachable` fixture —
+`preamble_tokens(alpha_reachable) == 9244`, ceiling `ALPHA_RUN_CEILING` 9,280,
+headroom 36.
+
+**The brief itself grows, and only it.** It is per-turn context paid against
+`observation_cap` (28,835 CHARACTERS at the live window), on the one turn where
+the harness refuses and files no plan:
+
+    shape                               base    after   delta
+    no-clock-at-all                  468 ch    753 ch   +285 ch / +71 tok
+    clock-refused-by-a-guard         468 ch    776 ch   +308 ch / +77 tok
+    the corpus's largest profile     476 ch    907 ch   +431 ch / +107 tok
+
+431 characters is 1.5% of one observation window, spent once, on a turn that
+produces no plan. That is the whole cost of the item.
+
+### NO MODEL WAS CALLED
+
+Nothing in this build needs an LLM, so `backend/.env`'s silent-MOCK trap could
+not have affected any number above. Every measurement is a deterministic
+function of stored bytes.
+
+### A THING THE DOCSTRING IMPLIES THAT IS NOT TRUE, FOUND BY THE REGRESSION
+
+The surviving four-digit guard in `order_columns` is **load-bearing, not a
+belt-and-braces copy**, and the docstring reads as though the canonical
+detector covers it. It does not:
+
+  - `_digit_key` returns a key for ANY integer inside 1800-2200. It applies the
+    RANGE and not the repetition rule.
+  - "a year repeats across rows, an id does not" lives in
+    `_earned_clock("year", ...)`, which is reached from `order_kind` — and
+    `context_engine._order_coverage` delegates to `order_key`, which does not
+    call it on this path.
+
+Executed: `order_key(pd.Series(['1841','1842','1843','1844']))` returns a key.
+So with `distinctCount` stripped from a profile, a four-digit unique id IS
+offered as a time axis, and the only thing refusing it in production is the
+profiler's own count.
+
+**Not fixed, deliberately: `distinctCount` is present on 496 of 496 columns of
+every stored profile, so no run has ever taken that path.** Frequency zero.
+It is PINNED instead, by
+`test_the_profilers_distinct_count_is_the_only_thing_refusing_the_identifier`,
+whose failure message tells the next reader what it means — because the failure
+mode here is somebody reading the docstring and deleting the guard as
+redundant.
+
+### MUTANTS, RUN, NOT ASSERTED
+
+In a third detached worktree, one file swapped at a time:
+
+    order_columns' four-digit id guard -> `if False`
+        8 of 12 fail, both domains
+    the brief's old sentence restored
+        3 fail (the two naming tests and the cap test)
+    the three-name cap removed
+        1 fail, "assert 12 == 3"
+    _earned_clock's repetition rule -> `return True`
+        0 fail -- which is how the load-bearing-guard finding above was found
+
+### WHAT A TIME AXIS CAN STILL BE THAT NOBODY CAN TELL
+
+  1. **A four-digit id in a profile with no `distinctCount`** (above). 0/496
+     today; the pin is the whole mitigation.
+  2. **A month NAME.** 2 of 496 columns. `'May'` parses to `0001-05-01` and is
+     refused for being outside 1800-2200 — the right verdict for the wrong
+     stated reason, and the sentence does print `'May' ->` so the evidence is
+     on the page. A lexicon would be the third deleted here; not built.
+  3. **The declined list cannot say WHICH guard refused a coverage failure.**
+     `card_bin` (parsed, then refused as implausible) and `program`
+     (`'delicates'`, never date-shaped) both read "gave no usable time key".
+     That is TRUE of both and it is less than the harness knows: the
+     distinction lives in `_refused`'s log line, which is an `lru_cache`'d
+     side effect, not a return value. Upgrade path: have `order_key` return a
+     reason. Not built — it is a contract change across four callers for a
+     distinction no recorded ask has needed.
+  4. **A column the profiler typed `date` that is an ATTRIBUTE of an entity**
+     and not this file's clock. Already recorded in `render_dataset`'s own
+     comment; untouched.
+  5. **"The user says so" still reaches nothing.** `affordances.build` holds
+     the `objective` and `_ordering` is not given it; `api/projects.py:2940`
+     holds the understanding `u` and does not pass it. Both are files I do not
+     own. **Written out verbatim, not applied**, and at 0/136 I am not asking
+     for it to be:
+
+         # affordances.py:1103
+         -    _ordering(r, project_id, bool((datasets is not UNREAD and datasets) or dataset_path))
+         +    _ordering(r, project_id, bool((datasets is not UNREAD and datasets) or dataset_path),
+         +              objective=objective)
+
+     and `_ordering` would gain `objective: str = ""`. That is the ENTIRE
+     plumbing change; the policy question of what to do with it is the one
+     this ledger answers with "refuse, and name why".
