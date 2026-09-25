@@ -204,6 +204,35 @@ def first_mentioned(text: str, names: Iterable[str]) -> Optional[str]:
     return ordered[0] if ordered else None
 
 
+def axes_in_order(
+    current: str, prior: str, candidates: Iterable[str], *, count: int = 2
+) -> list[str]:
+    """The `count` axes this conversation named, in the order it named them.
+
+    THE FOURTH COPY IS WHY THIS IS A FUNCTION. `mentions_in_order` replaced
+    three copies of the ordering rule and a fourth survived, in the heatmap
+    branch, which read `categorical[0], categorical[1]` in DATASET order —
+    so "heat map of X by A and B" and "... by B and A" drew the same picture
+    over two columns the user never named, on both axes, under a confident
+    title. It was invisible because neither Gate-2 domain drew a heatmap.
+
+    Both multi-axis branches (scatter, heatmap) now come through here, so a
+    fifth copy has to be written deliberately rather than by not noticing this
+    one. `candidates` is already filtered to what the caller can draw; the
+    mentioned ones come first, in the TEXT's order, and the rest fill up.
+    """
+    mentioned = mentions_in_order(current, candidates) or mentions_in_order(
+        prior, candidates
+    )
+    axes: list[str] = []
+    for name in list(mentioned) + list(candidates):
+        if name and name not in axes:
+            axes.append(name)
+        if len(axes) >= count:
+            break
+    return axes
+
+
 def resolve_mention(
     current: str, prior: str, names: Iterable[str]
 ) -> tuple[Optional[str], str]:

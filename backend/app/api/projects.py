@@ -2152,15 +2152,9 @@ def _direct_chart_step(
         # so "plot mpg against weight" and "plot weight against mpg" produced
         # the same axes — the third copy of the ordering defect, and the one
         # where it shows up as a transposed picture rather than a wrong column.
-        mentioned = visualization.mentions_in_order(message, numeric_cols) or (
-            visualization.mentions_in_order(prior_text, numeric_cols)
+        axes = visualization.axes_in_order(
+            message, prior_text, [c for c in numeric_cols if c in df.columns]
         )
-        axes = []
-        for c in mentioned + numeric_cols:
-            if c not in axes and c in df.columns:
-                axes.append(c)
-            if len(axes) >= 2:
-                break
         if len(axes) < 2:
             return None
         x_col, y_col = axes[0], axes[1]
