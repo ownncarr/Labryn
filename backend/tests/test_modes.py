@@ -397,11 +397,24 @@ def _modes(html: str) -> dict[str, bool]:
     """`{mode: is_selected}` for the mode options only, ignoring the routes."""
     block = _SELECT.search(html)
     assert block, "there is no mode selector in this render"
-    return {
+    options = _OPTION.findall(block.group(1))
+    modes_offered = {
         value.split(":", 1)[1]: "selected" in rest
-        for value, rest in _OPTION.findall(block.group(1))
+        for value, rest in options
         if value.startswith("mode:")
     }
+    # TWO DIFFERENT FAILURES, TOLD APART. A selector holding options of which
+    # none is `mode:`-prefixed is a control that LOST THE NAMESPACE, not a
+    # control offering no modes — and the namespace is the whole reason a mode
+    # and a route cannot be confused here. Mutation-tested by a peer, which is
+    # how this was found: the dropped-namespace case went red (correctly) with
+    # the message "options are []", which is not what happened.
+    assert modes_offered or not options, (
+        "the selector offers options and not one of them is namespaced "
+        f"`mode:` — the values are {[v for v, _ in options]}. A bare value "
+        "cannot be told from a route, which is what the namespace is for."
+    )
+    return modes_offered
 
 
 def test_the_selector_shows_the_mode_the_workspace_is_in(topbar):
