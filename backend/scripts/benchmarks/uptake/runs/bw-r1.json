@@ -1,0 +1,1252 @@
+{
+  "tag": "bw-r1",
+  "project": "upt-bw-r1",
+  "wall_sec": 741.3,
+  "model": "openai/gpt-oss-20b",
+  "is_mock": false,
+  "run_id": "loop-e4f3c7cba7",
+  "stopped_reason": "model_unavailable_partial",
+  "stopped_detail": "model decision exceeded 195s wall-clock limit before completion returned",
+  "run_status": "partial",
+  "completed": false,
+  "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: pugmill_output.csv\nfileSize: 14969\nrowCount: 240\ncolumnCount: 9\ncolumns[9]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  pugmill,categorical,pugmill-0|pugmill-1|pugmill-2|pugmill-3|pugmill-4,pugmill-0|pugmill-1|pugmill-2|pugmill-3|pugmill-4|pugmill-5,0,6,null,null,null\n  moulder,categorical,Attwell|Bracegirdle|Cutler|Doggett|Emmet,Attwell|Bracegirdle|Cutler|Doggett|Emmet,0,5,null,null,null\n  moulded_on,datetime,1908-01-01|1908-02-02|1908-03-03|1908-01-04|1908-02-05,[],0,27,null,null,null\n  green_bricks,numeric,620|631|642|653|664,[],0,240,620,919,767\n  clay_moisture_pct,numeric,6.0|7.7|9.4|11.1|12.8,[],0,80,6,13.9,9.95\n  clamp,categorical,clamp-0|clamp-1|clamp-2|clamp-3|clamp-0,clamp-0|clamp-1|clamp-2|clamp-3,0,4,null,null,null\n  drying_days,numeric,2|3|4|5|6,[],0,7,2,8,4.98\n  shrinkage_ratio,numeric,1.1|1.13|1.16|1.19|1.22,[],0,40,1.1,1.49,1.3\n  fired_grade,categorical,sound|spalled|underfired|sound|spalled,sound|spalled|underfired,0,3,null,null,null\npreviewRows[10]{pugmill,moulder,moulded_on,green_bricks,clay_moisture_pct,clamp,drying_days,shrinkage_ratio,fired_grade}:\n  pugmill-0,Attwell,1908-01-01,620,6,c",
+  "gate": {
+    "safe": true,
+    "certifiable": false,
+    "vacuous": false,
+    "confidence": 0.909,
+    "summary": "7 unverifiable claim(s)",
+    "claims_checked": 77,
+    "blocking_count": 0,
+    "verdicts": [
+      {
+        "kind": "absence",
+        "text": "conclusion",
+        "span": [
+          62,
+          72
+        ],
+        "verdict": "grounded",
+        "reason": "'conclusion' is not among the 9 column(s) of the 1 profile(s) this run recorded (clamp, clay_moisture_pct, drying_days, fired_grade, green_bricks, moulded_on, moulder, pugmill, shrinkage_ratio) \u2014 nothing this run read carries it",
+        "supporting_ref": "pugmill_output.csv",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "causal",
+        "text": "because",
+        "span": [
+          253,
+          260
+        ],
+        "verdict": "grounded",
+        "reason": "causal wording is negated by 'not', so it asserts no causal finding",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "14969",
+        "span": [
+          378,
+          383
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "240",
+        "span": [
+          394,
+          397
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "9",
+        "span": [
+          421,
+          422
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,6",
+        "span": [
+          625,
+          628
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,5",
+        "span": [
+          748,
+          751
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          789,
+          793
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "01",
+        "span": [
+          794,
+          796
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "01",
+        "span": [
+          797,
+          799
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          800,
+          804
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "02",
+        "span": [
+          805,
+          807
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "02",
+        "span": [
+          808,
+          810
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          811,
+          815
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "03",
+        "span": [
+          816,
+          818
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "03",
+        "span": [
+          819,
+          821
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          822,
+          826
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "01",
+        "span": [
+          827,
+          829
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "04",
+        "span": [
+          830,
+          832
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          833,
+          837
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "02",
+        "span": [
+          838,
+          840
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "05",
+        "span": [
+          841,
+          843
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,27",
+        "span": [
+          847,
+          851
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "620",
+        "span": [
+          890,
+          893
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "631",
+        "span": [
+          894,
+          897
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "642",
+        "span": [
+          898,
+          901
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "653",
+        "span": [
+          902,
+          905
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "664",
+        "span": [
+          906,
+          909
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "6.0",
+        "span": [
+          959,
+          962
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "7.7",
+        "span": [
+          963,
+          966
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "9.4",
+        "span": [
+          967,
+          970
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "11.1",
+        "span": [
+          971,
+          975
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "12.8",
+        "span": [
+          976,
+          980
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,80,6,13.9",
+        "span": [
+          984,
+          995
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "9.95",
+        "span": [
+          996,
+          1000
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,4",
+        "span": [
+          1093,
+          1096
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,7,2,8,4.98",
+        "span": [
+          1147,
+          1159
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.1",
+        "span": [
+          1186,
+          1189
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.13",
+        "span": [
+          1190,
+          1194
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.16",
+        "span": [
+          1195,
+          1199
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.19",
+        "span": [
+          1200,
+          1204
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.22",
+        "span": [
+          1205,
+          1209
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,40,1.1",
+        "span": [
+          1213,
+          1221
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.49",
+        "span": [
+          1222,
+          1226
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.3",
+        "span": [
+          1227,
+          1230
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0,3",
+        "span": [
+          1321,
+          1324
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "10",
+        "span": [
+          1352,
+          1354
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill,moulder,moulded_on,green_bricks,clay_moisture_pct,clamp,drying_days,shrinkage_ratio,fired_grade",
+        "span": [
+          1356,
+          1459
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, clay_moisture_pct, drying_days, fired_grade, green_bricks, moulded_on, moulder, pugmill, shrinkage_ratio, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill-0,Attwell,1908-01-01,620,6,clamp",
+        "span": [
+          1464,
+          1504
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, pugmill, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          1482,
+          1486
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "01",
+        "span": [
+          1487,
+          1489
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "2,1.1",
+        "span": [
+          1507,
+          1512
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill-1,Bracegirdle,1908-02-02,631,7.7,clamp",
+        "span": [
+          1521,
+          1567
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, pugmill, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          1543,
+          1547
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "02",
+        "span": [
+          1548,
+          1550
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "02,631,7.7",
+        "span": [
+          1551,
+          1561
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "3,1.13",
+        "span": [
+          1570,
+          1576
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill-2,Cutler,1908-03-03,642,9.4,clamp",
+        "span": [
+          1587,
+          1628
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, pugmill, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          1604,
+          1608
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "03",
+        "span": [
+          1609,
+          1611
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "03,642,9.4",
+        "span": [
+          1612,
+          1622
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "4,1.16",
+        "span": [
+          1631,
+          1637
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill-3,Doggett,1908-01-04,653,11.1,clamp",
+        "span": [
+          1651,
+          1694
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, pugmill, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          1669,
+          1673
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "01",
+        "span": [
+          1674,
+          1676
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "04,653,11.1",
+        "span": [
+          1677,
+          1688
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "5,1.19",
+        "span": [
+          1697,
+          1703
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill-4,Emmet,1908-02-05,664,12.8,clamp",
+        "span": [
+          1712,
+          1753
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, pugmill, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          1728,
+          1732
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "02",
+        "span": [
+          1733,
+          1735
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "05,664,12.8",
+        "span": [
+          1736,
+          1747
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "6,1.22",
+        "span": [
+          1756,
+          1762
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "pugmill-5,Attwell,1908-03-06,675,6.5,clamp",
+        "span": [
+          1773,
+          1815
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over clamp, pugmill, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1908",
+        "span": [
+          1791,
+          1795
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "03",
+        "span": [
+          1796,
+          1798
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "06,675,6.5",
+        "span": [
+          1799,
+          1809
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "7,1.25",
+        "span": [
+          1818,
+          1824
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      }
+    ]
+  },
+  "evidence_count": 2,
+  "n_steps": 9,
+  "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "list_files",
+    "finish",
+    "read_file",
+    "run_python"
+  ],
+  "step_args": [
+    {
+      "i": 0,
+      "tool": "profile_dataset",
+      "ok": true,
+      "args": {
+        "path": "pugmill_output.csv"
+      },
+      "errorClass": null,
+      "obs_len": 3692,
+      "obs_head": "fileName: pugmill_output.csv\nfileSize: 14969\nrowCount: 240\ncolumnCount: 9\ncolumns[9]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  pugmill,categorical,pugmill-0|pugmill-1|pugm"
+    },
+    {
+      "i": 1,
+      "tool": "run_python",
+      "ok": true,
+      "args": {
+        "code": "import pandas as pd, json, sys\n\n# Load data\npath = 'pugmill_output.csv'\ndf = pd.read_csv(path)\n\n# Filter sound-grade batches\nsound_df = df[df['fired_grade'] == 'sound']\n\n# Group by moulder and compute mean green_bricks and count\ngrouped = sound_df.groupby('moulder')['green_bricks'].agg(['mean','count']).reset_index()\n\n# Find moulder with highest mean\nmax_row = grouped.loc[grouped['mean'].idxmax()]\u2026"
+      },
+      "errorClass": null,
+      "obs_len": 1239,
+      "obs_head": "exit_ok=True  duration=3.514s  peak_ram=86.5MB\n--- stdout ---\n<<<LABRYNN_RESULT>>>{\"measure\": \"mean\", \"of\": \"green_bricks\", \"by\": \"moulder\", \"group\": \"Attwell\", \"value\": 751.25, \"unit\": null, \"n\": 16}"
+    },
+    {
+      "i": 2,
+      "tool": "run_python",
+      "ok": true,
+      "args": {
+        "code": "import pandas as pd, json, sys\n\n# Load data\npath = 'pugmill_output.csv'\ndf = pd.read_csv(path, parse_dates=['moulded_on'])\n# Filter sound grade\nsound = df[df['fired_grade']=='sound']\n# Group by moulder\nmeans = sound.groupby('moulder')['green_bricks'].agg(['mean','count']).reset_index()\n# Output each mean\nfor _,row in means.iterrows():\n    block = {\n        \"measure\": \"mean\",\n        \"of\": \"green_b\u2026"
+      },
+      "errorClass": null,
+      "obs_len": 1240,
+      "obs_head": "exit_ok=True  duration=2.182s  peak_ram=86.62MB\n--- stdout ---\n<<<LABRYNN_RESULT>>>{\"measure\": \"mean\", \"of\": \"green_bricks\", \"by\": \"moulder\", \"group\": \"Attwell\", \"value\": 751.25, \"unit\": null, \"n\": 16"
+    },
+    {
+      "i": 3,
+      "tool": "run_python",
+      "ok": true,
+      "args": {
+        "code": "import pandas as pd, json\n\n# Load data\npath = 'pugmill_output.csv'\ndf = pd.read_csv(path, parse_dates=['moulded_on'])\n# Filter sound\u2011grade batches\nsound = df[df['fired_grade'] == 'sound']\n# Compute mean green_bricks by moulder\nmeans = sound.groupby('moulder')['green_bricks'].mean().reset_index()\n# Output each as LABRYNN_RESULT block\nfor _, row in means.iterrows():\n    block = {\n        \"measure\": \u2026"
+      },
+      "errorClass": null,
+      "obs_len": 956,
+      "obs_head": "exit_ok=True  duration=3.709s  peak_ram=85.78MB\n--- stdout ---\n<<<LABRYNN_RESULT>>>{\"measure\": \"mean\", \"of\": \"green_bricks\", \"by\": \"moulder\", \"group\": \"Attwell\", \"value\": 751.25, \"unit\": null, \"n\": 16"
+    },
+    {
+      "i": 4,
+      "tool": "run_python",
+      "ok": true,
+      "args": {
+        "code": "import pandas as pd, json, sys\n\n# Load data\npath = 'pugmill_output.csv'\ndf = pd.read_csv(path)\n\n# Filter to sound-grade batches\nsound_df = df[df['fired_grade'] == 'sound']\n\n# Compute mean green_bricks by moulder\nmeans = sound_df.groupby('moulder')['green_bricks'].agg(['mean','count']).reset_index()\n\n# Output mean blocks\nfor _, row in means.iterrows():\n    block = {\n        \"measure\": \"mean\",\n     \u2026"
+      },
+      "errorClass": null,
+      "obs_len": 1239,
+      "obs_head": "exit_ok=True  duration=2.795s  peak_ram=87.7MB\n--- stdout ---\n<<<LABRYNN_RESULT>>>{\"measure\": \"mean\", \"of\": \"green_bricks\", \"by\": \"moulder\", \"group\": \"Attwell\", \"value\": 751.25, \"unit\": null, \"n\": 16}"
+    },
+    {
+      "i": 5,
+      "tool": "list_files",
+      "ok": true,
+      "args": {
+        "pattern": "pugmill_output.csv"
+      },
+      "errorClass": null,
+      "obs_len": 260,
+      "obs_head": "root: \"C:\\\\Users\\\\Admin\\\\Desktop\\\\Onkar\\\\Labryn\\\\backend\\\\workspace\\\\upt-bw-r1\"\npattern: pugmill_output.csv\ncount: 1\ntruncated: false\nfiles[1]:\n  [0]:\n    path: pugmill_output.csv\n    size_bytes: 1496"
+    },
+    {
+      "i": 6,
+      "tool": "finish",
+      "ok": false,
+      "args": {
+        "answer": "For the sound\u2011grade batches in pugmill_output.csv the mean green_bricks per moulder are: Attwell 751.25, Bracegirdle 779.75, Cutler 770.75, Doggett 765.5, Emmet 775.25. The highest mean is 779.75, achieved by the moulder Bracegirdle. Across the entire file there are 4 distinct clamp values."
+      },
+      "errorClass": "RefusedBeforeExecution",
+      "obs_len": 4377,
+      "obs_head": "FINISH REFUSED by the evidence gate (the harness, not you). Your answer contains 7 claim(s) that nothing this run measured supports:\n  \u2022 ungrounded: 751.25 appears in no recorded observation for this "
+    },
+    {
+      "i": 7,
+      "tool": "read_file",
+      "ok": true,
+      "args": {
+        "path": "pugmill_output.csv",
+        "offset": 0
+      },
+      "errorClass": null,
+      "obs_len": 14728,
+      "obs_head": "pugmill,moulder,moulded_on,green_bricks,clay_moisture_pct,clamp,drying_days,shrinkage_ratio,fired_grade\npugmill-0,Attwell,1908-01-01,620,6.0,clamp-0,2,1.1,sound\npugmill-1,Bracegirdle,1908-02-02,631,7."
+    },
+    {
+      "i": 8,
+      "tool": "run_python",
+      "ok": true,
+      "args": {
+        "path": "pugmill_output.csv",
+        "code": "import pandas as pd, json\n\ndf = pd.read_csv('pugmill_output.csv')\n# filter sound\nsound = df[df['fired_grade']=='sound']\n# mean green_bricks by moulder\nmeans = sound.groupby('moulder')['green_bricks'].mean().reset_index()\n# find max\nmax_row = means.loc[means['green_bricks'].idxmax()]\n# distinct clamp count\nclamp_distinct = df['clamp'].nunique()\nprint('means:', means)\nprint('max:', max_row)\nprint('c\u2026"
+      },
+      "errorClass": null,
+      "obs_len": 1769,
+      "obs_head": "exit_ok=True  duration=1.748s  peak_ram=86.24MB\n--- stdout ---\nmeans:        moulder  green_bricks\n0      Attwell        751.25\n1  Bracegirdle        779.75\n2       Cutler        770.75\n3      Doggett"
+    }
+  ],
+  "BLOCKS_PER_TURN": [
+    [],
+    [],
+    [],
+    [
+      "step-0:profile_dataset"
+    ],
+    [
+      "step-0:profile_dataset"
+    ],
+    [
+      "step-0:profile_dataset"
+    ],
+    [
+      "step-0:profile_dataset"
+    ],
+    [
+      "step-0:profile_dataset"
+    ],
+    [
+      "step-0:profile_dataset"
+    ],
+    [
+      "step-0:profile_dataset"
+    ]
+  ],
+  "TURNS_WITH_A_BLOCK": 7,
+  "DISTINCT_REFS_ADVERTISED": [
+    "step-0:profile_dataset"
+  ],
+  "RESOLVE_CALLS": [],
+  "MODEL_TOOK_THE_REF": [],
+  "HARNESS_ASKED": 8,
+  "HARNESS_SERVED": []
+}

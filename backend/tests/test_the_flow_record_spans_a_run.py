@@ -247,11 +247,18 @@ def test_the_real_run_scopes_itself(loop, monkeypatch):
     Every other test in this file stands in for that one line, so without this
     one they all pass against an engine nothing ever points at a run.
     """
+    # TWO DIFFERENT CALLS, and they have to be different for this to test the
+    # scope rather than the repeat guard. Both actions were byte-identical, and
+    # an identical call over a file nothing touched is one transform asked for
+    # twice -- `AgentLoop._already_answered` now serves the second from the
+    # run's own record instead of executing it, so only one handoff is made and
+    # rightly so. The subject here is that `run()` establishes the scope across
+    # MORE THAN ONE step; two distinct outputs keep that and add nothing else.
     _script(monkeypatch, loop, [
         {"thought": "reshape", "tool": "transform_data", "path": "data/t.csv",
-         "ops": [CLEAN]},
+         "ops": [CLEAN], "output_path": "first.csv"},
         {"thought": "again", "tool": "transform_data", "path": "data/t.csv",
-         "ops": [CLEAN]},
+         "ops": [CLEAN], "output_path": "second.csv"},
     ])
     res = loop.run("what is the mean rate by region?")
     assert res.stopped_reason != "no_model", res.stopped_detail

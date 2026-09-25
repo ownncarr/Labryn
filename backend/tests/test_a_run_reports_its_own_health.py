@@ -286,7 +286,18 @@ def test_a_run_reports_the_count_its_ledger_actually_holds(
     invariant (the report equals the truth) and `== expected` is the anchor (the
     truth is not itself zero). Either alone is satisfiable by a broken run.
     """
-    actions = ([_PROFILE] + [_INSPECT] * (grounding_steps - 1) + [_FINISH])
+    # EACH GROUNDING STEP IS A DISTINCT CALL, and it has to be for the anchor
+    # below to mean what it says. `[_INSPECT] * (n - 1)` made the extra steps
+    # BYTE-IDENTICAL, and an identical call over a file nothing touched is one
+    # measurement made twice -- `AgentLoop._already_answered` now serves the
+    # second from the run's own record instead of executing it, so three "steps"
+    # that are two calls record four entries and not six. The subject here is
+    # whether the REPORT equals the LEDGER at three different sizes, which is
+    # unchanged; varying `limit` keeps the sizes three and genuinely different
+    # and leaves all three mutants in the docstring dead.
+    actions = ([_PROFILE]
+               + [dict(_INSPECT, limit=4 - i) for i in range(grounding_steps - 1)]
+               + [_FINISH])
     loop, result = _real_run(temp_workspace, monkeypatch, actions,
                              f"proj-count-{grounding_steps}")
 

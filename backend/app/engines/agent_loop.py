@@ -12877,11 +12877,16 @@ class AgentLoop:
         # row about one measurement, and a multiplicity denominator that counts
         # a re-run as a new test -- which `_repeat_of_an_earlier_step` already
         # documents as a defect it could see and not prevent.
-        served = self._already_answered(tool, action)
-        if served is not None:
-            observation, ok, error_class = served, True, None
-        else:
-            with _fi.run_scope(self.state.flow):
+        #
+        # THE SCOPE IS ENTERED EITHER WAY, and that is not decoration: `run_scope`
+        # is what makes the flow ledger THIS run's, and a step that quietly ran
+        # outside it is the defect `test_the_real_run_scopes_itself` exists for.
+        # A served step is still a step of this run; it just does not dispatch.
+        with _fi.run_scope(self.state.flow):
+            served = self._already_answered(tool, action)
+            if served is not None:
+                observation, ok, error_class = served, True, None
+            else:
                 observation, ok, error_class = self._dispatch(tool, action, step_index)
         if not ok:
             # A failure is content, and `recovery` already owns repetition of

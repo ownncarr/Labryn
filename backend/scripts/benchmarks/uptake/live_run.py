@@ -76,8 +76,11 @@ steps = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in (result.step
 model_uptake = [s for s in steps
                 if s.get("tool") == "read_file"
                 and str((s.get("args") or {}).get("path", "")).startswith("step-")]
-body = dict(result_fields(result))
-body.update({
+body = {
+    # SPREAD, not copied key by key. Spelling a key `result_fields` owns beside
+    # the spread destroys one of two facts silently -- guarded by
+    # tests/test_the_contract_reaches_the_durable_record.py.
+    **result_fields(result),
     "tag": a.tag, "project": project, "wall_sec": wall,
     "model": describe_active_model()["model"],
     "is_mock": describe_active_model()["is_mock"],
@@ -95,7 +98,7 @@ body.update({
     "MODEL_TOOK_THE_REF": model_uptake,
     "HARNESS_ASKED": OBS["asked"],
     "HARNESS_SERVED": OBS["served"],
-})
+}
 out = pathlib.Path("scripts/benchmarks/uptake/runs") / f"{a.tag}.json"
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(body, indent=2, default=str), encoding="utf-8")
