@@ -2043,9 +2043,6 @@ def _direct_chart_step(
     meant to still hold. Those were the same string until this commit, which is
     why a follow-up of "now headcount" redrew the previous column.
     """
-    intent_text = "\n".join(t for t in (prior_text, message) if t) or message
-    if not _CHART_WORDS.search(message or "") and not _CHART_WORDS.search(intent_text or ""):
-        return None
     profile = row.get("datasetProfile") or {}
     dataset_path = str(row.get("datasetPath") or "")
     if not profile or not dataset_path:
@@ -2053,6 +2050,10 @@ def _direct_chart_step(
 
     path = Path(dataset_path)
     if not path.exists() or not path.is_file():
+        return None
+
+    intent_text = "\n".join(t for t in (prior_text, message) if t) or message
+    if not _CHART_WORDS.search(message or "") and not _CHART_WORDS.search(intent_text or ""):
         return None
     # NOTHING DISTINGUISHED "CHOOSE THIS" FROM "ONLY WHERE THIS", so every
     # mention was a choice and getting precedence right is what made constraint
@@ -2633,14 +2634,7 @@ async def chat(project_id: str, req: ChatDto):
             readable=True,
         )
         ethics_decision = ethics.check_protected_use("none", screening)
-        form_name = {
-            "line": "line graph",
-            "grouped-bar": "bar chart",
-            "scatter": "scatter plot",
-            "heatmap": "heatmap",
-            "histogram": "histogram",
-            "geo-map": "map",
-        }.get(str(direct_chart.get("form") or ""), "visualization")
+        form_name = visualization.form_label(direct_chart.get("form") or "")
         reply = (
             f"Done — I measured `{direct_chart['y']}` by `{direct_chart['x']}` "
             f"from the attached dataset and rendered it as a {form_name}."

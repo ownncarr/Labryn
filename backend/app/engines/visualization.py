@@ -72,6 +72,24 @@ ALIASES = {"histogram": "grouped-bar"}
 #: What a producer draws when it was told nothing.
 DEFAULT_FORM = "grouped-bar"
 
+#: The same vocabulary, in the register a reply is written in. It lived in the
+#: chat route as a dict literal beside one `.get`, which made the English name
+#: of a form the one fact about the vocabulary this module did NOT own — and
+#: the note that says which form was lost has to say it in English.
+FORM_LABELS = {
+    "line": "line graph",
+    "grouped-bar": "bar chart",
+    "scatter": "scatter plot",
+    "heatmap": "heatmap",
+    "histogram": "histogram",
+    "geo-map": "map",
+}
+
+
+def form_label(form: str) -> str:
+    """This form, named the way a reply names it."""
+    return FORM_LABELS.get(str(form or ""), "visualization")
+
 #: Does this text ask for a picture at all? The ROUTING gate, kept here with
 #: the rest of the vocabulary rather than beside the route that consumes it.
 #: Deliberately wide — `view`, `growth` and `map` are in it — because the cost
