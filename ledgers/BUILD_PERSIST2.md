@@ -404,6 +404,18 @@ Pinned by `test_the_preamble_is_untouched_to_the_token`, which imports
 `test_a_finished_run_can_be_inspected`, `test_step_persistence_is_uniform` —
 **121 passed**, with the change in place. Plus the new file, 14 passed.
 
+**And the complete reachable set, derived rather than guessed.** Every test file
+in the repository that mentions `raw_data`, `cleaned_data`, `typeBasis`,
+`RAW_DATA`, `CLEANED_DATA` or `classify(` — eight files besides mine:
+`test_an_artifact_is_registered_not_just_written`,
+`test_an_unclassified_failure_is_not_a_licence_to_repeat`,
+`test_a_failed_reproduction_names_its_cause`,
+`test_a_recovered_artifact_reaches_the_user`,
+`test_a_step_that_returns_nothing_is_not_a_step_that_worked`,
+`test_a_tool_with_nothing_to_work_on_says_so`,
+`test_paging_a_file_a_script_could_query`, `test_recovery` — **170 passed.**
+Nothing outside that set can observe the value this change writes.
+
 ---
 
 # 6. WHAT I OWE VERBATIM — the call sites are not mine
