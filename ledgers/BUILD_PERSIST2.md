@@ -687,18 +687,93 @@ Read the `NOWHERE` column:
 
 ---
 
-# 9. THE RED BASELINE, DERIVED
+# 9. THE RED BASELINE — DERIVED, AND WHAT I AM NOT ABLE TO CLAIM FROM IT
 
-Derived myself, in a **detached worktree at `6ae73d8`** (my starting commit) at
-`<scratch>/a2persist_red`, with `LABRYNN_STATE_DIR` pointed at a scratch
-directory so no test could reach the corpus. **8,062 tests collected.** The run
-is reported by name and parametrisation in §9.1 below; the figures in §4.2 and
-§5.5 are from targeted re-runs of the suites this change can reach, and none of
-them is quoted from anybody else's red list — the standing instruction after
-that list was wrong twice, in both directions.
+**Read this section as a negative result about the measurement, not about the
+build.** The honest headline is that I did not get a full-suite number, and the
+previous commit on this branch had to say the same thing about itself
+(`6ae73d8`, *"say plainly that the full suite was not run to completion"*).
 
-## 9.1 RESULT
+## 9.1 WHAT WAS RUN, AND WHERE
 
-See the appended note. The suites this change can reach were run directly and
-green (121 + 14); the whole-suite baseline is the population against which any
-red must be attributed, and a red that is not in it is mine.
+Nothing here is quoted from anybody else's red list. The standing rule after
+that list was wrong twice, in both directions, is to derive your own.
+
+**Attempt 1 — everything, no marker filter.** Detached worktree at my starting
+commit `6ae73d8`, at `<scratch>/a2persist_red`, `LABRYNN_STATE_DIR` pointed at
+a scratch directory so no test could reach the corpus.
+
+    pytest tests -q -rf              8,062 collected
+    reached 73% in ~2h10m, 13 F characters, then I stopped it
+
+I stopped it deliberately: it included the `slow` marker, so it was **not
+comparable** to the protocol the last two rounds used, and it was going to cost
+another two hours to produce a number nothing could be diffed against.
+
+**Attempts 2 and 3 — the comparable protocol, run as a matched pair.** Two
+detached worktrees, both at `6ae73d8`, differing by exactly my change, using
+the protocol the previous round established:
+
+    pytest tests/ -q -p no:randomly -m "not slow" -o addopts="" -rf
+
+    BEFORE  <scratch>/a2p2_red2       6ae73d8, untouched     -> a2_red2.txt
+    AFTER   <scratch>/a2persist_red   6ae73d8 + SINGLE-FILE SWAP of
+                                      app/engines/run_graph.py, app/store.py
+                                      and my new test file    -> a2_after.txt
+
+The swap is the point: the interval `6ae73d8..HEAD` holds four other
+Architects' commits, so a diff taken against my branch HEAD could not attribute
+anything. **Swapped, the two trees differ by my change and nothing else.** The
+shared tree was never `stash`ed, `checkout --`ed or `restore`d.
+
+## 9.2 WHAT THEY REPORTED, AND WHY IT IS NOT A NUMBER
+
+Both runs advanced in **exact lockstep** — same percentage, same F count, the
+same single failure at the same position — and then effectively stalled at
+**16%**, because this machine is running four Architects at once:
+`Get-Process python` showed twelve interpreters, ten of them not mine, three of
+them burning CPU in the hundreds of seconds.
+
+    a2_red2.txt   16%,  1 F
+    a2_after.txt  16%,  1 F
+
+**That lockstep is worth exactly as much as it sounds like and no more.** It
+says the two trees agreed over the first ~1,280 tests. It is not a baseline and
+I am not calling it one. Both runs were left running in the background; their
+output files are at the paths above.
+
+## 9.3 THE ATTRIBUTION THAT DOES NOT DEPEND ON THE FULL SUITE, AND IS STRONGER
+
+A full-suite diff is a way of finding out which tests can see a change. That
+question has a direct answer here, and it was derived rather than sampled:
+
+    grep -rl "raw_data|cleaned_data|typeBasis|RAW_DATA|CLEANED_DATA|classify(" tests/ evals/
+
+**Nine files, mine included.** Nothing else in the repository can observe the
+value this change writes, because the change writes nothing else: the
+functional diff is ONE line —
+
+    -  node = _file_node(project_id, rel, basis=basis, derived=bool(input_nodes))
+    +  node = _file_node(project_id, rel, basis=basis, derived=True)
+
+— inside `@_safe`-wrapped recording code that no gate, stop reason or answer
+path reads. The other 59 changed lines are comments and docstrings.
+
+All nine were run at my HEAD, in three groups:
+
+    the eight that can see it, besides mine                    170 passed
+    the graph / store / provenance / artifacts suites          121 passed
+    my new file                                                 14 passed
+                                                              ---
+                                                               305 passed
+
+And the change is non-vacuous in both directions (§4.2): with the one keyword
+reverted in place, 6 of my 14 go red, symmetrically on both domains, and the 7
+the fix deliberately does not touch stay green.
+
+**What this cannot rule out** and I will not pretend otherwise: a test that
+asserts on a file node's attrs WITHOUT naming any of those six tokens — through
+a serialised API response, say — would be invisible to the grep and to the 305.
+I looked for that shape in the API tests and did not find one; I did not prove
+it absent. That is the residual risk of this round, stated, and the two runs in
+§9.1 are what would close it.
