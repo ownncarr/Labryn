@@ -548,8 +548,9 @@ the bytes it was drawn from are no longer the bytes on disk. Today it cannot,
 because there is no node to compare against.
 
 The run row comes back `running`, which is correct and not a leak:
-`_direct_chart_step` calls `store.finish_run(run_id, "complete")` four lines
-below the anchor, exactly as it does now.
+`_direct_chart_step` calls `store.finish_run(run_id, "complete")` further down
+in the same function, immediately after its `store.append_step`, exactly as it
+does today. Nothing about the run's lifecycle moves.
 
 **The trap, confirmed by execution rather than argued.** Passing `str(path)`
 instead of the relative label creates a SECOND node:
