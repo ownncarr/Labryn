@@ -2450,6 +2450,24 @@ def _direct_chart_step(
     if not blocks:
         return None
 
+    # THE FILTER TRAVELS WITH THE MEASUREMENT, not only in the reply's notes.
+    # `within_by`/`within` is the block contract's own name for "one filter
+    # over the whole figure" (`artifacts._grouped_bar_chart`,
+    # `verification_engine.cross_check_grouped_aggregate`), and this route
+    # applied one and wrote neither -- so a mean over SOME rows was filed as a
+    # group mean with nothing recording which rows, and `artifacts.from_steps`
+    # could not tell it apart from the unfiltered measurement of the same
+    # columns. Measured: after "bar chart of X by Y" then "only the <value>
+    # ones", the project scope drew three bars of which one was filtered and
+    # two were the older reading. The loop above applies AT MOST ONE pair --
+    # it breaks on the first -- which is exactly what "one figure has one
+    # filter" means downstream.
+    if applied_where:
+        within_by, within_value = applied_where[0]
+        for block in blocks:
+            block["within_by"] = within_by
+            block["within"] = within_value
+
     # WHAT THE CHART COULD NOT DO, SAID OUT LOUD. A literal the user typed and
     # this path never used was dropped in silence while the reply said "Done" —
     # four realistic constraint follow-ups in a row redrew the previous picture
@@ -2513,15 +2531,19 @@ def _direct_chart_step(
     }
     store.append_step(run_id, project_id, len(store.project_steps(project_id)), step)
     store.finish_run(run_id, "complete")
-    from app.engines import artifacts as artifact_reader
 
+    # NO `artifacts` KEY. This used to carry `from_steps([step])` -- THIS
+    # turn's step alone -- and the route returned it to the client while every
+    # other return sent `_artifacts_for(project_id)`. Two scopes, one field,
+    # nothing saying which. The route now sends the project's scope on every
+    # turn (see the chat handler), the step above is already in it, and a
+    # second derivation with no reader is a second answer waiting to disagree.
     out = {
         "x": x_col,
         "y": y_col,
         "form": chart_form,
         "bars": len(blocks),
         "step": step_id,
-        "artifacts": artifact_reader.from_steps([step]),
     }
     # ABSENT WHEN THERE IS NOTHING TO SAY, like `formRequested`: a run this
     # work does not concern files exactly the bytes it filed before.
@@ -2762,7 +2784,16 @@ async def chat(project_id: str, req: ChatDto):
         # part of the same sentence the success is in.
         for note in direct_chart.get("notes") or []:
             reply += f" {note}"
-        agent_message = store.append_message(project_id, "agent", reply, offered=[])
+        # THE REPLY RECORDS WHICH MEASUREMENT DREW THE PICTURE. `stepId` has
+        # always been on this row and was always NULL here, so the transcript
+        # — the copy that survives a reload — could not say which of a
+        # workspace's steps a chart reply rendered. Nothing new is keyed: the
+        # id is the step's own, already persisted, already in a run. It is the
+        # stable id a visualisation artifact was asked to have, recorded where
+        # the reply lives instead of invented on the artifact.
+        agent_message = store.append_message(
+            project_id, "agent", reply, step_id=direct_chart.get("step"), offered=[]
+        )
         persisted.append(agent_message)
         return {
             "projectId": project_id,
@@ -2811,7 +2842,21 @@ async def chat(project_id: str, req: ChatDto):
             "gate": None,
             "messages": persisted,
             "shouldInvestigate": False,
-            "artifacts": direct_chart.get("artifacts") or [],
+            # ONE SCOPE, AND IT IS THE PROJECT'S. This route had two: here, the
+            # blocks of THIS turn's step, and on every other return
+            # `_artifacts_for(project_id)`, the blocks of every step the
+            # project ever filed. Nothing in the response said which one the
+            # client got, and the client ASSIGNS — so a bar chart turn replaced
+            # the panel with this turn's chart and the next prose turn replaced
+            # it again with the project's, which was a different picture. The
+            # client's own comment already states the contract this now keeps:
+            # "they are derived from the project's steps, so they describe what
+            # the workspace has measured rather than what any single reply
+            # said" (`lib/store.tsx`). Measured over the 46-turn replay: the
+            # bars drawn are the same either way on all 46, because the step
+            # this turn just filed IS the newest figure. The substitution was
+            # the only difference, and it is gone rather than disclosed.
+            "artifacts": _artifacts_for(project_id),
             "clarify": None,
             "clarifyRefused": None,
         }

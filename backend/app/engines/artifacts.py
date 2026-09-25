@@ -415,6 +415,129 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
     return chart
 
 
+def _is_coefficient_row(b: dict[str, Any]) -> bool:
+    """A per-feature coefficient: it belongs to a TABLE, never to a figure."""
+    return bool(
+        str(b.get("test") or "").strip().lower() in _COEFFICIENT_TESTS
+        and str(b.get("target") or "").strip()
+        and b.get("coefficient") is not None
+    )
+
+
+def _figure_identity(b: dict[str, Any]) -> Optional[tuple[str, ...]]:
+    """WHICH FIGURE this block belongs to, from the fields it already carries.
+
+    A coefficient row has always had one: `(test, target)` is what makes
+    several per-feature blocks ONE model's table, however many steps they were
+    filed across. A chart block never had one, and that is the whole defect
+    below. It does have the parts of one — the form drawn, the axis measured
+    over, the quantity, the split, the filter and the unit are exactly what
+    distinguishes two figures a reader would never confuse.
+
+    `None` for a block that is not a figure's row at all.
+    """
+    form = str(b.get("chart_form") or b.get("form") or "")
+    # `within` is on all three branches: a figure measured over SOME rows is
+    # not the figure measured over every row, whatever it is drawn as.
+    within = str(b.get("within") or "")
+    if form == "geo-map":
+        return ("geo-map", str(b.get("of") or ""), within)
+    if form == "scatter":
+        return ("scatter", str(b.get("x_label") or ""),
+                str(b.get("y_label") or ""), within)
+    by = str(b.get("by") or "").strip()
+    if not by or b.get("group") is None or str(b.get("group")).strip() == "":
+        return None
+    return (
+        form,
+        by,
+        str(b.get("of") or ""),
+        str(b.get("measure") or ""),
+        # The SPLIT names its column, which is what tells a grid from a bar
+        # chart over the same axis: `series_by` present is a second dimension,
+        # absent is one.
+        str(b.get("y_label") or b.get("series_by") or ""),
+        within,
+        str(b.get("unit") or ""),
+    )
+
+
+def _newest_figure(per_step: list[list[dict[str, Any]]]) -> Optional[dict[str, Any]]:
+    """ONE figure: the newest one these steps measure.
+
+    RECENCY CHOOSES WHICH FIGURE, IDENTITY CHOOSES WHICH BLOCKS DRAW IT. The
+    two halves are separate because the two defects are: a figure was anchored
+    on the OLDEST step a project ever filed, and it was drawn from blocks that
+    belonged to something else. Neither half alone is enough — a run that fits
+    one bar per step is one figure filed across many steps, so the blocks are
+    gathered by identity and not by step; and a step that prints two figures
+    has always drawn the first one it printed, which is unchanged.
+
+    THE DEFECT THIS EXISTS FOR IS A DATA POINT NOBODY MEASURED. This read
+
+        _geo_map(blocks) or _scatter_chart(blocks) or _grouped_bar_chart(blocks)
+
+    over the blocks of every step a project had EVER filed, with nothing
+    separating one measurement from another, and `_grouped_bar_chart` pivots
+    what it is given into one grid. Measured on two fresh domains,
+    deterministic, both identical: a heat-map turn followed by a bar-chart turn
+    returned a heatmap whose grid had grown from 6 cells to 9, with an
+    unlabelled fourth row —
+
+        {"x": "<a level of the x axis>", "y": "", "value": 11.05}
+
+    — carrying the BAR's group means, which are averages OVER the grid's own
+    three rows, drawn in the same colour scale and filed under
+    `groundingKind: "result_block"`. A reader saw a fourth category of a column
+    that has three. Swap the two turns and the same pooling is SILENT: the
+    older bar anchors the figure and the grid's three real rows arrive as three
+    extra series on it, with no blank label anywhere to notice. Two scatter
+    turns over different column pairs pooled into one cloud under the first
+    turn's axis labels.
+
+    So a figure is the blocks that share a `_figure_identity`, and the newest
+    identity is the one drawn. NEWEST, not a form precedence: `geo-map or
+    scatter or grouped-bar` over the pool made the answer depend on which forms
+    a project had EVER drawn rather than on which measurement is current, so a
+    project that had once drawn a scatter could never show a bar again — `n`
+    was 1 on 32 of 32 snapshots and it was always the same 1. The or-chain
+    survives INSIDE one identity, where it is a spelling of the form and not a
+    precedence.
+
+    ONE, not a list, and that is deliberate: the panel assigns what it is
+    handed, so handing it every chart a conversation ever drew is the other
+    failure. The corpus case `ten_charts` asserts `n == 1` across ten figures.
+
+    WHAT IT CANNOT SEPARATE, AND THE RULE THAT FOLLOWS. An identity is only as
+    good as what the blocks record. A re-measurement over FEWER ROWS was
+    invisible here until the chat route started writing `within_by`/`within` —
+    caught by the replay harness, not by this reasoning: "bar chart of X by Y"
+    then "only the <value> ones" drew three bars of which one was filtered and
+    two were the older reading. So: any row selection a measurement applies
+    must be recorded ON THE BLOCK, or two different measurements arrive here
+    identical and this cannot tell them apart.
+
+    And the ordering is whatever `store.project_steps` hands over —
+    `seq`-ordered, and `seq` restarts at 0 per run, so a project mixing chat
+    charts with a later investigation run can anchor on the older of two
+    figures. That is an ordering fault in the store, named here rather than
+    worked around with a second opinion about time.
+    """
+    flat = [(_figure_identity(b), b) for one in per_step for b in one]
+    tried: list[tuple[str, ...]] = []
+    for one in reversed(per_step):
+        for b in one:
+            ident = _figure_identity(b)
+            if ident is None or ident in tried:
+                continue
+            tried.append(ident)
+            rows = [x for i, x in flat if i == ident]
+            chart = _geo_map(rows) or _scatter_chart(rows) or _grouped_bar_chart(rows)
+            if chart:
+                return chart
+    return None
+
+
 def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every renderable artefact a run's steps genuinely support.
 
@@ -435,9 +558,17 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     # module scope, which `test_the_model_is_never_the_source` reads.
     from app import store
 
-    blocks: list[dict[str, Any]] = []
+    # KEPT PER STEP AS WELL AS FLAT. The tables read the flat list, because a
+    # table's identity is in the blocks themselves — `(test, target)` says
+    # which fit a coefficient row belongs to, so one model fitted one term per
+    # step is still one table. The figure needs to know which step is the
+    # NEWEST, which a flattened list cannot say.
+    per_step: list[list[dict[str, Any]]] = []
     for step in store.admissible_steps(steps):
-        blocks.extend(_blocks_in(step.get("stdout")))
+        found = _blocks_in(step.get("stdout"))
+        if found:
+            per_step.append(found)
+    blocks: list[dict[str, Any]] = [b for one in per_step for b in one]
     if not blocks:
         return []
 
@@ -449,10 +580,9 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     leftovers: list[dict[str, Any]] = []
     for b in blocks:
-        test = str(b.get("test") or "").strip().lower()
-        target = str(b.get("target") or "").strip()
-        if test in _COEFFICIENT_TESTS and target and b.get("coefficient") is not None:
-            grouped.setdefault((test, target), []).append(b)
+        if _is_coefficient_row(b):
+            key = (str(b.get("test")).strip().lower(), str(b.get("target")).strip())
+            grouped.setdefault(key, []).append(b)
         else:
             leftovers.append(b)
 
@@ -461,7 +591,9 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         if table:
             artifacts.append(table)
 
-    chart = _geo_map(leftovers) or _scatter_chart(leftovers) or _grouped_bar_chart(leftovers)
+    chart = _newest_figure(
+        [[b for b in one if not _is_coefficient_row(b)] for one in per_step]
+    )
     if chart:
         artifacts.append(chart)
         # A block that became a bar is not also an association row: `by`/`group`
