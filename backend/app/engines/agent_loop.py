@@ -12848,22 +12848,31 @@ class AgentLoop:
         for every column in it, and a run that measured one column reported as
         having honoured a contract about six others.
 
-        MEASURED, over every recorded run-unit that filed a parsed contract:
-        the term bag with this source and without it differs on 9 coverage
-        slots. Six become VIOLATED and all six are runs that stopped early or
-        answered off-target; three become UNCHECKED. On the twenty run-units
-        that FINISHED AND ANSWERED, exactly one slot becomes VIOLATED, and it
-        is the run FIELD_02 C1 is about -- a correct contract, a run that
-        t-tested two other columns over every row, certified at confidence 1.0.
-        Nothing correct was newly accused.
+        MEASURED, over every recorded run-unit that filed a parsed contract --
+        40 units, 314 slots, on a corpus PINNED at 2026-09-25 11:21 because it
+        moves: one artifact was rewritten by a live re-run at 11:17 while this
+        was being measured, and the first pass's numbers were one flip larger
+        for that reason alone. Contract and answer held fixed, only the term
+        bag varying:
+
+            satisfied -> VIOLATED     5   every one stopped early or off-target
+            satisfied -> unchecked    3
+            unchanged               306
+
+        On the 21 run-units that FINISHED AND ANSWERED, three slots move and
+        exactly ONE becomes VIOLATED: the run FIELD_02 C1 is about -- a correct
+        contract, a run that t-tested two other columns over every row,
+        certified at confidence 1.0. **Nothing correct was newly accused**,
+        which was the ship condition. The other two become UNCHECKED, which is
+        a miss and not an accusation.
 
         THE NARROWER RULE WAS PRICED AND IS A NO-OP, which is why this is a
         deletion rather than a filter. Splitting the ledger's columns by
         recording site over 53 run-units: `transform_data` -- the only site
         that means "this run OPERATED on the column" -- contributed 20 column
         entries and the run had already named ALL TWENTY in a step argument.
-        Every one of the 420 entries the arguments did not carry came from
-        `profile_dataset` (411) or `inspect_rows` (9), and both of those are
+        Every one of the 414 entries the arguments did not carry came from
+        `profile_dataset` (405) or `inspect_rows` (9), and both of those are
         catalogues of a file. There is no measurement source here to keep.
 
         WHAT STILL CARRIES A COLUMN THE ARGUMENTS MISS: `_check_coverage`
