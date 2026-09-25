@@ -732,6 +732,11 @@ own state root.
 **+14 passed, and that is exactly my new test file.** Nothing else moved in
 either direction.
 
+> **READ "19" AS "19 OF THE TESTS A WORKTREE CAN SEE."** It is not the tree's
+> red count and §9.5 gives the tree's. The DIFF is unaffected — both halves
+> were blind to the same tests — but the absolute number is not the tree's and
+> must not be quoted as one.
+
 ## 9.3 THE 19, BY NAME AND PARAMETRISATION
 
 Identical in both runs. **Not one of them names the run graph, the store,
@@ -799,3 +804,63 @@ in §9.2 are the independent confirmation of the same claim over 7,620 tests.
 And the change is non-vacuous in both directions (§4.2): with the one keyword
 reverted in place, 6 of my 14 go red, symmetrically on both domains, and the 7
 the fix deliberately does not touch stay green.
+
+## 9.5 THE BLIND SPOT IN THE PROTOCOL, MEASURED — AND IT IS NINE FILES, NOT ONE
+
+The coordinator corrected the protocol my number was taken under: **a detached
+worktree has no `frontend/node_modules`**, so every test that shells out to node
+SKIPS there, and two red `test_modes` probes were invisible to both halves of my
+pair. Re-derived rather than accepted, and the correction is **larger than the
+version I was handed**.
+
+**THE MECHANISM, executed.** `tests/test_modes.py:367-370`:
+
+    node = shutil.which("node");  modules = front / "node_modules"
+    if not node or not modules.is_dir():
+        pytest.skip("node/node_modules unavailable; mode render probe skipped")
+
+`frontend/.gitignore:4` is `/node_modules`, so `git worktree add` never creates
+it. Confirmed by running the same file both ways:
+
+    detached worktree at 6ae73d8   21 passed,  3 skipped,  0 failed
+    main tree at HEAD              22 passed,  0 skipped,  2 failed
+
+**THE FULL POPULATION, because one file is not the finding.** Grepping every
+test for `node_modules` or `shutil.which("node")` returns **nine files**:
+`test_a_failed_reproduction_names_its_cause`, `test_bench`, `test_chart_renders`,
+`test_design_editor`, `test_frontend_checks_run`, `test_frontend_gate_contract`,
+`test_modes`, `test_the_objective_reaches_a_reader`, `test_welcome_layout_tracks`.
+All nine, run both ways:
+
+    detached worktree at 6ae73d8   2 failed, 111 passed, 36 SKIPPED
+    main tree at HEAD              4 failed, 145 passed,  0 skipped
+
+**A worktree is blind to 36 tests across 9 files, and 2 of those 36 are RED.**
+(145 − 111 = 34 newly green + 2 newly red = 36; the arithmetic closes.)
+
+So the tree's red count at my base is **21, not 19**, and every "19" in this
+project's ledgers — including the `BUILD_RESUME` 19 I cross-checked against —
+is 19 of what a worktree can see. **The agreement between those two independent
+runs is real and both were blind to the same 36.**
+
+**NEITHER RED IS FROM THIS SESSION**, asserted by hashing the blobs rather than
+by reading a diff — `git rev-parse <commit>:<path>` at the commit the
+coordinator named, at my base, and at HEAD:
+
+    TopBar.tsx             2d61e41f  2d61e41f  2d61e41f
+    mode_render_probe.js   26abbeaa  26abbeaa  26abbeaa
+    test_modes.py          2fd98f70  2fd98f70  2fd98f70
+
+**WHAT THE CORRECTION DOES NOT TOUCH, and why.** The pair's conclusion is a
+DIFF, and both halves skipped the identical 36 for the identical reason, so
+`only in BEFORE = 0` and `only in AFTER = 0` stand. And §9.4's reachability
+check was **never blind at all**: it ran in the MAIN tree, where all nine files
+report 0 skipped. One of the nine files that can observe this change
+(`test_a_failed_reproduction_names_its_cause`) is also node-gated — it is in
+both sets — and it ran complete inside the 170.
+
+**THE GENERAL RULE, which is the part worth keeping:** a detached worktree is
+the right tool for attributing a red, and the wrong tool for counting one. An
+absolute red count belongs to a tree that has been installed; a red DIFF belongs
+in a worktree. Quoting the second as the first is what happened here, twice,
+independently.
