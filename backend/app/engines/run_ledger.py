@@ -410,10 +410,15 @@ def render_run_status(project_id: str, run_id: Optional[str] = None) -> str:
     routes = _distinct_routes(ledger.get("executed") or [])
     if routes and ledger.get("status") != "complete":
         lines.append(
+            # EXACTLY WHAT IS TRUE OF BOTH PRODUCERS. `recovery.next_options`
+            # reads the capability registry, the input schemas and the
+            # workspace listing; `_ground_refusal` hands over the allow-list
+            # that turn computed. Naming only the first would be false of the
+            # second, so this says the one thing true of both -- the harness
+            # computed it, and no model proposed it.
             f"  the harness refused at least one call in this run and enumerated "
-            f"{len(routes)} alternative route(s) from its own capability registry, "
-            f"input schemas and workspace listing. None of this was proposed by a "
-            f"model:"
+            f"{len(routes)} alternative route(s) it computed itself. None of them "
+            f"was proposed by a model:"
         )
         for route in routes[:_ROUTES_IN_BLOCK]:
             lines.append(f"    - {route.splitlines()[0][:_ROUTE_CHARS]}")
