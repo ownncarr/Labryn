@@ -112,7 +112,20 @@ _FINISH = {"thought": "give up", "tool": "finish", "answer": "Not Applicable"}
 
 
 def _tools_run(result):
+    """Every tool the model ASKED for, refused ones included."""
     return [s.tool for s in result.steps]
+
+
+def _tools_executed(result):
+    """Every tool that actually RAN.
+
+    THE DISTINCTION THIS WHOLE FILE IS ABOUT. A refused call is still a step --
+    it carries `ok=False`, `errorClass="RefusedBeforeExecution"` and an
+    observation beginning "NOT RUN." -- so counting steps by tool name counts
+    the gate's own refusals as though the gate had let them through, which is
+    the exact opposite of what it did.
+    """
+    return [s.tool for s in result.steps if s.ok]
 
 
 # ---------------------------------------------------------------------------
@@ -168,14 +181,25 @@ def test_an_empty_ledger_may_not_quit_and_then_may_not_read(temp_workspace, monk
 
     # ENFORCED, not merely offered. `finish` does not produce a Step, so the
     # empty-handed answer is checked where it WOULD have landed.
-    ran = _tools_run(result)
+    asked = _tools_run(result)
+    ran = _tools_executed(result)
     assert result.answer != "Not Applicable", (
         "the empty-handed finish was executed anyway"
     )
+    # ASKED FOR THREE, RAN TWO. This counted `_tools_run`, which includes the
+    # calls the gate REFUSED -- and a refusal is still a step, carrying
+    # `ok=False` and an observation that begins "NOT RUN.". So the count that
+    # was supposed to prove the gate held was counting the gate's own refusals
+    # as though it had not.
+    assert asked.count("read_file") == 3, f"the script asked for three: {asked}"
     assert ran.count("read_file") == 2, (
         f"read_file survived the gate: turns 0 and 2 are before it, turn 3 is not. "
         f"The run executed {ran}"
     )
+    # And the third was refused BY THE GATE, not by something else going wrong.
+    third = [s for s in result.steps if s.tool == "read_file"][2]
+    assert third.error_class == "RefusedBeforeExecution", third.error_class
+    assert "NOT RUN" in (third.observation or "")
     assert "profile_dataset" in ran, (
         f"the run never reached a grounding tool; it executed {ran}"
     )
