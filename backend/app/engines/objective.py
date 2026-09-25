@@ -1633,6 +1633,39 @@ CONTINUITY_ASKS = 3
 CONTINUITY_CHARS = 400
 
 
+def _elide(ask: str) -> str:
+    """Clip a long ask from the MIDDLE, keeping both ends.
+
+    THE BUG THIS REPLACES, measured by AGENT 1 in the mutual check. This was
+    `ask[:CONTINUITY_CHARS]` -- head only -- and it deleted exactly the half
+    that matters. A 509-character opening ask ended *"One thing matters more
+    than the rest: exclude every batch whose soak_hours is below 24."*; the
+    clip cut mid-sentence 109 characters earlier and the follow-up came back
+    with `constraints: []`, 3 of 3. Handed the same ask unclipped it recovers
+    the filter, 3 of 3. **Six of six, zero overlap.**
+
+    WHY THE TAIL AND NOT THE HEAD, which is the whole reason this is not a
+    tuning knob: an ask names its SUBJECT first and its CONSTRAINTS last --
+    "...report mean X by Y" then "...but exclude Z". The head is also the part
+    a follow-up most often restates, so it is the part the harness can most
+    afford to lose; the tail is what the follow-up REFERS BACK TO, which is
+    the definition of a follow-up and the thing this whole module exists for.
+    Head-only truncation kept the recoverable half and dropped the other one.
+
+    The BUDGET IS UNCHANGED. `CONTINUITY_CHARS` still bounds the result, so
+    the measured cost -- 322 tokens at the clip ceiling, flat in turn count --
+    does not move. This buys the tail by giving up the middle, not by
+    spending more.
+    """
+    marker = " [...] "
+    if CONTINUITY_CHARS <= len(marker) + 2:  # pathological bound; keep the head
+        return ask[:CONTINUITY_CHARS].rstrip()
+    room = CONTINUITY_CHARS - len(marker)
+    head = room // 2
+    tail = room - head
+    return ask[:head].rstrip() + marker + ask[-tail:].lstrip()
+
+
 def continuity_context(prior_asks: Sequence[str], *, current: str = "") -> str:
     """The earlier asks of this conversation, as text :func:`parse` can resolve.
 
@@ -1678,8 +1711,7 @@ def continuity_context(prior_asks: Sequence[str], *, current: str = "") -> str:
         if not ask or ask == str(current or "").strip() or ask in seen:
             continue
         seen.add(ask)
-        kept.append(ask if len(ask) <= CONTINUITY_CHARS
-                    else ask[:CONTINUITY_CHARS].rstrip() + "...")
+        kept.append(ask if len(ask) <= CONTINUITY_CHARS else _elide(ask))
         if len(kept) == CONTINUITY_ASKS:
             break
     if not kept:

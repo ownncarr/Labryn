@@ -1,0 +1,326 @@
+{
+  "task": "f02-curl-r2-t1",
+  "project": "f02-curl-r2",
+  "question": "Using draw_sheet.csv, total the ends_played for each sheet in January 2026. Ignore any draw with fewer than 6 ends played.",
+  "model_requested": "(default)",
+  "staged_files": [
+    "draw_sheet.csv",
+    "evidence.labrynn",
+    "findings.labrynn",
+    "research_direction.labrynn",
+    "userintent.labrynn"
+  ],
+  "artifact": 3,
+  "status": "failed",
+  "stopped": "ungrounded",
+  "detail": "ungrounded: no tool that grounds returned anything this run, so nothing the harness observed stands behind the answer",
+  "answer": "",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 0,
+    "stopped_reason": "ungrounded",
+    "next_action": "Nothing was measured, so nothing could be asserted. Check the dataset is attached and readable."
+  },
+  "gate": null,
+  "evidence_count": 0,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 37991,
+    "output_tokens": 3182,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 41173,
+    "calls": 4,
+    "measured": true,
+    "note": "ungrounded: no tool that grounds returned anything this run, so nothing the harness observed stands behind the answer"
+  },
+  "route_log": [
+    {
+      "action": "run_python",
+      "source": "plan",
+      "planStep": 1,
+      "purpose": "Compute and display the requested totals",
+      "turn": 0
+    }
+  ],
+  "divergence": [],
+  "pre_registration": [],
+  "partial": {
+    "projectId": "f02-curl-r2",
+    "runId": "loop-c9bf96ac9b",
+    "established": [],
+    "open": [],
+    "stop": {
+      "reason": "ungrounded",
+      "explanation": "Nothing this run measured entered the evidence ledger, so there is nothing behind its answer \u2014 whatever that answer says. The answer is reported as the agent wrote it and is NOT certified by anything the harness observed. Re-run and measure the question with a grounding tool (fetch_api, fetch_source, inspect_rows, map_relationships, open_page, profile_dataset, rank_signals, read_document, screen_leakage, test_hypothesis, test_precedence, train_model, transform_data), or read the answer as the agent's opinion rather than as a result.",
+      "source": "agent_loop.STOP_REASONS['ungrounded'] via run_graph:output.attrs.stoppedReason"
+    },
+    "nextAction": null,
+    "links": [
+      "step:loop-c9bf96ac9b:0",
+      "output:loop-c9bf96ac9b"
+    ],
+    "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at ungrounded.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - Nothing under this heading was recorded for this run.\n\nWHAT REMAINS OPEN\n  - Nothing under this heading was recorded for this run.\n\nWHY IT STOPPED\n  - Nothing this run measured entered the evidence ledger, so there is nothing behind its answer \u2014 whatever that answer says. The answer is reported as the agent wrote it and is NOT certified by anything the harness observed. Re-run and measure the question with a grounding tool (fetch_api, fetch_source, inspect_rows, map_relationships, open_page, profile_dataset, rank_signals, read_document, screen_leakage, test_hypothesis, test_precedence, train_model, transform_data), or read the answer as the agent's opinion rather than as a result.\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+  },
+  "uncounted_tests": [],
+  "state": {
+    "gate_refusals": 0,
+    "rate_refusals": 0,
+    "sensitivity_clashes": [],
+    "reading_refusals": 0,
+    "exploratory_tests": [],
+    "quarantined_endpoints": [],
+    "rate_clashes": [],
+    "refused_finish": null,
+    "finish_bounced": false,
+    "abstention_bounced": false,
+    "told_last_step": false,
+    "unwalked_paths": [],
+    "prompt_growth": 400,
+    "last_prompt_tokens": 9076,
+    "objective": "Using draw_sheet.csv, total the ends_played for each sheet in January 2026. Ignore any draw with fewer than 6 ends played.",
+    "last_reason": null,
+    "budget_notes": [],
+    "tokens_were_derived": true,
+    "tests_run": [],
+    "first_test_step": {},
+    "uncounted_tests": [],
+    "registered": {},
+    "adjudications": {},
+    "walk_forward": {},
+    "notCarried": [
+      "acquired",
+      "flow",
+      "ledger",
+      "model_written",
+      "refused_grounding",
+      "steps_so_far"
+    ]
+  },
+  "context_usage": {
+    "window": 131072,
+    "windowSource": "observed row for openrouter/openai/gpt-oss-20b",
+    "exact": false,
+    "categories": [
+      {
+        "label": "system",
+        "title": "System prompt",
+        "tokens": 2809,
+        "stableTokens": 2809,
+        "volatileTokens": 0,
+        "blocks": 57,
+        "share": 0.02143
+      },
+      {
+        "label": "tools",
+        "title": "Tool specifications",
+        "tokens": 1009,
+        "stableTokens": 1009,
+        "volatileTokens": 0,
+        "blocks": 32,
+        "share": 0.0077
+      },
+      {
+        "label": "schema",
+        "title": "Action schema",
+        "tokens": 3752,
+        "stableTokens": 3752,
+        "volatileTokens": 0,
+        "blocks": 1,
+        "share": 0.02863
+      },
+      {
+        "label": "objective",
+        "title": "Objective",
+        "tokens": 33,
+        "stableTokens": 0,
+        "volatileTokens": 33,
+        "blocks": 1,
+        "share": 0.00025
+      },
+      {
+        "label": "state",
+        "title": "Workspace state",
+        "tokens": 186,
+        "stableTokens": 0,
+        "volatileTokens": 186,
+        "blocks": 3,
+        "share": 0.00142
+      },
+      {
+        "label": "recall",
+        "title": "Recalled memory",
+        "tokens": 197,
+        "stableTokens": 0,
+        "volatileTokens": 197,
+        "blocks": 1,
+        "share": 0.0015
+      },
+      {
+        "label": "plan",
+        "title": "Plan & hypotheses",
+        "tokens": 296,
+        "stableTokens": 0,
+        "volatileTokens": 296,
+        "blocks": 1,
+        "share": 0.00226
+      },
+      {
+        "label": "history",
+        "title": "Observations",
+        "tokens": 663,
+        "stableTokens": 0,
+        "volatileTokens": 663,
+        "blocks": 1,
+        "share": 0.00506
+      },
+      {
+        "label": "affordances",
+        "title": "Affordances",
+        "tokens": 171,
+        "stableTokens": 0,
+        "volatileTokens": 171,
+        "blocks": 1,
+        "share": 0.0013
+      },
+      {
+        "label": "instruction",
+        "title": "Instruction",
+        "tokens": 9,
+        "stableTokens": 0,
+        "volatileTokens": 9,
+        "blocks": 1,
+        "share": 7e-05
+      }
+    ],
+    "contentTokens": 9125,
+    "stableTokens": 7570,
+    "volatileTokens": 1555,
+    "outputReserve": 2000,
+    "compactionReserve": 3932,
+    "usedTokens": 15057,
+    "freeTokens": 116015,
+    "share": 0.11488,
+    "overWindow": 0,
+    "spend": {
+      "tokens": 30304,
+      "calls": 3,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "remaining": 320696,
+      "share": 0.08634,
+      "measured": true,
+      "cacheReadTokens": 0,
+      "cacheHitRate": 0.0
+    }
+  },
+  "objective": {
+    "contract": {
+      "question": "Using draw_sheet.csv, total the ends_played for each sheet in January 2026. Ignore any draw with fewer than 6 ends played.",
+      "answerType": "number",
+      "subjects": [
+        "ends_played"
+      ],
+      "aggregation": "sum",
+      "select": "none",
+      "measure": "sum",
+      "unit": "",
+      "outputFormat": "table",
+      "constraints": [
+        {
+          "field": "date",
+          "op": "between",
+          "value": "2026-01-01,2026-01-31",
+          "kind": "timeframe"
+        },
+        {
+          "field": "ends_played",
+          "op": "ge",
+          "value": "6",
+          "kind": "filter"
+        }
+      ],
+      "grouping": [
+        "sheet"
+      ],
+      "parsed": true,
+      "notes": [
+        "aggregation derived from measure='sum': the model left the single slot at 'none'"
+      ]
+    },
+    "checks": [
+      {
+        "slot": "answer_type",
+        "status": "violated",
+        "detail": "a quantity was asked for; the answer carries no figure at all"
+      },
+      {
+        "slot": "unit",
+        "status": "unchecked",
+        "detail": "no unit was asked for"
+      },
+      {
+        "slot": "output_format",
+        "status": "violated",
+        "detail": "a table was asked for; the answer has no rows"
+      },
+      {
+        "slot": "subject:ends_played",
+        "status": "satisfied",
+        "detail": "named by the run or the answer"
+      },
+      {
+        "slot": "timeframe:date",
+        "status": "satisfied",
+        "detail": "the run touched 'date'"
+      },
+      {
+        "slot": "filter:ends_played",
+        "status": "satisfied",
+        "detail": "the run touched 'ends_played'"
+      },
+      {
+        "slot": "grouping:sheet",
+        "status": "satisfied",
+        "detail": "the run touched 'sheet'"
+      },
+      {
+        "slot": "aggregation",
+        "status": "unchecked",
+        "detail": "recorded as 'sum' and NOT checked: no cited observation was supplied, so there is no column to take it over"
+      },
+      {
+        "slot": "measure",
+        "status": "unchecked",
+        "detail": "recorded as 'sum' and NOT checked: the question fixed a per-group summary that computes a new value, and a table showing only the result cannot say which function built it"
+      }
+    ],
+    "violations": [
+      "answer_type",
+      "output_format"
+    ]
+  },
+  "bindings": null,
+  "steps": [
+    {
+      "index": 0,
+      "thought": "Compute totals per sheet for January\u202f2026 with ends_played \u2265\u202f6 and print a LABRYNN_RESULT block per sheet.",
+      "tool": "run_python",
+      "args": {
+        "code": "import pandas as pd, json\n# Load the dataset\npath = 'draw_sheet.csv'\ndf = pd.read_csv(path)\n# Ensure date column is datetime\nif 'draw_date' in df.columns:\n    df['draw_date'] = pd.to_datetime(df['draw_date'])\nelse:\n    raise KeyError(\"Expected a 'draw_date' column in the dataset.\")\n# Filter to January 2026 and ends_played >= 6\nfiltered = df[(df['draw_date'].dt.year == 2026) & (df['draw_date'].dt.m\u2026"
+      },
+      "observation": "exit_ok=True  duration=0.773s  peak_ram=85.77MB\n--- stdout ---\n<<<LABRYNN_RESULT>>>{\"measure\": \"sum\", \"of\": \"ends_played\", \"by\": \"sheet\", \"group\": \"A\", \"value\": 116, \"unit\": \"ends\", \"n\": 15}<<<END>>>\n<<<LABRYNN_RESULT>>>{\"measure\": \"sum\", \"of\": \"ends_played\", \"by\": \"sheet\", \"group\": \"B\", \"value\": 106, \"unit\": \"ends\", \"n\": 13}<<<END>>>\n<<<LABRYNN_RESULT>>>{\"measure\": \"sum\", \"of\": \"ends_played\", \"by\": \"sheet\", \"group\": \"C\", \"value\": 92, \"unit\": \"ends\", \"n\": 12}<<<END>>>\n<<<LABRYNN_RESULT>>>{\"measure\": \"sum\", \"of\": \"ends_played\", \"by\": \"sheet\", \"group\": \"D\", \"value\": 112, \"unit\": \"ends\", \"n\": 13}<<<END>>>\n\nGROUNDING: REFUSED. No dataset path supplied; the independent recomputation channel is unavailable. Nothing from this step entered the evidence ledger.\n",
+      "ok": true,
+      "durationSec": 0.843,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": {
+        "ran": true,
+        "passed": true,
+        "why": ""
+      }
+    }
+  ]
+}

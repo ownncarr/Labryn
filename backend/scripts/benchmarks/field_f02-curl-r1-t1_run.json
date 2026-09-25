@@ -1,0 +1,607 @@
+{
+  "task": "f02-curl-r1-t1",
+  "project": "f02-curl-r1",
+  "question": "Using draw_sheet.csv, total the ends_played for each sheet in January 2026. Ignore any draw with fewer than 6 ends played.",
+  "model_requested": "(default)",
+  "staged_files": [
+    "aggregated_ends.csv",
+    "aggregated_ends_jan2026.csv",
+    "draw_sheet.csv",
+    "evidence.labrynn",
+    "findings.labrynn",
+    "knowledge_graph.labrynn",
+    "research_direction.labrynn",
+    "userintent.labrynn"
+  ],
+  "artifact": 3,
+  "status": "failed",
+  "stopped": "uncertified",
+  "detail": "unsupported: 'January' (ungrounded)",
+  "answer": "For January\u202f2026, after excluding draws with fewer than\u202f6 ends played, the total ends played per sheet are:\n- Sheet\u202fA:\u202f116\n- Sheet\u202fB:\u202f106\n- Sheet\u202fC:\u202f92\n- Sheet\u202fD:\u202f112",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 4,
+    "stopped_reason": "uncertified",
+    "next_action": "The answer asserts something the run did not measure. Read `gate.verdicts` for which claim."
+  },
+  "gate": {
+    "safe": false,
+    "certifiable": false,
+    "vacuous": false,
+    "confidence": 0.0,
+    "summary": "1 unsupported claim(s); 1 unverifiable claim(s)",
+    "claims_checked": 7,
+    "blocking_count": 1,
+    "verdicts": [
+      {
+        "kind": "temporal",
+        "text": "January",
+        "span": [
+          4,
+          11
+        ],
+        "verdict": "ungrounded",
+        "reason": "'January' describes change over time, but the evidence covers no time point(s); a single snapshot cannot show a trend",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "2026",
+        "span": [
+          12,
+          16
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "ends played, the total ends played per sheet",
+        "span": [
+          58,
+          102
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over ends_played, sheet, and no test in this run measured two or more columns together",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "116",
+        "span": [
+          119,
+          122
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "106",
+        "span": [
+          134,
+          137
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "92",
+        "span": [
+          149,
+          151
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "112",
+        "span": [
+          163,
+          166
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-0:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      }
+    ]
+  },
+  "evidence_count": 4,
+  "gate_refusals": 3,
+  "usage": {
+    "input_tokens": 99084,
+    "output_tokens": 8680,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 107764,
+    "calls": 9,
+    "measured": true,
+    "note": "unsupported: 'January' (ungrounded)"
+  },
+  "route_log": [
+    {
+      "action": "run_python",
+      "source": "plan",
+      "planStep": 1,
+      "purpose": "Read CSV and filter by date and ends_played",
+      "turn": 0
+    }
+  ],
+  "divergence": [
+    {
+      "kind": "abandoned",
+      "planStep": 1,
+      "action": "run_python",
+      "purpose": "Read CSV and filter by date and ends_played",
+      "reason": "declined",
+      "detail": "Planned step 1 (run_python) was available and the harness routed to it on 1 turn(s); the run chose transform_data instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it."
+    },
+    {
+      "kind": "abandoned",
+      "planStep": 2,
+      "action": "summarise",
+      "purpose": "Show the final aggregated totals per sheet",
+      "reason": "unreachable",
+      "detail": "Planned step 2 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped."
+    },
+    {
+      "kind": "unplanned",
+      "planStep": null,
+      "action": "transform_data",
+      "purpose": "",
+      "reason": "unplanned",
+      "detail": "'transform_data' produced evidence but appears in no plan step, so its results were not pre-registered."
+    }
+  ],
+  "pre_registration": [],
+  "partial": {
+    "projectId": "f02-curl-r1",
+    "runId": "loop-0698c1b55a",
+    "established": [
+      {
+        "text": "transform_data ran and the harness admitted its output as dataset_profile evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-0698c1b55a:0"
+        ]
+      },
+      {
+        "text": "transform_data ran and the harness admitted its output as dataset_profile evidence.",
+        "source": "run_graph:step.attrs.evidence",
+        "refs": [
+          "step:loop-0698c1b55a:5"
+        ]
+      }
+    ],
+    "open": [
+      {
+        "text": "Planned step 1 (run_python) was available and the harness routed to it on 1 turn(s); the run chose transform_data instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "Planned step 2 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+        "source": "agent_loop._abandonment_reason via run_graph.obligations",
+        "refs": []
+      },
+      {
+        "text": "'January' describes change over time, but the evidence covers no time point(s); a single snapshot cannot show a trend",
+        "source": "antihallucination.ClaimVerdict via run_graph.record_result",
+        "refs": []
+      },
+      {
+        "text": "transform_data was called and did not complete (retryable_modified).",
+        "source": "run_graph:step.attrs.errorClass",
+        "refs": [
+          "step:loop-0698c1b55a:2"
+        ]
+      }
+    ],
+    "stop": {
+      "reason": "uncertified",
+      "explanation": "The agent's answer made claims nothing in the run supports, and it could not revise them away within its attempts. The steps and measurements stand; the conclusion is NOT certified. Re-run, or ask a narrower question the data can answer.",
+      "source": "agent_loop.STOP_REASONS['uncertified'] via run_graph:output.attrs.stoppedReason"
+    },
+    "nextAction": null,
+    "links": [
+      "step:loop-0698c1b55a:0",
+      "step:loop-0698c1b55a:2",
+      "step:loop-0698c1b55a:5",
+      "output:loop-0698c1b55a"
+    ],
+    "narrative": "PARTIAL REPORT (written by the harness from this run's graph, with no model) - the run stopped at uncertified.\n\nEverything below was MEASURED or RECORDED while the run executed, and each line names the part of the harness that produced it. None of it is the agent's interpretation: the agent never wrote one.\n\nWHAT WAS ESTABLISHED\n  - transform_data ran and the harness admitted its output as dataset_profile evidence.\n  - transform_data ran and the harness admitted its output as dataset_profile evidence.\n\nWHAT REMAINS OPEN\n  - Planned step 1 (run_python) was available and the harness routed to it on 1 turn(s); the run chose transform_data instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.\n  - Planned step 2 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.\n  - transform_data was called and did not complete (retryable_modified).\n  - A further line is in the structured report and is not quoted here, because the check that judges the agent's own answers refused something in it against this run's evidence.\n\nWHY IT STOPPED\n  - The agent's answer made claims nothing in the run supports, and it could not revise them away within its attempts. The steps and measurements stand; the conclusion is NOT certified. Re-run, or ask a narrower question the data can answer.\n\nNEXT ACTION\n  - The harness has no next action it can derive from this run's state. What this run needs is under WHY IT STOPPED, in the words the harness keeps for that door.\n\nEVIDENCE\n  - Every line above is addressed in the structured report, which carries the run graph node ids they were read from."
+  },
+  "uncounted_tests": [],
+  "state": {
+    "gate_refusals": 3,
+    "rate_refusals": 0,
+    "sensitivity_clashes": [],
+    "reading_refusals": 0,
+    "exploratory_tests": [],
+    "quarantined_endpoints": [],
+    "rate_clashes": [
+      {
+        "column": "ends_played",
+        "topByTotal": "A",
+        "total": 116.0,
+        "totalGroupSize": 15,
+        "topByRate": "D",
+        "rate": 8.615384615384615,
+        "rateGroupSize": 13,
+        "note": "Ranking by 'ends_played' puts 'A' first (116 over 15 rows). Ranking by 'ends_played' PER ROW puts 'D' first (8.615 per row over 13 rows). These groups are different sizes, so the total and the rate are different questions and they have different answers here. Say which one you are reporting."
+      },
+      {
+        "column": "ends_played",
+        "topByTotal": "A",
+        "total": 116.0,
+        "totalGroupSize": 15,
+        "topByRate": "D",
+        "rate": 8.615384615384615,
+        "rateGroupSize": 13,
+        "note": "Ranking by 'ends_played' puts 'A' first (116 over 15 rows). Ranking by 'ends_played' PER ROW puts 'D' first (8.615 per row over 13 rows). These groups are different sizes, so the total and the rate are different questions and they have different answers here. Say which one you are reporting."
+      }
+    ],
+    "finish_bounced": false,
+    "abstention_bounced": false,
+    "told_last_step": false,
+    "unwalked_paths": [],
+    "prompt_growth": 1172,
+    "last_prompt_tokens": 12628,
+    "objective": "Using draw_sheet.csv, total the ends_played for each sheet in January 2026. Ignore any draw with fewer than 6 ends played.",
+    "last_reason": null,
+    "budget_notes": [],
+    "tokens_were_derived": true,
+    "tests_run": [],
+    "first_test_step": {},
+    "uncounted_tests": [],
+    "registered": {},
+    "adjudications": {},
+    "walk_forward": {},
+    "notCarried": [
+      "acquired",
+      "flow",
+      "ledger",
+      "model_written",
+      "refused_finish",
+      "refused_grounding",
+      "steps_so_far"
+    ]
+  },
+  "context_usage": {
+    "window": 131072,
+    "windowSource": "observed row for openrouter/openai/gpt-oss-20b",
+    "exact": false,
+    "categories": [
+      {
+        "label": "system",
+        "title": "System prompt",
+        "tokens": 2809,
+        "stableTokens": 2809,
+        "volatileTokens": 0,
+        "blocks": 57,
+        "share": 0.02143
+      },
+      {
+        "label": "tools",
+        "title": "Tool specifications",
+        "tokens": 1511,
+        "stableTokens": 1511,
+        "volatileTokens": 0,
+        "blocks": 33,
+        "share": 0.01153
+      },
+      {
+        "label": "schema",
+        "title": "Action schema",
+        "tokens": 3797,
+        "stableTokens": 3797,
+        "volatileTokens": 0,
+        "blocks": 1,
+        "share": 0.02897
+      },
+      {
+        "label": "objective",
+        "title": "Objective",
+        "tokens": 33,
+        "stableTokens": 0,
+        "volatileTokens": 33,
+        "blocks": 1,
+        "share": 0.00025
+      },
+      {
+        "label": "state",
+        "title": "Workspace state",
+        "tokens": 520,
+        "stableTokens": 0,
+        "volatileTokens": 520,
+        "blocks": 4,
+        "share": 0.00397
+      },
+      {
+        "label": "recall",
+        "title": "Recalled memory",
+        "tokens": 344,
+        "stableTokens": 0,
+        "volatileTokens": 344,
+        "blocks": 1,
+        "share": 0.00262
+      },
+      {
+        "label": "plan",
+        "title": "Plan & hypotheses",
+        "tokens": 163,
+        "stableTokens": 0,
+        "volatileTokens": 163,
+        "blocks": 1,
+        "share": 0.00124
+      },
+      {
+        "label": "history",
+        "title": "Observations",
+        "tokens": 3318,
+        "stableTokens": 0,
+        "volatileTokens": 3318,
+        "blocks": 1,
+        "share": 0.02531
+      },
+      {
+        "label": "affordances",
+        "title": "Affordances",
+        "tokens": 171,
+        "stableTokens": 0,
+        "volatileTokens": 171,
+        "blocks": 1,
+        "share": 0.0013
+      },
+      {
+        "label": "instruction",
+        "title": "Instruction",
+        "tokens": 9,
+        "stableTokens": 0,
+        "volatileTokens": 9,
+        "blocks": 1,
+        "share": 7e-05
+      }
+    ],
+    "contentTokens": 12675,
+    "stableTokens": 8117,
+    "volatileTokens": 4558,
+    "outputReserve": 2000,
+    "compactionReserve": 3932,
+    "usedTokens": 18607,
+    "freeTokens": 112465,
+    "share": 0.14196,
+    "overWindow": 0,
+    "spend": {
+      "tokens": 94319,
+      "calls": 8,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "remaining": 256681,
+      "share": 0.26872,
+      "measured": true,
+      "cacheReadTokens": 0,
+      "cacheHitRate": 0.0
+    }
+  },
+  "objective": {
+    "contract": {
+      "question": "Using draw_sheet.csv, total the ends_played for each sheet in January 2026. Ignore any draw with fewer than 6 ends played.",
+      "answerType": "set",
+      "subjects": [
+        "ends_played"
+      ],
+      "aggregation": "sum",
+      "select": "none",
+      "measure": "sum",
+      "unit": "",
+      "outputFormat": "table",
+      "constraints": [
+        {
+          "field": "ends_played",
+          "op": "ge",
+          "value": "6",
+          "kind": "filter"
+        },
+        {
+          "field": "date",
+          "op": "eq",
+          "value": "2026-01",
+          "kind": "timeframe"
+        }
+      ],
+      "grouping": [
+        "sheet"
+      ],
+      "parsed": true,
+      "notes": [
+        "aggregation derived from measure='sum': the model left the single slot at 'none'"
+      ]
+    },
+    "checks": [
+      {
+        "slot": "answer_type",
+        "status": "satisfied",
+        "detail": "several values were asked for; the answer is delimited"
+      },
+      {
+        "slot": "unit",
+        "status": "unchecked",
+        "detail": "no unit was asked for"
+      },
+      {
+        "slot": "output_format",
+        "status": "violated",
+        "detail": "a table was asked for; the answer has no rows"
+      },
+      {
+        "slot": "subject:ends_played",
+        "status": "satisfied",
+        "detail": "named by the run or the answer"
+      },
+      {
+        "slot": "filter:ends_played",
+        "status": "satisfied",
+        "detail": "the run touched 'ends_played'"
+      },
+      {
+        "slot": "timeframe:date",
+        "status": "satisfied",
+        "detail": "the run touched 'date'"
+      },
+      {
+        "slot": "grouping:sheet",
+        "status": "satisfied",
+        "detail": "the run touched 'sheet'"
+      },
+      {
+        "slot": "aggregation",
+        "status": "unchecked",
+        "detail": "recorded as 'sum' and NOT checked: the answer states no single figure, and 'sum' does not name a row"
+      },
+      {
+        "slot": "measure",
+        "status": "unchecked",
+        "detail": "recorded as 'sum' and NOT checked: the question fixed a per-group summary that computes a new value, and a table showing only the result cannot say which function built it"
+      }
+    ],
+    "violations": [
+      "output_format"
+    ]
+  },
+  "bindings": null,
+  "steps": [
+    {
+      "index": 0,
+      "thought": "We need to aggregate ends_played by sheet for January 2026 with ends_played>=6. Use transform_data to filter and aggregate.",
+      "tool": "transform_data",
+      "args": {
+        "path": "draw_sheet.csv",
+        "ops": [
+          {
+            "op": "filter",
+            "query": "draw_date >= '2026-01-01' and draw_date <= '2026-01-31' and ends_played >= 6"
+          },
+          {
+            "op": "aggregate",
+            "by": [
+              "sheet"
+            ],
+            "agg": [
+              {
+                "column": "ends_played",
+                "value": "sum"
+              }
+            ]
+          }
+        ],
+        "output_path": "aggregated_ends.csv"
+      },
+      "observation": "TOTAL vs RATE \u2014 these disagree, so the question decides the answer:\n  Ranking by 'ends_played' puts 'A' first (116 over 15 rows). Ranking by 'ends_played' PER ROW puts 'D' first (8.615 per row over 13 rows). These groups are different sizes, so the total and the rate are different questions and they have different answers here. Say which one you are reporting.\nresult[4]{sheet,ends_played}:\n  A,116\n  B,106\n  C,92\n  D,112\nreadBackAs: aggregated_ends.csv\nnote: \"Wrote 'aggregated_ends.csv'. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused. This table orders 4 group(s) over the rows left by filter, not all 215 in the file, so it is NOT recorded as a ranking: 'the highest of any ...' is a claim about all of them and will be refused. Aggregate WITHOUT those row-selecting ops to earn that sentence, or say which subset the figure is over. Summarising ops \u2014 a second aggregate, a pivot, a resample, a dedupe \u2014 keep every candidate and do not cost you the ranking.\"\noutputPath: \"C:\\\\Users\\\\Admin\\\\Desktop\\\\Onkar\\\\Labryn\\\\backend\\\\workspace\\\\f02-curl-r1\\\\aggregated_ends.csv\"\nrowsOut: 4\nsourcePath: \"C:\\\\Users\\\\Admin\\\\Desktop\\\\Onkar\\\\Labryn\\\\backend\\\\workspace\\\\f02-curl-r1\\\\draw_sheet.csv\"\nrowsIn: 215\ncolumnsIn: 7\ncolumnsOut: 2\ncolumns[2]: sheet,ends_played\noperations[2]:\n  [0]:\n    index: 0\n    op: filter\n    rowsBefore: 215\n    rowsAfter: 53\n    columnsAfter: 7\n    detail: \"query \\\"draw_date >= '2026-01-01' and draw_date <= '2026-01-31' and ends_played >= 6\\\" kept 53 of 215 row(s)\"\n  [1]:\n    index: 1\n    op: aggregate\n    rowsBefore: 53\n    rowsAfter: 4\n    columnsAfter: 2\n    detail:\n      by[1]: sheet\n      agg:\n        ends_played: sum\n      rate_disagreements[1]:\n        [0]:\n          column: ends_played\n          topByTotal: A\n          total: 116\n          totalGroupSize: 15\n          topByRate: D\n          rate: 8.615384615384615\n          rateGroupSize: 13\n          note: \"Ranking by 'ends_played' puts 'A' first (116 over 15 rows). Ranking by 'ends_played' PER ROW puts 'D' first (8.615 per row over 13 rows). These groups are different sizes, so the total and the rate are different questions and they have different answers here. Say which one you are reporting.\"\nflow:\n  handoffs[2]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [filter],filter,215,53,draw_date|sheet|league|ends_played|stones_delivered|sheet_fee_gbp|pebble_temp_c,draw_date|sheet|league|ends_played|stones_delivered|sheet_fee_gbp|pebble_temp_c,null,true,\"\"\n    1,data_engine -> data_engine [aggregate],aggregate,53,4,draw_date|sheet|league|ends_played|stones_delivered|sheet_fee_gbp|pebble_temp_c,sheet|ends_played,null,true,\"\"\n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 64e75ec0be56e2f0",
+      "ok": true,
+      "durationSec": 0.109,
+      "errorClass": null,
+      "groundingKind": "dataset_profile",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 2,
+      "thought": "Create a new transform_data that adds a constant date_range column and aggregates ends_played by sheet for January 2026 draws with >=6 ends_played.",
+      "tool": "transform_data",
+      "args": {
+        "path": "draw_sheet.csv",
+        "ops": [
+          {
+            "op": "filter",
+            "query": "draw_date >= '2026-01-01' and draw_date <= '2026-01-31' and ends_played >= 6"
+          },
+          {
+            "op": "derive",
+            "name": "date_range",
+            "expression": "'2026-01-01 to 2026-01-31'"
+          },
+          {
+            "op": "aggregate",
+            "by": [
+              "sheet"
+            ],
+            "agg": [
+              {
+                "column": "ends_played",
+                "value": "sum"
+              }
+            ]
+          }
+        ],
+        "output_path": "aggregated_ends_with_date.csv"
+      },
+      "observation": "InvalidArguments: derive: '2026-01-01 to 2026-01-31' is not a number. Only columns and numeric literals can appear in an expression.\nremediation: Fix the operation that failed and re-send the whole op list.\n\ntransform_data was on one line this turn, so you have its signature but not its conditions. Here is the full specification:\n  transform_data(path, ops, output_path)  \u2014 derive/aggregate/astype/dedupe/drop/encode/filter/impute/join/match_rules/outliers/pivot/rename/resample/scale/select/sort. IF THE FILE HAS A DESIGN WEIGHT, USE IT: {\"op\":\"aggregate\",\"by\":[\"wave\"],\"agg\":{\"score\":\"mean\"},\"weights\":\"weight\"} makes every mean a WEIGHTED mean and returns `effective_n` beside it. An unweighted mean over a weighted sample describes the respondents, not the population, and is the wrong number however carefully it is computed. DERIVE IS HOW YOU COMPUTE A RATE: {\"op\":\"derive\",\"name\":\"cases_per_100k\",\"expression\":\"cases_reported / population * 100000\"} adds a real column, and any rate, ratio, share, difference or percent change goes here. AND AGGREGATE WITH NO `by` IS HOW THAT BECOMES A FIGURE YOU CAN QUOTE: {\"op\":\"aggregate\",\"agg\":{\"cases_per_100k\":\"mean\"}} is ONE figure over every row that reached that step, and it comes back in the result rather than only in the file \u2014 derive then aggregate is the entire route from 'the answer is something I have to compute' to a grounded number, with no script in it. THE RIGHT CHOICE for every clean, reshape and computed column, for one reason: this tool GROUNDS and run_python does not, so a figure derived here can be ranked, tested and quoted while the same division in a script cannot be cited at all. Each op is also RECORDED with the row and column counts either side of it, so the result replays against next month's file and a reader can tell a dedupe from a filter that dropped a third of the rows",
+      "ok": false,
+      "durationSec": 0.023,
+      "errorClass": "retryable_modified",
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 5,
+      "thought": "Filter draw_sheet.csv for January 2026 draws with >=6 ends_played and aggregate by sheet.",
+      "tool": "transform_data",
+      "args": {
+        "path": "draw_sheet.csv",
+        "ops": [
+          {
+            "op": "filter",
+            "query": "draw_date >= '2026-01-01' and draw_date <= '2026-01-31' and ends_played >= 6"
+          },
+          {
+            "op": "aggregate",
+            "by": [
+              "sheet"
+            ],
+            "agg": {
+              "ends_played": "sum"
+            }
+          }
+        ],
+        "output_path": "aggregated_ends_jan2026.csv"
+      },
+      "observation": "TOTAL vs RATE \u2014 these disagree, so the question decides the answer:\n  Ranking by 'ends_played' puts 'A' first (116 over 15 rows). Ranking by 'ends_played' PER ROW puts 'D' first (8.615 per row over 13 rows). These groups are different sizes, so the total and the rate are different questions and they have different answers here. Say which one you are reporting.\nresult[4]{sheet,ends_played}:\n  A,116\n  B,106\n  C,92\n  D,112\nreadBackAs: aggregated_ends_jan2026.csv\nnote: \"Wrote 'aggregated_ends_jan2026.csv'. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused. This table orders 4 group(s) over the rows left by filter, not all 215 in the file, so it is NOT recorded as a ranking: 'the highest of any ...' is a claim about all of them and will be refused. Aggregate WITHOUT those row-selecting ops to earn that sentence, or say which subset the figure is over. Summarising ops \u2014 a second aggregate, a pivot, a resample, a dedupe \u2014 keep every candidate and do not cost you the ranking.\"\noutputPath: \"C:\\\\Users\\\\Admin\\\\Desktop\\\\Onkar\\\\Labryn\\\\backend\\\\workspace\\\\f02-curl-r1\\\\aggregated_ends_jan2026.csv\"\nrowsOut: 4\nsourcePath: \"C:\\\\Users\\\\Admin\\\\Desktop\\\\Onkar\\\\Labryn\\\\backend\\\\workspace\\\\f02-curl-r1\\\\draw_sheet.csv\"\nrowsIn: 215\ncolumnsIn: 7\ncolumnsOut: 2\ncolumns[2]: sheet,ends_played\noperations[2]:\n  [0]:\n    index: 0\n    op: filter\n    rowsBefore: 215\n    rowsAfter: 53\n    columnsAfter: 7\n    detail: \"query \\\"draw_date >= '2026-01-01' and draw_date <= '2026-01-31' and ends_played >= 6\\\" kept 53 of 215 row(s)\"\n  [1]:\n    index: 1\n    op: aggregate\n    rowsBefore: 53\n    rowsAfter: 4\n    columnsAfter: 2\n    detail:\n      by[1]: sheet\n      agg:\n        ends_played: sum\n      rate_disagreements[1]:\n        [0]:\n          column: ends_played\n          topByTotal: A\n          total: 116\n          totalGroupSize: 15\n          topByRate: D\n          rate: 8.615384615384615\n          rateGroupSize: 13\n          note: \"Ranking by 'ends_played' puts 'A' first (116 over 15 rows). Ranking by 'ends_played' PER ROW puts 'D' first (8.615 per row over 13 rows). These groups are different sizes, so the total and the rate are different questions and they have different answers here. Say which one you are reporting.\"\nflow:\n  handoffs[2]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [filter],filter,215,53,draw_date|sheet|league|ends_played|stones_delivered|sheet_fee_gbp|pebble_temp_c,draw_date|sheet|league|ends_played|stones_delivered|sheet_fee_gbp|pebble_temp_c,null,true,\"\"\n    1,data_engine -> data_engine [aggregate],aggregate,53,4,draw_date|sheet|league|ends_played|stones_delivered|sheet_fee_gbp|pebble_temp_c,sheet|ends_played,null,true,\"\"\n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 64e75ec0be56e2f0",
+      "ok": true,
+      "durationSec": 0.056,
+      "errorClass": null,
+      "groundingKind": "dataset_profile",
+      "produced": [],
+      "provenance": null
+    }
+  ]
+}

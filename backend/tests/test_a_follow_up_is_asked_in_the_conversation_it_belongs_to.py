@@ -169,12 +169,27 @@ def test_one_enormous_ask_is_clipped_rather_than_dropped(d):
 
     *Mutant:* skipping an over-long ask entirely, which turns the bound into a
     silent loss of exactly the turn most likely to carry the requirements.
+
+    THE MARKER ASSERTION CHANGED, and the reason is a measurement rather than
+    taste. This read `rendered.endswith("...")`, which pinned HEAD-ONLY
+    truncation -- and AGENT 1 then measured what a head-only clip deletes: a
+    509-character ask whose last sentence was *"exclude every batch whose
+    soak_hours is below 24"* lost that sentence, and the follow-up filed
+    `constraints: []` on 3 of 3 replicates against 3 of 3 with it. An ask names
+    its subject first and its constraints last, so the clip now elides the
+    MIDDLE and keeps both ends within the same bound.
+
+    This fixture's tail is five thousand `x`s, so middle-elision keeps padding
+    here -- the one shape where head-only did no worse. It is kept as the
+    bound-and-subject guard it always was, and the marker is now asserted to
+    be PRESENT rather than final, because a reader still has to see that a gap
+    exists.
     """
     huge = d.t1 + " " + "x" * 5_000
     rendered = continuity_context([huge])
     assert len(rendered) < CONTINUITY_CHARS + 200
     assert d.measured in rendered, "the clip cut the sentence's own subject"
-    assert rendered.endswith("...")
+    assert "[...]" in rendered, "an elided ask must show the reader it was cut"
 
 
 @pytest.mark.parametrize("d", DOMAINS, ids=repr)
