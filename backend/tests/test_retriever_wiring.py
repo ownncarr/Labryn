@@ -72,7 +72,13 @@ def _spy(monkeypatch, data):
 # The wiring is reached
 # ---------------------------------------------------------------------------
 def test_search_rerank_reaches_the_llm_layer(two_findings, monkeypatch):
-    calls = _spy(monkeypatch, {"order": [1, 0]})
+    # ONE-BASED, because that is what the model is SHOWN. The listing is
+    # built with `enumerate(hits, start=1)` and the prompt says "Return the
+    # entry numbers you were given"; the parser subtracts one to match. This
+    # fixture was written against a 0-based listing and was left behind when
+    # both halves of the product moved together in `a05066b` -- so it asked
+    # for entry 1 meaning the second, and read the first.
+    calls = _spy(monkeypatch, {"order": [2, 1]})
 
     result = two_findings.search("tenure_months", "proj-a", k=5, rerank=True)
 
@@ -114,7 +120,7 @@ def test_enrich_keywords_reaches_the_llm_layer(mem, monkeypatch):
 # ---------------------------------------------------------------------------
 def test_reranker_cannot_inject_an_id_lexical_search_never_returned(two_findings, monkeypatch):
     """Hostile order: out-of-range indices, a ref id, a float, a bool, a dupe."""
-    _spy(monkeypatch, {"order": [99, -1, "find-3", 1.0, True, 1, 1, 0]})
+    _spy(monkeypatch, {"order": [99, -1, "find-3", 1.0, True, 2, 2, 0]})
 
     result = two_findings.search("tenure_months", "proj-a", k=5, rerank=True)
 
@@ -125,7 +131,7 @@ def test_reranker_cannot_inject_an_id_lexical_search_never_returned(two_findings
 
 
 def test_reranker_cannot_silently_drop_a_result(two_findings, monkeypatch):
-    _spy(monkeypatch, {"order": [1]})  # omits index 0 entirely
+    _spy(monkeypatch, {"order": [2]})  # omits entry 1 entirely
 
     result = two_findings.search("tenure_months", "proj-a", k=5, rerank=True)
 
@@ -162,3 +168,49 @@ def test_no_llm_path_completes_through_the_real_layer(two_findings, no_llm):
     assert "deterministic keywords retained" in out["reason"]
     # Lexical retrieval is untouched by any of it.
     assert two_findings.search("tenure_months", "proj-a")["status"] == "OK"
+
+
+# ---------------------------------------------------------------------------
+# The number the model is SHOWN is the number the parser reads
+# ---------------------------------------------------------------------------
+def test_the_listing_and_the_parser_agree_on_where_counting_starts(
+    two_findings, monkeypatch
+):
+    """THE INDEX BASE IS WRITTEN IN TWO PLACES and they drifted apart.
+
+    The listing is rendered with `enumerate(hits, start=1)` and the prompt says
+    "Return the entry numbers you were given"; the parser then subtracts one.
+    Both moved together in `a05066b` and the three fixtures above did not, so
+    they asked for entry 1 meaning the second and read the first -- four
+    standing reds from one off-by-one in a TEST.
+
+    A test that hardcodes either base can only ever restate one of the two
+    copies. This one reads the number out of the prompt the model actually
+    receives and feeds THAT number back, so it holds at any base and fails the
+    moment the two halves disagree again.
+    """
+    import re
+
+    calls = _spy(monkeypatch, {"order": []})
+    two_findings.search("tenure_months", "proj-a", k=5, rerank=True)
+    listing = calls[0]["prompt"].volatile_text()
+
+    numbers = [int(m) for m in re.findall(r"^(\d+):", listing, re.M)]
+    assert len(numbers) == 2, f"the listing did not render two entries: {listing!r}"
+
+    # Whatever the first entry is CALLED, asking for it must return it first.
+    first_entry_number = numbers[0]
+    calls2 = _spy(monkeypatch, {"order": [first_entry_number]})
+    result = two_findings.search("tenure_months", "proj-a", k=5, rerank=True)
+    listing2 = calls2[0]["prompt"].volatile_text()
+    first_title = listing2.splitlines()[
+        next(i for i, line in enumerate(listing2.splitlines())
+             if line.startswith(f"{first_entry_number}:"))
+    ]
+
+    top = result["results"][0]
+    assert top["title"] in first_title, (
+        f"the model was shown the first entry as {first_entry_number!r} and "
+        f"asking for it returned {top['title']!r} instead. The listing and the "
+        "parser disagree about where counting starts."
+    )

@@ -352,7 +352,8 @@ def test_rerank_can_only_permute_never_invent(mem, monkeypatch):
 
     class _Rogue:
         def invoke(self, prompt):
-            return type("M", (), {"content": '[1, 99, "find-3", 0]'})()
+            # ONE-BASED: the listing the model is shown starts at 1.
+            return type("M", (), {"content": '[2, 99, "find-3", 0]'})()
 
     monkeypatch.setattr(ResearchMemoryRetriever, "_real_model", staticmethod(lambda: _Rogue()))
     result = mem.search("tenure_months", "proj-a", k=5, rerank=True)
