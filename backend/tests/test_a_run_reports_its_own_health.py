@@ -367,12 +367,24 @@ def test_a_count_that_could_not_be_taken_is_not_reported_as_zero(
     for the characters `evidence_count = -1`, which the comment beside the fix
     satisfies on its own.
 
-    HOW THE BREAK IS AIMED, without hardcoding anything: the run is driven
-    twice. The first pass counts how many times `ledger.items` is read; the
-    second breaks on exactly that last read, which IS the count, so everything
-    before it -- the tools, the gate, the answer -- happens normally. Nothing
-    about the loop's internals is pinned; if a read is added or removed, the
-    first pass measures the new number.
+    HOW THE BREAK IS AIMED, and the previous aim had gone stale. It drove the
+    run twice and broke the second on the LAST read of `ledger.items`, "which
+    IS the count". That premise stopped being true: MEASURED, the run reads
+    `items` 8 times and the count is read 4 or earlier -- four reads happen
+    AFTER `result.evidence_count` is set, which `agent_loop`'s own comment at
+    the snapshot says in as many words. So the break landed past the count, the
+    count succeeded, and this reported 2 where it demanded -1 for months.
+
+    It now SWEEPS every read index instead of guessing one. Nothing about the
+    loop's internals is pinned -- the baseline pass measures how many reads
+    there are -- and the assertion is stronger than the one it replaces,
+    because it holds at EVERY break point rather than at one:
+
+      * at least one break point makes the count impossible, so the -1 path is
+        reachable from a real run and not merely present in the source;
+      * no break point ever yields 0, which is the collapse under test;
+      * the run ends the same way at every break point, which is the premise
+        that breaking a COUNT must not change the RUN.
 
     Note what is NOT asserted: certification. The gate vouched for this answer
     against a ledger it could still read, and `run_health`, `answer_certified`
@@ -416,14 +428,35 @@ def test_a_count_that_could_not_be_taken_is_not_reported_as_zero(
         "premise: the undamaged run must report a real count")
     assert intact.reads >= 1, "premise: nothing ever read the ledger"
 
-    broken = _Countable(break_on=intact.reads)
-    result = _drive("proj-uncountable", broken)
+    counts = {}
+    for k in range(1, intact.reads + 1):
+        broken = _Countable(break_on=k)
+        try:
+            result = _drive(f"proj-uncountable-{k}", broken)
+        except RuntimeError:
+            # NOT EVERY READ IS THE COUNT, and only the count is guarded. A
+            # break at a read the loop makes while it is still WORKING is a
+            # ledger that has ceased to function mid-run, which is not what
+            # this test is about and not something `run` promises to survive.
+            # Skipped rather than asserted on, so this measures the count and
+            # nothing else.
+            continue
+        counts[k] = result.health()["evidence_count"]
+        assert result.stopped_reason == baseline.stopped_reason, (
+            f"breaking the ledger at read {k} changed how the run ENDED "
+            f"({result.stopped_reason} vs {baseline.stopped_reason}); a count "
+            "is never worth the run")
+    assert counts, "no break point let the run finish, so nothing was measured"
 
-    assert result.stopped_reason == baseline.stopped_reason, (
-        "premise: breaking the count must not change how the run ended")
-    assert result.health()["evidence_count"] == -1, (
-        "a count that could not be taken is being reported as 0, which reads as "
-        "a run that measured nothing")
+    assert 0 not in counts.values(), (
+        f"a count that could not be taken is being reported as 0, which reads "
+        f"as a run that measured nothing: {counts}")
+    assert -1 in counts.values(), (
+        f"no break point could make the count fail, so the -1 path is present "
+        f"in the source and unreachable from a real run: {counts}")
+    assert set(counts.values()) <= {-1, baseline.health()["evidence_count"]}, (
+        f"a broken ledger produced a count that is neither the real one nor "
+        f"the refusal: {counts}")
 
 
 def test_the_harnesss_own_appended_blocks_are_not_the_models_answer():
