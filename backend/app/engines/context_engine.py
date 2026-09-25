@@ -607,6 +607,15 @@ def order_columns(profile: Optional[dict[str, Any]]) -> list[OrderColumn]:
 
       - a bare four-digit number is both a year and a perfectly good id, which
         is genuinely ambiguous. A year repeats across rows; an id does not.
+        THIS ONE IS LOAD-BEARING, not belt-and-braces, and the paragraph above
+        reads as though it were not: the canonical detector carries the RANGE
+        and not the repetition. `_digit_key` returns a key for any integer in
+        1800-2200; "a year repeats, an id does not" is implemented in
+        `_earned_clock("year", ...)`, which `order_kind` reaches and
+        `order_key` — what `_order_coverage` delegates to — does not. Executed:
+        `order_key(pd.Series(['1841','1842','1843','1844']))` returns a key.
+        So deleting this as redundant offers a four-digit id as a clock on any
+        profile without a `distinctCount`.
       - `ORDER_MIN_DISTINCT`, which is the canonical detector's OWN floor,
         imported rather than restated. Without it this function said yes to a
         constant date column that `order_kind` says no to, and the two answers
