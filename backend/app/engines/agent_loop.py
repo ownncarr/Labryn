@@ -12703,6 +12703,99 @@ class AgentLoop:
                         "measurement it is about has not changed.")
         return ""
 
+    def _already_answered(
+        self, tool: str, action: dict[str, Any]
+    ) -> Optional[str]:
+        """The bytes this exact call returned earlier, or ``None`` to run it.
+
+        WHEN TWO DOORS RETURN THE SAME BYTES, THE HARNESS MAY NOT PRICE THEM
+        DIFFERENTLY -- AND IT MUST NOT ASK THE MODEL TO KNOW WHICH IS WHICH.
+        That is this project's own rule, and this method is the whole of it for
+        one case. The two doors are: re-issue the call, which costs an
+        execution; or emit `{"tool": "read_file", "path": "step-N:tool"}`, which
+        costs a store read. `distill.Distilled.render` has named the cheap door,
+        at the moment it is useful, in the exact JSON to emit, since 2026-09-25.
+
+        MEASURED THREE TIMES AT ZERO. FIELD_03: 58 model turns, 7 run-units, 2
+        fresh domains, 33 turns carrying a block that NAMED the call, 13
+        distinct refs, every one of which resolved -- and `distill.resolve` was
+        called 0 times. Wider re-scan: 0 in 348 artifact steps, 3,290 store
+        `run_nodes`, 219 `steps` rows and 285 workspace evidence files. The
+        route is correct, free and well-named; no model takes it. Improving the
+        advertisement a fourth time is the thing this codebase has measured to
+        fail, so the advertisement is untouched and the HARNESS takes the route
+        instead. **A model that has never heard of a step ref gets this.**
+
+        THE OPPORTUNITY WAS MEASURED BEFORE THIS WAS DESIGNED, because a
+        capability nobody needs is not made better by forcing it. Two
+        independent corpora, `scripts/benchmarks/uptake/`:
+
+            filed run artifacts   44 run-units  286 steps   16 (5.6%)  6 runs
+            store `steps` table   42 run-units  235 steps   16 (6.8%)  7 runs
+
+        -- steps whose `recovery.fingerprint` equals that of an EARLIER
+        SUCCEEDING step of the same run. ~6% of steps, ~15% of runs, agreeing
+        across two corpora written by different code.
+
+        WHAT DECIDES IT IS THE RUN GRAPH, NOT A TOOL LIST AND NOT THE BYTES.
+        `run_graph.unchanged_since` re-hashes every file that call read AND
+        wrote and compares against the content the graph recorded for it. Only
+        `True` serves. `False` runs the call -- a run that rewrote the file has
+        a real reason to look again, and write-then-verify must keep working.
+        `None` runs the call too, and that is the important one: `None` is "the
+        graph has nothing to say", which is the ordinary answer for a script
+        whose arguments never name the paths it opens. **Silence is not a yes.**
+        A tool list would have had to guess at exactly the question this
+        already answers, and would have been wrong about `run_python` in both
+        directions.
+
+        IT IS THE SAME PREDICATE `_repeat_of_an_earlier_step` ALREADY TRUSTS,
+        deliberately: that guard asks this question AFTER the tool has run, so
+        the run pays for the execution and is then told it bought nothing. The
+        only difference here is WHEN, and the byte comparison that guard also
+        has is unavailable before a dispatch -- so this side is strictly the
+        more conservative of the two.
+
+        THE STORE FIRST, THE RUN'S OWN STEPS AS A FALLBACK, which is the choice
+        `_next_action` already made for `distil_history` and for the same
+        reason: an `AgentLoop` driven without `workflows.py`'s `on_step`
+        callback has no rows, and a route that only works under one driver is
+        not a route. The store answer is the durable one and wins whenever it
+        has anything to say.
+        """
+        run_id = getattr(self, "run_id", "")
+        if not run_id:
+            return None
+        mine = _recovery.fingerprint(tool, action)
+        for step in self._steps_so_far:
+            if not getattr(step, "ok", False) or step.tool != tool:
+                continue
+            if _recovery.fingerprint(step.tool, step.args or {}) != mine:
+                continue
+            if _run_graph.unchanged_since(
+                    self.project_id, run_id, step.index) is not True:
+                continue
+            ref = f"step-{step.index}:{tool}"
+            text = distill.resolve(run_id, ref) or str(step.observation or "")
+            if not text.strip():
+                continue
+            # NAMED, NOT SMUGGLED. A run whose report says it profiled a file at
+            # step 9 must be able to show where those bytes came from, and a
+            # harness that quietly returns older bytes as if the tool had just
+            # run is the provenance defect this codebase keeps finding. The
+            # sentence is the fact; it is not advice and there is nothing for
+            # the model to do differently.
+            return (
+                f"OBSERVATION {ref} — SERVED FROM THIS RUN'S RECORD, NOT RE-RUN.\n"
+                f"You already made this exact {tool} call at step {step.index}. "
+                "Every file it read and wrote still holds the same bytes it held "
+                "then — checked against the run record, not assumed — so the "
+                "answer below is the answer it would have given, and the harness "
+                f"did not spend the call. Cite it as {ref}.\n\n"
+                + str(text)
+            )
+        return None
+
     def _produced_something(
         self, tool: str, action: dict[str, Any], step_index: int = 0
     ) -> tuple[str, bool, Optional[str]]:
@@ -12755,8 +12848,24 @@ class AgentLoop:
         # subagents included -- and because `self.state` is already THIS
         # THREAD's, a detached subagent's handoffs land in the detached ledger
         # without this site having to know a detachment happened.
-        with _fi.run_scope(self.state.flow):
-            observation, ok, error_class = self._dispatch(tool, action, step_index)
+        #
+        # AND A CALL WHOSE ANSWER THIS RUN ALREADY HOLDS IS NOT MADE AGAIN.
+        # `_already_answered` returns the persisted observation when the run
+        # graph proves nothing the earlier call stood on has moved. Everything
+        # below this line is untouched by it -- the repeat guard still sees the
+        # step, the barren counter still counts it, and the evidence admitted
+        # from the observation is admitted under THIS step's ref, exactly as if
+        # the tool had run. What does not happen twice is the execution and the
+        # second set of side effects it would have written: a duplicate ledger
+        # row about one measurement, and a multiplicity denominator that counts
+        # a re-run as a new test -- which `_repeat_of_an_earlier_step` already
+        # documents as a defect it could see and not prevent.
+        served = self._already_answered(tool, action)
+        if served is not None:
+            observation, ok, error_class = served, True, None
+        else:
+            with _fi.run_scope(self.state.flow):
+                observation, ok, error_class = self._dispatch(tool, action, step_index)
         if not ok:
             # A failure is content, and `recovery` already owns repetition of
             # failures. Counting it here would refuse a step that engine is
@@ -13305,20 +13414,36 @@ class AgentLoop:
                 step_ref = raw.strip()
                 if re.match(r"^step-\d+:[A-Za-z_][A-Za-z0-9_]*$", step_ref):
                     text = distill.resolve(self.run_id, step_ref)
-                    if not text:
+                    if text:
+                        return (
+                            f"OBSERVATION {step_ref}\n"
+                            "This is persisted evidence fetched from the run store. If you use "
+                            f"a figure from it, cite {step_ref}.\n\n"
+                            + str(text)
+                        ), True, None
+                    # A REF THAT DOES NOT RESOLVE MAY STILL BE A FILE, and this
+                    # branch used to decide it was neither. `step-3:x` is a
+                    # legal filename, so a workspace holding one had it made
+                    # unreadable by a pattern that exists to recognise
+                    # CITATIONS -- a path argument turned into a refusal by the
+                    # shape of its own name, with the bytes sitting on disk the
+                    # whole time. Disk is asked BEFORE the refusal is printed:
+                    # a real file falls through to the ordinary read below, and
+                    # only a name that is neither a ref nor a file gets the
+                    # sentence saying where refs come from.
+                    try:
+                        on_disk = wt.resolve_in_project(pid, step_ref).is_file()
+                    except Exception:
+                        on_disk = False
+                    if not on_disk:
                         return (
                             f"read_file could not resolve step ref {step_ref!r} in this "
-                            "run's persisted step store. Use a ref printed in the current "
-                            "handoff, distilled block or gate citation.",
+                            "run's persisted step store, and no file of that name exists "
+                            "here. Use a ref printed in the current handoff, distilled "
+                            "block or gate citation.",
                             False,
                             "InvalidArguments",
                         )
-                    return (
-                        f"OBSERVATION {step_ref}\n"
-                        "This is persisted evidence fetched from the run store. If you use "
-                        f"a figure from it, cite {step_ref}.\n\n"
-                        + str(text)
-                    ), True, None
                 path, repaired, found_offset = _repaired_path(pid, raw)
                 # PAGING A QUERYABLE FILE IS THE WRONG TOOL, and the refusal
                 # goes here rather than after the read so the run does not pay

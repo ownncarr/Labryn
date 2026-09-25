@@ -232,7 +232,16 @@ def test_the_sentence_does_not_claim_an_identical_answer(project, domain):
     obs, _, _ = _turn(lp, "test_hypothesis", args)
     assert "returned exactly this" not in obs
     assert "still holds exactly the bytes" in obs
-    assert "second wording" in obs, "the content is kept, never withheld"
+    # DELIBERATELY MOVED, 2026-09-25, by `AgentLoop._already_answered` — the
+    # one behaviour this file's own thesis asked for and this guard could not
+    # deliver. The header above documents at length that the second call is
+    # what inflates the multiplicity denominator ("every lap made the run's own
+    # correction more conservative"); now that `unchanged_since` is asked
+    # BEFORE the dispatch rather than after it, the second call is not made, so
+    # "second wording" never exists. The assertion's point — the content is
+    # kept, never withheld — is unchanged, and it is now the persisted bytes.
+    assert "first wording" in obs, "the content is kept, never withheld"
+    assert lp.observations[1] not in obs, "the repeat must not have executed"
 
 
 def test_a_rewritten_file_makes_the_same_call_a_new_call(project, domain, tmp_path):
