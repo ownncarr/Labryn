@@ -312,15 +312,17 @@ either Gate-2 domain owns.
 
 **A FLAX RETTING YARD** (`retting`, `flax`, `scutch`, `bundle_no`, `ret_days`,
 `scutch_loss`, `dew_temp`) and **A RIVER REVETMENT SURVEY** (`gabion`,
-`revetment`, `toe_level`, `mattress_no`). Every one scores **0** in `ledgers/`,
-`backend/app`, `backend/tests`, `backend/scripts`, `backend/evals` and
-`frontend/`. They share no noun, verb or unit.
+`revetment`, `toe_level`, `mattress_no`). **Every one scores 0 files outside
+this round's own two** — re-checked at the end over `ledgers/`, `backend/app`,
+`backend/tests`, `backend/scripts`, `backend/evals`, `frontend/{app,components,
+lib,types}` and `docs/`, where the only hits are this ledger and the new test
+file. They share no noun, verb or unit with each other.
 
-Rejected on a NON-ZERO grep, in the order tried: `campanol` 16 files,
-`kiln_` 14, `farrier` 13, `bellfound` 11, `saltpan` 11, `brine` 10, `withy` 10,
-`marl` 8, `scour` 8, `evapor` 7, `coppic` 6, `peal_` 5, `groyne` 5, `osier` 4,
-`belfry` 3. `brine`/`saltpan` in particular is spent twice over —
-`BUILD_CONTRACT` §467 and `BUILD_READPATH` §97.
+Rejected on a NON-ZERO grep over that same scope, in the order tried:
+`campanol` 15 files, `saltpan` 13, `farrier` 12, `bellfound` 10, `withy` 10,
+`kiln_` 9, `brine` 9, `scour` 6, `evapor` 6, `coppic` 6, `marl` 5, `groyne` 5,
+`peal_` 4, `osier` 3, `belfry` 3. `brine`/`saltpan` in particular is spent twice
+over — `BUILD_CONTRACT` §467 and `BUILD_READPATH` §97.
 
 The domains differ in more than nouns: **2 routes against 1**, and one of them
 carries a MULTI-LINE route while the other's is single-line — because the prompt
@@ -365,6 +367,13 @@ because it is the assertion that stops the block growing on the 218 complete
 runs, and its non-vacuity is the AFTER run, not the BEFORE one.
 
 With the change in place: **21 passed, 1 xfailed.**
+
+**One post-run edit, declared.** After the matched pair finished, the new test
+file's own Gate-2 docstring was corrected to say the two domains score zero
+*outside this file and this ledger* — it previously read as if they occurred
+nowhere at all, which this file itself falsifies. It is a docstring, no
+assertion reads it, and the file re-ran **21 passed, 1 xfailed** afterwards. The
+suite numbers above were taken before that sentence changed.
 
 ---
 
@@ -486,7 +495,91 @@ Detached worktree at **`d73dfd0`**, the commit I started from, with its own
 pytest tests/ -q -p no:randomly -m "not slow" -o addopts="" -rf
 ```
 
-RESULT_PLACEHOLDER
+**Attempt 1 was thrown away, and the reason is worth keeping.** I first ran the
+two trees CONCURRENTLY to halve the wall time. They came back **131 failed** and
+**140 failed**, with 11 differences — and one of the differences was in my own
+blast radius, `test_a_partial_report_needs_no_model_and_survives_the_gate
+::test_the_report_is_produced_with_no_provider_configured_at_all[mushroom]`.
+Its captured log says why:
+
+```
+WARNING labrynn.store: run graph not persisted for proof-shroom/run-1: disk I/O error
+```
+
+**Two full suites are not two independent measurements** on this tree; they
+collide in SQLite and in `%TEMP%`. A concurrent pair inflates the red count
+sixfold and manufactures a difference inside the change's own blast radius. The
+numbers were discarded rather than reported.
+
+**A second hazard, recorded for whoever runs one next.** Both worktrees were
+placed under the session scratchpad, and **both directories were emptied
+mid-round** by something else sharing it; `git worktree list` then showed them
+gone. They were rebuilt under `%TEMP%/a2state`, outside the shared scratchpad.
+
+**Attempts 2 and 3, the matched pair, run SERIALLY, both at `d73dfd0`,
+differing by exactly a single-file swap of `run_ledger.py`,
+`partial_report.py` and the new test file** — because the interval
+`d73dfd0..HEAD` holds seven other seats' commits and a diff against branch HEAD
+could attribute nothing:
+
+```
+BEFORE   20 failed, 7675 passed, 38 skipped, 415 deselected, 3 xfailed   (30m 18s)
+AFTER    20 failed, 7696 passed, 38 skipped, 415 deselected, 4 xfailed   (34m 21s)
+
+only in BEFORE (flipped green):  0
+only in AFTER  (new reds):       0
+```
+
+**The two red sets are BYTE-IDENTICAL.** `+21 passed` is exactly my new test
+file, and `+1 xfailed` is exactly my strict xfail marker. Nothing else moved in
+either direction.
+
+## THE 20, BY NAME AND PARAMETRISATION
+
+Identical in both runs. **Not one of them names the run ledger, the partial
+report, recovery, a refusal or an option set.**
+
+```
+test_a_benchmark_artifact_carries_the_whole_result.py
+  test_the_runner_does_not_spell_a_result_for_itself[f03_run.py]
+test_a_run_reports_its_own_health.py
+  test_a_count_that_could_not_be_taken_is_not_reported_as_zero
+test_a_run_that_observed_nothing_is_not_offered_the_tools_that_observe_nothing.py
+  test_an_empty_ledger_may_not_quit_and_then_may_not_read
+test_api_surface_counts.py
+  test_the_operation_counts_are_the_ones_the_readme_states
+test_behaviour_evals.py
+  test_each_scenario_still_produces_the_outcome_it_registered
+    [laziness_abandons_half_the_plan]
+test_health_says_what_is_degraded.py
+  test_a_real_fallback_records_why_it_fell_back
+  test_the_fallback_reason_names_the_interpreter
+test_integration_wiring.py
+  test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second
+  test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch
+test_operational_state_is_out_of_the_agents_reach.py
+  test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so
+test_promoted_tools_replay.py                                    (4 params)
+  test_the_three_measuring_tools_promote_and_then_run
+    [platform-dwell-gates.csv-...]  [proofing-shed-ovens.csv-...]
+  test_a_replayed_test_reads_the_new_data_and_not_the_old_answer
+    [platform-dwell-gates.csv-...]  [proofing-shed-ovens.csv-...]
+test_retriever.py
+  test_rerank_can_only_permute_never_invent
+test_retriever_wiring.py
+  test_search_rerank_reaches_the_llm_layer
+  test_reranker_cannot_inject_an_id_lexical_search_never_returned
+  test_reranker_cannot_silently_drop_a_result
+test_welcome_layout_tracks.py
+  test_both_grids_declare_three_columns
+  test_the_ask_spans_two_of_the_three_tracks
+```
+
+It is **20 and not the 19 two earlier rounds report**, and the extra one is
+`test_api_surface_counts::test_the_operation_counts_are_the_ones_the_readme_states`
+— a count of API operations against the README, which moved because other seats
+added routes between `6ae73d8` and `d73dfd0`. Derived here, not quoted from
+anybody: the standing rule after that list was wrong twice, in both directions.
 
 **The protocol's known blind spot, restated so the number is not over-read.** A
 detached worktree has no `frontend/node_modules`, so `test_modes`' three node

@@ -37,8 +37,10 @@ TWO DOMAINS, NO SHARED VOCABULARY (GATE 2). A FLAX RETTING YARD and a RIVER
 REVETMENT SURVEY. Checked mechanically before they were written: none of
 `retting`, `flax`, `scutch`, `bundle_no`, `ret_days`, `scutch_loss`, `dew_temp`,
 `gabion`, `revetment`, `toe_level`, `mattress_no` occurs anywhere in `ledgers/`,
-`backend/app`, `backend/tests`, `backend/scripts`, `backend/evals` or
-`frontend/`, and the two sets share no noun, verb or unit with each other. The
+`backend/app`, `backend/tests`, `backend/scripts`, `backend/evals`, `frontend/`
+or `docs/` OUTSIDE THIS FILE AND `ledgers/BUILD_STATE.md` -- re-checked at the
+end of the round, where those two are the only hits -- and the two sets share no
+noun, verb or unit with each other. The
 saltworks/saltpan, campanology, bell-foundry, brine, farrier, withy, kiln and
 coppice candidates were all rejected on a NON-ZERO grep, in that order.
 
