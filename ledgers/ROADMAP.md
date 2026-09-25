@@ -3899,3 +3899,68 @@ trees (1.6 GB across 10) and finished seats' worktrees and scratch stores.
 busy" — which is an orphaned process holding them**, the trap
 `labrynn-run-commands` already records. A full-suite baseline is owed once
 there is disk.
+
+---
+
+# ROUND: THE FOUR SEATS, AND THE OWED HALVES LANDED (2026-09-25)
+
+Four seats: a Field Scientist and three Architects. **Three of the four
+Architect charters produced a REFUSAL as their main result**, each with a
+number, which is the loop working as intended.
+
+    CONTRACT2  6 of 7 asked-for slots already existed. Built one thing:
+               `_check_breakdown`, a verdict that could not previously depend
+               on the ANSWER (`grouping` passed 21 for 21 while 15 of those
+               same answers were VIOLATED on `output_format`). 3 fires, 0
+               false alarms, replayed over the recorded pairs.
+    STATE      All six requested states already existed, five in a typed
+               carrier with a schema, a writer and a reader. H2 REFUTED on
+               numbers. Built two READS. The trace that justified it: **8 of 8
+               futile-door stops were taken in a state the harness's own
+               ledger says the run was not in**, and 6 of 8 reports then told
+               the reader there was nowhere to go.
+    DISCLOSE   The charter's hypothesis was wrong in the EXPENSIVE direction.
+               "I can't verify this" is not a sentence that reads like a
+               refusal -- it has **no bytes at all**, and a silence is
+               indistinguishable from SUCCESS. `gate: null` was the composed
+               value for FOUR different facts.
+    FIELD_05   2 claims confirmed, 1 refuted, 1 relocated. Worst trace: the
+               harness told a user a column of their own CSV does not exist,
+               then reported it correctly one turn later with nothing having
+               run in between.
+
+## THE OWED HALVES, LANDED RATHER THAN LEFT
+Each shipped as an `xfail(strict=True)` carrying its own verbatim patch,
+because its author did not own the file. Each XPASSED on landing -- which
+fails the suite, the designed signal -- and each marker was deleted then.
+
+    721013f  the conclusion chip. Both badge branches needed a gate that
+             RAISED A CLAIM, and 94.8% of runs resolve no evidence ref at all.
+             Residue named: `messages` has no `parts` column, so the KIND dies
+             on reload and the SENTENCE does not.
+    35df222  the futile door says whether anything was left. Control flow
+             deliberately unchanged -- that restraint is the seat's.
+    b303f24  the contract reaches the prompt that writes the answer. Volatile
+             block; preamble still EXACTLY 9,244, headroom 36, unspent. I added
+             the half the marker could not assert from its own side: the LOOP
+             must fill the field, guarded on `parsed`.
+
+Still open by its author's own judgement: `run_graph._record_step` does not
+carry `options`, so `partial_report._next_action` returns None on 6 of 8 --
+deliberately NOT written verbatim because it was not priced on `run_nodes.attrs`.
+
+## A MISTAKE OF MINE, OWNED
+STATE reports that **both of its worktrees were emptied mid-round by something
+else sharing the scratchpad.** That was me. Clearing disk at 192 MB free, I
+removed two worktrees at `d73dfd0` after attributing them to a seat that had
+already finished; `d73dfd0` was also STATE's base and they were STATE's. The
+`rm` partly failed on a busy directory, which is exactly the "emptied" it saw.
+No measurement was lost -- it rebuilt under `%TEMP%` and its matched pair ran
+there -- but that is luck, not process.
+
+**THE RULE: the session scratchpad is shared, so a worktree in it belongs to
+whoever made it and a commit hash does not identify its owner.** Reclaiming
+disk is not a reason to delete another seat's working directory; ask, or take
+the space from somewhere that is nobody's. This is the second time I have
+disturbed a live seat's files (the first was moving a gate Architect's probes
+while it ran).
