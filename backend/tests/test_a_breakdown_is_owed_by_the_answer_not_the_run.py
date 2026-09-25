@@ -274,18 +274,16 @@ def test_no_domain_word_reaches_the_module():
 
 
 # ======================================================================
-# 5. THE OWED HALF -- STRICT XFAIL, DELETE THE MARKER WHEN IT LANDS
+# 5. THE HALF THAT WAS OWED, AND LANDED
 # ======================================================================
 @pytest.mark.parametrize("d", DOMAINS, ids=IDS)
-@pytest.mark.xfail(strict=True, reason=(
-    "The contract is parsed at step 0 and never shown to the model that "
-    "writes the answer -- it is CHECKED afterwards instead. The verbatim "
-    "two-line patch to prompt_compiler.py and agent_loop.py is in "
-    "ledgers/BUILD_CONTRACT2.md section 6. The day it lands this XPASSES, "
-    "which fails the suite, and that failure is the signal to delete this "
-    "marker."))
 def test_the_contract_reaches_the_prompt_that_writes_the_answer(d):
-    """The run knows what shape the answer owes and never says so.
+    """The run knows what shape the answer owes and NOW says so.
+
+    THE MARKER IS GONE BECAUSE THE HALF IT WAITED FOR LANDED. This shipped as
+    `xfail(strict=True)` carrying its own two-file patch, because neither file
+    was that seat's; it XPASSED on landing, which failed the suite -- the
+    designed signal -- and the marker was deleted then.
 
     MEASURED, on the same 54 records: `output_format` is VIOLATED 23 times out
     of 50 -- 23 of the 47 violations in the entire corpus, the largest single
@@ -304,3 +302,23 @@ def test_the_contract_reaches_the_prompt_that_writes_the_answer(d):
     )
     rendered = "\n".join(b.text for b in prompt_compiler._volatile_blocks(state))
     assert f"per {d['group']}" in rendered
+
+    # AND THE FIELD IS FILLED BY THE LOOP, not merely readable by the compiler.
+    # A block nothing populates is the failure this whole round kept finding,
+    # so the second half of the wiring gets its own assertion: the loop hands
+    # over the contract it FILED, guarded on `parsed` -- because `__str__`
+    # returns "objective NOT PARSED: ..." otherwise, and putting that in a
+    # prompt tells the model the harness is broken instead of telling it
+    # nothing.
+    import inspect
+
+    from app.engines import agent_loop
+
+    src = inspect.getsource(agent_loop)
+    call = src[src.index("prompt_compiler.PromptState("):][:2000]
+    assert "objective_contract=" in call, (
+        "the compiler can render the contract and the loop never hands it one"
+    )
+    assert '"parsed"' in call or ".parsed" in call, (
+        "an unparsed contract would reach the prompt as 'objective NOT PARSED'"
+    )

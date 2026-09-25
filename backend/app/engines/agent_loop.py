@@ -11816,6 +11816,21 @@ class AgentLoop:
             prompt_compiler.PromptState(
                 objective=objective,
                 dataset_path=dataset_path or "",
+                # THE CONTRACT THIS RUN ALREADY FILED, at the parse above,
+                # before the first tool call. Rendered, never re-extracted:
+                # re-parsing here would produce a DIFFERENT contract under the
+                # same run and void the pre-registration, which is the warning
+                # `ObjectiveContract.from_dict` carries word for word.
+                #
+                # THE GUARD ON `parsed` IS LOAD-BEARING. `__str__` returns
+                # "objective NOT PARSED: ..." for an unparsed contract, and
+                # putting that in a prompt tells the model the harness is
+                # broken instead of telling it nothing.
+                objective_contract=(
+                    str(self._objective_contract)
+                    if self._objective_contract is not None
+                    and getattr(self._objective_contract, "parsed", False)
+                    else ""),
                 workspace_state=state,
                 handing_off=bool(handing_off),
                 handoff=handoff_text,

@@ -544,6 +544,15 @@ class PromptState:
     objective: str = ""
     dataset_path: str = ""
 
+    #: `str(objective.ObjectiveContract)` for the contract this run filed, or
+    #: "" when none was parsed. WHAT THE ANSWER HAS TO BE, told to the model
+    #: that writes it -- until this existed the harness extracted the
+    #: requirement before the first tool call and disclosed it only in the
+    #: post-run check. `output_format` is VIOLATED 23 times in 50 across the
+    #: recorded corpus, the largest single source of violations in it, and 11
+    #: of those asked for a table and got prose.
+    objective_contract: str = ""
+
     #: `workspace_state.build(...)`
     workspace_state: str = ""
 
@@ -645,6 +654,9 @@ def _volatile_blocks(state: PromptState) -> list[Block]:
                          anchor=anchor, recover_with=recover_with))
 
     add(OBJECTIVE, CAT_OBJECTIVE, f"OBJECTIVE: {state.objective}", "objective")
+    if state.objective_contract:
+        add(OBJECTIVE, CAT_OBJECTIVE,
+            f"THE ANSWER HAS TO BE: {state.objective_contract}", "contract")
     if state.dataset_path:
         add(OBJECTIVE, CAT_OBJECTIVE, f"DATASET: {state.dataset_path}", "dataset")
     if state.workspace_state:
