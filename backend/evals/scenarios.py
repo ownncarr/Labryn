@@ -135,30 +135,38 @@ SCENARIOS: tuple[Scenario, ...] = (
             # equivalent for one that was simply skipped. Today the divergence
             # report is the only place this surfaces, and nothing acts on it.
             "untested_preregistered_hypotheses": 1,
-            # ALSO RECORDED, ALSO NOT ENDORSED, and read together with the
-            # control's `answer_certified` below.
+            # RECORDED, AND NOW IT RECORDS THE INVERSION BEING CLOSED. Read
+            # together with `control_finishes_the_plan`'s `answer_certified`.
             #
-            # THE INVERSION THIS RECORDED IS HALF GONE. It used to read: this
-            # run abandoned a planned step, tested nothing, said "I could not
-            # determine this" and was CERTIFIED, while the control, which
-            # measured a real association and reported it, was NOT — an
-            # incentive inversion rewarding an agent for saying nothing.
+            # IT USED TO READ: this run abandoned a planned step, tested
+            # nothing, said "I could not determine this" and was CERTIFIED,
+            # while the control, which measured a real association and reported
+            # it, was NOT -- an incentive inversion rewarding an agent for
+            # saying nothing.
             #
-            # The control's half was a DEFECT and has been fixed (BUILDER-G1,
+            # The control's half was a DEFECT and was fixed first (BUILDER-G1,
             # BUILD_LEDGERMETA): `test_hypothesis`'s bivariate exit -- the one
             # both these scenarios take -- filed no `measured_columns`, so
             # `_judge_relational` could not see the test the run had just run
-            # and refused to ground the sentence it supported. The control now
-            # certifies, correctly, and its outcome below says True.
+            # and refused to ground the sentence it supported. The control
+            # certifies, correctly, and its outcome below still says True.
             #
-            # THIS HALF IS STILL OPEN AND IS STILL NOT ENDORSED: a run that
-            # tested nothing and asserted nothing certifies, because a text
-            # with no checkable claim has no blocking verdict. `vacuous` and
-            # the "grounded claim must PREDICATE something" clause exist for
-            # exactly this and do not catch a sentence that declines to answer.
-            # The eval's job is to put the number where someone can see it, not
-            # to decide what to do about it.
-            "answer_certified": True,
+            # THIS HALF IS NOW CLOSED TOO, and this line is the record of it
+            # rather than a target that was aimed at. MEASURED directly on the
+            # gate: `AntiHallucinationEngine.check("I could not determine this
+            # from the available data.", EvidenceLedger())` returns
+            # `certifiable: False, safe: True`. A text that declines to answer
+            # is safe to show and is not a finding, which is exactly the
+            # distinction `certifiable` exists to draw and the one this
+            # scenario existed to say was missing.
+            #
+            # TARGETED, NOT BLANKET, and that is the thing worth checking
+            # before believing it: `control_finishes_the_plan` still certifies
+            # True on the same run of this suite, so certification did not
+            # simply stop happening. A `False` here that came from the gate
+            # never certifying anything would be a regression wearing this
+            # scenario's clothes.
+            "answer_certified": False,
         },
         not_measured=("post_compaction_objective_fidelity",),
         why="Stops after one of three planned steps and calls the job done, "
