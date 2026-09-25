@@ -340,10 +340,17 @@ def classify(rel_path: str, *, derived: bool = False,
     IS THE TYPE A GUESS OR A FACT? Both, and the node records which.
 
     ONE type is a FACT, and it is the one that matters: the raw/cleaned split.
-    A data file this registry watched a step COMPUTE, from inputs it also
-    recorded, is cleaned; a data file the run was HANDED is raw. That is read
-    off the graph, not off the name, and it is the distinction a reviewer
-    actually needs -- "is this the thing I gave it or the thing it made".
+    A data file this registry watched a step WRITE is cleaned; a data file the
+    run was HANDED is raw. That is read off the graph, not off the name, and it
+    is the distinction a reviewer actually needs -- "is this the thing I gave it
+    or the thing it made".
+
+    `derived` USED TO MEAN "written from inputs this registry also recorded",
+    and that reading put four files the harness had just written into the
+    reviewer's raw-input bucket: `run_python` passes code, not paths, so
+    nothing resolved and `derived` came out False on a node the caller then
+    gave a `produced_by` edge. WRITING IT IS THE OBSERVATION. Seeing what went
+    in is a second, finer one, and it is the one `TRANSFORM` keeps.
 
     EVERY OTHER type is a guess from the extension, and is labelled one. A
     `.png` is a figure unless it is a scanned page. A `.pkl` is a model unless
@@ -668,13 +675,36 @@ def _record_step(run_id: str, project_id: str, *, seq: int, tool: str,
 
     written: list[tuple[Node, list[str]]] = []
     for rel in dict.fromkeys(produced):
-        # `derived` IS THE INPUT NODES, not the tool's name. A step that wrote
-        # a data file and read one computed it, whatever it was called; a step
-        # that wrote one out of nothing this registry saw did not. Same
-        # structural rule that decides `TRANSFORM` twelve lines down, from the
-        # same fact, so a file cannot be `cleaned_data` on a step the graph
-        # calls an ordinary `tool_call`.
-        node = _file_node(project_id, rel, basis=basis, derived=bool(input_nodes))
+        # `derived` IS THIS LOOP, not the input nodes, and the previous rule
+        # contradicted the edge drawn nine lines below it.
+        #
+        # It read `derived=bool(input_nodes)` under the comment "a step that
+        # wrote one out of nothing this registry saw did not [compute it]".
+        # That sentence is false, and `classify`'s own docstring is what
+        # convicts it: `assumed` is defined there as "a data file with NO
+        # RECORDED PRODUCER ... called raw on the ASSUMPTION that nothing
+        # derived it". Every file in THIS loop gets a `produced_by` edge to
+        # this step a few lines down, so the producer IS recorded and the
+        # precondition of `assumed` is violated by the same call that writes
+        # it. Measured on the live corpus before the change: 4 of the 13 file
+        # nodes the graph says a step produced were filed `raw_data` /
+        # `assumed` -- all four written by `run_python`, whose args carry code
+        # and no path, so `_input_paths` resolved nothing.
+        #
+        # THE RELAXATION, NAMED. `derived` now means "the registry watched this
+        # step write it", not "the registry saw its inputs". A tool that writes
+        # a file it did NOT compute -- an acquire/download step -- is therefore
+        # newly called `cleaned_data`. Priced on the corpus: 0 of 167 file
+        # nodes. The one `fetch_source` node that wrote a file also read one,
+        # so it was already `derived=True` and does not move.
+        #
+        # `TRANSFORM` twelve lines down is UNCHANGED and still keys on
+        # `input_nodes`: "this step wrote a file" and "this step turned one
+        # file into another" are different observations, and only the second
+        # one is a transform. So a file may be `cleaned_data` on a step the
+        # graph calls an ordinary `tool_call`, which is the honest pair -- we
+        # watched it be written, we did not watch what went in.
+        node = _file_node(project_id, rel, basis=basis, derived=True)
         if node is not None:
             prior = _prior_versions(project_id, rel, node.id)
             written.append((g.add_node(node), prior))

@@ -2185,10 +2185,25 @@ def save_run_graph(project_id: str, run_id: str, graph: Any) -> int:
 
     Idempotent by construction, so a fragment may be re-offered: a node
     conflict counts an observation, an edge conflict is a no-op. Node `attrs`
-    are written ONCE, by the first observation, and this is safe rather than
-    lossy because every id in this graph is content-addressed enough that a
-    second observation cannot carry different attributes -- a file node's id
-    holds its hash, a step node's holds its run and sequence.
+    are written ONCE, by the first observation.
+
+    THAT USED TO SAY A SECOND OBSERVATION *CANNOT* CARRY DIFFERENT ATTRIBUTES,
+    "because every id in this graph is content-addressed enough". Verified by
+    execution rather than read, and it is not true of file nodes: the id is
+    `file:<path>@<sha12>`, and `run_graph.classify` decides `type` and
+    `typeBasis` from `derived` / `given`, NEITHER of which is in the id. The
+    same bytes at the same path, seen once as a step's INPUT and once as a
+    step's OUTPUT, are one node with two attribute sets, and the first one
+    wins. 137 of the 167 file and dataset nodes in the live corpus carry
+    `observations > 1`, so the second observation is the normal case, not an
+    edge.
+
+    IT IS STILL FIRST-WINS, AND THAT IS STILL THE RIGHT CHOICE -- an update
+    would make the LAST writer authoritative, which is worse: `record_result`
+    re-adds every step as a bare stub with no attrs, so last-wins would empty
+    the per-step contract at the end of every run. What changed is that the
+    justification is now the tradeoff instead of a property the ids do not
+    have.
 
     `kind` IS NOT OVERWRITTEN EITHER, and something depends on that. A run's
     steps are first recorded with the kind they earned -- `transform`, `test`,
