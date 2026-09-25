@@ -6731,11 +6731,46 @@ class AgentLoop:
                     and "DIFFERENT ways this run" in str(s.observation or "")
                 ]
                 if len(futile_same_tool) >= 2:
+                    # WHETHER ANYTHING WAS LEFT, ON THE RECORD.
+                    #
+                    # `recovery.exhausted` is the function whose docstring asks
+                    # "May this run be given up?" and it has ZERO production
+                    # callers; this door answers the same question from a step
+                    # count and a substring of the harness's own prose.
+                    # MEASURED on the live store over the 8 runs whose output
+                    # node says `futile_loop*`: re-running the harness's own
+                    # option search against each run's recorded graph returns
+                    # 1-3 routes on 8 of 8, and an adjacent tool named by the
+                    # refused tool's OWN registration on 7 of 8 -- so
+                    # `exhausted()` is False on every one of them. Six of the
+                    # eight partial reports then told the reader the harness
+                    # had no next action it could derive.
+                    #
+                    # QUOTED, NOT RE-DERIVED. `_recovery_options` is the tuple
+                    # `recovery.assess` returned for THIS call, bound at the
+                    # top of this iteration and already on `step.options`.
+                    # Re-deriving it here would be a second opinion about one
+                    # fact, which is the rule `Step.options` states for itself.
+                    #
+                    # THE CONTROL FLOW IS DELIBERATELY UNCHANGED. The refusal
+                    # is what stops the doomed CALL; this door stops the RUN,
+                    # and whether a run may keep going while routes remain is a
+                    # budget decision with measured history on both sides. All
+                    # that changes is that the stop says which of the two
+                    # states it was in -- and `store.finish_run` puts
+                    # `stopped_detail` into `runs.error`, which
+                    # `run_ledger.render_run_status` already prints into the
+                    # next chat turn, so this reaches a reader.
+                    _left = tuple(_recovery_options)
                     detail = (
                         f"{tool} was refused as futile {len(futile_same_tool)} times after "
                         "the harness had already shown why that route could not work. "
                         "The run was stopped before spending the remaining steps on the "
                         "same dead end."
+                        + (" The harness recorded no further route for it on this step."
+                           if not _left else
+                           f" The harness had enumerated {len(_left)} route(s) it did not "
+                           "take; they are on this step's `options`.")
                     )
                     if not self._finish_partial(result, detail, "futile_loop"):
                         result.stopped_reason = "futile_loop"

@@ -412,21 +412,25 @@ def test_the_preamble_is_untouched_to_the_token(alpha_reachable):
 # ===========================================================================
 # 5. THE HALF THIS SEAT DOES NOT OWN
 # ===========================================================================
-@pytest.mark.xfail(strict=True, reason=(
-    "agent_loop.py is not this seat's file. The futile door decides 'this run "
-    "may be given up' from a step count and a substring of the harness's own "
-    "prose, and never asks recovery.exhausted(), which is the function built to "
-    "answer it and has zero production callers. Measured: on 8 of 8 futile-door "
-    "runs in the live store the option search returns 1-3 routes and "
-    "exhausted() is False. The verbatim patch is in ledgers/BUILD_STATE.md; the "
-    "day it lands this XPASSES, this file goes red, and the marker is deleted."))
 def test_the_futile_door_says_whether_anything_was_left(workspace):
     """A `futile_loop` stop must record whether the harness had routes left.
 
+    THE MARKER IS GONE BECAUSE THE HALF IT WAITED FOR LANDED. This shipped as
+    `xfail(strict=True)` carrying its patch, because `agent_loop.py` was not
+    that seat's file; it XPASSED on landing, which failed this file, and the
+    marker was deleted then as its reason instructed.
+
     The assertion is on the STOP DETAIL, because that is the field the loop
     already writes, `store.finish_run` already persists into `runs.error`, and
-    `run_ledger.render_run_status` already prints -- so this costs the loop one
-    string and reaches a reader on the day it lands.
+    `run_ledger.render_run_status` already prints -- so it costs the loop one
+    string and reaches a reader.
+
+    STRUCTURAL, AND SAYING SO. It reads the door's source rather than driving a
+    run into it, which is weaker than this repo's standing order prefers (*the
+    comment is the specification -- verify by execution*). Driving it needs two
+    refusals of the same tool through a live loop; what would make this
+    behavioural is a fixture that stages those two steps and asserts both
+    sentences, and that is worth doing the next time this door is opened.
     """
     import inspect
 
