@@ -2514,13 +2514,51 @@ def _conclusion(pipeline_id: str, summary: dict[str, Any]) -> dict[str, Any]:
                 "note": "The comparison with the previous run could not be computed."}
 
 
+#: Kept whole when a record is too big to store whole: any top-level value that
+#: is a single reading rather than a table. A `p_value` is 20 characters and a
+#: `checks` array is two thousand, and clipping the record at a character count
+#: dropped both.
+_SCALAR = (str, int, float, bool, type(None))
+
+
 def _summarise(output: Any, limit: int = 2000) -> Any:
-    """Keep a run record readable without discarding what it measured."""
+    """Keep a run record readable without discarding what it measured.
+
+    THE SCALARS SURVIVE THE CLIP. This truncated at a character count and
+    returned `{"truncated", "preview"}` and nothing else, so a step whose output
+    grew past the limit stored a record from which **the headline number could
+    not be read at all** -- `results[0]["output"]["p_value"]` raised `KeyError`
+    on exactly the runs whose output was big enough to matter. The caller's own
+    comment beside `findings` says this in as many words about conclusions; it
+    is just as true of the measurement.
+
+    So an over-long dict keeps every top-level SINGLE READING -- status, n,
+    p_value, the column names -- and the bulky members live on in `preview` as
+    before. `truncated` and `preview` are still there and still mean what they
+    meant, because `api/signals.py` and the replay tests branch on them.
+
+    A list has no keys to keep, so it is previewed whole as before.
+    """
     if isinstance(output, (dict, list)):
         text = json.dumps(output, default=str)
         # Was `json.loads(text[:0] or "null") or {...}` — text[:0] is always ""
         # so the expression always took the dict anyway. Same behaviour, minus
         # the three-step no-op that reads as a bug.
-        return output if len(text) <= limit else {"truncated": True, "preview": text[:limit]}
+        if len(text) <= limit:
+            return output
+        clipped: dict[str, Any] = {"truncated": True, "preview": text[:limit]}
+        if isinstance(output, dict):
+            kept = {
+                k: v for k, v in output.items()
+                # `truncated`/`preview` are this function's own words and a
+                # value of the same name from the step would shadow them.
+                if k not in clipped
+                and isinstance(v, _SCALAR)
+                # A long free-text field is not a reading; it is the bulk this
+                # clip exists to remove, and it is still in the preview.
+                and len(str(v)) <= 200
+            }
+            clipped.update(kept)
+        return clipped
     text = str(output)
     return text if len(text) <= limit else text[:limit] + " …[truncated]"

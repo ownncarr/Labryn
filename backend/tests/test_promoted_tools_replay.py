@@ -251,3 +251,56 @@ def test_promoting_four_did_not_make_everything_schedulable():
         c.id for c in registry.list()
         if c.replay.tool and not c.replay.replayable and not c.replay.reason)
     assert not unreasoned, unreasoned
+
+
+def test_a_clipped_record_still_carries_its_readings():
+    """`_summarise` dropped the headline number on exactly the runs that had one.
+
+    It clipped at a character count and returned `{"truncated", "preview"}` and
+    nothing else, so `results[0]["output"]["p_value"]` raised `KeyError` the
+    moment a step's output grew past 2,000 characters -- which is what a real
+    `test_hypothesis` result does once it carries its per-check rows. The
+    caller already says this about conclusions ("a conclusion read off the
+    stored record would go missing exactly when the output is big enough to
+    matter"); it was just as true of the measurement.
+
+    UNIT-LEVEL AND DOMAIN-FREE on purpose: the column names here are invented
+    for the test and the rule is about the SHAPE of a record, not about what
+    was measured.
+    """
+    from app.engines.pipeline_engine import _summarise
+
+    small = {"status": "ok", "p_value": 0.03}
+    assert _summarise(small) is small, "a record that fits is stored whole"
+
+    big = {
+        "status": "ok",
+        "p_value": 0.0312,
+        "n": 60,
+        "note": "x" * 4000,                       # bulk: a long free-text field
+        "checks": [{"i": i, "pad": "y" * 60} for i in range(40)],  # bulk: a table
+    }
+    out = _summarise(big)
+    assert out["truncated"] is True and out["preview"], (
+        "the existing readers branch on these two and must keep working")
+    assert out["p_value"] == 0.0312 and out["n"] == 60 and out["status"] == "ok", (
+        f"a single reading did not survive the clip: {sorted(out)}")
+    assert "checks" not in out and "note" not in out, (
+        "the bulk this clip exists to remove came back")
+
+
+def test_a_step_may_not_shadow_the_clips_own_words():
+    from app.engines.pipeline_engine import _summarise
+
+    out = _summarise({"truncated": "no", "preview": "mine", "n": 7, "pad": "z" * 4000})
+    assert out["truncated"] is True and out["preview"] != "mine", (
+        "a step's own `truncated`/`preview` overwrote the clip's, so a reader "
+        "cannot tell a clipped record from a whole one")
+    assert out["n"] == 7
+
+
+def test_a_list_has_no_readings_to_keep():
+    from app.engines.pipeline_engine import _summarise
+
+    out = _summarise([{"pad": "q" * 200} for _ in range(40)])
+    assert out["truncated"] is True and set(out) == {"truncated", "preview"}
