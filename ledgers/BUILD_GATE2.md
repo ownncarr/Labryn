@@ -489,3 +489,18 @@ certifies without looking; F3's unreadable numeric blocks without looking; F1b's
 coverage slot is satisfied by the harness having SEEN a column rather than the
 run having USED it. Three organs, three fixes, and only two of them are in this
 file.
+
+---
+
+## PROVENANCE OF THIS FILE, since it matters for the record
+
+The Gate 3 half landed at `4226164` under its own message. The build half was
+staged and then **swept into AGENT 1's commit `effd3d5`** — a shared-tree
+collision: another agent committed while my file was sitting in the index. The
+content is intact and unaltered; only the commit message over it is someone
+else's. Recorded rather than rebased, because rewriting history in a tree two
+other agents are working in costs more than a wrong commit subject does.
+
+**The lesson for the next round, which is cheap and was not being followed:**
+in a shared tree, stage and commit in ONE command. `git add` and a later
+`git commit` are two moments, and the gap belongs to whoever commits first.
