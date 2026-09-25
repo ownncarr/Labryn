@@ -793,7 +793,8 @@ def _rewrite_note(**facts: Any) -> str:
 
 
 def _missing_path_note(**facts: Any) -> str:
-    return what_is_actually_there(facts.get("path"))
+    # The root travels with the facts; absent, the listing declines.
+    return what_is_actually_there(facts.get("path"), str(facts.get("root") or ""))
 
 
 RECOVERY_MAP: tuple[RecoveryRow, ...] = (
@@ -881,8 +882,28 @@ def note(trigger: str, **facts: Any) -> str:
 NEIGHBOURS_SHOWN = 12
 
 
-def what_is_actually_there(given: Optional[str]) -> str:
+def what_is_actually_there(given: Optional[str], root: str = "") -> str:
     """The files that ARE at the path that is not -- or "".
+
+    IT NEVER LEAVES THE PROJECT, AND IT FAILS CLOSED. `root` is the
+    workspace this run owns. Without one, or for any path resolving
+    outside it, this returns "" and names nothing.
+
+    THE DEFECT THIS CLOSES, measured by AGENT 1. `_missing_path_note`
+    passed the model's raw string straight in, so a BARE RELATIVE
+    FILENAME -- the norm -- listed the PROCESS CWD, which is the backend
+    repo root. Executed on `orders.csv` it printed `.env, .env.bak,
+    .env.bak-20b, .env.prev-openrouter-rename` and then said "The path to
+    send, exactly as written: .env". Those names reached the step record
+    and the provider request body, and the advice was wrong as well as
+    leaky: 0 of 12 offered names existed inside the project.
+
+    Containment was never breached -- `resolve_in_project` refuses the
+    read -- so this is a DISCLOSURE and a correctness defect, not an
+    escape. The guard is here rather than at the two call sites for the
+    reason the sandbox guard learned the same way: a check a caller can
+    forget is a check that gets forgotten, and one of the two callers
+    already joined the root while the other did not.
 
     MEASURED, BUILD_EVAL Finding 4: the `recover` shape scored 0 of 18 -- every
     model, every domain, every attempt, and the only shape in that sweep with
@@ -920,13 +941,40 @@ def what_is_actually_there(given: Optional[str]) -> str:
     path = str(given or "").strip()
     if not path:
         return ""
+    # THE LEAK IS THE RELATIVE PATH, and that is exactly what is refused.
+    # `orders.csv` has no directory, so the walk below starts at `.` -- the
+    # PROCESS CWD, the backend repo root -- and lists `.env` and its backups.
+    # An ABSOLUTE path is a location its caller already resolved (the
+    # capability lane hands over a path it built), so it is listed as before.
+    base = str(root or "").strip()
+    target = Path(path)
+    if not base and not target.is_absolute():
+        return ""
+    try:
+        base_real = Path(base).resolve() if base else None
+        target_real = (target if target.is_absolute()
+                       else (base_real / target)).resolve()
+        if base_real is not None:
+            # With a root, never leave it, however many ancestors are missing.
+            target_real.relative_to(base_real)
+    except (OSError, ValueError):
+        return ""
     directory, wanted = os.path.dirname(path), os.path.basename(path)
     try:
         # The first ancestor that exists. A wrong directory and a wrong file
         # name are the same mistake to a caller and want the same answer.
-        probe = Path(path).parent
-        while not probe.exists() and probe != probe.parent:
+        #
+        # WALK THE RESOLVED PATH, NOT THE RAW ONE. The guard above proved
+        # `target_real` is inside the project; walking `Path(path).parent`
+        # instead sends a bare filename to `.` -- the PROCESS CWD -- which is
+        # exactly the leak the guard was added for. Proving the path and then
+        # listing a different one is the two-places defect in one function.
+        probe = target_real.parent
+        stop = base_real.parent if base_real is not None else None
+        while not probe.exists() and probe != probe.parent and probe != stop:
             probe = probe.parent
+        if base_real is not None and base_real not in (probe, *probe.parents):
+            return ""
         if not probe.is_dir():
             return ""
         names = sorted(p.name for p in probe.iterdir() if p.is_file())
@@ -1362,7 +1410,7 @@ def _path_variants(args: Any, root: str) -> list[str]:
         full = os.path.join(root, value) if root else value
         if os.path.exists(full):
             continue
-        listing = what_is_actually_there(full)
+        listing = what_is_actually_there(full, root)
         if listing:
             return ["A DIFFERENT FILE: " + listing]
     return []
