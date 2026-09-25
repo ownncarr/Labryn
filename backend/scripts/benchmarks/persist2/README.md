@@ -32,3 +32,20 @@ forms and `FIELD_04` corrected.
 
 See `ledgers/BUILD_PERSIST2.md` for what was built, what was refused and on
 what number.
+
+## The state-blob readers, measured (added after the first pass)
+
+`reconstruct_filed_tuple.py` shows WHERE each filed field lives. The readers
+that lift a key out of `run["state"]` without the output-node fallback read a
+fact about the WRITER as a fact about the run:
+
+    api/projects.py  stepCount = len(state["steps"])   0 for 285 of 291 runs,
+                                                       280 of which HAVE steps
+    api/runs.py      pipelineId / pipelineNote         present on 4 of 291
+    handoff.py       state["preRegistration"]          present on 4 of 291
+    handoff.py       state["bindings"]["cites"]        present on 0 of 291
+
+`run_graph.record_result` saves `result.state` (the per-run counters) to that
+column; `api/workflows` saves `{**result.to_dict(), ...}`. Two writers, one
+column, two meanings. `api/runs.py:230` is the one reader that already prefers
+the output node and says so.

@@ -616,13 +616,22 @@ Read the `NOWHERE` column:
    saves `{**result.to_dict(), …}`. Two writers, one column, two meanings. The
    graph carries the result, so nothing is LOST — but **every reader that lifts
    a key out of `run["state"]` without the output-node fallback reads a fact
-   about the writer as a fact about the run.** Measured, by reader:
+   about the writer as a fact about the run.** Measured per reader, over all
+   291 runs, and the first line is the largest single wrong number this audit
+   found:
 
-       api/projects.py:1268  stepCount = len(state["steps"])  -> 0 on 137 runs
-                             whose `steps` rows and graph nodes both exist
-       api/runs.py:511       pipelineId / pipelineNote        -> "" on 137
-       handoff.py:790        state["bindings"]["cites"]       -> absent on 137
-       handoff.py:892        state["preRegistration"]         -> absent on 137
+       api/projects.py:1268  stepCount = len(state["steps"])
+                             -> reports 0 for 285 of 291 runs, and 280 of
+                                those HAVE steps: rows in the `steps` table,
+                                `tool_call` nodes in the graph, or both.
+                                The run list tells the user almost every run
+                                this product has ever done produced nothing.
+       api/runs.py:511       pipelineId / pipelineNote   -> present on 4 of 291
+       handoff.py:892        state["preRegistration"]    -> present on 4 of 291
+       handoff.py:790        state["bindings"]["cites"]  -> present on 0 of 291
+                             (the key has NEVER been written to this column;
+                              `bindings` lives on the output node, where
+                              `api/runs.py` already reads it as a fallback)
 
    `api/runs.py:230` is the one reader that already does it right, and its
    comment is the pattern the other four want: *"the node is preferred and the
