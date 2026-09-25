@@ -3681,3 +3681,96 @@ edit and was right -- green once that landed.
   3. The wrong half of a filter (include-only; now disclosed, still wrong).
   4. A mean nobody named -- every bar is `.mean()`.
   5. The first 12 groups: the bar path caps and, unlike the grid, does not say so.
+
+## ROUND 4 -- ALL SEVEN CLOSED. THREE ARCHITECTS, THREE FILES, NO CONTENTION.
+
+### THE CLIP: POSITION WAS THE WRONG VARIABLE, TWICE, IN OPPOSITE DIRECTIONS
+Head-clipping lost end-of-ask requirements; my middle-elide lost middle ones
+and spent the budget on *"thanks again for turning this round so quickly"*.
+Both 6/6 with zero overlap. The rule now reads **what a sentence NAMES** -- a
+token carrying a digit or an underscore -- ranks by (evidence, cost), and
+contains **no word at all**, pinned by an AST test.
+
+    requirement sits    mine     shipped
+    head                6/6       6/6
+    middle              0/6       6/6
+    tail                6/6       6/6
+
+And it **corrected its own Gate-3 frequency claim**: rendering every recorded
+turn through both modules gives **136 of 136 byte-identical**, so this changes
+nothing already run and the corpus cannot price how often it fires. Its
+justification is explicitly not frequency -- a shipped decision measured wrong
+twice, total when it fires, costing zero tokens.
+
+**An edge I found verifying it, not in its ledger:** evidence counts digits
+and underscores, so a column named in PLAIN WORDS scores zero. On a 647-char
+ask the requirement survives and the **SUBJECT** is dropped while three
+courtesies are kept, because at equal evidence the tie-break is cost and a
+subject clause is long. Recorded in `scripts/benchmarks/clip2/README.md`.
+
+### F5b: NEITHER NUMBER WAS AUTHORITATIVE
+The regression said *"28,608 of 28,877"* on a 140,579-char file. But the
+number it replaced came from `[TRUNCATED at <max_bytes> bytes of <st_size>]`
+-- a CHARACTER count labelled "bytes" against a BYTE count from `stat()` --
+and F5a proves in the same file those differ by **1.8x**. So the survivor of
+the collision would have been wrong too, and **the file's length in characters
+is known to nobody**; counting it costs the read F5a forbids.
+
+`delivered` now emits only what it owns -- characters shown, exact next offset
+-- and on a window states **no total at all**: *"This message is ONE WINDOW
+onto it and does not say how long the whole is."* "Window" is DERIVED from
+whether the tool reads an `offset`, not from a tool list.
+
+### THE GATE: IT COULD NOT REPORT ZERO AND DID NOT PRETEND TO
+Two claims occupy **the same four characters**, 1016-1020 of `dab-batch-1681`:
+
+    numeric  '2023' GROUNDED    "matches a recorded observation"
+    temporal '2023' UNGROUNDED  "the evidence covers no time point(s)"
+
+A figure the run measured and a trend it never measured, and the blocking half
+decided the page. 18 of 45 partial reports were `safe=False, confidence=0.0`
+on nothing else.
+
+Both fixes are **an existing rule that did not reach the case**, twice:
+`_TIME_ANCHOR_RE`'s comment states a rule about the LEDGER and implements a
+SHAPE guard; `certifiable`'s "must PREDICATE something" is written as a list
+of one. An ABSENCE is the ENTITY mention with a minus sign -- promoted to
+`_NON_CERTIFYING_KINDS` as a zero-behaviour-change step BEFORE the judge
+changed.
+
+Double judge: **64,982 field-level comparisons, 226 verdict differences -- all
+`absence`, 0 on any other kind.** It said plainly that zero was not available
+because item 2 *is* a verdict change, and gave the number that had to be zero
+instead. safe 18 -> True, certifiable 5 -> True, all named.
+
+### THE PRODUCT CONSEQUENCE, NAMED BY ITS OWN AUTHOR
+**Five partial reports now certify: every claim traced, nothing concluded.**
+*"Any surface rendering a green badge from `certifiable` alone is now wrong in
+one more way."* That is `web/` and `api/`, and it was not touched. The fields
+that say so are `completed=False` and `stopped_reason`.
+
+### MY RED LIST WAS STALE A SECOND TIME
+I told every builder "the known reds are exactly `test_integration_wiring` (2)
+and `test_promoted_tools_replay` (4)". At the baseline there were **four
+more**, including `test_an_honest_refusal_still_certifies[cave]` and `[bench]`
+-- **the test for the exact stranded class that round was chartered to fix**.
+Verified: 8 failures, not 6.
+
+Earlier the same list named two suites that had SINCE GONE GREEN. So it has
+been wrong in both directions, and builders quoted it back to me while
+attributing real failures away.
+
+**The rule, now in memory: never hand a builder a red list. Tell them to
+derive the baseline themselves in a detached worktree at the commit they
+started from, and report reds by name and parametrisation.** Two agents did
+that unprompted and both caught me.
+
+### STILL OPEN
+  - `workspace_tools.read_file` prints a character count under the word
+    "bytes"; its own comment eleven lines above says so. Written out verbatim,
+    not applied.
+  - The step-ref route: **still 0 uses in 58 turns**, third measurement.
+  - A satisfied coverage slot still cannot prove a measurement; `slotVerified`
+    is still always `None`.
+  - The clip's plain-words subject edge (above).
+  - A green badge rendered from `certifiable` alone.
