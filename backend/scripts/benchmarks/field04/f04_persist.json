@@ -1,0 +1,910 @@
+{
+  "model": {
+    "provider": "none",
+    "model": null,
+    "is_mock": true,
+    "reason": "not yet initialized",
+    "capabilities": {
+      "provider": "none",
+      "model": "",
+      "supports_response_schema": null,
+      "supports_tools": null,
+      "supports_json_mode": null,
+      "supports_vision": null,
+      "supports_streaming": null,
+      "supports_prompt_caching": null,
+      "max_input_tokens": null,
+      "max_output_tokens": null,
+      "min_cacheable_prefix_tokens": null,
+      "provenance": "default",
+      "notes": [
+        "model id not in vendored registry; capabilities will be probed by use"
+      ]
+    },
+    "capability_provenance": "default"
+  },
+  "runs": [
+    {
+      "rep": 0,
+      "domain": "millwright",
+      "project": "f04p-e27d17f3",
+      "turns": [
+        {
+          "turn": "chart-bar",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "grouped-bar"
+            ],
+            "titles": [
+              "Shaft rpm mean by mill site"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 1
+          },
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "chart-scatter",
+          "text": "scatter plot of shaft_rpm against tooth_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 2
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-followup",
+          "text": "what does that tell you about the mill_site values?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 3
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-plain",
+          "text": "in one sentence, how many rows does this dataset have?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 4
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        }
+      ]
+    },
+    {
+      "rep": 0,
+      "domain": "lacquerware",
+      "project": "f04p-42998b42",
+      "turns": [
+        {
+          "turn": "chart-bar",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "grouped-bar"
+            ],
+            "titles": [
+              "Cure hours mean by atelier"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 1
+          },
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "chart-scatter",
+          "text": "scatter plot of cure_hours against coat_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 2
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-followup",
+          "text": "what does that tell you about the atelier values?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 3
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-plain",
+          "text": "in one sentence, how many rows does this dataset have?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 4
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "domain": "millwright",
+      "project": "f04p-e39c5aee",
+      "turns": [
+        {
+          "turn": "chart-bar",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "grouped-bar"
+            ],
+            "titles": [
+              "Shaft rpm mean by mill site"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 1
+          },
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "chart-scatter",
+          "text": "scatter plot of shaft_rpm against tooth_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 2
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-followup",
+          "text": "what does that tell you about the mill_site values?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 3
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-plain",
+          "text": "in one sentence, how many rows does this dataset have?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 4
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "domain": "lacquerware",
+      "project": "f04p-3f530b60",
+      "turns": [
+        {
+          "turn": "chart-bar",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "grouped-bar"
+            ],
+            "titles": [
+              "Cure hours mean by atelier"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 1
+          },
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "chart-scatter",
+          "text": "scatter plot of cure_hours against coat_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 2
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-followup",
+          "text": "what does that tell you about the atelier values?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 3
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-plain",
+          "text": "in one sentence, how many rows does this dataset have?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 4
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        }
+      ]
+    },
+    {
+      "rep": 2,
+      "domain": "millwright",
+      "project": "f04p-ac7c3837",
+      "turns": [
+        {
+          "turn": "chart-bar",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "grouped-bar"
+            ],
+            "titles": [
+              "Shaft rpm mean by mill site"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 1
+          },
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "chart-scatter",
+          "text": "scatter plot of shaft_rpm against tooth_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 2
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-followup",
+          "text": "what does that tell you about the mill_site values?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 3
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-plain",
+          "text": "in one sentence, how many rows does this dataset have?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "tooth count by shaft rpm"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 4
+          },
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        }
+      ]
+    },
+    {
+      "rep": 2,
+      "domain": "lacquerware",
+      "project": "f04p-d0ca67fe",
+      "turns": [
+        {
+          "turn": "chart-bar",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "grouped-bar"
+            ],
+            "titles": [
+              "Cure hours mean by atelier"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 1
+          },
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "chart-scatter",
+          "text": "scatter plot of cure_hours against coat_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 2
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-followup",
+          "text": "what does that tell you about the atelier values?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 3
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "prose-plain",
+          "text": "in one sentence, how many rows does this dataset have?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED_n": 1,
+          "RETURNED_kinds": [
+            "chart"
+          ],
+          "RETURNED_forms": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "PROJECT_SCOPE": {
+            "n": 1,
+            "kinds": [
+              "chart"
+            ],
+            "forms": [
+              "scatter"
+            ],
+            "titles": [
+              "coat count by cure hours"
+            ],
+            "formRequested": [
+              null
+            ],
+            "project_steps": 4
+          },
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        }
+      ]
+    }
+  ]
+}

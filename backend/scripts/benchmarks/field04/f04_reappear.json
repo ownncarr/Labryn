@@ -1,0 +1,825 @@
+{
+  "model": {
+    "provider": "openrouter",
+    "model": "openai/gpt-oss-20b",
+    "is_mock": false,
+    "reason": "ok",
+    "capabilities": {
+      "provider": "openrouter",
+      "model": "openai/gpt-oss-20b",
+      "supports_response_schema": null,
+      "supports_tools": true,
+      "supports_json_mode": null,
+      "supports_vision": null,
+      "supports_streaming": null,
+      "supports_prompt_caching": null,
+      "max_input_tokens": 131072,
+      "max_output_tokens": 32768,
+      "min_cacheable_prefix_tokens": null,
+      "provenance": "observed",
+      "notes": [
+        "window 131072 read from OpenRouter's model board",
+        "supports_tools=True observed from a provider rejection"
+      ]
+    },
+    "capability_provenance": "observed"
+  },
+  "runs": [
+    {
+      "rep": 0,
+      "domain": "millwright",
+      "project": "f04r-3bf6e626",
+      "turns": [
+        {
+          "turn": "T1-scatter",
+          "text": "scatter plot of shaft_rpm against tooth_count",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": true,
+          "steps": 1,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T2-bar",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": true,
+          "steps": 2,
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T3-prose",
+          "text": "which mill_site has the highest shaft_rpm?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 3,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T4-prose",
+          "text": "and the lowest?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 4,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T5-prose",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 5,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T6-prose",
+          "text": "name the columns you can see.",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T7-prose",
+          "text": "is there anything odd about the runout_mm values?",
+          "status": 200,
+          "wall": 25.9,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "no missing, values all positive; min\u202f0.2, max\u202f4.8?"
+        },
+        {
+          "turn": "T8-prose",
+          "text": "give me one sentence summarising the data.",
+          "status": 200,
+          "wall": 6.5,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "gearsets has six rows, eight columns."
+        }
+      ]
+    },
+    {
+      "rep": 0,
+      "domain": "lacquerware",
+      "project": "f04r-17337482",
+      "turns": [
+        {
+          "turn": "T1-scatter",
+          "text": "scatter plot of cure_hours against coat_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": true,
+          "steps": 1,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T2-bar",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": true,
+          "steps": 2,
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T3-prose",
+          "text": "which atelier has the highest cure_hours?",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 3,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T4-prose",
+          "text": "and the lowest?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 4,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T5-prose",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 5,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T6-prose",
+          "text": "name the columns you can see.",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T7-prose",
+          "text": "is there anything odd about the gloss_index values?",
+          "status": 200,
+          "wall": 10.8,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "no odd values detected in gloss_index."
+        },
+        {
+          "turn": "T8-prose",
+          "text": "give me one sentence summarising the data.",
+          "status": 200,
+          "wall": 9.2,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "six records cover eight columns, including coat_count."
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "domain": "millwright",
+      "project": "f04r-150bb971",
+      "turns": [
+        {
+          "turn": "T1-scatter",
+          "text": "scatter plot of shaft_rpm against tooth_count",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": true,
+          "steps": 1,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T2-bar",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": true,
+          "steps": 2,
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T3-prose",
+          "text": "which mill_site has the highest shaft_rpm?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 3,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T4-prose",
+          "text": "and the lowest?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 4,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T5-prose",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 5,
+          "reply_head": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T6-prose",
+          "text": "name the columns you can see.",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Shaft rpm mean by mill site"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T7-prose",
+          "text": "is there anything odd about the runout_mm values?",
+          "status": 200,
+          "wall": 7.8,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "i don\u2019t have the runout_mm values to check for oddities yet."
+        },
+        {
+          "turn": "T8-prose",
+          "text": "give me one sentence summarising the data.",
+          "status": 200,
+          "wall": 5.6,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "tooth count by shaft rpm"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "the data contains 6 rows with 8 columns."
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "domain": "lacquerware",
+      "project": "f04r-dab30a17",
+      "turns": [
+        {
+          "turn": "T1-scatter",
+          "text": "scatter plot of cure_hours against coat_count",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": true,
+          "steps": 1,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T2-bar",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": true,
+          "steps": 2,
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T3-prose",
+          "text": "which atelier has the highest cure_hours?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 3,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T4-prose",
+          "text": "and the lowest?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 4,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T5-prose",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 5,
+          "reply_head": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot."
+        },
+        {
+          "turn": "T6-prose",
+          "text": "name the columns you can see.",
+          "status": 200,
+          "wall": 0.1,
+          "method": "deterministic",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "grouped-bar"
+          ],
+          "RETURNED_titles": [
+            "Cure hours mean by atelier"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": true,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart."
+        },
+        {
+          "turn": "T7-prose",
+          "text": "is there anything odd about the gloss_index values?",
+          "status": 200,
+          "wall": 9.5,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "gloss_index appears normal, no anomalies detected."
+        },
+        {
+          "turn": "T8-prose",
+          "text": "give me one sentence summarising the data.",
+          "status": 200,
+          "wall": 6.5,
+          "method": "model",
+          "responseKind": "inspect",
+          "RETURNED": [
+            "scatter"
+          ],
+          "RETURNED_titles": [
+            "coat count by cure hours"
+          ],
+          "SCOPE": [
+            "scatter"
+          ],
+          "SCOPE_titles": [
+            "coat count by cure hours"
+          ],
+          "DIVERGES": false,
+          "gate_fires_on_message": false,
+          "steps": 6,
+          "reply_head": "a six-row dataset of paint work measurement."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,563 @@
+{
+  "model": {
+    "provider": "none",
+    "model": null,
+    "is_mock": true,
+    "reason": "not yet initialized",
+    "capabilities": {
+      "provider": "none",
+      "model": "",
+      "supports_response_schema": null,
+      "supports_tools": null,
+      "supports_json_mode": null,
+      "supports_vision": null,
+      "supports_streaming": null,
+      "supports_prompt_caching": null,
+      "max_input_tokens": null,
+      "max_output_tokens": null,
+      "min_cacheable_prefix_tokens": null,
+      "provenance": "default",
+      "notes": [
+        "model id not in vendored registry; capabilities will be probed by use"
+      ]
+    },
+    "capability_provenance": "default"
+  },
+  "renderer_branches": [
+    "geo-map",
+    "grouped-bar",
+    "heatmap",
+    "line",
+    "scatter"
+  ],
+  "KNOWN_FORMS": [
+    "geo-map",
+    "grouped-bar",
+    "heatmap",
+    "histogram",
+    "line",
+    "scatter"
+  ],
+  "rows": [
+    {
+      "domain": "millwright",
+      "asked": "line",
+      "text": "line chart of shaft_rpm by mill_site",
+      "project": "f04-4d5cfe4c",
+      "status": 200,
+      "wall": 0.4,
+      "ENGINE_RESOLVED": "line",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "line",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "bar",
+      "text": "bar chart of shaft_rpm by mill_site",
+      "project": "f04-244c8d91",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "area",
+      "text": "area chart of shaft_rpm by mill_site",
+      "project": "f04-bfde7bff",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "scatter",
+      "text": "scatter plot of shaft_rpm against tooth_count",
+      "project": "f04-a5ad7a2b",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "scatter",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "scatter",
+      "formRequested": null,
+      "chart_title": "tooth count by shaft rpm",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "bubble",
+      "text": "bubble chart of shaft_rpm by mill_site",
+      "project": "f04-6af7d753",
+      "status": 200,
+      "wall": 0.3,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "histogram",
+      "text": "histogram of shaft_rpm",
+      "project": "f04-5f5c1def",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "histogram",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `count` by `shaft_rpm` from the attached dataset and rendered it as a histogram.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm count by bin",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "box",
+      "text": "box plot of shaft_rpm by mill_site",
+      "project": "f04-64852327",
+      "status": 200,
+      "wall": 0.3,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "heatmap",
+      "text": "heat map of shaft_rpm by mill_site and wheel_type",
+      "project": "f04-3105cf41",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "heatmap",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a heatmap.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "heatmap",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "map",
+      "text": "map of shaft_rpm by mill_site",
+      "project": "f04-c0b68f1a",
+      "status": 200,
+      "wall": 0.3,
+      "ENGINE_RESOLVED": "geo-map",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a map.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "geo-map",
+      "formRequested": null,
+      "chart_title": "shaft rpm map",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "choropleth",
+      "text": "choropleth map of shaft_rpm by mill_site",
+      "project": "f04-fd967135",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "geo-map",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a map.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "geo-map",
+      "formRequested": null,
+      "chart_title": "shaft rpm map",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "network",
+      "text": "network graph of mill_site and wheel_type",
+      "project": "f04-9dcbea0f",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `tooth_count` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Tooth count mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "timeline",
+      "text": "timeline chart of shaft_rpm by mill_site",
+      "project": "f04-71d84667",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "millwright",
+      "asked": "pie",
+      "text": "pie chart of shaft_rpm by mill_site",
+      "project": "f04-4ea1085a",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Shaft rpm mean by mill site",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "line",
+      "text": "line chart of cure_hours by atelier",
+      "project": "f04-d29f7888",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "line",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "line",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "bar",
+      "text": "bar chart of cure_hours by atelier",
+      "project": "f04-d40a1a8a",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "area",
+      "text": "area chart of cure_hours by atelier",
+      "project": "f04-637e19c6",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "scatter",
+      "text": "scatter plot of cure_hours against coat_count",
+      "project": "f04-148dd5e5",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "scatter",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "scatter",
+      "formRequested": null,
+      "chart_title": "coat count by cure hours",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "bubble",
+      "text": "bubble chart of cure_hours by atelier",
+      "project": "f04-9ec75faa",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "histogram",
+      "text": "histogram of cure_hours",
+      "project": "f04-bbecb124",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "histogram",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `count` by `cure_hours` from the attached dataset and rendered it as a histogram.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours count by bin",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "box",
+      "text": "box plot of cure_hours by atelier",
+      "project": "f04-f40ef0cb",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "heatmap",
+      "text": "heat map of cure_hours by atelier and ground_layer",
+      "project": "f04-9f34f1c8",
+      "status": 200,
+      "wall": 0.3,
+      "ENGINE_RESOLVED": "heatmap",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a heatmap.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "heatmap",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "map",
+      "text": "map of cure_hours by atelier",
+      "project": "f04-63be42a0",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "geo-map",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a map.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "geo-map",
+      "formRequested": null,
+      "chart_title": "cure hours map",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "choropleth",
+      "text": "choropleth map of cure_hours by atelier",
+      "project": "f04-a4a7e707",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "geo-map",
+      "how": "current_explicit",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a map.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "geo-map",
+      "formRequested": null,
+      "chart_title": "cure hours map",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "network",
+      "text": "network graph of atelier and ground_layer",
+      "project": "f04-4c41d396",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `coat_count` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Coat count mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "timeline",
+      "text": "timeline chart of cure_hours by atelier",
+      "project": "f04-550ffe82",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    },
+    {
+      "domain": "lacquerware",
+      "asked": "pie",
+      "text": "pie chart of cure_hours by atelier",
+      "project": "f04-74f23538",
+      "status": 200,
+      "wall": 0.2,
+      "ENGINE_RESOLVED": "grouped-bar",
+      "how": "inferred_default",
+      "REPLY": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+      "n_artifacts": 1,
+      "artifact_kinds": [
+        "chart"
+      ],
+      "CLIENT_FORM": "grouped-bar",
+      "formRequested": null,
+      "chart_title": "Cure hours mean by atelier",
+      "RENDERABLE": true,
+      "deterministic": true
+    }
+  ]
+}

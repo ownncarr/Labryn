@@ -1,0 +1,726 @@
+{
+  "model": {
+    "provider": "openrouter",
+    "model": "openai/gpt-oss-20b",
+    "is_mock": false,
+    "reason": "ok",
+    "capabilities": {
+      "provider": "openrouter",
+      "model": "openai/gpt-oss-20b",
+      "supports_response_schema": null,
+      "supports_tools": true,
+      "supports_json_mode": null,
+      "supports_vision": null,
+      "supports_streaming": null,
+      "supports_prompt_caching": null,
+      "max_input_tokens": 131072,
+      "max_output_tokens": 32768,
+      "min_cacheable_prefix_tokens": null,
+      "provenance": "observed",
+      "notes": [
+        "window 131072 read from OpenRouter's model board",
+        "supports_tools=True observed from a provider rejection"
+      ]
+    },
+    "capability_provenance": "observed"
+  },
+  "fires": 0,
+  "turns": 32,
+  "runs": [
+    {
+      "rep": 0,
+      "domain": "millwright",
+      "project": "f04t-7cac917a",
+      "turns": [
+        {
+          "turn": "C1-chart",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 1,
+          "CLIENT_STEPS": 1,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 1,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "C2-chart",
+          "text": "line chart of runout_mm by mill_site",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 2,
+          "CLIENT_STEPS": 2,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 2,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P1",
+          "text": "which mill_site stands out?",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 3,
+          "CLIENT_STEPS": 3,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 3,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P2",
+          "text": "and why might that be?",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 4,
+          "CLIENT_STEPS": 4,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 4,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P3",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 5,
+          "CLIENT_STEPS": 5,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 5,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P4",
+          "text": "name the columns.",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P5",
+          "text": "is anything unusual about runout_mm?",
+          "status": 200,
+          "wall": 56.2,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": false,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 0.0,
+            "summary": "4 unsupported claim(s)",
+            "claims_checked": 4,
+            "blocking_count": 4,
+            "verdicts": [
+              {
+                "kind": "numeric",
+                "text": "-0.3",
+                "span": [
+                  36,
+                  40
+                ],
+                "verdict": "ungrounded",
+                "reason": "-0.3 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+                "supporting_ref": null,
+                "blocks": true,
+                "unresolved": false,
+                "provenance": null
+              },
+              {
+                "kind": "universal",
+                "text": "all",
+                "span": [
+                  45,
+                  48
+                ],
+                "verdict": "ungrounded",
+                "reason": "'all' quantifies over the whole population, but the evidence is a sample. Scope it to what was measured: write 'all ... in this sample' rather than 'all', and say how many groups that was.",
+                "supporting_ref": null,
+                "blocks": true,
+                "unresolved": false,
+                "provenance": null
+              },
+              {
+                "kind": "numeric",
+                "text": "0.2",
+                "span": [
+                  83,
+                  86
+                ],
+                "verdict": "ungrounded",
+                "reason": "0.2 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+                "supporting_ref": null,
+                "blocks": true,
+                "unresolved": false,
+                "provenance": null
+              },
+              {
+                "kind": "numeric",
+                "text": "0.6",
+                "span": [
+                  91,
+                  94
+                ],
+                "verdict": "ungrounded",
+                "reason": "0.6 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+                "supporting_ref": null,
+                "blocks": true,
+                "unresolved": false,
+                "provenance": null
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P6",
+          "text": "summarise this in one sentence.",
+          "status": 200,
+          "wall": 5.2,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 0.0,
+            "summary": "1 unverifiable claim(s)",
+            "claims_checked": 1,
+            "blocking_count": 0,
+            "verdicts": [
+              {
+                "kind": "assertion",
+                "text": "six rows, eight columns, tooth_count target.",
+                "span": [
+                  0,
+                  44
+                ],
+                "verdict": "unverifiable",
+                "reason": "this sentence asserts something about tooth_count that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+                "supporting_ref": null,
+                "blocks": false,
+                "unresolved": true,
+                "provenance": null
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        }
+      ]
+    },
+    {
+      "rep": 0,
+      "domain": "lacquerware",
+      "project": "f04t-eca89d05",
+      "turns": [
+        {
+          "turn": "C1-chart",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 1,
+          "CLIENT_STEPS": 1,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 1,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "C2-chart",
+          "text": "line chart of gloss_index by atelier",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 2,
+          "CLIENT_STEPS": 2,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 2,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P1",
+          "text": "which atelier stands out?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 3,
+          "CLIENT_STEPS": 3,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 3,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P2",
+          "text": "and why might that be?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 4,
+          "CLIENT_STEPS": 4,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 4,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P3",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.2,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 5,
+          "CLIENT_STEPS": 5,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 5,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P4",
+          "text": "name the columns.",
+          "status": 200,
+          "wall": 0.3,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P5",
+          "text": "is anything unusual about gloss_index?",
+          "status": 200,
+          "wall": 15.5,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 1.0,
+            "summary": "All 1 checkable claim(s) traced to recorded evidence. Every claim traced here is a NAME \u2014 present or absent \u2014 and not a statement about the data, so there is nothing here to certify. The answer is not wrong; it established nothing.",
+            "claims_checked": 1,
+            "blocking_count": 0,
+            "verdicts": [
+              {
+                "kind": "absence",
+                "text": "outliers",
+                "span": [
+                  40,
+                  48
+                ],
+                "verdict": "grounded",
+                "reason": "'outliers' is not among the 8 column(s) of the 1 profile(s) this run recorded (atelier, coat_count, cure_hours, gloss_index, ground_layer, lat, lon, piece_id) \u2014 nothing this run read carries it",
+                "supporting_ref": "urushi.csv",
+                "blocks": false,
+                "unresolved": false,
+                "provenance": "measured"
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P6",
+          "text": "summarise this in one sentence.",
+          "status": 200,
+          "wall": 9.9,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 0.0,
+            "summary": "1 unverifiable claim(s)",
+            "claims_checked": 1,
+            "blocking_count": 0,
+            "verdicts": [
+              {
+                "kind": "relational",
+                "text": "coat_count plus cure_hours, gloss_index, lat and lon",
+                "span": [
+                  40,
+                  92
+                ],
+                "verdict": "unverifiable",
+                "reason": "this sentence asserts a joint relationship over coat_count, cure_hours, gloss_index, lat, lon, and no test in this run measured two or more columns together",
+                "supporting_ref": null,
+                "blocks": false,
+                "unresolved": true,
+                "provenance": null
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "domain": "millwright",
+      "project": "f04t-4142bee2",
+      "turns": [
+        {
+          "turn": "C1-chart",
+          "text": "bar chart of shaft_rpm by mill_site",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 1,
+          "CLIENT_STEPS": 1,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 1,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "C2-chart",
+          "text": "line chart of runout_mm by mill_site",
+          "status": 200,
+          "wall": 0.5,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 2,
+          "CLIENT_STEPS": 2,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 2,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P1",
+          "text": "which mill_site stands out?",
+          "status": 200,
+          "wall": 0.5,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 3,
+          "CLIENT_STEPS": 3,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 3,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P2",
+          "text": "and why might that be?",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 4,
+          "CLIENT_STEPS": 4,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 4,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P3",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 5,
+          "CLIENT_STEPS": 5,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 5,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P4",
+          "text": "name the columns.",
+          "status": 200,
+          "wall": 0.5,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P5",
+          "text": "is anything unusual about runout_mm?",
+          "status": 200,
+          "wall": 7.3,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 1.0,
+            "summary": "All 1 checkable claim(s) traced to recorded evidence. Every claim traced here is a NAME \u2014 present or absent \u2014 and not a statement about the data, so there is nothing here to certify. The answer is not wrong; it established nothing.",
+            "claims_checked": 1,
+            "blocking_count": 0,
+            "verdicts": [
+              {
+                "kind": "absence",
+                "text": "outliers",
+                "span": [
+                  19,
+                  27
+                ],
+                "verdict": "grounded",
+                "reason": "'outliers' is not among the 8 column(s) of the 1 profile(s) this run recorded (gearset_id, lat, lon, mill_site, runout_mm, shaft_rpm, tooth_count, wheel_type) \u2014 nothing this run read carries it",
+                "supporting_ref": "gearsets.csv",
+                "blocks": false,
+                "unresolved": false,
+                "provenance": "measured"
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P6",
+          "text": "summarise this in one sentence.",
+          "status": 200,
+          "wall": 12.3,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 0.0,
+            "summary": "1 unverifiable claim(s)",
+            "claims_checked": 1,
+            "blocking_count": 0,
+            "verdicts": [
+              {
+                "kind": "assertion",
+                "text": "Six rows, eight columns, tooth_count target.",
+                "span": [
+                  0,
+                  44
+                ],
+                "verdict": "unverifiable",
+                "reason": "this sentence asserts something about tooth_count that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+                "supporting_ref": null,
+                "blocks": false,
+                "unresolved": true,
+                "provenance": null
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        }
+      ]
+    },
+    {
+      "rep": 1,
+      "domain": "lacquerware",
+      "project": "f04t-e796a0bb",
+      "turns": [
+        {
+          "turn": "C1-chart",
+          "text": "bar chart of cure_hours by atelier",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 1,
+          "CLIENT_STEPS": 1,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 1,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "C2-chart",
+          "text": "line chart of gloss_index by atelier",
+          "status": 200,
+          "wall": 0.7,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 2,
+          "CLIENT_STEPS": 2,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 2,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P1",
+          "text": "which atelier stands out?",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 3,
+          "CLIENT_STEPS": 3,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 3,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P2",
+          "text": "and why might that be?",
+          "status": 200,
+          "wall": 0.5,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 4,
+          "CLIENT_STEPS": 4,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 4,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P3",
+          "text": "how many rows are in this file?",
+          "status": 200,
+          "wall": 0.4,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 5,
+          "CLIENT_STEPS": 5,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 5,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P4",
+          "text": "name the columns.",
+          "status": 200,
+          "wall": 0.5,
+          "method": "deterministic",
+          "GATE_OK": false,
+          "gate": null,
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P5",
+          "text": "is anything unusual about gloss_index?",
+          "status": 200,
+          "wall": 11.7,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": false,
+            "confidence": 1.0,
+            "summary": "All 1 checkable claim(s) traced to recorded evidence. Every claim traced here is a NAME \u2014 present or absent \u2014 and not a statement about the data, so there is nothing here to certify. The answer is not wrong; it established nothing.",
+            "claims_checked": 1,
+            "blocking_count": 0,
+            "verdicts": [
+              {
+                "kind": "absence",
+                "text": "outliers",
+                "span": [
+                  29,
+                  37
+                ],
+                "verdict": "grounded",
+                "reason": "'outliers' is not among the 8 column(s) of the 1 profile(s) this run recorded (atelier, coat_count, cure_hours, gloss_index, ground_layer, lat, lon, piece_id) \u2014 nothing this run read carries it",
+                "supporting_ref": "urushi.csv",
+                "blocks": false,
+                "unresolved": false,
+                "provenance": "measured"
+              }
+            ]
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        },
+        {
+          "turn": "P6",
+          "text": "summarise this in one sentence.",
+          "status": 200,
+          "wall": 14.7,
+          "method": "model",
+          "GATE_OK": false,
+          "gate": {
+            "safe": true,
+            "certifiable": false,
+            "vacuous": true,
+            "confidence": 0.0,
+            "summary": "no checkable claims found in this text",
+            "claims_checked": 0,
+            "blocking_count": 0,
+            "verdicts": []
+          },
+          "STORE_STEPS": 6,
+          "CLIENT_STEPS": 6,
+          "LIST_STEPS": 0,
+          "LIST_STEPCOUNT": 6,
+          "CTA_FIRES": false
+        }
+      ]
+    }
+  ]
+}
