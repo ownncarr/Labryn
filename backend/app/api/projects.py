@@ -3438,7 +3438,12 @@ async def chat(project_id: str, req: ChatDto):
         # The probed shortlist is part of the reply — it is what the user picks
         # from — so a reload used to lose the links and the client kept a
         # parallel copy in localStorage to paper over it.
-        agent_message = store.append_message(project_id, "agent", reply, offered=offered)
+        # THE KIND TRAVELS WITH THE MESSAGE, not only in this response body.
+        # It rode on `parts` alone, so the badge died on reload while the
+        # SENTENCE survived inside `content` — the reader was told on the turn
+        # and never again. Same fix, same reason, as `offered` above.
+        agent_message = store.append_message(
+            project_id, "agent", reply, offered=offered, conclusion=_kind)
         persisted.append(agent_message)
         if gate:
             # Keyed on the message so the UI can explain a defaced or withheld

@@ -1122,6 +1122,15 @@ export interface ChatMessage {
    *  the client caches them instead. Read here so the moment the backend does
    *  persist them, the server's copy wins with no further change. */
   offered?: SourceCandidate[] | null;
+  /** Whether THIS answer could be verified: `measured` | `unverified` |
+   *  `not_attempted`, decided server-side by `converse.conclusion` from what
+   *  the run recorded.
+   *
+   *  ABSENT IS NOT A VERDICT. `null` on a turn written before the column
+   *  existed, and it must render as NO badge -- "nothing recorded" and "not
+   *  verified" are the two facts this field exists to keep apart, which is the
+   *  whole point of it. */
+  conclusion?: string | null;
 }
 
 export async function listProjectsAPI(): Promise<Project[]> {

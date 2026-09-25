@@ -86,7 +86,7 @@ const isPipelineWorthy = (step: InvestigationStep | null, stepCount: number): bo
 
 type ChatEntry =
   | { kind: 'user'; id: string; text: string; at: string }
-  | { kind: 'agent'; id: string; step: InvestigationStep };
+  | { kind: 'agent'; id: string; step: InvestigationStep; conclusion?: string };
 
 export const ChatPanel: React.FC = () => {
   const {
@@ -240,6 +240,12 @@ export const ChatPanel: React.FC = () => {
         : {
             kind: 'agent' as const,
             id: m.id,
+            // WHETHER THIS ANSWER COULD BE VERIFIED, off the persisted row.
+            // The server decides it once and stores it on the message, so a
+            // reload shows the same badge the turn did — it used to ride only
+            // on the live response and die with the tab, while the SENTENCE
+            // survived inside the content.
+            conclusion: m.conclusion ?? undefined,
             step: {
               id: m.id,
               timestamp: m.createdAt.slice(11, 19),
@@ -461,7 +467,11 @@ export const ChatPanel: React.FC = () => {
               // and then reappear under the next answer, which rewrote history
               // in the transcript.
               artefacts={messageArtifacts[entry.id] ?? (i === transcript.length - 1 ? artifacts : [])}
-              conclusion={messageConclusion[entry.id]}
+              // THE ROW IS THE AUTHORITY, the session map is the fallback —
+              // not merged, and not the other way round. The row survives a
+              // reload; the map only covers a turn taken before the column
+              // existed, or a server that has not been restarted into it.
+              conclusion={entry.conclusion ?? messageConclusion[entry.id]}
             />
           )
         )}

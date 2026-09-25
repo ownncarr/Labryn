@@ -509,3 +509,74 @@ def test_a_client_reads_the_conclusion_from_parts():
         if "'not_attempted'" in src and "'unverified'" in src
     ]
     assert hits, "no frontend component reads the conclusion out of `parts`"
+
+
+# ===========================================================================
+# 6. THE RESIDUE THIS FILE NAMED, CLOSED
+# ===========================================================================
+#
+# The conclusion KIND rode only on the chat response, so the badge died on
+# reload while the SENTENCE survived inside `content`: the reader was told on
+# the turn and never again. `messages.conclusion` closes it, by the store's
+# own established add-column path.
+#
+# ABSENT IS NOT A VERDICT, and that is the whole reason this build exists: a
+# turn written before the column must render as NO badge, never as "not
+# verified". "Nothing recorded" and "not verified" are the two facts being kept
+# apart, one level down from where the build started.
+def test_a_conclusion_survives_the_turn_that_reached_it(temp_workspace, monkeypatch):
+    from app import store
+
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
+    store.upsert_project("proj-keeps", name="keeps")
+    written = store.append_message(
+        "proj-keeps", "agent", "the mean is 41.7", conclusion="unverified")
+    assert written["conclusion"] == "unverified"
+
+    reloaded = [m for m in store.project_messages("proj-keeps") if m["role"] == "agent"]
+    assert reloaded and reloaded[0]["conclusion"] == "unverified", (
+        "the kind did not survive the write; the badge dies on reload and the "
+        "reader is told on the turn and never again"
+    )
+
+
+def test_a_turn_that_recorded_nothing_reads_as_absent_not_as_a_verdict(
+    temp_workspace, monkeypatch
+):
+    from app import store
+
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
+    store.upsert_project("proj-absent", name="absent")
+    store.append_message("proj-absent", "agent", "an older reply")
+    row = store.project_messages("proj-absent")[0]
+    assert row["conclusion"] is None, (
+        "a turn that recorded no conclusion must read as absent — rendering it "
+        "as a verdict is the exact collapse this build exists to undo"
+    )
+
+
+def test_the_route_records_the_kind_it_composed():
+    """REACHABILITY. A column nothing writes is the failure this round kept
+    finding, so the route is asserted to hand the kind over."""
+    import inspect
+
+    from app.api import projects
+
+    src = inspect.getsource(projects.chat)
+    assert "conclusion=_kind" in src, (
+        "the route composes a conclusion and persists no kind with the message"
+    )
+
+
+def test_a_client_prefers_the_persisted_kind_over_the_session_map():
+    """Two carriers, one stated precedence: the ROW is the authority and the
+    per-session map is the fallback — not merged, and not the other way round,
+    because the row is the one that survives a reload."""
+    panel = (REPO / "frontend" / "components" / "workspace" / "ChatPanel.tsx").read_text(
+        encoding="utf-8", errors="ignore")
+    assert "entry.conclusion ?? messageConclusion[entry.id]" in panel, (
+        "the client reads the session map first, so a reloaded turn shows "
+        "whatever the last session happened to leave behind"
+    )

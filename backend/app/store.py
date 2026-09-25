@@ -527,6 +527,15 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     # existing workspace has been doing — a migration must not take a
     # permission away from a workspace that already had it.
     ("projects", "mode", "TEXT"),
+    # Whether THIS answer could be verified: `measured` | `unverified` |
+    # `not_attempted`, decided once by `converse.conclusion` from what the run
+    # recorded. It rode only on the chat RESPONSE, so the badge died on reload
+    # while the sentence survived inside `content` — the reader was told the
+    # fact on the turn and never again. Absent means the turn predates the
+    # field, which a client must render as no badge rather than as a verdict:
+    # "nothing recorded" and "not verified" are the two facts this whole build
+    # exists to keep apart.
+    ("messages", "conclusion", "TEXT"),
 )
 
 
@@ -1682,6 +1691,7 @@ def append_message(
     message_id: Optional[str] = None,
     step_id: Optional[str] = None,
     offered: Any = None,
+    conclusion: Optional[str] = None,
 ) -> dict[str, Any]:
     """Persist one chat message and return it.
 
@@ -1699,9 +1709,10 @@ def append_message(
         # could not recognise to delete). Callers validate the project first;
         # the FK is allowed to reject an orphan message.
         conn.execute(
-            "INSERT OR REPLACE INTO messages (id, project_id, role, content, step_id, offered) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (mid, project_id, role, content, step_id, _dumps(offered)),
+            "INSERT OR REPLACE INTO messages "
+            "(id, project_id, role, content, step_id, offered, conclusion) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (mid, project_id, role, content, step_id, _dumps(offered), conclusion or None),
         )
         row = conn.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
     _mirror(project_id, PROJECT_STREAM, "message",
@@ -1719,6 +1730,10 @@ def _message_row(row: sqlite3.Row) -> dict[str, Any]:
         "content": row["content"],
         "stepId": row["step_id"],
         "offered": _loads(row["offered"]) if "offered" in row.keys() else None,
+        # ABSENT, NOT A VERDICT. `None` on a row written before this column
+        # existed, and a client must render it as no badge: "nothing recorded"
+        # and "not verified" are the two facts this field exists to keep apart.
+        "conclusion": row["conclusion"] if "conclusion" in row.keys() else None,
         "createdAt": row["created_at"],
     }
 
