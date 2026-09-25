@@ -918,13 +918,14 @@ class ClaimVerdict:
             # serialisation. Disclosure only: nothing about what blocks or
             # certifies changes.
             "unresolved": self.unresolved,
-            # THE THIRD CONJUNCT, DISCLOSED ON THE SAME TERMS as `unresolved`
-            # above, and for the same reason it was added: a reader seeing
-            # "All 1 checkable claim(s) ..." beside `certifiable: false` must
-            # be able to see which clause denied it. Nothing about what blocks
-            # changes; a withdrawn verdict is still GROUNDED and still counts
-            # toward `confidence`, because it is not a failure.
-            "withdrawn": self.withdrawn,
+            # `withdrawn` IS NOT HERE, DELIBERATELY. It is a reason a text did
+            # not CERTIFY, and this file's precedent for that is a clause in
+            # `summary()` — `mentions_only` is not serialised either. The wire
+            # shape is pinned by `test_frontend_gate_contract` against a TS
+            # interface in `web/`, which this round does not own; adding the
+            # field here without that one line blanks nothing but reds the
+            # contract test. The reader-facing disclosure is
+            # `_withdrawal_clause`, which travels inside `summary`.
             # THE SAME DISCLOSURE ONE LAYER OUT. `supporting_ref` names the
             # observation; only a consumer holding the ledger can tell whether
             # that observation is a document or a measurement, and the two
