@@ -3847,3 +3847,55 @@ tree; a red DIFF belongs in a worktree. Quoting the second as the first has now
 happened twice, independently. Matched-pair conclusions survive — both halves
 skip the same 36 for the same reason, so a `before`/`after` diff of zero is
 still a diff of zero.
+
+---
+
+# CORRECTION AGAINST `cc5f93d` (2026-09-25)
+
+**`cc5f93d`'s commit message states a measurement that was never taken.** It
+says *"a disabled prompt row with a non-empty value is REFUSED today"*. It was
+not. The probe behind that claim rendered `<option value="placeholder">` with no
+`disabled` attribute at all — a plain bare value, which the guard was right to
+refuse. The peer that supplied the case found this itself, one turn after
+writing the sentence naming the shape, and said so.
+
+History is not rewritten here because several agents work in this tree; this is
+the provenance note instead.
+
+**The exemption `cc5f93d` shipped is still correct**, and is now backed by a
+pair that was executed rather than asserted: the same row WITH `disabled`
+passes, and WITHOUT it is refused — which is what proves the exemption keys on
+the attribute and not on the value. The widening of `_OPTION` to `[^"]*` stands
+on its own reasoning: a pass by never-matching holds only until someone edits
+the pattern for an unrelated reason.
+
+**The shape, because it is the round's lesson and it is not about a select
+box.** Five exchanges over one guard, alternating direction, each a CORRECT
+VERDICT under a claim slightly larger than what was checked — and the last two
+were the hunter's, not the guard's. Three sentences worth carrying:
+
+  * A guard just widened to fix an under-refusal has had its OVER-refusal
+    untested by construction, and that is the moment to look.
+  * **A probe is a guard too.** Its case NAMES are its comments, and a case
+    whose name describes a render it never built is the same defect one level
+    further out — where nothing else is looking, because the probe is the thing
+    that looks.
+  * The only thing that has ever found this here is running the case again
+    instead of quoting what it said last time.
+
+Same shape as the round's product fix: `run_graph._record_step` wrote a node
+claiming *"nobody derived this"* while the same call drew its `produced_by`
+edge. A comment outrunning the code — once in the product, four times in a
+guard, once in the probe hunting it.
+
+## AND A HOST FAULT THAT CORRUPTED ONE MEASUREMENT
+The disk filled to **192 MB free on a 236 GB volume** mid-round, with four
+seats holding worktrees. CONTRACT2's full-suite baseline ran fifty minutes and
+died with `OSError: [Errno 28]` and `sqlite3.OperationalError: disk I/O error`
+on tests unrelated to any change; it correctly reported **no red list at all**
+rather than that noise. Reclaimed to 1.6 GB by deleting stale `pytest-of-Admin`
+trees (1.6 GB across 10) and finished seats' worktrees and scratch stores.
+**Two worktree `backend/` directories would not delete — "Device or resource
+busy" — which is an orphaned process holding them**, the trap
+`labrynn-run-commands` already records. A full-suite baseline is owed once
+there is disk.
