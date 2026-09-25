@@ -550,6 +550,29 @@ task the question blocked, fused with the choice. Turn 3 sends the identical
 text with no pending record and is read as a brand new turn.** That is the
 invariant and its distractor, on the live route, not in a unit test.
 
+A second pass over both domains, six asks, same worktree:
+
+    blocked turns                       4 / 6
+    JOURNALLED: True                    4 / 4
+    RECORD CONSUMED, journal len 2      4 / 4
+    T2 restatement carries the original ask, fused with the choice   4 / 4
+    T3 — identical text, nothing outstanding — read as a NEW turn    4 / 4
+
+      "compare them"        + "Numeric columns across bench categories"
+        -> "Compare numeric columns across bench categories."
+      "is it significant?"  + "Correlation between drip_ml_h and conduit_m"
+        -> "They want to know if the correlation between drip_ml_h and
+            conduit_m is significant."
+
+**AND THE ONE THAT PROVES §3, in the same run.** Saddlery, *"is it
+significant?"*, answer bound, task resumed perfectly — and the reply was
+
+    "No data present to compute correlation."
+
+on a workspace holding a six-row CSV the chart path reads in 0.2 s. That is
+FIELD_04 claim 4 arriving intact through a correctly resumed turn. **The
+binding is not the work**, and nothing in this build pretends otherwise.
+
 ## 3. WHAT THIS DOES NOT DO, WITH THE NUMBER — `ab_resume.py`
 
 The A/B that would say whether turn 2 does better WORK cannot clear this
@@ -661,7 +684,7 @@ it — 0 of 60 turns in FIELD_04, and my 60-odd turns had a median around 15 s).
 
 Mechanical, so the veto does not depend on anyone's judgement.
 
-1. `tests/test_clarify_resumes_the_task_it_asked_about.py` — 21 cases, no
+1. `tests/test_clarify_resumes_the_task_it_asked_about.py` — 18 cases, no
    model, no I/O. Two domains sharing no vocabulary, five distinct refusals, and
    a source grep that fails if a lexicon of answer shapes is ever added.
 2. `tests/test_a_clarify_question_survives_the_turn_that_asked_it.py` — the
@@ -714,7 +737,7 @@ Mechanical, so the veto does not depend on anyone's judgement.
       9 real questions the model wrote about datasets neither domain had seen.
 
     Synthetic regression:
-      Two files, 21 + 6 cases, small fake data, no benchmark fixture. Two
+      Two files, 18 + 6 cases, small fake data, no benchmark fixture. Two
       domains: a cave survey and a saddler's bench. The distractor is the
       centre of it -- an answer to a question that was never asked resumes
       nothing, and so do a stale record, a consumed one, a label borrowed from
