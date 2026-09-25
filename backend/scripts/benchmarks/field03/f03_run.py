@@ -21,6 +21,16 @@ for item in sorted(a.fixture.iterdir()):
     if not t.exists():
         (shutil.copytree if item.is_dir() else shutil.copy)(item, t)
 
+# `run_artifact.result_fields` is the ONE spelling of a result every benchmark
+# runner shares, and this driver hand-copied `stopped_reason` and `answer`
+# instead. That is the shape `test_a_benchmark_artifact_carries_the_whole_result`
+# forbids and the reason it forbids it: three runners each hand-copied a
+# different SUBSET, and an absent key and a null value are indistinguishable
+# downstream -- a dropped field reads as a zero, and one such reading had
+# `agent_loop.py` edited on the strength of it before the finding was walked
+# back. This driver observes; it may not also invent a result shape.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
 from app.engines import distill
 from app.engines.agent_loop import AgentLoop
 from app.engines.llm_factory import describe_active_model
@@ -52,12 +62,18 @@ steps = [s.to_dict() if hasattr(s, "to_dict") else dict(s) for s in (result.step
 uptake = [s for s in steps
           if s.get("tool") == "read_file"
           and str((s.get("args") or {}).get("path", "")).startswith("step-")]
+from run_artifact import result_fields  # noqa: E402
+
 body = {
     "tag": a.tag, "project": project, "question": objective, "wall_sec": wall,
     "model": describe_active_model()["model"], "is_mock": describe_active_model()["is_mock"],
     "run_id": getattr(loop, "run_id", None),
-    "stopped_reason": getattr(result, "stopped_reason", None),
-    "answer": (getattr(result, "answer", "") or "")[:1500],
+    # THE HARNESS'S HALF, FROM ITS ONE SPELLING. The probe's own keys follow.
+    **result_fields(result),
+    # Kept beside `answer` rather than replacing it: this probe reads heads and
+    # a 1,500-character cut is what its tables were built against. The WHOLE
+    # answer is in `result_fields`, so nothing is lost by having both.
+    "answer_head": (getattr(result, "answer", "") or "")[:1500],
     "n_steps": len(steps),
     "indices": [s.get("index") for s in steps],
     "tools": [s.get("tool") for s in steps],
@@ -78,4 +94,4 @@ out.parent.mkdir(exist_ok=True)
 out.write_text(json.dumps(body, indent=2, default=str), encoding="utf-8")
 print(f"{a.tag}: steps={len(steps)} turns_with_block={body['TURNS_WITH_A_BLOCK']} "
       f"refs={len(body['DISTINCT_REFS_ADVERTISED'])} UPTAKE={len(uptake)} "
-      f"stop={body['stopped_reason']} wall={wall}s")
+      f"stop={body['stopped']} wall={wall}s")
