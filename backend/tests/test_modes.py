@@ -403,16 +403,30 @@ def _modes(html: str) -> dict[str, bool]:
         for value, rest in options
         if value.startswith("mode:")
     }
-    # TWO DIFFERENT FAILURES, TOLD APART. A selector holding options of which
-    # none is `mode:`-prefixed is a control that LOST THE NAMESPACE, not a
-    # control offering no modes — and the namespace is the whole reason a mode
-    # and a route cannot be confused here. Mutation-tested by a peer, which is
-    # how this was found: the dropped-namespace case went red (correctly) with
-    # the message "options are []", which is not what happened.
-    assert modes_offered or not options, (
-        "the selector offers options and not one of them is namespaced "
-        f"`mode:` — the values are {[v for v, _ in options]}. A bare value "
-        "cannot be told from a route, which is what the namespace is for."
+    # EVERY option is namespaced, not merely one of them.
+    #
+    # The namespace is the whole reason a mode and a route cannot be confused
+    # in one control, and this is the assertion that proves it INTACT. Two
+    # weaker versions were written first and a peer's mutation probe found both,
+    # which is why the strong form is here and not the obvious one:
+    #
+    #   `modes_offered` alone      — a control that dropped every prefix went
+    #                                red saying "no modes are offered", which
+    #                                is not what happened.
+    #   `modes_offered or not      — a control where ONE mode lost its prefix
+    #    options`                    went red with the wrong sentence, and one
+    #                                where only the ROUTES lost theirs was
+    #                                SILENT: at least one value still carried a
+    #                                prefix, so "intact" was never checked.
+    #
+    # No route can be READ as a mode under any of them, because the filter is
+    # the prefix — so the cost was never a wrong verdict, only a guard whose
+    # comment claimed more than it checked.
+    bare = [v for v, _ in options if ":" not in v]
+    assert not bare, (
+        f"these options are not namespaced: {bare}. Every value in this "
+        "control must say which KIND it is — a mode to write or a surface to "
+        "route to — and a bare value cannot be told from either."
     )
     return modes_offered
 
