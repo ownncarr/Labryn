@@ -3012,6 +3012,28 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
         # suffix, or a sentence that names the statistic it is the value of.
         if len(digits) <= 1 and not _single_digit_is_a_measurement(text, token, start, end):
             continue
+        # A NUMERIC CLAIM IS A CLAIM ABOUT A NUMBER. A token this module's own
+        # normaliser cannot read as one is not a figure the writer stated; it is
+        # a RECORD — a comma-joined row of a table the answer quoted.
+        #
+        # `_is_grounded_number` compares floats, and `_to_float` is
+        # `_normalize_number` — so such a token can never match any pool, for
+        # any evidence. Its verdict was UNGROUNDED, and BLOCKING, before the
+        # ledger was looked at. MEASURED over the 245 recorded (answer, ledger)
+        # pairs in `workspace/`: 48 distinct such tokens, 87 claims, in 26 runs,
+        # 87 of 87 blocking and 0 of 87 ever grounded. Every one is a table row
+        # (`0,1,2023,2023,2023`, `138236,1277,21`, `2380,2380,14`), and 3 of the
+        # 26 runs are MODEL-written answers that pasted a profile, not harness
+        # reports — the defect is not about who wrote the text.
+        #
+        # This is the rule `_NUM_RE`'s own comment already states for `-006,`
+        # and `07` — "a number that was never a number" — written once, where
+        # the module decides what a number is, instead of as a fifth lookbehind.
+        # A figure that IS readable in any locale this file supports (European
+        # `0,2957`, LaTeX `1{,}200`, superscript exponents, `1.234,56`) still
+        # normalises and is still extracted, still judged, still blocks.
+        if _normalize_number(token) is None:
+            continue
         claims.append(Claim(ClaimKind.NUMERIC, token, (start, end), f"figure {token}", text))
 
     # ABSENCE FIRST, because it owns the spans it covers. An identifier inside
