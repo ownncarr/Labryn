@@ -50,6 +50,29 @@ class _Candidate:
         return {"title": self.title, "url": self.url, "error": None}
 
 
+
+def _delivered(body) -> list[str]:
+    """The kinds that DELIVER something, and the conclusion asserted separately.
+
+    Every turn now also carries exactly one `conclusion` part naming which of
+    three things happened — measured, unverified, not attempted — because
+    `gate: null` was the composed value for four different facts and a client
+    obeying the DTO's own contract rendered them identically
+    (BUILD_DISCLOSE §1). It is not a delivery channel: it carries no plan, no
+    prose, no shortlist, and on a refused turn it carries no text at all. So the
+    exact-list guards below keep their exact list, and `_concluded` adds the
+    assertion that the turn ALSO said which kind of stop it was.
+    """
+    return [p["kind"] for p in body["parts"] if p["kind"] not in converse.CONCLUSION_KINDS]
+
+
+def _concluded(body) -> str:
+    """The one conclusion kind on this turn. Exactly one, or this fails."""
+    found = [p for p in body["parts"] if p["kind"] in converse.CONCLUSION_KINDS]
+    assert len(found) == 1, f"expected one conclusion part, got {found}"
+    return found[0]["kind"]
+
+
 def _stub(monkeypatch, u: Understanding, *, spoken="composed reply", candidates=None):
     monkeypatch.setattr(understanding, "understand", lambda *a, **k: u)
     monkeypatch.setattr(converse, "reply", lambda *a, **k: spoken)
@@ -409,7 +432,8 @@ def test_a_refused_turn_with_nothing_else_asked_is_only_the_refusal(client, monk
     ), spoken="sure, here's roughly how the script would look")
     body = client.post("/api/projects/proj-chat/chat",
                        json={"message": "send me the script"}).json()
-    assert [p["kind"] for p in body["parts"]] == ["refusal"]
+    assert _delivered(body) == ["refusal"]
+    assert _concluded(body) == converse.CONCLUSION_NOT_ATTEMPTED
     assert "roughly how the script" not in body["reply"]
 
 
@@ -554,7 +578,8 @@ def test_a_refused_turn_cannot_ship_code_in_the_other_half(client, monkeypatch):
     body = client.post("/api/projects/proj-chat/chat",
                        json={"message": "give me the script, and what model would you use"}).json()
     assert "import pandas" not in body["reply"]
-    assert [p["kind"] for p in body["parts"]] == ["refusal"]
+    assert _delivered(body) == ["refusal"]
+    assert _concluded(body) == converse.CONCLUSION_NOT_ATTEMPTED
     assert "Random forest is a reasonable start." not in body["reply"], (
         "a composed paragraph beside an export refusal is the delivery channel "
         "the refusal exists to close"
@@ -591,7 +616,11 @@ def test_with_no_model_the_turn_reports_that_and_invents_nothing(client, no_llm)
     # permissive flag (`asks_to_export_pipeline=False` included) is exactly what
     # a failed understanding call produces, and a full pipeline specification
     # left a workspace whose understanding call was failing on every turn.
-    assert [p["kind"] for p in body["parts"]] == ["refusal", "status"]
+    assert _delivered(body) == ["refusal", "status"]
+    # "I can't do this" — and it is now TYPED, so a client no longer has
+    # to read the paragraph to tell it from "I answered and could not
+    # check it", which used to be the same `gate: null`.
+    assert _concluded(body) == converse.CONCLUSION_NOT_ATTEMPTED
     assert body["boundary"]["rule"] == "export_reading_unavailable"
     assert "language model" in body["reply"]
     assert "churn" not in body["reply"].lower(), "nothing about the question was invented"
@@ -629,5 +658,6 @@ def test_a_turn_never_ends_in_silence(client, monkeypatch):
     body = client.post("/api/projects/proj-chat/chat",
                        json={"message": "how many rows is this"}).json()
     assert body["reply"].strip(), "the turn produced nothing at all"
-    assert [p["kind"] for p in body["parts"]] == ["status"]
+    assert _delivered(body) == ["status"]
+    assert _concluded(body) == converse.CONCLUSION_NOT_ATTEMPTED
     assert body["messages"][-1]["role"] == "agent"
