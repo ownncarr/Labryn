@@ -3774,3 +3774,50 @@ that unprompted and both caught me.
     is still always `None`.
   - The clip's plain-words subject edge (above).
   - A green badge rendered from `certifiable` alone.
+
+---
+
+# ROUND: THE OWED WIRING, LANDED (2026-09-25)
+
+Four builds in the previous round shipped an engine and wrote its route
+insertions into a ledger instead of applying them. **"A route with no caller"
+has now been named eight times in this loop.** All of it is landed, each with
+its own synthetic regression and each measured in a detached worktree against
+the commit it was applied to.
+
+    7aecb9b  the clarify engine is reachable from a real turn
+             ChatDto.answersClarify + clarify.resume before understand() +
+             clarify.pending after the reply, plus the frontend pair.
+             7 of 11 fail at 4a1279c, 11/11 after.
+    fff80f3  a measured figure outlives the tab it was drawn in
+             GET /{id}/artifacts + fetchArtifactsAPI + its OWN hydrate effect
+             (the transcript loader's catch does setMessages([]), so a figure
+             that failed to load would have taken the conversation with it).
+    795c02d  a chart says which bytes it was drawn from
+             record_request REPLACES create_run in _direct_chart_step.
+             148 of 291 runs were chat-chart-* with ZERO graph nodes.
+             6 of 9 fail at fff80f3, 9/9 after.
+    2d248f4  a fact the run filed is read from where it was filed
+             The four blob readers get the stated precedence api/runs.py:230
+             already had: the recorded carrier is preferred, the blob is the
+             fallback. stepCount reported 0 for 285 of 291 runs.
+             7 of 10 fail at 795c02d, 10/10 after.
+
+## TWO FAULTS IN MY OWN TESTS, FOUND BY EXECUTING THEM
+* `run_graph._fragment` builds an EMPTY writer handle. It is not a reader. A
+  test asserting on it measures nothing and reports green. Reads go through
+  `store.run_graph_nodes`, which is what `attest` and `versions_of` read.
+* Monkeypatching `record_request` to prove it cannot fail a turn REMOVES the
+  `@_safe` under test. Inject the failure inside it instead.
+* (A third, caught by the needle rule: `"raft" in src` matched `drafting`.)
+
+## A MEASUREMENT FAULT IN THE PROTOCOL ITSELF
+**A detached worktree has no `frontend/node_modules`, so `test_modes`' three
+node render probes SKIP there and RUN in the main tree.** Two of them are red
+in the main tree and have been since before this session (TopBar.tsx, the
+probe and the test are byte-identical to 4a1279c). Every derived red baseline
+this project has taken is blind to them, including the "19" that two
+independent full-suite runs agreed on. A worktree red count means *19 of the
+tests a worktree can see*. Attribute a main-tree-only red by diffing the files
+it covers against the baseline commit — re-running it in a worktree makes it
+"pass" by skipping.
