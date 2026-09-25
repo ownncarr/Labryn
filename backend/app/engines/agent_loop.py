@@ -12834,11 +12834,44 @@ class AgentLoop:
             model actually passed;
           * **tool names** -- so `group by` reaching `transform_data` is visible
             as an operation and not only as its arguments;
-          * **`ledger.known_columns()`** -- the harness's own record of every
-            column name it has SEEN, including the ones off a file whose figures
-            it refused to ground. A run can touch a column without ever naming
-            it in an argument (a profile enumerates them), and without this the
-            coverage check would call that an absence.
+          * and **NOT `ledger.known_columns()`**, which was the third source
+            until this round. TOUCHED IS NOT MEASURED, and that source made the
+            two the same word.
+
+        WHY THE THIRD SOURCE WENT. It was added so a profile would not read as
+        an absence, and it made a profile read as a PRESENCE: `known_columns()`
+        is fed by `add_profile`, by `inspect_rows`'s `fileColumns` and by a
+        delegated run's vocabulary, and every one of those registers EVERY
+        COLUMN OF A FILE -- `inspect_rows` says so in its own comment, which
+        takes `fileColumns` over `columns` precisely so a narrowed request does
+        not narrow the universe. So opening a file cleared the coverage slot
+        for every column in it, and a run that measured one column reported as
+        having honoured a contract about six others.
+
+        MEASURED, over every recorded run-unit that filed a parsed contract:
+        the term bag with this source and without it differs on 9 coverage
+        slots. Six become VIOLATED and all six are runs that stopped early or
+        answered off-target; three become UNCHECKED. On the twenty run-units
+        that FINISHED AND ANSWERED, exactly one slot becomes VIOLATED, and it
+        is the run FIELD_02 C1 is about -- a correct contract, a run that
+        t-tested two other columns over every row, certified at confidence 1.0.
+        Nothing correct was newly accused.
+
+        THE NARROWER RULE WAS PRICED AND IS A NO-OP, which is why this is a
+        deletion rather than a filter. Splitting the ledger's columns by
+        recording site over 53 run-units: `transform_data` -- the only site
+        that means "this run OPERATED on the column" -- contributed 20 column
+        entries and the run had already named ALL TWENTY in a step argument.
+        Every one of the 420 entries the arguments did not carry came from
+        `profile_dataset` (411) or `inspect_rows` (9), and both of those are
+        catalogues of a file. There is no measurement source here to keep.
+
+        WHAT STILL CARRIES A COLUMN THE ARGUMENTS MISS: `_check_coverage`
+        consults the ANSWER as well for a `subject`, so a run that measured a
+        column and reported it is still satisfied by having reported it. That
+        is the protection this deletion leans on, and it is the right one --
+        naming the column in the answer is a claim about it; appearing in a
+        file the run opened is not.
 
         AN EMPTY LIST IS SAFE AND SAYS SO: every coverage slot then reports
         UNCHECKED and `violations()` is empty, so a run this cannot assemble
@@ -12849,10 +12882,6 @@ class AgentLoop:
             terms.append(str(getattr(step, "tool", "")))
             for value in (getattr(step, "args", None) or {}).values():
                 terms.extend(_argument_terms(value))
-        try:
-            terms.extend(sorted(self.ledger.known_columns()))
-        except Exception:  # pragma: no cover - never worth the run
-            logger.debug("could not read the ledger's column vocabulary", exc_info=True)
         return [t for t in terms if t]
 
     def _declared_bindings(self, answer: str) -> Optional[dict[str, Any]]:

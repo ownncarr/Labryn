@@ -417,19 +417,31 @@ def test_the_run_terms_carry_what_the_run_actually_touched(
         d, temp_workspace, monkeypatch, no_llm):
     """The coverage half is only as strong as this list, so it is measured.
 
-    Three sources, and the third is the one a hand-rolled list would miss: a
-    run can touch a column without ever naming it in an argument, because the
-    profile enumerates them. Without the ledger's vocabulary, a profiled column
-    reads as an absence.
+    INVERTED THIS ROUND, AND THE OLD ASSERTION WAS THE DEFECT WRITTEN DOWN.
+    It used to require that a column this run merely PROFILED be in its own
+    terms, on the reasoning that a profile enumerates columns the arguments do
+    not. That is true, and it is the bug: `known_columns()` is fed only by
+    whole-file catalogues -- `add_profile`, `inspect_rows`'s `fileColumns`, a
+    delegated run's vocabulary -- so opening a file cleared the coverage slot
+    for every column in it. A run that measured one column read as having
+    honoured a contract about all the others, and the answer gate, which owns
+    grounding and not relevance, certified it at confidence 1.0.
+
+    TOUCHED IS NOT MEASURED. The run in this fixture profiles the file and
+    names no column, so none of the file's columns is a term -- and `column`
+    and `absent` are now on the same footing, which is the whole point: the
+    check can no longer tell them apart from the catalogue, so it must not
+    pretend to. What separates them now is the ARGUMENTS and the ANSWER.
+    `BUILD_TOUCHED.md`; the measurement is in `_run_terms`'s docstring.
     """
     loop, result = _run(d, temp_workspace, monkeypatch)
     terms = loop._run_terms(result.steps)
 
     assert d["file"] in terms, "the step arguments are missing"
     assert "profile_dataset" in terms, "the tool names are missing"
-    assert d["column"] in terms, (
-        "a column this run profiled is absent from its own terms, so the "
-        "coverage check would read it as a field the run never touched"
+    assert d["column"] not in terms, (
+        "a column this run only PROFILED is back in its own terms, so opening "
+        "a file satisfies every coverage slot over every column in it again"
     )
     assert d["absent"] not in terms
 
