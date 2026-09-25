@@ -1,0 +1,1 @@
+In press_log.csv I need three things about the January jobs. First, the mean ink_grams by operator. Second, which paper_lot carries the highest total sheet_waste. Third, and separately from January, tell me how many distinct paper_lot values the whole file contains and the total impressions across every job in it.

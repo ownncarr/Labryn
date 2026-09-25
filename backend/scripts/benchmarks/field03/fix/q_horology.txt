@@ -1,0 +1,1 @@
+Work from service_book.csv. For lever escapements only, I want the mean beat_error_ms by technician. Then, separately and across the whole book rather than just the lever ones, tell me the highest amplitude_deg recorded and which movement_ref it belongs to, and how many distinct hairspring_lot values the file contains.
