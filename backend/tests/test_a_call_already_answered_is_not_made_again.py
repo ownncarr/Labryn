@@ -293,6 +293,28 @@ def test_an_earlier_call_that_returned_nothing_is_not_served(project, domain):
     assert len(lp.dispatched) == 1
 
 
+def test_the_other_compressors_tool_is_never_served(project, domain, tmp_path):
+    """DISTRACTOR, AND IT IS THE ONE A CORPUS CASE FORCED.
+
+    `distill.NOT_OURS` already says `read_file` belongs to the other
+    compressor, because its handle is stronger: `read_file(path, offset)` is a
+    call the MODEL can emit and `_reading_ledger` prints the span every turn.
+    It is also the one tool with a guard INSIDE the dispatch that depends on
+    run state -- `_paging_instead_of_querying` counts pages taken so far -- and
+    a measured run read a file at step 4 and was correctly refused the
+    identical read at step 13. Serving there would bypass a refusal whose whole
+    value is the route it names instead.
+    """
+    args = {"path": domain["path"], "offset": 0}
+    _record(project, _rid(project), 0, "read_file", args)
+    lp = _loop(project)
+    _prior(lp, "read_file", args, "the first page of the file")
+    _turn(lp, "read_file", args)
+    assert len(lp.dispatched) == 1
+    assert "read_file" in al.distill.NOT_OURS, \
+        "the boundary must stay ONE frozenset, not a second tool list"
+
+
 def test_a_loop_with_no_run_id_is_untouched(project, domain):
     """DISTRACTOR: a caller driving `_execute` without a run id has no slice of
     the graph to read, and a query scoped to the empty string would match rows

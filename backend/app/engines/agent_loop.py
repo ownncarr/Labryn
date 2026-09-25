@@ -12763,6 +12763,23 @@ class AgentLoop:
         not a route. The store answer is the durable one and wins whenever it
         has anything to say.
         """
+        # NOT `read_file`, AND THE BOUNDARY IS ALREADY WRITTEN DOWN.
+        # `distill.NOT_OURS` exists because that tool's handle is strictly
+        # stronger than a store address: `read_file(path, offset)` is a call the
+        # MODEL can emit and `_reading_ledger` prints the span it has every
+        # turn. Reusing that frozenset rather than writing a second tool list is
+        # the point -- two lists of "which tools does the store own" would
+        # disagree the first time either gained a member.
+        #
+        # AND A CORPUS CASE MADE IT LOAD-BEARING. `_paging_instead_of_querying`
+        # lives INSIDE the dispatch and counts pages taken SO FAR, so one
+        # measured run read a file at step 4 and was correctly refused the
+        # identical read at step 13 -- same call, same bytes, different point in
+        # the run. Serving from the record there would have bypassed a refusal
+        # whose whole value is the route it names instead. Nothing else this can
+        # serve has a guard downstream of here that depends on run state.
+        if not tool or tool in distill.NOT_OURS:
+            return None
         run_id = getattr(self, "run_id", "")
         if not run_id:
             return None
