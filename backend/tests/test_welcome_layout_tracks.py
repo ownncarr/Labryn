@@ -28,8 +28,21 @@ from tests.conftest import code_lines  # noqa: E402
 
 
 
-TRACKS = "grid-cols-1 items-start gap-4 lg:grid-cols-3"
-SHELF_TRACKS = "grid-cols-1 gap-4 lg:grid-cols-3"
+#: Tailwind's own breakpoints, so a utility prefix can be compared against the
+#: `min-width` of the hand-written media query that repeats its track list.
+BREAKPOINTS = {"sm": 640, "md": 768, "lg": 1024, "xl": 1280, "2xl": 1536}
+
+CSS = Path(__file__).resolve().parents[2] / "frontend" / "app" / "globals.css"
+
+#: The two grids, found by the class they are NAMED with rather than by a
+#: literal track string. The names are load-bearing -- `globals.css` styles
+#: them -- so they are a stable anchor, and the tracks themselves are free to
+#: change as long as BOTH change.
+GRID_NAMES = ("home-hero-grid", "home-shelf-grid")
+
+_CLASSNAME = re.compile(r'className="([^"]*)"')
+_TRACKS = re.compile(r"\b(?:([a-z0-9]+):)?grid-cols-(\d+)\b")
+_SPAN = re.compile(r"\b(?:([a-z0-9]+):)?col-span-(\d+)\b")
 
 
 @pytest.fixture(scope="module")
@@ -37,42 +50,93 @@ def src() -> str:
     return PAGE.read_text(encoding="utf-8")
 
 
-def test_both_grids_declare_three_columns(src):
-    """The count is the thing that has to agree; `items-start` differs on
-    purpose (the rail's panes end where their content ends)."""
-    assert src.count("lg:grid-cols-3") == 2, (
-        "the welcome screen no longer has exactly two three-track grids — if a "
-        "grid was added or its track count changed, the rail and the shelves "
-        "are describing different geometry again"
+def _classes_of(src: str, name: str) -> str:
+    hits = [c for c in _CLASSNAME.findall(src) if name in c.split()]
+    assert len(hits) == 1, f"expected exactly one element classed {name!r}, found {len(hits)}"
+    return hits[0]
+
+
+def _wide_tracks(classes: str) -> tuple[str, int]:
+    """`(breakpoint, track count)` at the widest breakpoint this grid declares."""
+    found = {bp: int(n) for bp, n in _TRACKS.findall(classes) if bp in BREAKPOINTS}
+    assert found, f"no responsive track count in {classes!r}"
+    bp = max(found, key=lambda b: BREAKPOINTS[b])
+    return bp, found[bp]
+
+
+def test_both_grids_declare_the_same_tracks_at_the_same_breakpoint(src):
+    """THE FACT IS NOW WRITTEN IN FOUR PLACES, not two.
+
+    The rail on the right and the shelves along the bottom are separate grids,
+    and the page has one vertical spine only if the rail's left edge lands on
+    the third shelf's left edge. Two `grid-cols-*` utilities say so in
+    `page.tsx`, and `globals.css` says it AGAIN as `repeat(N, ...)` inside a
+    hand-written media query for each grid. Four copies of one number.
+
+    This used to assert `src.count("lg:grid-cols-3") == 2`, a literal, and it
+    went red when the layout moved from `lg` to `xl` while staying entirely
+    correct -- a guard that fires on a rename and not on a disagreement is
+    worse than none. It now compares the copies to each other, so it is silent
+    about which breakpoint or how many tracks and loud the moment they differ.
+    """
+    declared = {name: _wide_tracks(_classes_of(src, name)) for name in GRID_NAMES}
+    assert len(set(declared.values())) == 1, (
+        f"the two grids describe different geometry: {declared}. The rail and "
+        "the shelves divide the gap differently and the spine bends."
     )
-    assert TRACKS in src
-    assert SHELF_TRACKS in src
+    bp, count = next(iter(declared.values()))
+
+    # THE THIRD AND FOURTH COPIES. `globals.css` repeats the track list for
+    # both grids inside a `min-width` query, and that width has to BE the
+    # breakpoint the utilities use or the two rules cut over at different
+    # widths and the page is misaligned in the band between them.
+    css = CSS.read_text(encoding="utf-8")
+    for name in GRID_NAMES:
+        rule = re.search(
+            r"@media \(min-width:\s*(\d+)px\)\s*\{(?:[^{}]|\{[^{}]*\})*?"
+            r"\." + name + r"\s*\{[^}]*grid-template-columns:\s*repeat\((\d+)",
+            css, re.S)
+        assert rule, f"{name} has no repeat() track list in globals.css"
+        assert int(rule.group(1)) == BREAKPOINTS[bp], (
+            f"{name} switches to its wide layout at {rule.group(1)}px but the "
+            f"utility says {bp} ({BREAKPOINTS[bp]}px)"
+        )
+        assert int(rule.group(2)) == count, (
+            f"{name} declares {rule.group(2)} tracks in CSS and {count} in the "
+            "utility class"
+        )
 
 
 def test_no_grid_declares_a_ratio_instead_of_tracks(src):
-    """`lg:grid-cols-[3fr_2fr]` is how the misalignment got in: a ratio cannot
-    be checked against a track count, so the two halves drifted silently."""
+    """`grid-cols-[3fr_2fr]` is how the misalignment got in: a ratio cannot be
+    checked against a track count, so the two halves drifted silently."""
     offenders = [
-        line.strip()
-        for line in code_lines(src)
-        if "lg:grid-cols-[" in line
+        line.strip() for line in code_lines(src) if re.search(r"grid-cols-\[", line)
     ]
     assert not offenders, (
         f"a ratio-based track list is back: {offenders}. The rail must be one "
         f"shelf wide, which an fr ratio can only approximate because it splits "
-        f"the gap differently than three equal tracks do."
+        f"the gap differently than equal tracks do."
     )
 
 
-def test_the_ask_spans_two_of_the_three_tracks(src):
-    """Which is what leaves the rail exactly one shelf wide."""
-    assert "lg:col-span-2" in src, (
-        "the ask column no longer spans 2 of 3 — without the span it collapses "
-        "to a third of the width and the rail grows to two thirds"
+def test_the_hero_children_span_every_track_exactly_once(src):
+    """Which is what leaves the rail exactly one shelf wide.
+
+    Asserted as a SUM rather than as `col-span-2`: the point was never the
+    number 2, it was that the ask and the rail together fill the row with the
+    rail one track wide. A future four-track layout with a 3+1 split is still
+    right, and this keeps holding; a second span quietly appearing pushes the
+    rail onto its own row, and this catches that.
+    """
+    bp, count = _wide_tracks(_classes_of(src, "home-hero-grid"))
+    spans = [int(n) for b, n in _SPAN.findall(src) if b == bp]
+    assert spans, f"nothing spans at {bp}, so the ask collapses to one track"
+    assert sum(spans) == count, (
+        f"the hero row's spans are {spans} at {bp} and the grid has {count} "
+        "tracks; they must fill the row exactly once"
     )
-    # And exactly one thing spans, so a second span cannot quietly appear and
-    # push the rail onto its own row.
-    assert src.count("lg:col-span-2") == 1
+    assert min(spans) == 1, "the rail must be exactly one shelf wide"
 
 
 # ---------------------------------------------------------------------------

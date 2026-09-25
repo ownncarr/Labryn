@@ -17,6 +17,7 @@ can start an LLM and does not refuse execute mode fails it.
 
 import ast
 import inspect
+import re
 from pathlib import Path
 
 import pytest
@@ -378,21 +379,57 @@ def topbar():
     return json.loads(proc.stdout)
 
 
+#: The mode selector, cut out of the rendered header.
+#:
+#: PARSED, NOT GREPPED. These used to assert `'value="build"' in html`, which
+#: is a substring of the whole document -- so the control could grow options
+#: that are not modes at all and the assertion would not notice. It did: the
+#: select now doubles as the workspace-surface router, and its values are
+#: NAMESPACED (`mode:build`, `route:/bench`) precisely so the two kinds cannot
+#: be confused. The old spelling `value="build"` no longer exists, and the
+#: tests went red against a control that had become MORE correct, which is the
+#: failure mode a substring assertion has.
+_SELECT = re.compile(r'<select[^>]*aria-label="Workspace mode"[^>]*>(.*?)</select>', re.S)
+_OPTION = re.compile(r'<option value="([^"]+)"([^>]*)>')
+
+
+def _modes(html: str) -> dict[str, bool]:
+    """`{mode: is_selected}` for the mode options only, ignoring the routes."""
+    block = _SELECT.search(html)
+    assert block, "there is no mode selector in this render"
+    return {
+        value.split(":", 1)[1]: "selected" in rest
+        for value, rest in _OPTION.findall(block.group(1))
+        if value.startswith("mode:")
+    }
+
+
 def test_the_selector_shows_the_mode_the_workspace_is_in(topbar):
     """Both words are always visible — the selector is a `<select>`, not a
     toggle whose single label the reader has to interpret — so the assertion
-    is on which one is SELECTED."""
-    assert 'value="execute"' in topbar["execute"] or "selected" in topbar["execute"]
-    assert "Workspace mode" in topbar["execute"]
-    for value in ("build", "execute"):
-        assert f'value="{value}"' in topbar["build"], f"{value} is not offered"
+    is on which one is SELECTED.
+
+    Which is what this docstring always said and what the assertion under it
+    could not do: `"selected" in html` is true of any render with any option
+    selected, including the wrong one.
+    """
+    assert set(_modes(topbar["build"])) == {"build", "execute"}, (
+        "both modes must be offered; a mode the reader cannot choose is a "
+        "state they cannot leave"
+    )
+    for mode in ("build", "execute"):
+        chosen = [m for m, sel in _modes(topbar[mode]).items() if sel]
+        assert chosen == [mode], (
+            f"the workspace is in {mode!r} and the box shows {chosen} — a UI "
+            "showing a mode the server is not in is exactly the disagreement "
+            "this control exists to remove"
+        )
 
 
 def test_a_workspace_with_no_stored_mode_reads_as_build(topbar):
     """`mode` is absent on a response from a build before the column existed.
     It must render as build, not as an empty box."""
-    assert "Workspace mode" in topbar["unset"]
-    assert 'value="build"' in topbar["unset"]
+    assert [m for m, sel in _modes(topbar["unset"]).items() if sel] == ["build"]
 
 
 def test_there_is_no_mode_selector_without_a_workspace(topbar):

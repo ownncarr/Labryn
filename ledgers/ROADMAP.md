@@ -3816,12 +3816,34 @@ the commit it was applied to.
 * (A third, caught by the needle rule: `"raft" in src` matched `drafting`.)
 
 ## A MEASUREMENT FAULT IN THE PROTOCOL ITSELF
-**A detached worktree has no `frontend/node_modules`, so `test_modes`' three
-node render probes SKIP there and RUN in the main tree.** Two of them are red
-in the main tree and have been since before this session (TopBar.tsx, the
-probe and the test are byte-identical to 4a1279c). Every derived red baseline
-this project has taken is blind to them, including the "19" that two
-independent full-suite runs agreed on. A worktree red count means *19 of the
-tests a worktree can see*. Attribute a main-tree-only red by diffing the files
-it covers against the baseline commit — re-running it in a worktree makes it
-"pass" by skipping.
+
+**A detached worktree has no `frontend/node_modules`** — `frontend/.gitignore`
+line 4 is `/node_modules`, so `git worktree add` never creates it — **and every
+test that shells out to node SKIPS there.** I first reported this as one file
+and three probes. The Architect that had taken the "19" re-derived it instead of
+relaying it, and **it is nine files and 36 tests**:
+
+    test_a_failed_reproduction_names_its_cause   test_frontend_gate_contract
+    test_bench                                   test_modes
+    test_chart_renders                           test_the_objective_reaches_a_reader
+    test_design_editor                           test_welcome_layout_tracks
+    test_frontend_checks_run
+
+    all nine, detached worktree at 6ae73d8    2 failed, 111 passed, 36 SKIPPED
+    all nine, main tree at HEAD               4 failed, 145 passed,  0 skipped
+
+So **the tree's red count at that base is 21, not 19**, and the same
+understatement applies to the BUILD_RESUME 19 it was cross-checked against —
+both runs were blind to the identical 36, which is exactly why the agreement
+looked so clean. The two extra reds are `test_modes`' selector probes and are
+not from this session: asserted by hashing the blobs rather than reading a diff
+(`git rev-parse <commit>:<path>` gives TopBar.tsx `2d61e41f`,
+mode_render_probe.js `26abbeaa`, test_modes.py `2fd98f70` at 4a1279c, 6ae73d8
+and HEAD alike).
+
+**THE RULE: a detached worktree is the right tool for ATTRIBUTING a red and the
+wrong tool for COUNTING one.** An absolute red count belongs to an installed
+tree; a red DIFF belongs in a worktree. Quoting the second as the first has now
+happened twice, independently. Matched-pair conclusions survive — both halves
+skip the same 36 for the same reason, so a `before`/`after` diff of zero is
+still a diff of zero.
