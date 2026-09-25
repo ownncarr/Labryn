@@ -687,93 +687,115 @@ Read the `NOWHERE` column:
 
 ---
 
-# 9. THE RED BASELINE — DERIVED, AND WHAT I AM NOT ABLE TO CLAIM FROM IT
+# 9. THE RED BASELINE, DERIVED — AND ZERO NEW REDS
 
-**Read this section as a negative result about the measurement, not about the
-build.** The honest headline is that I did not get a full-suite number, and the
-previous commit on this branch had to say the same thing about itself
-(`6ae73d8`, *"say plainly that the full suite was not run to completion"*).
+Derived myself. Nothing here is quoted from anybody else's red list; the
+standing rule after that list was wrong twice, in both directions, is to derive
+your own.
 
-## 9.1 WHAT WAS RUN, AND WHERE
+## 9.1 THE PROTOCOL, AND WHY IT IS A MATCHED PAIR RATHER THAN A BRANCH DIFF
 
-Nothing here is quoted from anybody else's red list. The standing rule after
-that list was wrong twice, in both directions, is to derive your own.
+**Attempt 1, stopped deliberately.** Detached worktree at `6ae73d8`,
+`pytest tests -q -rf`, 8,062 collected, `LABRYNN_STATE_DIR` on a scratch
+directory so no test could reach the corpus. It reached 73% in ~2h10m and I
+stopped it: it included the `slow` marker, so it was **not comparable** to the
+protocol the last two rounds used, and it was going to cost another two hours
+to produce a number nothing could be diffed against.
 
-**Attempt 1 — everything, no marker filter.** Detached worktree at my starting
-commit `6ae73d8`, at `<scratch>/a2persist_red`, `LABRYNN_STATE_DIR` pointed at
-a scratch directory so no test could reach the corpus.
-
-    pytest tests -q -rf              8,062 collected
-    reached 73% in ~2h10m, 13 F characters, then I stopped it
-
-I stopped it deliberately: it included the `slow` marker, so it was **not
-comparable** to the protocol the last two rounds used, and it was going to cost
-another two hours to produce a number nothing could be diffed against.
-
-**Attempts 2 and 3 — the comparable protocol, run as a matched pair.** Two
-detached worktrees, both at `6ae73d8`, differing by exactly my change, using
-the protocol the previous round established:
+**Attempts 2 and 3, the matched pair.** Two detached worktrees, **both at
+`6ae73d8`**, differing by exactly my change:
 
     pytest tests/ -q -p no:randomly -m "not slow" -o addopts="" -rf
 
-    BEFORE  <scratch>/a2p2_red2       6ae73d8, untouched     -> a2_red2.txt
+    BEFORE  <scratch>/a2p2_red2       6ae73d8, untouched
     AFTER   <scratch>/a2persist_red   6ae73d8 + SINGLE-FILE SWAP of
                                       app/engines/run_graph.py, app/store.py
-                                      and my new test file    -> a2_after.txt
+                                      and my new test file
 
-The swap is the point: the interval `6ae73d8..HEAD` holds four other
-Architects' commits, so a diff taken against my branch HEAD could not attribute
-anything. **Swapped, the two trees differ by my change and nothing else.** The
-shared tree was never `stash`ed, `checkout --`ed or `restore`d.
+**The swap is the point.** The interval `6ae73d8..HEAD` holds four other
+Architects' commits, so a diff taken against my branch HEAD could attribute
+nothing. Swapped, the two trees differ by my change and nothing else. The
+shared tree was never `stash`ed, `checkout --`ed or `restore`d; each run had its
+own state root.
 
-## 9.2 WHAT THEY REPORTED, AND WHY IT IS NOT A NUMBER
+## 9.2 THE RESULT
 
-Both runs advanced in **exact lockstep** — same percentage, same F count, the
-same single failure at the same position — and then effectively stalled at
-**16%**, because this machine is running four Architects at once:
-`Get-Process python` showed twelve interpreters, ten of them not mine, three of
-them burning CPU in the hundreds of seconds.
+    BEFORE  19 failed, 7587 passed, 38 skipped, 415 deselected, 3 xfailed  (39m 28s)
+    AFTER   19 failed, 7601 passed, 38 skipped, 415 deselected, 3 xfailed  (38m 13s)
 
-    a2_red2.txt   16%,  1 F
-    a2_after.txt  16%,  1 F
+**The two red sets are BYTE-IDENTICAL.** `comm` both ways over the sorted
+`FAILED` lines returns nothing on either side:
 
-**That lockstep is worth exactly as much as it sounds like and no more.** It
-says the two trees agreed over the first ~1,280 tests. It is not a baseline and
-I am not calling it one. Both runs were left running in the background; their
-output files are at the paths above.
+    only in BEFORE (flipped green):  0
+    only in AFTER  (new reds):       0
 
-## 9.3 THE ATTRIBUTION THAT DOES NOT DEPEND ON THE FULL SUITE, AND IS STRONGER
+**+14 passed, and that is exactly my new test file.** Nothing else moved in
+either direction.
+
+## 9.3 THE 19, BY NAME AND PARAMETRISATION
+
+Identical in both runs. **Not one of them names the run graph, the store,
+artifacts, file classification or anything this build touches.**
+
+    test_a_benchmark_artifact_carries_the_whole_result.py
+      test_the_runner_does_not_spell_a_result_for_itself[f03_run.py]
+    test_a_run_reports_its_own_health.py
+      test_a_count_that_could_not_be_taken_is_not_reported_as_zero
+    test_a_run_that_observed_nothing_is_not_offered_the_tools_that_observe_nothing.py
+      test_an_empty_ledger_may_not_quit_and_then_may_not_read
+    test_behaviour_evals.py
+      test_each_scenario_still_produces_the_outcome_it_registered
+        [laziness_abandons_half_the_plan]
+    test_health_says_what_is_degraded.py
+      test_a_real_fallback_records_why_it_fell_back
+      test_the_fallback_reason_names_the_interpreter
+    test_integration_wiring.py
+      test_a_blocking_verdict_refuses_the_first_finish_and_marks_the_second
+      test_an_adjusted_odds_ratio_claim_tested_bivariately_is_a_test_mismatch
+    test_operational_state_is_out_of_the_agents_reach.py
+      test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so
+    test_promoted_tools_replay.py                                    (4 params)
+      test_the_three_measuring_tools_promote_and_then_run
+        [platform-dwell-gates.csv-...]  [proofing-shed-ovens.csv-...]
+      test_a_replayed_test_reads_the_new_data_and_not_the_old_answer
+        [platform-dwell-gates.csv-...]  [proofing-shed-ovens.csv-...]
+    test_retriever.py
+      test_rerank_can_only_permute_never_invent
+    test_retriever_wiring.py
+      test_search_rerank_reaches_the_llm_layer
+      test_reranker_cannot_inject_an_id_lexical_search_never_returned
+      test_reranker_cannot_silently_drop_a_result
+    test_welcome_layout_tracks.py
+      test_both_grids_declare_three_columns
+      test_the_ask_spans_two_of_the_three_tracks
+
+**They are the tree's, not mine**, and I am reporting them because the
+instruction was to derive my own list and because a red list that arrives
+without provenance is the thing that has been wrong twice.
+
+**One independent cross-check, named as a cross-check and not as a source.**
+`BUILD_RESUME.md` reports 19 at `9b3e48e`, two commits before my base, by the
+same protocol. Mine is 19 at `6ae73d8`, derived separately in my own worktree.
+Agreement is reassuring; it is not where my number came from.
+
+## 9.4 THE SECOND ATTRIBUTION, WHICH DOES NOT DEPEND ON THE SUITE
 
 A full-suite diff is a way of finding out which tests can see a change. That
-question has a direct answer here, and it was derived rather than sampled:
+question also has a direct answer, derived rather than sampled:
 
     grep -rl "raw_data|cleaned_data|typeBasis|RAW_DATA|CLEANED_DATA|classify(" tests/ evals/
 
-**Nine files, mine included.** Nothing else in the repository can observe the
-value this change writes, because the change writes nothing else: the
-functional diff is ONE line —
+**Nine files, mine included.** Nothing else can observe the value this change
+writes, because it writes nothing else: the functional diff is ONE line —
 
     -  node = _file_node(project_id, rel, basis=basis, derived=bool(input_nodes))
     +  node = _file_node(project_id, rel, basis=basis, derived=True)
 
 — inside `@_safe`-wrapped recording code that no gate, stop reason or answer
-path reads. The other 59 changed lines are comments and docstrings.
-
-All nine were run at my HEAD, in three groups:
-
-    the eight that can see it, besides mine                    170 passed
-    the graph / store / provenance / artifacts suites          121 passed
-    my new file                                                 14 passed
-                                                              ---
-                                                               305 passed
+path reads. The other 59 changed lines are comments and docstrings. All nine ran
+green at my HEAD: **170 + 121 + 14 = 305 passed.** The byte-identical red sets
+in §9.2 are the independent confirmation of the same claim over 7,620 tests.
 
 And the change is non-vacuous in both directions (§4.2): with the one keyword
 reverted in place, 6 of my 14 go red, symmetrically on both domains, and the 7
 the fix deliberately does not touch stay green.
-
-**What this cannot rule out** and I will not pretend otherwise: a test that
-asserts on a file node's attrs WITHOUT naming any of those six tokens — through
-a serialised API response, say — would be invisible to the grep and to the 305.
-I looked for that shape in the API tests and did not find one; I did not prove
-it absent. That is the residual risk of this round, stated, and the two runs in
-§9.1 are what would close it.
