@@ -362,18 +362,33 @@ def resume(
         return None
 
     question = Question.from_dict(record["question"])
-    parts = [p.strip() for p in str(text or "").split(",")]
-    parts = [p for p in parts if p]
-    if not parts:
+    whole = str(text or "").strip()
+    if not whole:
         return None
 
-    if answers_question_id and answers_question_id == question.id:
+    # THE WHOLE STRING IS TRIED AS ONE LABEL FIRST, and that ordering is the
+    # rule and not a preference. Nothing forbids a comma inside a label — the
+    # model writes them — and splitting first would shred "Depth, by doline"
+    # into two things that match nothing, refusing an answer the user really
+    # did click. The same ordering is what keeps a free-text answer intact:
+    # `format_answer` takes `picked[0]` on a single-select question, so a
+    # sentence split on its commas would be delivered to the next turn with
+    # everything after the first comma missing.
+    offered = {o.label.strip().lower() for o in question.options}
+    parts = [p.strip() for p in whole.split(",") if p.strip()]
+
+    if whole.lower() in offered:
+        chosen = [whole]
+    elif parts and all(p.lower() in offered for p in parts):
+        # `chosen.join(', ')` — the live transport, for a multi-select answer.
         chosen = parts
+    elif answers_question_id and answers_question_id == question.id:
+        # The "Other" path, and the ONLY thing the id buys. Kept whole and
+        # verbatim: the point of the escape hatch is that the enumeration was
+        # incomplete, so nothing here may tidy the sentence into an option.
+        chosen = [whole]
     else:
-        offered = {o.label.strip().lower() for o in question.options}
-        if not all(p.lower() in offered for p in parts):
-            return None
-        chosen = parts
+        return None
 
     # `format_answer` is what turns the choice into a sentence. It was written
     # for this and never called; nothing here re-implements it.

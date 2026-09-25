@@ -216,6 +216,30 @@ def test_a_multi_select_answer_arrives_as_the_client_sends_it():
     assert q.options[2].label not in out
 
 
+def test_a_comma_inside_the_answer_is_not_a_separator():
+    """Two ways a comma split alone gets the answer wrong, both silent.
+
+    Nothing forbids a comma in an option label, and a free-text answer is a
+    sentence.
+
+    *Mutant:* the text is always split on commas. A label containing one then
+    matches nothing and the click is refused; and a single-select "Other"
+    sentence is delivered to the next turn truncated at its first comma,
+    because `format_answer` takes `picked[0]`.
+    """
+    q = _karst()
+    q.options[2] = Option("Depth, measured at the lip", "mean depth_m")
+    record = pending(q, task=KARST_TASK, asked_in_message=KARST_MSG)
+
+    out = resume(record, "Depth, measured at the lip", last_message_id=KARST_MSG)
+    assert out is not None and "Depth, measured at the lip" in out
+
+    typed = "neither, use the survey notes from last season"
+    whole = resume(record, typed, last_message_id=KARST_MSG, answers_question_id=q.id)
+    assert whole is not None
+    assert typed in whole, "a free-text answer arrives whole or not at all"
+
+
 def test_nothing_here_knows_a_word_in_advance():
     """No lexicon of answer shapes. Two lexicons were deleted in this repo.
 
