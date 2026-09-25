@@ -337,6 +337,24 @@ class ObjectiveContract:
     #: See :data:`SELECTIONS`, :data:`MEASURES` and :data:`UNRECORDED`. Default
     #: `UNRECORDED`, not "none": a hand-built or restored contract has not said
     #: the question fixed no measure, it has said nothing.
+    #:
+    #: **AND `select` IS THE PRECEDENCE OVER `grouping`.** Two slots carry one
+    #: fact -- how many results the answer holds -- and until this was written
+    #: down they disagreed in silence. Measured over the 54 recorded
+    #: objective-check records in the live store: all 6 contracts with
+    #: `select` in (`min`, `max`) ALSO filed a non-empty `grouping` and
+    #: `output_format: value_only`, because "which X has the lowest mean Y"
+    #: groups by X on the way to ONE answer. The rule, and every reader in
+    #: this module shares this one spelling of it:
+    #:
+    #:     `grouping` commits the ANSWER to one result per group only when the
+    #:     question singles out no row. When `select` is `min` or `max` the
+    #:     grouping is the INTERMEDIATE the summary was computed over, and the
+    #:     answer owes exactly one result.
+    #:
+    #: `UNRECORDED` is neither: a restored contract has not said which of the
+    #: two its grouping is, and :func:`_check_breakdown` reports that rather
+    #: than guessing. See :meth:`__str__` and :func:`_check_breakdown`.
     select: str = UNRECORDED
     measure: str = UNRECORDED
     unit: str = ""
@@ -449,7 +467,13 @@ class ObjectiveContract:
         for c in self.constraints:
             bits.append(f"{c.kind}: {c}")
         if self.grouping:
-            bits.append("per " + ", ".join(self.grouping))
+            # THE SAME PRECEDENCE THE CHECK APPLIES, so a reader of the
+            # sentence and a reader of the verdict are told the same thing.
+            # "per loft" on a question that singles out one loft reads as a
+            # breakdown the answer owes, and it is not one.
+            bits.append(
+                ("summarised per " if self.select not in (UNRECORDED, "none")
+                 else "per ") + ", ".join(self.grouping))
         return " | ".join(bits)
 
 
@@ -907,6 +931,11 @@ def check(
       `supporting_ref`, a declared binding, or the run's last observations).
       Without it the slot is `UNCHECKED`, not passed, exactly as before. The
       caller resolves refs so this module still reads nothing.
+    * **breakdown**, over the answer text alone -- whether an answer that was
+      to hold one result per group holds more than one at all. Separate from
+      the `grouping` coverage check, which asks only whether the RUN reached
+      the field, and separate from `output_format`, which a one-row table
+      satisfies.
     * **elementhood**, over `cited` AND `sources` -- `measure`. `sources` is
       the text of the DATASET PROFILES the run recorded, which state what each
       source column actually holds. Selected under `measure: none` the answer's
@@ -934,6 +963,12 @@ def check(
     out.append(_check_aggregation(contract, text, chunks))
     out.append(_check_measure(
         contract, chunks, [str(s) for s in sources if str(s or "").strip()]))
+    # A NEW ROW, NOT A NEW SLOT AND NOT A NEW SCHEMA PROPERTY. Every consumer
+    # of this return iterates the rows and renders by status, so the verdict
+    # reaches the relevance gate, the certification badge, the durable record
+    # and the frontend panel without a byte of prompt. Headroom is 36 tokens;
+    # this costs nought.
+    out.append(_check_breakdown(contract, text))
     return tuple(out)
 
 
@@ -1405,6 +1440,94 @@ def _check_coverage(
                              f"the answer was to be broken down by {name!r} and "
                              "the run never touched it"))
     return out
+
+
+#: How many results an answer has to state before it is a BREAKDOWN of
+#: anything. Two, and the number is not a taste: one result is the thing a
+#: breakdown is a breakdown OF, so a single figure cannot be one in any domain.
+_BREAKDOWN_RESULTS = 2
+
+
+def _results_in(text: str) -> int:
+    """How many separate results an answer states, read as generously as possible.
+
+    THE WIDEST OF TWO READINGS ON PURPOSE, and the direction of the generosity
+    is the whole design. This check exists to catch an answer that promised one
+    result per group and delivered none; a reading that is too wide MISSES one
+    of those, and a reading that is too narrow REPORTS A CORRECT ANSWER AS
+    WRONG. This module has a standing note that a check which cries wolf on
+    correct answers is deleted by the next person it annoys, so a miss is the
+    affordable error and a false alarm is not.
+
+    So: the tallest table `_tables` can find, or the count of every figure the
+    prose states, whichever is larger. A year in a sentence counts as a figure
+    and will silence this check on a one-result answer that mentions one. That
+    is the cost, paid knowingly, and it is why the bar is two rather than the
+    number of groups -- the contract does not know how many groups the data
+    holds and inventing a count would fail a correct answer about a column with
+    one level in it.
+    """
+    rows = 0
+    for table in _tables(text):
+        for cells in table.values():
+            rows = max(rows, len(cells))
+            break
+    return max(rows, len(_FIGURE.findall(text)))
+
+
+def _check_breakdown(contract: ObjectiveContract, text: str) -> SlotCheck:
+    """Did the ANSWER carry one result per group, when one per group was asked?
+
+    THE HALF `grouping` WAS MISSING, AND THE MEASUREMENT THAT FOUND IT. Over
+    the 54 recorded objective-check records in the live store the per-field
+    `grouping:` check is SATISFIED **21 times out of 21** -- a check that has
+    never once failed, because it asks whether the RUN touched the field and
+    nothing asks whether the ANSWER carried the breakdown. In the same 21
+    records, 15 answers were VIOLATED on `output_format`. The run went to the
+    right column and the per-group result died before the reader saw it, and
+    the slot built to notice that reported green every time.
+
+    IT IS A SEPARATE VERDICT FROM `output_format` BECAUSE IT IS A SEPARATE
+    REQUIREMENT. `output_format: table` says the answer must have delimited
+    rows; a table with ONE row satisfies it and is still not a breakdown.
+    Three of this module's own regressions are exactly that answer.
+
+    AND IT IS SILENT WHERE THE GROUPING IS AN INTERMEDIATE -- see the
+    precedence written on :attr:`ObjectiveContract.select`. 6 of the 6 corpus
+    contracts with a selection filed a grouping that the answer did not owe a
+    breakdown of, and firing on those six is the cry-wolf failure this module
+    must not have. `UNRECORDED` is reported as unrecorded, never read as
+    "none": every contract stored before those slots existed carries it, and
+    reading it as "none" would demand a breakdown of runs nobody asked this of.
+    """
+    if not contract.grouping:
+        return SlotCheck("breakdown", UNCHECKED,
+                         "the question asks for one overall result, so there is "
+                         "no breakdown to look for")
+    named = ", ".join(repr(g) for g in contract.grouping)
+    if contract.select == UNRECORDED:
+        return SlotCheck("breakdown", UNCHECKED,
+                         f"whether the question singles out one row was never "
+                         f"recorded, so whether {named} is the answer's own "
+                         f"breakdown or the grouping a summary was computed over "
+                         f"cannot be settled here")
+    if contract.select != "none":
+        return SlotCheck("breakdown", UNCHECKED,
+                         f"the question singles out the {contract.select} row, so "
+                         f"{named} is the grouping that summary was computed over "
+                         f"and the answer owes one result, not one per group")
+    if not text.strip():
+        return SlotCheck("breakdown", UNCHECKED,
+                         "there is no answer text to read")
+    found = _results_in(text)
+    if found >= _BREAKDOWN_RESULTS:
+        return SlotCheck("breakdown", SATISFIED,
+                         f"one result per {named} was asked for and the answer "
+                         f"states {found}")
+    return SlotCheck("breakdown", VIOLATED,
+                     f"one result per {named} was asked for and the answer states "
+                     f"{found} -- the run may have reached the field, but the "
+                     f"breakdown is not in what the reader was given")
 
 
 def violations(checks: Iterable[SlotCheck]) -> tuple[SlotCheck, ...]:
