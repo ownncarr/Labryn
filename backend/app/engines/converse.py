@@ -125,6 +125,116 @@ DISCUSS_BRIEF = (
 )
 
 
+#: WHAT THIS TURN CONCLUDED, and it is the `Part.kind` that carries it.
+#:
+#: THE DEFECT, MEASURED AT `671defa` (BUILD_DISCLOSE §1). The chat route
+#: returned `gate: null` for FOUR different facts — the turn was never read, an
+#: answer was composed and nothing in the workspace could check it, the gate was
+#: called and threw, and a chart was measured straight off disk with no prose to
+#: check. The route's own DTO comment says "None is never a pass", so a client
+#: obeying the contract renders all four identically. Meanwhile the one renderer
+#: that exists (`ChatPanel.tsx:928`) shows its "not verified" chip only when
+#: `claims_checked > 0`, so an answer with nothing checkable in it — the
+#: DOMINANT case, 94.8% of runs resolve no evidence ref at all — renders exactly
+#: like an answer that traced every figure it wrote.
+#:
+#: These three are not a new carrier. They are a stated PRECEDENCE over the
+#: three that already exist (`parts`, `gate`, `understanding`) plus the one fact
+#: the route computes and threw away — whether anything was recorded that COULD
+#: have checked the answer.
+CONCLUSION_MEASURED = "measured"
+CONCLUSION_UNVERIFIED = "unverified"
+CONCLUSION_NOT_ATTEMPTED = "not_attempted"
+CONCLUSION_KINDS: frozenset[str] = frozenset(
+    {CONCLUSION_MEASURED, CONCLUSION_UNVERIFIED, CONCLUSION_NOT_ATTEMPTED}
+)
+
+#: No measurement exists anywhere in this workspace, so the answer was checked
+#: against nothing. This is the sentence that did not exist: grepped across
+#: `app/` at `671defa`, NO composed byte anywhere told a reader that the harness
+#: had answered and could not certify it. "I can't do this" had a sentence;
+#: "I can't verify this" had a silence, and a silence reads as success.
+NOTHING_RECORDED = (
+    "Nothing has been measured in this workspace yet, so there was nothing to "
+    "check this answer against. Treat it as unverified rather than as a finding."
+)
+
+#: A record EXISTS and the answer said nothing a record could settle. A
+#: different fact from the one above and therefore a different sentence: there
+#: the harness had no evidence, here it had evidence and the answer offered it
+#: nothing to bite on. Both are "unverified"; only one of them is the user's to
+#: fix by attaching data.
+NOTHING_CHECKABLE = (
+    "I compared this answer against what this workspace has measured and found "
+    "nothing in it that a measurement could settle either way. That is not the "
+    "same as checking it and finding it sound."
+)
+
+#: The check itself failed. `_gate_reply` returns None on an exception and the
+#: route's comment already says None is not a pass — but until now nothing said
+#: so to the reader, and this collapsed into the same null as "no evidence".
+CHECK_DID_NOT_RUN = (
+    "The check that compares an answer against this workspace's measurements did "
+    "not complete on this one, so it carries no verdict either way."
+)
+
+
+def conclusion(
+    gate: Optional[dict],
+    *,
+    composed: bool,
+    checkable: bool,
+    about_the_work: bool = True,
+) -> tuple[str, str]:
+    """What this turn concluded, and the one sentence that says so — or "".
+
+    DETERMINISTIC, and deliberately so: the model is never asked to classify its
+    own failure. Headroom on the alpha preamble is 36 tokens and a prompt-only
+    fix is forbidden where logic will do, but the stronger reason is that the
+    model cannot know any of these four facts. They are facts about what the RUN
+    RECORDED.
+
+      `composed`   did anything get written this turn (a step ran / an answer
+                   was produced). NOTHING WRITTEN beats everything below it.
+      `gate`       `GateResult.to_dict()` where the gate ran, else None. Where
+                   it ran it is the authority, and the field read is
+                   `certifiable`, never `safe` — `safe` is trivially true when
+                   nothing was checkable.
+      `checkable`  did this workspace hold anything an answer COULD have been
+                   checked against. This separates "the gate threw" from "there
+                   was nothing to check against", which `gate: null` conflated.
+      `about_the_work`  False on a turn that is not about the work at all. The
+                   STATE is still reported; only the sentence is withheld,
+                   because a note that fires on every greeting is noise and
+                   noise is how a disclosure gets ignored.
+
+    Returns `(kind, sentence)`. The sentence is EMPTY wherever the reader is
+    already told — a certified answer wears a badge, and an answer with refuted
+    or unresolved claims already renders "not verified — N of M grounded". It is
+    non-empty exactly where the surface says nothing today, which is the whole
+    94.8% population plus the two nulls.
+    """
+    if not composed:
+        # The harness never got there. The route's existing refusal and status
+        # parts already carry that sentence in full; what was missing was the
+        # TYPE, so a client had to read the paragraph to learn it.
+        return CONCLUSION_NOT_ATTEMPTED, ""
+    if gate is not None:
+        if gate.get("certifiable"):
+            return CONCLUSION_MEASURED, ""
+        if gate.get("claims_checked"):
+            # Claims were raised and examined. The verdict chip says so, and a
+            # second sentence saying the same thing would be the two-carriers
+            # defect this file exists to avoid.
+            return CONCLUSION_UNVERIFIED, ""
+        return CONCLUSION_UNVERIFIED, NOTHING_CHECKABLE if about_the_work else ""
+    if checkable:
+        # The gate was reachable and produced nothing, which can only be the
+        # exception path.
+        return CONCLUSION_UNVERIFIED, CHECK_DID_NOT_RUN if about_the_work else ""
+    return CONCLUSION_UNVERIFIED, NOTHING_RECORDED if about_the_work else ""
+
+
 def turn_mode(raw: Any) -> str:
     """A requested turn mode, lowercased, or "" for none.
 

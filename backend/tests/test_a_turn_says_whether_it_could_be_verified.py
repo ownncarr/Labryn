@@ -1,0 +1,512 @@
+"""A turn says WHICH of three things happened, and the two refusals differ.
+
+THE DEFECT, MEASURED AT `671defa` BY DRIVING THE ROUTE (BUILD_DISCLOSE §1).
+Five terminal states of `POST /api/projects/{id}/chat`, and these were the
+composed bytes:
+
+    A  no model read the turn          gate: null   parts: [refusal, status]
+    B  answered, nothing recorded      gate: null   parts: [prose]
+    C  answered, gate ran, 0 claims    certifiable false, claims_checked 0
+    D  answered, a claim refuted       certifiable false, blocking 1
+    E  answered, a figure traced       certifiable true
+
+`gate: null` is the SAME composed value for A and B, and the route's own DTO
+comment says *"None is never a pass — the UI must show no badge"*, so a client
+obeying the contract renders "I never read your turn" and "I answered and
+nothing here could check it" identically. The only renderer that exists
+(`ChatPanel.tsx:928`) gates its "not verified" chip on `claims_checked > 0`, so
+C renders like an ordinary answer too — and C is the dominant population:
+94.8% of runs resolve no evidence ref, and a bare categorical answer raises no
+claim at all.
+
+AND THE SECOND HALF, WHICH IS NOT THE ONE THE CHARTER PREDICTED. The two
+refusals were not two sentences that read alike. Grepped across `app/` at
+`671defa`, no composed byte anywhere told a reader the harness had ANSWERED and
+could not certify it. "I can't do this" had a sentence; "I can't verify this"
+had a silence — and a silence is indistinguishable from success, which is worse
+than being indistinguishable from a refusal.
+
+WHAT IS ASSERTED HERE IS WHAT THE HARNESS DID WITH THE MODEL'S REPORT. Every
+test stubs `converse.reply` with a fixed string, so no assertion depends on
+anything a model wrote; a test of model prose would be a test of the model.
+"""
+import io
+import pathlib
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import store
+from app.engines import acquire, converse, understanding
+from app.engines.understanding import Intent, Understanding
+from app.main import app as real_app
+
+#: The REAL fixture, imported rather than rebuilt: a local copy that omitted the
+#: workspace block would pin a ceiling on a prompt no run ever pays for.
+from tests.test_prompt_compression import (  # noqa: F401
+    ALPHA_RUN_CEILING,
+    alpha_reachable,
+)
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+
+
+# ------------------------------------------------------------- the two domains
+#
+# GATE 2. Invented for this build and grepped at `671defa` before it existed:
+# every noun below occurs 0 times in `ledgers/`, `backend/app/` and
+# `backend/tests/`. `puppet`(14) `funicular`(7) `saltpan`(7) `locksmith`(8)
+# `borehole`(3) `marionette`(2) `haul_rope`(2) `string_tension`(1)
+# `probe_id`(1) were rejected as spent.
+#
+# They share no word with each other, and they carry different SHAPES: the key
+# bench measures in micrometres (values under 1) and the sounding register in
+# centimetres and minutes (tens to hundreds), so a rule that keyed on the
+# magnitude of a figure passes one and fails the other.
+
+KEYBENCH = {
+    "name": "keybench",
+    "key": "blank_id",
+    "group": "bitting_code",
+    "measure": "shear_line_um",
+    "other": "ward_clearance_um",
+    "rows": [
+        ("BL-1", "22431", 0.42, 0.18),
+        ("BL-2", "55106", 0.37, 0.24),
+        ("BL-3", "22431", 0.51, 0.19),
+    ],
+    # A figure the workspace HAS measured, so a grounded answer is constructible.
+    "grounded_answer": "There are 3 rows and 4 columns on that bench sheet.",
+    # A figure nothing recorded, so a refuted answer is constructible.
+    "refuted_answer": "The mean shear_line_um is 87.4 across the bench.",
+    # An assertion with nothing extractable in it at all: the 94.8% shape.
+    "bare_answer": "The pattern across the bench is consistent.",
+}
+
+THAWSITE = {
+    "name": "thawsite",
+    "key": "stake_id",
+    "group": "permafrost_zone",
+    "measure": "thaw_depth_cm",
+    "other": "frost_heave_mm",
+    "rows": [
+        ("ST-1", "Zone North", 118.0, 44.0),
+        ("ST-2", "Zone Ridge", 96.0, 61.0),
+        ("ST-3", "Zone North", 131.0, 38.0),
+    ],
+    "grounded_answer": "There are 3 rows and 4 columns in that sounding log.",
+    "refuted_answer": "The mean thaw_depth_cm is 87.4 across the site.",
+    "bare_answer": "The pattern across the site is consistent.",
+}
+
+DOMAINS = [KEYBENCH, THAWSITE]
+IDS = [d["name"] for d in DOMAINS]
+
+
+@pytest.fixture()
+def client(temp_workspace, monkeypatch):
+    monkeypatch.setattr(store, "_INITIALISED", False)
+    store.init_db()
+    return TestClient(real_app)
+
+
+def _project(domain, temp_workspace, *, with_data: bool) -> str:
+    """A workspace, with or without anything ever measured in it."""
+    pid = f"proj-{domain['name']}-{'data' if with_data else 'bare'}"
+    if not with_data:
+        store.upsert_project(pid, name=domain["name"])
+        return pid
+    path = temp_workspace / pid / "data" / "sheet.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = ",".join([domain["key"], domain["group"], domain["measure"], domain["other"]])
+    body = "\n".join(",".join(str(c) for c in r) for r in domain["rows"])
+    path.write_text(f"{header}\n{body}\n", encoding="utf-8")
+    store.upsert_project(
+        pid,
+        name=domain["name"],
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "sheet.csv",
+            "rowCount": len(domain["rows"]),
+            "columnCount": 4,
+            "targetCandidate": domain["measure"],
+            "columns": [
+                {"name": domain["key"], "type": "text", "nullCount": 0, "distinctCount": 3},
+                {"name": domain["group"], "type": "text", "nullCount": 0, "distinctCount": 2},
+                {"name": domain["measure"], "type": "numeric", "nullCount": 0, "distinctCount": 3},
+                {"name": domain["other"], "type": "numeric", "nullCount": 0, "distinctCount": 3},
+            ],
+        },
+    )
+    return pid
+
+
+def _u(**kw) -> Understanding:
+    kw.setdefault("intents", [Intent("converse", "chat")])
+    return Understanding(restatement="they asked something", user_goal="",
+                         reasoning="", **kw)
+
+
+def _stub(monkeypatch, *, spoken, u=None):
+    monkeypatch.setattr(understanding, "understand", lambda *a, **k: u or _u())
+    monkeypatch.setattr(converse, "reply", lambda *a, **k: spoken)
+    monkeypatch.setattr(acquire, "discover", lambda *a, **k: [])
+
+
+def _turn(client, pid, text):
+    return client.post(f"/api/projects/{pid}/chat", json={"message": text}).json()
+
+
+def _conclusion(body) -> dict:
+    """The ONE conclusion part. Exactly one, on every turn, or this fails."""
+    found = [p for p in body["parts"] if p["kind"] in converse.CONCLUSION_KINDS]
+    assert len(found) == 1, f"expected one conclusion part, got {found}"
+    return found[0]
+
+
+# ---------------------------------------------------- the three states, typed
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_a_turn_no_model_read_concludes_not_attempted(client, monkeypatch, temp_workspace, domain):
+    """State A. The harness never got there, and now it SAYS which it was.
+
+    The sentence is empty on purpose: the refusal and status parts already carry
+    "I can't do this" in full, and a second copy would be the two-carriers
+    defect. What was missing was the TYPE.
+    """
+    pid = _project(domain, temp_workspace, with_data=True)
+    monkeypatch.setattr(
+        understanding, "understand",
+        lambda *a, **k: understanding._unavailable("anything", "connection refused"),
+    )
+    monkeypatch.setattr(converse, "reply", lambda *a, **k: None)
+    monkeypatch.setattr(acquire, "discover", lambda *a, **k: [])
+
+    body = _turn(client, pid, f"what is the average {domain['measure']} per {domain['group']}?")
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_NOT_ATTEMPTED
+    assert c["text"] == ""
+    # And the "I can't do this" sentence is still there, unchanged.
+    assert any(p["kind"] == "status" for p in body["parts"])
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_an_answer_nothing_could_check_says_so(client, monkeypatch, temp_workspace, domain):
+    """State B. The sentence that did not exist, now in the reply BYTES.
+
+    Before: an assertion carrying a figure, `gate: null`, no chip, no word.
+    Byte-identical on the wire to a turn no model ever read.
+    """
+    pid = _project(domain, temp_workspace, with_data=False)
+    _stub(monkeypatch, spoken=domain["refuted_answer"])
+
+    body = _turn(client, pid, f"what is the mean {domain['measure']}?")
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_UNVERIFIED
+    assert c["text"] == converse.NOTHING_RECORDED
+    # REACHABLE WITHOUT A FRONTEND CHANGE: a part's text is joined into `reply`,
+    # which every client renders and which `append_message` persists.
+    assert converse.NOTHING_RECORDED in body["reply"]
+    assert body["gate"] is None
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_an_answer_with_nothing_checkable_in_it_says_so(client, monkeypatch, temp_workspace, domain):
+    """State C — the 94.8% population. The gate RAN and found nothing to judge.
+
+    This is the case a disclosure keyed on "claims exist" can never reach, and
+    it is the one the only renderer is silent on (`claims_checked > 0`).
+    """
+    pid = _project(domain, temp_workspace, with_data=True)
+    _stub(monkeypatch, spoken=domain["bare_answer"])
+
+    body = _turn(client, pid, f"is the {domain['measure']} pattern holding up?")
+    assert body["gate"] is not None and body["gate"]["claims_checked"] == 0
+    assert body["gate"]["certifiable"] is False
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_UNVERIFIED
+    assert c["text"] == converse.NOTHING_CHECKABLE
+    assert converse.NOTHING_CHECKABLE in body["reply"]
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_a_gate_that_threw_is_not_the_same_as_nothing_to_check(
+    client, monkeypatch, temp_workspace, domain
+):
+    """The third fact `gate: null` carried, and the one nothing could see.
+
+    `_gate_reply` swallows an exception and returns None. With a profiled
+    dataset present, `null` therefore meant "the check broke" — reported in the
+    same field, with the same value, as "there is nothing to check against".
+    """
+    pid = _project(domain, temp_workspace, with_data=True)
+    _stub(monkeypatch, spoken=domain["refuted_answer"])
+
+    import app.engines.antihallucination as ah
+
+    def _boom(*a, **k):
+        raise RuntimeError("the judge fell over")
+
+    monkeypatch.setattr(ah.AntiHallucinationEngine, "check", staticmethod(_boom))
+
+    body = _turn(client, pid, f"what is the mean {domain['measure']}?")
+    assert body["gate"] is None
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_UNVERIFIED
+    assert c["text"] == converse.CHECK_DID_NOT_RUN
+    assert converse.CHECK_DID_NOT_RUN != converse.NOTHING_RECORDED
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_a_refuted_claim_is_not_disclosed_twice(client, monkeypatch, temp_workspace, domain):
+    """State D. The state is typed; the sentence is withheld.
+
+    `ChatPanel` already renders "N unsupported claims — answer withheld" here.
+    A note that fires where the reader is already told is noise, and noise is
+    how a disclosure gets ignored.
+    """
+    pid = _project(domain, temp_workspace, with_data=True)
+    _stub(monkeypatch, spoken=domain["refuted_answer"])
+
+    body = _turn(client, pid, f"what is the mean {domain['measure']}?")
+    assert body["gate"]["blocking_count"] >= 1
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_UNVERIFIED
+    assert c["text"] == ""
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_a_traced_answer_concludes_measured_and_changes_no_byte(
+    client, monkeypatch, temp_workspace, domain
+):
+    """State E. THE REGRESSION GUARD: a certified turn's bytes are untouched."""
+    pid = _project(domain, temp_workspace, with_data=True)
+    _stub(monkeypatch, spoken=domain["grounded_answer"])
+
+    body = _turn(client, pid, "how big is that file?")
+    assert body["gate"]["certifiable"] is True
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_MEASURED
+    assert c["text"] == ""
+    # The composed reply is the prose and nothing else.
+    assert body["reply"] == domain["grounded_answer"]
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_small_talk_gets_the_state_and_not_the_sentence(
+    client, monkeypatch, temp_workspace, domain
+):
+    """A note that fires on every greeting is noise.
+
+    The STATE is still reported — a client can still tell nothing was verified —
+    and only the sentence is withheld.
+    """
+    pid = _project(domain, temp_workspace, with_data=False)
+    _stub(monkeypatch, spoken="hey — what are we looking at?",
+          u=_u(intents=[Intent("converse", "hi")], is_small_talk=True))
+
+    body = _turn(client, pid, "hi")
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_UNVERIFIED
+    assert c["text"] == ""
+    assert converse.NOTHING_RECORDED not in body["reply"]
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_a_chart_measured_off_disk_concludes_measured(client, temp_workspace, domain):
+    """The FOURTH meaning of `gate: null`, and no model is involved at all.
+
+    The bars were read off the dataset and filed as a step, so there is nothing
+    for a gate to judge — and the null that said so was byte-identical to the
+    null on a turn no model ever read.
+    """
+    pid = _project(domain, temp_workspace, with_data=True)
+    body = _turn(client, pid, f"bar chart of {domain['measure']} by {domain['group']}")
+    assert body["gate"] is None
+    assert any(a["kind"] == "chart" for a in body["artifacts"])
+    c = _conclusion(body)
+    assert c["kind"] == converse.CONCLUSION_MEASURED
+
+
+# --------------------------------------------------------------- the invariants
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_the_two_refusals_are_different_sentences(client, monkeypatch, temp_workspace, domain):
+    """THE CHARTER'S QUESTION, asserted on the composed bytes of one session.
+
+    "I can't do this" and "I can't verify this" are now two strings, neither of
+    which is a substring of the other, and each is reachable from a turn whose
+    only difference is what the harness recorded.
+    """
+    cant_do_pid = _project(domain, temp_workspace, with_data=True)
+    monkeypatch.setattr(
+        understanding, "understand",
+        lambda *a, **k: understanding._unavailable("x", "connection refused"),
+    )
+    monkeypatch.setattr(converse, "reply", lambda *a, **k: None)
+    monkeypatch.setattr(acquire, "discover", lambda *a, **k: [])
+    cant_do = _turn(client, cant_do_pid, f"mean {domain['measure']}?")["reply"]
+
+    cant_verify_pid = _project(domain, temp_workspace, with_data=False)
+    _stub(monkeypatch, spoken=domain["refuted_answer"])
+    cant_verify = _turn(client, cant_verify_pid, f"mean {domain['measure']}?")["reply"]
+
+    assert cant_do != cant_verify
+    assert cant_do not in cant_verify and cant_verify not in cant_do
+    # And they are not two shades of the same fact: one says nothing was
+    # written, the other says something was written and could not be checked.
+    assert domain["refuted_answer"] in cant_verify
+    assert domain["refuted_answer"] not in cant_do
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_the_disclosure_is_not_itself_judged_by_the_gate(
+    client, monkeypatch, temp_workspace, domain
+):
+    """It is APPENDED AFTER the gate, so the harness never claims it.
+
+    A sentence about the absence of evidence is not a claim about the data, and
+    putting it through the judge would have the gate refuse the harness's own
+    admission that it could not judge.
+    """
+    pid = _project(domain, temp_workspace, with_data=True)
+    _stub(monkeypatch, spoken=domain["bare_answer"])
+
+    body = _turn(client, pid, f"how is the {domain['measure']} looking?")
+    assert converse.NOTHING_CHECKABLE in body["reply"]
+    # The gate saw the prose only.
+    assert body["gate"]["claims_checked"] == 0
+    assert body["gate"]["blocking_count"] == 0
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=IDS)
+def test_every_turn_carries_exactly_one_conclusion(client, monkeypatch, temp_workspace, domain):
+    """Two conclusions would be the defect this build exists to close."""
+    pid = _project(domain, temp_workspace, with_data=True)
+    for spoken in (domain["grounded_answer"], domain["refuted_answer"], domain["bare_answer"]):
+        _stub(monkeypatch, spoken=spoken)
+        _conclusion(_turn(client, pid, "say something about it"))
+
+
+# ------------------------------------------------------------ the unit, direct
+#
+# The route proves the rule is REACHED. These prove the rule, so a change to it
+# fails here with the case named rather than four routes away.
+
+
+def test_the_rule_reads_certifiable_and_never_safe():
+    """`safe` is trivially true when nothing was checkable — the gate says so."""
+    vacuous = {"safe": True, "certifiable": False, "claims_checked": 0}
+    kind, said = converse.conclusion(vacuous, composed=True, checkable=True)
+    assert kind == converse.CONCLUSION_UNVERIFIED
+    assert said == converse.NOTHING_CHECKABLE
+
+
+def test_nothing_composed_beats_every_other_carrier():
+    """The stated precedence, asserted: a gate verdict cannot certify a silence."""
+    certified = {"safe": True, "certifiable": True, "claims_checked": 9}
+    kind, said = converse.conclusion(certified, composed=False, checkable=True)
+    assert kind == converse.CONCLUSION_NOT_ATTEMPTED
+    assert said == ""
+
+
+def test_the_three_sentences_are_three_different_sentences():
+    seen = {converse.NOTHING_RECORDED, converse.NOTHING_CHECKABLE, converse.CHECK_DID_NOT_RUN}
+    assert len(seen) == 3
+    assert all(s and s.strip() for s in seen)
+
+
+def test_the_states_are_three_and_the_vocabulary_is_closed():
+    assert converse.CONCLUSION_KINDS == {"measured", "unverified", "not_attempted"}
+
+
+# --------------------------------------------------------------------- the gates
+
+
+def test_the_rule_names_no_domain_word():
+    """GATE 1, on this build's own code.
+
+    Neither domain's vocabulary may appear in the engine or the route, and
+    neither may the other pairs this loop has spent.
+    """
+    nouns = [d[k] for d in DOMAINS for k in ("name", "key", "group", "measure", "other")]
+    for rel in ("app/engines/converse.py", "app/api/projects.py"):
+        src = io.open(REPO / "backend" / rel, encoding="utf-8").read().lower()
+        for noun in nouns:
+            assert noun.lower() not in src, f"{noun!r} leaked into {rel}"
+
+
+def test_the_gate_engine_is_unchanged_by_this_build():
+    """A ZERO-LINE DIFF, so no verdict this build could move can have moved.
+
+    `antihallucination.py` is in this seat's charter and was deliberately not
+    edited: every state this build distinguishes is computable from what the
+    gate ALREADY returns, and a verdict change carries its own evidence round.
+    """
+    import subprocess
+
+    out = subprocess.run(
+        ["git", "diff", "671defa", "--stat", "--", "backend/app/engines/antihallucination.py"],
+        cwd=REPO, capture_output=True, text=True,
+    )
+    if out.returncode != 0:  # a worktree that cannot see the base commit
+        pytest.skip("base commit not reachable from here")
+    assert out.stdout.strip() == "", out.stdout
+
+
+def test_this_build_costs_the_alpha_preamble_nothing(alpha_reachable):
+    """+0, asserted as EQUALITY. Headroom under the ceiling is 36 tokens.
+
+    No enum member, no `ACTION_SCHEMA` property, no declared tool, and no line
+    added to `converse.SYSTEM` — the conclusion is computed from what the run
+    recorded and is never shown to a model.
+    """
+    from app.engines import agent_loop
+
+    measured = agent_loop.preamble_tokens(alpha_reachable)
+    assert measured == 9_244, f"the alpha preamble moved to {measured}"
+    assert measured <= ALPHA_RUN_CEILING
+    # NEEDLE CHECKED AGAINST THE PROSE IT MATCHES, per the standing rule: the
+    # bare word "measured" occurs inside `reproduce`'s own tool description
+    # ("the value you measured"), so matching it would have matched the comment
+    # and not the vocabulary. The two words that exist nowhere but here are the
+    # ones asserted.
+    schema = str(agent_loop.ACTION_SCHEMA)
+    for name in ("unverified", "not_attempted", "conclusion"):
+        assert name not in schema
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "THE HALF THIS SEAT MAY NOT SHIP. `parts` has been typed on the wire "
+        "since it was added and `frontend/lib/api.ts:1421` declares it, but no "
+        "component reads it — grepped across frontend/components, frontend/lib "
+        "and frontend/app at 671defa: zero hits. The conclusion therefore "
+        "reaches today's reader through `reply`, which is why every state that "
+        "needs a sentence has one. THE PATCH, VERBATIM, for whoever owns "
+        "frontend/: in ChatPanel's message render, read "
+        "`m.parts?.find(p => ['measured','unverified','not_attempted']"
+        ".includes(p.kind))?.kind` and pick the chip from THAT instead of from "
+        "`gate.certifiable && gate.claims_checked > 0`, which is silent on the "
+        "94.8% of turns that raise no claim. DELETE THIS MARKER the day it "
+        "lands — the xpass is the signal."
+    ),
+)
+def test_a_client_reads_the_conclusion_from_parts():
+    """XPASSES the day the renderer lands, and a strict xfail then fails."""
+    # THE NEEDLE IS THE PATCH. Both literals QUOTED, because the bare word
+    # `not_attempted` is already an object key in `ReproductionPanel.tsx` (a
+    # reproduction verdict, a different fact) and `unverified` already occurs as
+    # `unverifiedTiers` in `api.ts`. Quoted, together, in one .tsx: 0 files at
+    # `671defa`, and 1 the moment the patch in the reason above is applied.
+    hits = [
+        path.name
+        for path in (REPO / "frontend").rglob("*.tsx")
+        if "node_modules" not in str(path)
+        for src in [io.open(path, encoding="utf-8", errors="ignore").read()]
+        if "'not_attempted'" in src and "'unverified'" in src
+    ]
+    assert hits, "no frontend component reads the conclusion out of `parts`"

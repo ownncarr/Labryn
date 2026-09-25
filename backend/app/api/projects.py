@@ -2894,7 +2894,15 @@ async def chat(project_id: str, req: ChatDto):
             "screening": screening.to_dict(),
             "memory": mem.to_dict(),
             "style": {},
-            "parts": [{"kind": "status", "text": reply}],
+            # THE FOURTH MEANING OF `gate: null`, now named. Nothing here was
+            # written by a model: the bars were read off the dataset and filed
+            # as a step, so the answer IS a measurement and the gate has nothing
+            # to judge. Before this the null was byte-identical to the null on a
+            # turn no model ever read.
+            "parts": [
+                {"kind": "status", "text": reply},
+                {"kind": converse_modes.CONCLUSION_MEASURED, "text": ""},
+            ],
             "plan": None,
             "planId": None,
             "reply": reply,
@@ -3356,10 +3364,16 @@ async def chat(project_id: str, req: ChatDto):
         spoken = redact_source(spoken)
 
     gate = None
+    # THE FACT `gate: null` WAS THROWING AWAY. Measured at `671defa`: a turn the
+    # model never read and a turn whose answer nothing in this workspace could
+    # check both came back `"gate": null`, and the DTO's own comment says None is
+    # never a pass — so a client obeying the contract renders them identically.
+    # This predicate already existed twenty lines below; its value was discarded.
+    checkable = _has_measured_evidence(project_id, profile)
     if spoken:
         # Every agent-authored answer the user sees passes the gate — but only
         # where there is something to check it against.
-        if _has_measured_evidence(project_id, profile):
+        if checkable:
             # Also off the loop: the gate re-reads every persisted step's stdout
             # and re-derives figures from them. Cheap per claim, not cheap on a
             # project with a hundred steps, and it ran on the event loop.
@@ -3385,6 +3399,29 @@ async def chat(project_id: str, req: ChatDto):
         # like a workspace that was simply answering badly. A turn nothing read
         # is a turn the user has to be told about, whatever else is in the reply.
         parts.append(Part("status", u.degraded_note))
+
+    # WHAT THIS TURN CONCLUDED — measured, unverified, or never attempted.
+    #
+    # ONE READER of three carriers that already exist, not a fourth carrier.
+    # `parts` says whether anything was composed, `gate` is the authority
+    # wherever it ran, `checkable` says whether it COULD have run, and the
+    # refusal/status parts above already carry the "I can't do this" sentence in
+    # full. The precedence is stated once, in `converse.conclusion`, and this is
+    # its only call site.
+    #
+    # APPENDED AFTER THE GATE ON PURPOSE. A disclosure that went through
+    # `_gate_reply` would be judged as if the harness had claimed it, and a
+    # sentence about the absence of evidence is not a claim about the data.
+    #
+    # `small_talk` is the route's own already-enforced "is this turn about the
+    # work at all", and it is read here for the reason its own comment gives:
+    # the intent kinds are contaminated by the presence of a dataset.
+    # ponytail: one flag; if a capability question ("what can you do here?")
+    # proves noisy in the field, that is a second flag here and not a new rule.
+    _kind, _said = converse_modes.conclusion(
+        gate, composed=bool(spoken), checkable=checkable, about_the_work=not small_talk
+    )
+    parts.append(Part(_kind, _said))
 
     plan_id = None
     if the_plan:
@@ -3451,7 +3488,16 @@ async def chat(project_id: str, req: ChatDto):
         "style": style.to_dict(),
         # The typed pieces this reply was assembled from, so a client can render
         # a refusal as a refusal instead of parsing it out of a paragraph.
-        "parts": [{"kind": p.kind, "text": p.text} for p in parts if p.text.strip()],
+        # A CONCLUSION WITH NO SENTENCE IS STILL A CONCLUSION. Every other part
+        # is dropped when it has nothing to say, because it IS its text; a
+        # conclusion part is its KIND, and the states that say nothing —
+        # `measured`, and an `unverified` the badge already explains — are
+        # exactly the ones a client most needs named. `reply` still skips them,
+        # so a certified turn's composed bytes are unchanged.
+        "parts": [
+            {"kind": p.kind, "text": p.text} for p in parts
+            if p.text.strip() or p.kind in converse_modes.CONCLUSION_KINDS
+        ],
         "plan": the_plan,
         "planId": plan_id,
         "reply": reply,
