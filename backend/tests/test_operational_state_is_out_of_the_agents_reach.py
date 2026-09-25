@@ -30,6 +30,7 @@ import os
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -262,9 +263,20 @@ def test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so(
 ):
     """The sandbox case QA hit: `~/.local/state/labrynn` cannot be created.
 
-    It must not raise, and it must not fall back QUIETLY: with the default
-    workspace the sibling is inside the repository, which is the arrangement
-    an `rm -rf` destroyed a 255-run corpus in.
+    It must not raise, and it must not fall back QUIETLY.
+
+    IT ALSO MUST NOT FALL BACK INTO THE REPOSITORY, which is what this test
+    used to demand. Its own reasoning said the workspace sibling "is inside the
+    repository, which is the arrangement an `rm -rf` destroyed a 255-run corpus
+    in" -- and then asserted the resolver land exactly there. The resolver
+    stopped doing that in `a05066b`, two days after the docstring that
+    described it, and both the comment and this assertion were left behind.
+
+    So the assertion is now the INVARIANT rather than a particular directory:
+    wherever it degrades to must be usable, must be named in the reason and the
+    log, and must be outside both the workspace and this repository. Naming the
+    directory instead is what let the resolver and its own docstring disagree
+    for 56 commits.
     """
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("a regular file", encoding="utf-8")
@@ -274,8 +286,20 @@ def test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so(
     with caplog.at_level("WARNING"):
         root, why = resolve_state_root()
 
-    assert root == default_looking_workspace.parent / ".labrynn"
     assert root.is_dir(), "the fallback did not actually produce a usable directory"
+    assert not root.is_relative_to(default_looking_workspace), (
+        "state degraded INTO the workspace the agent's tools operate on")
+    # THE SIBLING, NAMED NEGATIVELY. This fixture puts a default-LOOKING
+    # workspace under `tmp_path`, so its sibling is not really in the
+    # repository and an "is it under the repo" assertion cannot discriminate
+    # here -- measured: it passes with the resolver mutated back to the sibling,
+    # which is the outcome it was written to forbid. What the fixture CAN see is
+    # which directory was chosen, and the sibling is the one with the corpus
+    # loss behind it.
+    assert root != default_looking_workspace.parent / ".labrynn", (
+        "state degraded to the workspace sibling, which with a real default "
+        "workspace is inside the repository -- the arrangement an `rm -rf` "
+        "destroyed a 255-run corpus in")
     assert str(blocked) in why and "could not be created" in why, why
     assert any(str(blocked) in r.getMessage() and r.levelname == "WARNING"
                for r in caplog.records), "the degraded choice was not logged"

@@ -265,12 +265,20 @@ def resolve_state_root() -> tuple[Path, str]:
     exception came out of `store.connect()` and the product did not start --
     over a directory it wanted for a cache of its own.
 
-    So it degrades to the sibling `.labrynn` beside the workspace, which is
-    where state lived before the move and is still outside `WORKSPACE_ROOT`.
-    AND IT SAYS SO, at WARNING and in the returned reason. With the default
-    workspace that sibling is inside the repository, which is the arrangement
-    an `rm -rf` destroyed a 255-run corpus in; a fallback that arrived there
-    silently would rebuild those conditions and tell nobody.
+    So it degrades to a per-user directory under the system temp root, AND IT
+    SAYS SO, at WARNING and in the returned reason.
+
+    NOT TO THE SIBLING `.labrynn` BESIDE THE WORKSPACE, and this paragraph used
+    to say it did while the code did not -- a comment outrunning its code by 56
+    commits. The sibling is where state lived before the move, and with the
+    DEFAULT workspace it is inside the repository: the arrangement an `rm -rf`
+    destroyed a 255-run corpus in. That is the argument against it, so
+    degrading there is the one place this resolver must not go. Temp is
+    outside the tree the agent's tools operate on, which is the whole reason
+    state moved.
+
+    The sibling is still used for a REPOINTED workspace, where it is wherever
+    the operator put that workspace and not in this repository.
 
     `ponytail: creatability is the probe -- an EXISTING but read-only directory
     still passes and fails later at the database. Probe with a real write if
