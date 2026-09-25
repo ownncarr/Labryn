@@ -1842,6 +1842,11 @@ _YEARISH = re.compile(r"\b(?:year|yr|date|month|quarter|week|day|time)\b", re.I)
 _NUMBER = re.compile(r"\b(?:18|19|20)\d{2}\b")
 _GROWTH_WORDS = re.compile(r"\bgrowth|grow|increase|rise|change\b", re.I)
 _COUNTRY_WORDS = re.compile(r"\bcountry\s*wise|country-wise|by\s+country|countries\b", re.I)
+#: The two caps this file has always drawn with, named so the fit notes below
+#: can cite the harness's OWN definition of a bar's shape and a grid's size
+#: rather than inventing a threshold. Both values are unchanged.
+_BAR_GROUP_CAP = 12
+_HEATMAP_CELL_CAP = 144
 _LAT_NAMES = {"lat", "latitude", "y_lat", "ycoord", "y_coordinate"}
 _LON_NAMES = {"lon", "lng", "long", "longitude", "x_lon", "xcoord", "x_coordinate"}
 
@@ -2117,6 +2122,7 @@ def _direct_chart_step(
         break
 
     blocks = []
+    fit_notes: list[str] = []
     if _GROWTH_WORDS.search(intent_text or ""):
         time_col = next(
             (c for c in _column_names(profile) if c in df.columns and _YEARISH.search(c)),
@@ -2221,6 +2227,26 @@ def _direct_chart_step(
         ).dropna(subset=["__x", "__y"])
         if working.empty:
             return None
+        # A FORM NOTHING IN THE DATA SUPPORTS STILL DRAWS, and is still filed
+        # as grounded evidence. A scatter promises a relation between two
+        # continuous quantities; over an x with a handful of values it draws
+        # vertical stripes and says nothing. The form is NOT refused — a user
+        # who asked for a scatter and gets a refusal is worse off — but the
+        # count is stated, against this file's own idea of a bar's shape.
+        # BOTH axes, because the user's phrasing decides which one the thin
+        # column lands on and the picture is stripes either way.
+        points = int(min(len(working), 200))
+        for axis, name in (("__x", x_col), ("__y", y_col)):
+            distinct = int(working[axis].nunique())
+            # RELATIVE TO WHAT IS DRAWN, not an absolute floor. Six dots over
+            # six values is a small dataset, not stripes; the picture only
+            # misleads when many points pile onto a few values.
+            if distinct <= _BAR_GROUP_CAP and distinct < points:
+                fit_notes.append(
+                    f"`{name}` takes {distinct} distinct values, so this "
+                    f"scatter is stripes; a bar chart would show it as a "
+                    f"comparison."
+                )
         for _, rec in working.head(200).iterrows():
             blocks.append({
                 "chart_form": "scatter",
@@ -2254,12 +2280,17 @@ def _direct_chart_step(
         working = df.assign(__value=y_num).dropna(subset=[x_col, series_col, "__value"])
         if working.empty:
             return None
-        grouped = (
+        cells = (
             working.groupby([x_col, series_col], dropna=True)["__value"]
             .mean()
             .reset_index()
-            .head(144)
         )
+        grouped = cells.head(_HEATMAP_CELL_CAP)
+        if len(cells) > _HEATMAP_CELL_CAP:
+            fit_notes.append(
+                f"This grid has {len(cells)} cells and the chart shows the "
+                f"first {_HEATMAP_CELL_CAP}."
+            )
         for _, rec in grouped.iterrows():
             blocks.append({
                 "chart_form": "heatmap",
@@ -2324,7 +2355,16 @@ def _direct_chart_step(
             grouped["__order"] = pd.to_numeric(grouped[x_col], errors="coerce")
             grouped = grouped.sort_values(["__order", x_col])
         else:
+            # THE SAME BRANCH THAT SORTS ALPHABETICALLY IS THE ONE THAT KNOWS.
+            # A line asserts an order between neighbours; over a nominal column
+            # the only order available is the alphabet, so the slope is an
+            # artefact of the labels. Drawn as asked, and said.
             grouped = grouped.sort_values(x_col)
+            if chart_form == "line":
+                fit_notes.append(
+                    f"`{x_col}` has no natural order, so the slope between "
+                    f"points follows the labels alphabetically."
+                )
         grouped = grouped.head(12)
         if grouped.empty:
             return None
@@ -2377,6 +2417,7 @@ def _direct_chart_step(
     # the polarity is what this refuses to do.
     for col, value in applied_where:
         notes.append(f"Measured over the rows where `{col}` is `{value}`.")
+    notes.extend(fit_notes)
     from app.engines.investigation import RESULT_END, RESULT_START
 
     stdout = "\n".join(RESULT_START + json.dumps(b, default=str) + RESULT_END for b in blocks)

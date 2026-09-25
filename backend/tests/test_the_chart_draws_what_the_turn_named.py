@@ -342,6 +342,139 @@ def test_the_constraint_rule_is_positional_and_holds_no_words():
     assert visualization.literals_in("bench2 and R0004") == []
 
 
+# --------------------------------------------- V4, the form against the data
+
+
+def _stage_many(temp_workspace, domain, rows=60):
+    """The same domain, wide enough for a form to misfit its data.
+
+    Six rows over six values is a small table, not stripes — the note fires on
+    many points piling onto a few values, so the fixture has to be wide.
+    """
+    cols = domain["columns"]
+    path = temp_workspace / "proj-viz2" / "data" / domain["name"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [",".join(cols)]
+    for i in range(rows):
+        lines.append("{id},{a},{b},{m},{d},{o}".format(
+            id="X%03d" % i,
+            a=domain["axis_levels"][i % len(domain["axis_levels"])].replace(" ", ""),
+            b=domain["second_levels"][i % len(domain["second_levels"])],
+            m=round(10 + i * 0.7, 2),
+            # THE THIN COLUMN: three values under sixty points.
+            d=1 + (i % 3),
+            o=round(0.1 + i * 0.03, 3),
+        ))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    store.upsert_project(
+        "proj-viz2",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": domain["name"],
+            "rowCount": rows,
+            "columnCount": len(cols),
+            "targetCandidate": domain["distractor"],
+            "columns": [
+                {"name": cols[0], "type": "text"},
+                {"name": cols[1], "type": "categorical"},
+                {"name": cols[2], "type": "categorical"},
+                {"name": cols[3], "type": "numeric"},
+                {"name": cols[4], "type": "numeric"},
+                {"name": cols[5], "type": "numeric"},
+            ],
+        },
+    )
+    return path
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_scatter_over_a_thin_column_says_it_is_stripes(
+    client, temp_workspace, domain
+):
+    """THE CASE. Three vertical stripes of dots, correctly titled, filed with
+    `groundingKind: result_block` — a meaningless picture as grounded evidence.
+
+    The form is NOT refused. The count is stated, against this route's own idea
+    of a bar chart's shape rather than a threshold invented for this test.
+    """
+    _stage_many(temp_workspace, domain)
+    body = _say(client, "scatter plot of {d} against {m}".format(
+        d=domain["distractor"], m=domain["measure"]))
+    reply = body["parts"][0]["text"]
+    assert "stripes" in reply, reply
+    # the picture is still drawn and still filed
+    assert _chart(body)["kind"] == "chart"
+    assert any(
+        s.get("groundingKind") == "result_block"
+        for s in store.project_steps("proj-viz2")
+    )
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_line_over_an_unordered_axis_says_the_slope_is_the_alphabet(
+    client, temp_workspace, domain
+):
+    """A trend line over a nominal category: the slope is the label order."""
+    _stage_many(temp_workspace, domain)
+    body = _say(client, "line chart of {m} by {a}".format(
+        m=domain["measure"], a=domain["axis"]))
+    assert "no natural order" in body["parts"][0]["text"]
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_form_that_fits_the_data_says_nothing_at_all(
+    client, temp_workspace, domain
+):
+    """THE CONTROL, and the half that keeps the note worth reading. A bar chart
+    over the same axis and a scatter over two continuous columns are silent."""
+    _stage_many(temp_workspace, domain)
+    bar = _say(client, "bar chart of {m} by {a}".format(
+        m=domain["measure"], a=domain["axis"]))
+    assert "no natural order" not in bar["parts"][0]["text"]
+    assert not (bar.get("notes") or [])
+    scatter = _say(client, "scatter plot of {m} against {o}".format(
+        m=domain["measure"], o=domain["other"]))
+    assert "stripes" not in scatter["parts"][0]["text"], scatter["parts"][0]["text"]
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_a_truncated_grid_says_how_much_it_is_showing(
+    client, temp_workspace, domain
+):
+    """A grid wider than the route draws was cut to its cap in silence."""
+    cols = domain["columns"]
+    path = temp_workspace / "proj-viz2" / "data" / domain["name"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [",".join(cols)]
+    for i in range(14):
+        for j in range(14):
+            lines.append("{id},A{i},B{j},{v},1,1".format(
+                id="X%03d" % (i * 14 + j), i=i, j=j, v=10 + i + j))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    store.upsert_project(
+        "proj-viz2",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": domain["name"],
+            "rowCount": 196,
+            "columnCount": len(cols),
+            "targetCandidate": domain["distractor"],
+            "columns": [
+                {"name": cols[0], "type": "text"},
+                {"name": cols[1], "type": "categorical"},
+                {"name": cols[2], "type": "categorical"},
+                {"name": cols[3], "type": "numeric"},
+                {"name": cols[4], "type": "numeric"},
+                {"name": cols[5], "type": "numeric"},
+            ],
+        },
+    )
+    body = _say(client, "heat map of {m} by {a} and {b}".format(
+        m=domain["measure"], a=domain["axis"], b=domain["second_axis"]))
+    reply = body["parts"][0]["text"]
+    assert "196 cells" in reply and "144" in reply, reply
+
+
 # ---------------------------------------------------------------- the budget
 
 
