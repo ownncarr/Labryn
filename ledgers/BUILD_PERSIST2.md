@@ -81,6 +81,17 @@ null. **This is item 5 and it is not mine; see §6.**
 while the table holds none. Two records, one concept, and the typed one is the
 populated one.
 
+**The rest of the never-written columns, swept so nobody has to ask again.**
+`run_edges.caveat` 0 of 6,014 and `run_edges.weight` 0 of 6,014 — correct, a
+run graph's edges are unweighted and uncaveated, and `graph.Graph` writes them
+only when a caller has one. `projects.constraints` 0 of 274.
+`projects.mode` 274 of 274, all `build`. `plans.run_id` **3 of 34** — which is
+not a defect but is worth knowing: the other 31 were filed from chat with
+`run_id=None`, and `run_ledger`'s fallback is `candidate["runId"] ==
+workflow_id`, so those plans can never be attributed to a run. That is
+`run_ledger`'s own rule — *"A plan belongs to a run only if it says so"* —
+working, on a population where 91% do not say so.
+
 **`gate_results` is no longer at 4.** 134 rows, and `api/runs`,
 `api/projects`, `handoff` and `workspace_state` all read it. The brief's
 starting figure was stale; it was re-derived, not relayed.
