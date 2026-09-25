@@ -893,10 +893,29 @@ def test_a_script_only_run_is_actually_told_inside_a_real_loop(tmp_path, monkeyp
     assert result.stopped_reason == "ungrounded", result.stopped_reason
     # NOT on the tool output. `step.observation` feeds the ledger, `on_step` and
     # `_partial_answer`, which quotes it to the user as something MEASURED.
+    #
+    # SCOPED TO STEPS THAT RAN, and the scope is the property rather than a
+    # relaxation of it. Every consumer this comment names reads executed steps
+    # only: the ledger is written on the dispatch path, `_partial_answer`
+    # selects `s.ok`, and `on_step` streams the record the dispatch path built.
+    # A turn the harness REFUSED before the tool ran has no tool output to
+    # pollute — its observation IS the refusal, and since FIELD_01 F7 that
+    # refusal is recorded as a step instead of leaving a hole in `index`.
     assert not [s for s in result.steps
-                if "NOTHING TO SHOW YET" in (s.observation or "")
-                or "has still observed nothing" in (s.observation or "")], (
+                if s.ok
+                and ("NOTHING TO SHOW YET" in (s.observation or "")
+                     or "has still observed nothing" in (s.observation or ""))], (
         "harness prose is back on the tool output")
+    # AND THE OTHER HALF, so the scope above cannot become a hole: a refused
+    # turn is on the record, marked as not having run, and the indices are
+    # contiguous — nothing consumed a step number and vanished.
+    assert [s.index for s in result.steps] == list(range(len(result.steps))), (
+        "a turn consumed an index and left no record")
+    assert all(not s.ok and s.error_class == "RefusedBeforeExecution"
+               for s in result.steps
+               if "has still observed nothing" in (s.observation or "")
+               or "NOTHING TO SHOW YET" in (s.observation or "")), (
+        "a refused turn is filed as though its tool had run")
 
 
 # ----------------------------------------------------------------------

@@ -477,8 +477,46 @@ def delivered(observation: str, tool: str = "", start: int = 0,
     # `cap` from the caller, which knows this model's window; the constant is
     # only the floor for a caller that does not. See `observation_cap`.
     limit = max(cap or 0, MAX_OBSERVATION_CHARS)
-    maybe_self_capped = bool(tool in _SELF_CAPPING_TOOLS and len(body) == limit)
-    if len(body) < limit or (len(body) == limit and not maybe_self_capped):
+
+    # THE LIMIT THE PRODUCER APPLIED, NOT THE ONE DELIVERY APPLIES.
+    #
+    # The 23 `_dispatch` return sites slice to `MAX_OBSERVATION_CHARS`, a
+    # module constant. `limit` is derived from the model window. Those were one
+    # number until `observation_cap` became window-derived, and this test has
+    # compared a fixed slice against a moving cap ever since.
+    #
+    # MEASURED, FIELD_01 F4: `len(body) == limit` can only hold for a 6,000
+    # slice when `limit` is itself 6,000, i.e. on a window under ~27k tokens.
+    # At the live default it is 28,835, so the announcement could not fire at
+    # all, and five self-capping tools filed observations of exactly 6,000
+    # characters with nothing saying they had been cut. A checker reads the
+    # number the producer used; deriving a second one and comparing them is the
+    # defect class this file keeps paying for.
+    if tool in _SELF_CAPPING_TOOLS and len(body) == MAX_OBSERVATION_CHARS:
+        # AND IT DOES NOT SAY "THE REST IS STILL THERE". The marker below says
+        # exactly that, and it is true of `read_file` -- whose bytes are on
+        # disk and addressable by `offset` -- and FALSE here: the handler
+        # discarded the remainder before this function was called, so no
+        # offset, re-read or continuation returns it. Announcing a recoverable
+        # cut that is not recoverable spends the next step on a route that
+        # cannot work, which is the failure the marker exists to prevent,
+        # arriving from the other side.
+        #
+        # NOT A SECOND TRUNCATION. The body is already at or under `limit`, so
+        # nothing is cut again; the note is trimmed into the cap only in the
+        # case where the two limits coincide and there is no room, which is
+        # exactly what this function already did at that window.
+        note = (
+            "\n\n[CUT: this tool capped its own output at "
+            f"{len(body):,} characters. The rest was not returned and no offset "
+            "brings it back. Ask for less, or have the work write its full "
+            "output to a file and read that file back in pieces.]"
+        )
+        if len(body) + len(note) <= limit:
+            return body + note
+        return body[:max(0, limit - len(note))] + note
+
+    if len(body) <= limit:
         return body
 
     # RESERVED, NOT APPENDED AND HOPED FOR — the pattern the grounding note
@@ -4100,6 +4138,21 @@ class Step:
     #: step where a file could appear unattributed. `Check(ran=False)` is the
     #: honest value: unknown is not clean.
     provenance: Optional[_Check] = None
+    #: The routes the harness enumerated when it refused this call, verbatim
+    #: from `Recovery.options`. Empty on every step that was not refused.
+    #:
+    #: MEASURED, FIELD_01 F8: `Recovery.to_dict()` has carried an `options` key
+    #: since the recovery contract landed, and `Step.to_dict()` had no field for
+    #: it -- so 0 of 67 filed steps carried one, and the only trace of a
+    #: harness-computed route set was the prose glued onto the refusal note.
+    #: A reader of the artifact could not tell an exhausted refusal from one
+    #: taken with three routes still open, which is the exact question the stop
+    #: gate is criticised for not asking.
+    #:
+    #: THE SAME TUPLE, NOT A RESTATEMENT. Re-deriving the set here would be a
+    #: second opinion about one fact, and the two would disagree first on the
+    #: run that mattered.
+    options: tuple = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -4110,6 +4163,11 @@ class Step:
             "durationSec": round(self.duration_sec, 3), "errorClass": self.error_class,
             "groundingKind": self.grounding_kind,
             "produced": list(self.produced),
+            # ABSENT, NOT EMPTY, when there were none -- the rule
+            # `Recovery.to_dict` already states for the same value, for the same
+            # reason: a key carrying `[]` on every step is a change to what a
+            # default run writes down.
+            **({"options": list(self.options)} if self.options else {}),
             # `ran` FIRST and on its own key, because collapsing it into a
             # boolean is the mistake `Check` exists to make impossible.
             "provenance": (
@@ -5733,9 +5791,8 @@ class AgentLoop:
                     result.stopped_reason = "ungrounded"
                     result.stopped_detail = _UNGROUNDED_DETAIL
                     break
-                history.append(
-                    f"[step {i}] {tool}\nthought: {thought}\nresult (REFUSED):\n{_ground_note}"
-                )
+                self._refused_turn(result, history, i, tool, thought, action,
+                                   _ground_note)
                 continue
             self._ground_refusals = 0
 
@@ -5799,9 +5856,8 @@ class AgentLoop:
                         self._abstention_bounced = True
                     observation = ("\n\n".join(refusals)
                                    + self._unresolved_notes(result.steps))
-                    history.append(
-                        f"[step {i}] finish\nthought: {thought}\nresult (REFUSED):\n{observation}"
-                    )
+                    self._refused_turn(result, history, i, "finish", thought,
+                                       action, observation)
                     continue
 
                 # THE QUESTION HAS NO ANSWER — checked before the gate.
@@ -5856,10 +5912,8 @@ class AgentLoop:
                 if unresolved and self._rate_refusals < MAX_GATE_REFUSALS:
                     self._rate_refusals += 1
                     observation = self._rate_choice_refusal(unresolved)
-                    history.append(
-                        f"[step {i}] finish\nthought: {thought}\n"
-                        f"result (REFUSED):\n{observation}"
-                    )
+                    self._refused_turn(result, history, i, "finish", thought,
+                                       action, observation)
                     continue
 
                 # THE SAME CONDITION FOR A CONTESTED FILTER READING. The
@@ -5874,10 +5928,8 @@ class AgentLoop:
                 if open_readings and self._reading_refusals < MAX_GATE_REFUSALS:
                     self._reading_refusals += 1
                     observation = self._reading_choice_refusal(open_readings)
-                    history.append(
-                        f"[step {i}] finish\nthought: {thought}\n"
-                        f"result (REFUSED):\n{observation}"
-                    )
+                    self._refused_turn(result, history, i, "finish", thought,
+                                       action, observation)
                     continue
 
                 # THE FINISH GATE. The model's own words are checked against
@@ -5894,10 +5946,8 @@ class AgentLoop:
                         self._gate_refusals += 1
                         self._refused_finish = (answer, gate)
                         observation = self._gate_refusal(unsupported, answer)
-                        history.append(
-                            f"[step {i}] finish\nthought: {thought}\n"
-                            f"result (REFUSED):\n{observation}"
-                        )
+                        self._refused_turn(result, history, i, "finish", thought,
+                                           action, observation)
                         continue
                     # The bound. Same shape as max_steps: the work stands, the
                     # conclusion does not, and it is reported as UNCERTIFIED
@@ -6075,6 +6125,9 @@ class AgentLoop:
                 steps=result.steps,
                 root=str(wt.resolve_in_project(self.project_id, ".")),
             )
+            # THE STRUCTURED SET, kept for the step this refusal becomes. The
+            # note is prose and gets truncated; this does not. See `Step.options`.
+            _recovery_options = tuple(recovery.options or ())
             if recovery.refuses:
                 observation, ok, error_class = recovery.note, False, "RefusedAsFutile"
             else:
@@ -6325,6 +6378,9 @@ class AgentLoop:
             # Same reason it is applied here and not in the constructor: the
             # dispatch has to have run first.
             step.produced = list(self._step_produced)
+            # Set here for the same reason `produced` is: the dispatch and the
+            # recovery verdict both have to have happened first.
+            step.options = _recovery_options
             result.steps.append(step)
             # Mirrored for `_next_action`, which builds the next prompt and has
             # no handle on `result`. Same list object, so it cannot drift.
@@ -12199,6 +12255,64 @@ class AgentLoop:
             self.ledger.disclose_provenance(mark, verdict.as_meta())
         return observation, ok, error_class
 
+    def _refused_turn(
+        self, result: "AgentRunResult", history: list[str], i: int, tool: str,
+        thought: str, action: dict[str, Any], observation: str,
+    ) -> None:
+        """A turn the harness refused BEFORE the tool ran: to HISTORY and to the
+        step record, in one call, because they are one event.
+
+        MEASURED, FIELD_01 F7: 11 of 46 recorded run-units have a hole in
+        `index` -- `dabstep_1681` is missing three -- because
+        `result.steps.append(step)` is reached only on turns that get as far as
+        building a `Step`, while every turn consumes `i`. A reader of the
+        artifact cannot tell whether the missing turn was a bounced finish, a
+        malformed action or a dropped reply, and `len(steps)` reads as the step
+        count and is short.
+
+        THE INDEX IS NOT RENUMBERED. The gap was the only witness that a turn
+        happened, so it is FILLED rather than closed: the same `i` the turn
+        consumed, carrying the refusal the turn actually produced.
+
+        ONE CALL FOR BOTH HALVES, and that is the whole design. Five sites wrote
+        the history line and none wrote the step; a sixth site added later would
+        have forgotten it for the same reason. Binding the record to the append
+        makes the pair impossible to half-do -- the shape this file keeps
+        needing, stated in its own words as one fact written in two places.
+
+        NOT A SECOND STEP LIST and not a second reason: the observation is the
+        refusal the gate itself composed, and `error_class` is the ONE name for
+        the event class, `RefusedBeforeExecution`. `recovery` reads that name to
+        keep a call that was never made out of the failure history.
+        """
+        history.append(
+            f"[step {i}] {tool}\nthought: {thought}\nresult (REFUSED):\n{observation}"
+        )
+        step = Step(
+            index=i, thought=thought, tool=tool,
+            args={k: v for k, v in (action or {}).items()
+                  if k not in ("thought", "tool")},
+            observation=observation, ok=False, duration_sec=0.0,
+            error_class="RefusedBeforeExecution",
+        )
+        result.steps.append(step)
+        # Same mirror the executed path keeps, same list object, for the same
+        # reason: `_next_action` has no handle on `result`.
+        self._steps_so_far = result.steps
+
+    def _bytes_on_disk(self, path: str) -> int:
+        """Size of a workspace file, or 0 when it cannot be asked.
+
+        NEVER RAISES, and 0 is the answer that changes nothing: a guard that
+        could not stat a file falls through to the page count rather than
+        refusing a read the run is entitled to. A refusal built on a failed
+        stat would be the harness inventing a reason.
+        """
+        try:
+            return wt.resolve_in_project(self.project_id, path).stat().st_size
+        except Exception:  # pragma: no cover - a guard must not kill a step
+            return 0
+
     def _paging_instead_of_querying(self, path: str) -> str:
         """Refuse the Nth page of a file a script could answer in one step.
 
@@ -12240,7 +12354,38 @@ class AgentLoop:
                  if s.tool == "read_file" and s.ok
                  and str((s.args or {}).get("path") or "")
                  .replace("\\", "/").rsplit("/", 1)[-1] == name]
-        if len(pages) < _PAGES_BEFORE_A_SCRIPT:
+        # THE UNIT. `pages` counts CALLS; what this guard protects is the
+        # CHARACTERS each call leaves in HISTORY and re-sends on every later
+        # turn. Those were the same thing while a page was a fixed 6,000. They
+        # stopped being the same thing when `observation_cap` became
+        # window-derived and a page grew 4.8x, and the constant above was
+        # calibrated before that -- its own comment names the run it was
+        # measured on, at the old page size.
+        #
+        # MEASURED, FIELD_01 F5: three pages of one file put 85,812 characters
+        # (~21,500 tokens) into a history that is re-sent every turn, the guard
+        # fired correctly on the fourth, and the run died of budget one step
+        # later. A second run died on TWO pages, below the threshold entirely.
+        # Counting pages cannot see either, because neither is about pages.
+        #
+        # `_PAGES_BEFORE_A_SCRIPT` states the most this harness will ever pay
+        # for one queryable file. A file that cannot be FINISHED inside that
+        # many pages is therefore a route that cannot complete: the run will
+        # only ever hold a fraction of it, and it is charged for that fraction
+        # on every remaining turn. Saying so before the FIRST page costs the
+        # run nothing; saying it after the third has already spent the budget
+        # the guard exists to protect.
+        #
+        # BOTH SIDES DERIVED, nothing about this file or this corpus. The page
+        # size is the delivery cap for THIS model window and the page count is
+        # the existing constant, so the threshold moves with the cap instead of
+        # being left behind by it. `st_size` is BYTES against a cap in
+        # CHARACTERS, which over-states a multibyte file; that is the safe
+        # direction for a coarse orders-of-magnitude test, and a file within
+        # one page of the boundary is not the case that kills runs.
+        reach = _PAGES_BEFORE_A_SCRIPT * observation_cap(self._window_tokens())
+        unreadable = self._bytes_on_disk(path) > reach
+        if len(pages) < _PAGES_BEFORE_A_SCRIPT and not unreadable:
             return ""
 
         routes = []
@@ -12262,16 +12407,44 @@ class AgentLoop:
                 "express. A figure a script PRINTS is your word, not a "
                 "measurement, so anything you compute there still has to be "
                 "written to a file and read back before it can be cited.")
+        if unreadable and len(pages) < _PAGES_BEFORE_A_SCRIPT:
+            # AND THE TAIL IS DIFFERENT, because the page-count tail is a
+            # promise this branch cannot keep. "Read it with an offset" is a
+            # real route when the objection is how many pages you have taken;
+            # it is a taunt when the objection is that the file has more pages
+            # than the run will ever buy. `search_files` is the honest route to
+            # one passage: it reads the whole file and returns only what
+            # matched, in one step, at the size of the match.
+            lead = (
+                f"REFUSED. {name} is too large to read through this window: "
+                f"paging it would take more than {_PAGES_BEFORE_A_SCRIPT} reads, "
+                "which is more than this run will spend on any one file, so you "
+                "would end up holding a fragment of it and paying for that "
+                "fragment on every remaining turn.\n\n"
+            )
+            tail = (
+                "\n\nIf what you need really is a specific passage rather than a "
+                "computation over the whole file, find it with "
+                "search_files(regex, glob) - that reads the whole file and hands "
+                "back only the lines that matched."
+            )
+        else:
+            lead = (
+                f"REFUSED. This run has already read {len(pages)} pages of {name}, "
+                "and the next one costs the same again.\n\n"
+            )
+            tail = (
+                "\n\nIf what you need really is a specific passage rather than a "
+                "computation over the whole file, say which passage and why in your "
+                "next thought, and read it with an offset."
+            )
         return (
-            f"REFUSED. This run has already read {len(pages)} pages of {name}, "
-            "and the next one costs the same again.\n\n"
-            f"{name} is a structured file, so ONE step can answer a question "
+            lead
+            + f"{name} is a structured file, so ONE step can answer a question "
             "about all of it, while reading it in pieces spends the run's "
             "budget carrying fragments through every later turn.\n\n"
             + "\n".join(routes)
-            + "\n\nIf what you need really is a specific passage rather than a "
-            "computation over the whole file, say which passage and why in your "
-            "next thought, and read it with an offset."
+            + tail
         )
 
     def _repeat_of_an_earlier_step(
@@ -12914,7 +13087,17 @@ class AgentLoop:
                     return paging, False, "PagingInsteadOfQuerying"
                 if found_offset is not None and not action.get("offset"):
                     offset = found_offset
-                out = wt.read_file(pid, path, offset=offset)
+                # FETCH WHAT WILL BE DELIVERED. `MAX_READ_BYTES` is 200,000 and
+                # the model is handed `observation_cap(window)` of it --
+                # MEASURED, FIELD_01 F5: every page read 200,045 characters off
+                # disk, delivered 28,604 and advanced the offset by 28,604, so
+                # 86% of every fetch was read, held and thrown away. The
+                # DELIVERED bytes are identical either way: the reader appends
+                # its own truncation marker past the cap, `delivered` cuts
+                # before it, and the cut marker still names the exact next
+                # offset. What changes is only what was never needed.
+                out = wt.read_file(pid, path, offset=offset,
+                                   max_bytes=observation_cap(self._window_tokens()))
                 body = (out.get("content") or out.get("note") or "")
                 if repaired:
                     # SAY WHAT WAS REPAIRED. Silently accepting a malformed
