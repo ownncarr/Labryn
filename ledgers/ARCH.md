@@ -1431,3 +1431,89 @@ a harness beats advice. That is ~15 lines and it converts `futile_loop_partial`
 into some other ending on every run that reaches it. **One recorded opportunity
 is not enough to authorise changing how every futile run ends.** It needs a
 frequency first, and the frequency is one.
+
+---
+
+# AGENT 2 / HARNESS ARCHITECT — PERSISTENCE ROUND (BUILD_PERSIST2)
+
+Gate 3, written before any line of `app/` was edited. The user's ask is five
+Persistence items; the brief's own instruction is that item 1 is an AUDIT and
+that refusing the rest with numbers is a respected outcome. So these three
+questions are answered ONCE, about the only thing I intend to build.
+
+**What I intend to build: one keyword argument in `run_graph._record_step`.**
+Everything else in the ask is either already persisted (measured) or is one
+call site in a file three other Architects hold, and is written out verbatim.
+
+## THE DEFECT, STATED BEFORE THE FIX
+
+`run_graph._record_step` writes, four lines apart, two statements about the
+same file that contradict each other:
+
+    node  = _file_node(..., derived=bool(input_nodes))   -> type raw_data,
+                                                           typeBasis "assumed"
+    edge  = Edge(source=node, target=step, kind=PRODUCED_BY)
+
+`classify`'s own docstring defines `assumed` as *"a data file with NO RECORDED
+PRODUCER ... called raw on the ASSUMPTION that nothing derived it"*. The edge
+drawn on the next line IS a recorded producer. The precondition of the basis is
+violated by the same function call that writes it.
+
+Measured on the live corpus, `mode=ro`: **4 of the 13 file nodes the graph says
+a step produced are filed `raw_data` / `assumed`** — `consignments_clean.csv`,
+`sheet_totals.csv`, `loft_means_long.csv`, `analysis_results.json`. All four
+were written by `run_python`, whose args carry code and no path, so
+`_input_paths` resolves nothing and `derived` comes out False.
+
+## Q1 — DELETE BOTH BENCHMARKS FROM THE WORLD. WOULD A REAL USER HAVE FILED IT?
+
+Yes, and `classify`'s docstring names the user before I do: *"the distinction a
+reviewer actually needs -- 'is this the thing I gave it or the thing it made'"*.
+The user is a reviewer opening a finished workspace to see which files are
+inputs and which are results. Four files the harness wrote are presented to them
+as data somebody handed the run, on a basis whose stated meaning is "no producer
+was recorded" — while the producer is recorded, one join away. A reviewer who
+filters for provenance-backed raw data (the exact consumer the `assumed` basis
+was invented for) gets a computed result back in the answer set. No benchmark
+noun appears in that sentence; `run_python` writing a CSV is the most ordinary
+thing this product does.
+
+## Q2 — WHAT DOES THIS STILL REFUSE?
+
+Everything it refused before, minus nothing, and the relaxation is named:
+
+* It still refuses to read a file's type from a TOOL NAME. The rule stays
+  structural: it keys on whether the step is recorded as having WRITTEN the
+  file, which is the harness's own observation.
+* It still refuses `structural` for a file with no recorded producer. A file
+  the registry only ever saw as an input stays `raw_data` / `assumed`,
+  unchanged, and that is the larger population (57 of 167 nodes).
+* It still refuses to guess a non-data type from anything but the extension;
+  `typeBasis: "extension"` and `"none"` are untouched.
+* **The relaxation, stated so it can be held against me:** `derived` stops
+  meaning "the registry saw this file's inputs" and starts meaning "the
+  registry watched this step write it". A tool that WRITES a file it did not
+  compute — an acquire/download step — is therefore newly called
+  `cleaned_data`. That class is measured at **0 of 167 file nodes**: the one
+  `fetch_source` node that wrote a file also read one, so it is already
+  `derived=True` today and this change does not move it. It is a real class and
+  I am not hiding it; it is priced at zero on the corpus that exists.
+
+## Q3 — WOULD THIS EXIST IF THE MODEL WERE BETTER?
+
+No. This is the harness recording what the harness itself did. A model cannot
+make a graph stop contradicting an edge it drew four lines earlier.
+
+## THE RULE THAT OUTRANKS ALL THREE — frequency, measured
+
+The denominator is not runs. The field describes files, and the population the
+field exists to split is *files a step produced*: **4 of 13 are wrong, 31%.**
+The change costs zero new nodes, zero new attributes, zero prompt tokens and
+zero bytes per run — the same node is written with a different value in two
+existing keys. A wrong recorded fact at zero cost is not a capability bet.
+
+**It does NOT fix the four rows already in the store.** `store.save_run_graph`
+writes node attrs once, by the first observation, so the corpus keeps its wrong
+values and the query that finds them is in `BUILD_PERSIST2.md`. A migration
+that rewrote them would rewrite the evidence base of this loop, which is
+forbidden and would be wrong anyway.
