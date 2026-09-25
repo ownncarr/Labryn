@@ -146,6 +146,61 @@ def hinted_form(text: str) -> Optional[str]:
     return None
 
 
+#: A picture the user NAMED, whatever it is. POSITIONAL, AND IT HOLDS NO LIST
+#: OF FORMS: the word sitting immediately against the chart noun is the form
+#: the user asked for. `pie chart`, `box plot`, `network graph`. That is the
+#: only rule that can have a FLOOR - a list of six cannot, and the list this
+#: module shipped with was six short. Measured at the commit before this
+#: one, in two fresh domains: `pie`, `area`, `bubble`, `box`, `network`,
+#: `timeline`, `donut`, `violin` and `waterfall` all resolved to
+#: `('grouped-bar', 'inferred_default')` - byte-identical to what a turn
+#: naming no form at all returns - and the reply said nothing on 18 of 18.
+_A_NAMED_PICTURE = re.compile(
+    r"\b([a-z][a-z-]{1,})[\s-]+(?:chart|graph|plot|map)\b", re.I
+)
+
+#: ENGLISH GRAMMAR, NOT A VOCABULARY. These are the words that can sit
+#: against a noun without naming anything, so that "the chart" is not
+#: reported back as a form called `the`. Nothing in here is a chart form, a
+#: domain noun or a column name, and no benchmark can move it. Measured over
+#: the whole recorded corpus (222 asks, 72 `<word> <chart-noun>` phrases):
+#: 58 named a form this harness draws, 14 named one it cannot, and ZERO
+#: matched a word in this set.
+_NOT_A_FORM = frozenset({
+    "a", "an", "the", "this", "that", "these", "those", "another", "other",
+    "my", "your", "our", "their", "its", "his", "her", "some", "any",
+    "each", "every", "one", "new", "same", "second", "first", "last",
+})
+
+
+def unsupported_form(text: str) -> Optional[str]:
+    """The picture this text NAMES that nothing here can draw, or None.
+
+    `resolve_form` ERASES THIS, AND THAT IS THE DEFECT. It returns the
+    default with `inferred_default`, which is the same answer it gives a
+    turn that named no form at all, so `render_form` - which exists to name
+    exactly this loss and CAN name it - is never handed the loss to name.
+
+    THIS DOES NOT MAKE THE FORM DRAWABLE. `KNOWN_FORMS` is unchanged and
+    deliberately so: a form added there that nothing can draw turns a silent
+    collapse into a broken render, which is worse. The caller draws what it
+    always drew and SAYS what it could not draw - see
+    `ledgers/BUILD_DELIVERY.md` §G3.5 for the measurement that chose
+    disclosure over implementation.
+
+    None when the turn named a form this harness HAS, because there is then
+    nothing lost to report; None when it named no picture at all. A note
+    that always fires is noise.
+    """
+    if named_form(text):
+        return None
+    for match in _A_NAMED_PICTURE.finditer(text or ""):
+        if match.group(1).lower() in _NOT_A_FORM:
+            continue
+        return " ".join(match.group(0).split()).lower()
+    return None
+
+
 def resolve_form(current: str, prior: str = "") -> tuple[str, str]:
     """`(form, how)` under `current explicit > prior explicit > inferred`.
 
@@ -167,6 +222,42 @@ def resolve_form(current: str, prior: str = "") -> tuple[str, str]:
         if form:
             return form, INFERRED_DEFAULT
     return DEFAULT_FORM, INFERRED_DEFAULT
+
+
+def wants_a_picture(current: str, prior: str = "", *, about_the_data: bool = False) -> bool:
+    """Does THIS turn want a picture drawn at all?
+
+    THE PRECEDENCE THIS MODULE ALREADY OWNS, APPLIED TO THE ONE DECISION IT WAS
+    NEVER APPLIED TO. `resolve_form` reads the current turn before the prior one
+    for WHICH picture. The gate that decided WHETHER read the two as one blob,
+    so a chart word four turns old answered a question nobody had asked about a
+    picture. Measured at the commit before this one, in two fresh domains:
+
+        turn 1  "scatter plot of {measure} against {other}"
+        turn 2  "in one sentence, how many rows does this dataset have?"
+                -> MENTIONS_A_CHART on turn 2          False
+                -> MENTIONS_A_CHART on the four-turn blob  True
+                -> a scatter plot, and the question never read
+
+      current turn names a picture     -> yes, whatever came before it
+      an earlier turn did, AND this
+      turn is still about the data     -> yes: this is a chart follow-up
+      otherwise                        -> no
+
+    `about_the_data` is the CALLER'S, because only the route knows the dataset's
+    column names. That is the whole of the second rule: a turn that names a
+    column is adjusting the picture in front of it ("now {other}", "by {b}
+    instead", "only where {o} is above 0.6" - none of which carries a chart word
+    of its own); a turn that names none of them is a new question.
+
+    THIS IS NOT A NARROWING OF `MENTIONS_A_CHART`. Its width is untouched and
+    every sentence that fires it on its own still routes to a chart. What
+    changes is only what an OLD turn can do to a NEW one, which is a precedence
+    rule and needs no frequency to decide.
+    """
+    if MENTIONS_A_CHART.search(current or ""):
+        return True
+    return bool(about_the_data) and bool(MENTIONS_A_CHART.search(prior or ""))
 
 
 def _terms_for(name: str) -> set[str]:

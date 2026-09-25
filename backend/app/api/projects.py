@@ -1837,7 +1837,6 @@ def _artifacts_for(project_id: str) -> list[dict]:
 # `artifacts._grouped_bar_chart` — drew an unsupported form as a bar chart in
 # silence. The form regexes that used to sit here are now two TIERS there,
 # because `where` beat `bar chart` and `distribution` beat `line graph`.
-_CHART_WORDS = visualization.MENTIONS_A_CHART
 _YEARISH = re.compile(r"\b(?:year|yr|date|month|quarter|week|day|time)\b", re.I)
 _NUMBER = re.compile(r"\b(?:18|19|20)\d{2}\b")
 _GROWTH_WORDS = re.compile(r"\bgrowth|grow|increase|rise|change\b", re.I)
@@ -2025,8 +2024,15 @@ def _direct_chart_step(
     row: dict[str, Any],
     *,
     prior_text: str = "",
+    deliver: str = "chart",
 ) -> Optional[dict[str, Any]]:
-    """Fulfil a direct chart request from the dataset already in the workspace.
+    """Measure this turn against the dataset already in the workspace.
+
+    `deliver="chart"` files a chart the user asked for. `deliver="measure"`
+    runs the SAME measurement for a turn that asked for no picture and hands
+    the numbers back to the caller WITHOUT filing anything — see
+    `_measured_block`, and see §G3.2 of `ledgers/BUILD_DELIVERY.md` for the
+    list of things that stays refused.
 
     This is a delivery rule, not a benchmark shortcut. A user who says
     "plot/show/visualise this" has asked for an artefact, not for a prose
@@ -2053,7 +2059,44 @@ def _direct_chart_step(
         return None
 
     intent_text = "\n".join(t for t in (prior_text, message) if t) or message
-    if not _CHART_WORDS.search(message or "") and not _CHART_WORDS.search(intent_text or ""):
+    names = _column_names(profile)
+    levels = [
+        str(v)
+        for c in (profile.get("columns") or [])
+        if isinstance(c, dict)
+        for v in (c.get("levels") or [])
+    ]
+    # ONE KEYWORD USED TO ROUTE BOTH DIRECTIONS, and both were wrong.
+    # Whether a PICTURE was asked for and whether the harness CAN measure
+    # this turn are two different questions, and one regex over the
+    # joined four-turn blob was the only answer to either. So "give me a
+    # table of the average X for each Y" reached a model holding no rows,
+    # which reported their absence as a fact about the workspace (6/6, two
+    # domains, real model); and "how many rows does this dataset have?"
+    # after any chart turn was answered with the chart (2/2, deterministic).
+    if deliver == "chart":
+        if not visualization.wants_a_picture(
+            message,
+            prior_text,
+            # WHAT THE DATASET ITSELF HOLDS, not only its column names. The
+            # second half of a charting conversation names a VALUE as often as
+            # a column - "drop the <value> ones", "only the <value> rearings" -
+            # and a rule that read column names alone took all of those with
+            # it. Measured: 4 of BUILD_VIZ2's V3 regressions went red on the
+            # narrower reading and green on this one.
+            about_the_data=bool(
+                visualization.mentions_in_order(message, names)
+                or visualization.literals_in(message, levels)
+            ),
+        ):
+            return None
+    # MEASURE MODE ASKS FOR NOTHING AND SO INFERS NOTHING. The turn has to
+    # NAME a number this dataset holds; a turn that names none of them gets
+    # no groupby, which is what keeps "hi" free.
+    # ponytail: the file is read per qualifying turn, as the chart path has
+    # always done. Cache the frame on the project row if that is ever
+    # measured to matter.
+    elif not _mentioned_column(message, profile, numeric=True):
         return None
     # NOTHING DISTINGUISHED "CHOOSE THIS" FROM "ONLY WHERE THIS", so every
     # mention was a choice and getting precedence right is what made constraint
@@ -2062,13 +2105,6 @@ def _direct_chart_step(
     # this turn compares to a LITERAL is dropped from this turn's choices; the
     # prior turn keeps its meaning, which is what redraws the previous chart
     # instead of inventing a new one.
-    names = _column_names(profile)
-    levels = [
-        str(v)
-        for c in (profile.get("columns") or [])
-        if isinstance(c, dict)
-        for v in (c.get("levels") or [])
-    ]
     # A year inside a range this route APPLIES is not an abandoned literal.
     consumable = (
         _NUMBER.findall(message or "")
@@ -2082,7 +2118,14 @@ def _direct_chart_step(
     )
     if not x_col or not y_col:
         return None
-    chart_form = _chart_form(message, prior_text)
+    # A FORM IS A PICTURE'S PROPERTY. In measure mode nobody asked for a
+    # picture, so no form branch is legitimate and the default aggregate is the
+    # only honest reading of the turn.
+    chart_form = (
+        _chart_form(message, prior_text)
+        if deliver == "chart"
+        else visualization.DEFAULT_FORM
+    )
 
     try:
         import pandas as pd
@@ -2124,6 +2167,22 @@ def _direct_chart_step(
 
     blocks = []
     fit_notes: list[str] = []
+    # THE FORM THE USER NAMED AND NOBODY HERE CAN DRAW, SAID OUT LOUD. It was
+    # erased one layer above the branch built to disclose it: `resolve_form`
+    # turned `pie` into `('grouped-bar', 'inferred_default')`, which is
+    # byte-identical to what a turn naming no form returns, so `render_form`'s
+    # downgrade branch was unreachable by construction and `formRequested`
+    # appears in zero frontend files. The picture is still DRAWN — a refusal is
+    # worse than a bar chart with a note (BUILD_VIZ2 V4) — and the sentence
+    # that reports it now reports the loss too.
+    if deliver == "chart":
+        lost_form = visualization.unsupported_form(message)
+        if lost_form:
+            fit_notes.append(
+                f"You asked for a {lost_form} and I have no renderer for that "
+                f"form, so this is a {visualization.form_label(chart_form)} of "
+                f"the same measurement."
+            )
     if _GROWTH_WORDS.search(intent_text or ""):
         time_col = next(
             (c for c in _column_names(profile) if c in df.columns and _YEARISH.search(c)),
@@ -2419,6 +2478,16 @@ def _direct_chart_step(
     for col, value in applied_where:
         notes.append(f"Measured over the rows where `{col}` is `{value}`.")
     notes.extend(fit_notes)
+    # NOTHING IS FILED FOR A TURN THAT ASKED FOR NOTHING. No run, no step, no
+    # `groundingKind`, no `chart_form` block entering `artifacts.from_steps` —
+    # which picks ONE chart per project by a fixed precedence over every step
+    # the project ever filed, so a measurement filed here would change the
+    # picture on screen for a turn that asked for no picture. It would also
+    # move `stepCount`, which the client's "save this as a pipeline" button
+    # reads. The measurement goes to the writer and to nowhere else.
+    if deliver != "chart":
+        return {"x": x_col, "y": y_col, "blocks": blocks, "notes": notes}
+
     from app.engines.investigation import RESULT_END, RESULT_START
 
     stdout = "\n".join(RESULT_START + json.dumps(b, default=str) + RESULT_END for b in blocks)
@@ -2459,6 +2528,55 @@ def _direct_chart_step(
     if notes:
         out["notes"] = notes
     return out
+
+
+def _measured_block(measured: Optional[dict[str, Any]]) -> str:
+    """The harness's own measurement, written for whoever writes the reply.
+
+    THE DEFECT THIS EXISTS FOR IS A FALSE STATEMENT ABOUT THE WORKSPACE.
+    Measured at the commit before this one, two fresh domains, three reps each,
+    fresh project every time, real model:
+
+        "give me a table of the average {m} for each {a}"
+          0 artifacts, 8.0-27.5 s, and 6 of 6 denied holding the data —
+          "I can't produce that table because I don't have the actual row
+           values", "no analysis has been run in this workspace"
+        "bar chart of the average {m} for each {a}"
+          the real group means, from the rows, in 0.2 s, no model call
+
+    Same file, same rows, same `groupby().mean()`. The only difference was
+    which word the user typed, and the path that could not measure is the one
+    that got to make a claim about whether the data existed.
+
+    So the measurement is no longer gated on the user naming a picture. It is
+    also NOT FILED — see `_direct_chart_step`. This is grounding: the rows
+    reach the sentence that talks about them, and the writer decides the shape
+    of the answer, which is what "table" asked for in the first place.
+    """
+    if not measured or not measured.get("blocks"):
+        return ""
+    blocks = measured["blocks"]
+    first = blocks[0] if isinstance(blocks[0], dict) else {}
+    measure = str(first.get("measure") or "mean")
+    unit = str(first.get("unit") or "")
+    lines = [
+        "MEASURED FROM THE ATTACHED FILE BY THE HARNESS, for this turn. These "
+        "are real values read from the rows just now, not an estimate and not "
+        "something still to be computed:",
+        f"  {measure} of `{measured['y']}` by `{measured['x']}`"
+        + (f" ({unit})" if unit else "") + ":",
+    ]
+    for block in blocks:
+        if not isinstance(block, dict) or "group" not in block:
+            continue
+        n = block.get("n")
+        lines.append(
+            f"    {block.get('group')} = {block.get('value')}"
+            + (f"  (n={n})" if n is not None else "")
+        )
+    for note in measured.get("notes") or []:
+        lines.append(f"  {note}")
+    return "\n".join(lines)
 
 
 @router.post("/{project_id}/chat")
@@ -2698,12 +2816,28 @@ async def chat(project_id: str, req: ChatDto):
             "clarifyRefused": None,
         }
 
+    # THE SAME MEASUREMENT, FOR A TURN THAT ASKED FOR NO PICTURE. Everything
+    # above this line is about delivering an artifact; this is about the rows
+    # reaching the sentence that talks about them. A turn naming a number this
+    # file holds gets that number measured and handed to the writer, whatever
+    # noun the user used for the shape they want it in.
+    measured_block = _measured_block(
+        _direct_chart_step(
+            project_id,
+            message,
+            row,
+            prior_text=_prior_user_turns(transcript),
+            deliver="measure",
+        )
+    )
+
     # The appended blocks plus the turn itself, charged on top of the consumer's
     # fixed system prompt. `understand` adds `USER MESSAGE:\n` to the message and
     # this is a reserve, so it is measured with the same estimator and rounded
     # up rather than modelled exactly.
     appended = [
-        b for b in (screening_block, program_block, source_block, refs_block, message) if b
+        b for b in (screening_block, program_block, source_block, refs_block,
+                    measured_block, message) if b
     ]
     appended_tokens = sum(estimate_tokens(b) for b in appended) + 64
 
@@ -2722,7 +2856,7 @@ async def chat(project_id: str, req: ChatDto):
         budget_tokens=default_budget_tokens(consumer_reserve_tokens() + appended_tokens),
     )
     context_blocks = ctx.as_blocks()
-    for block in (screening_block, program_block, source_block):
+    for block in (screening_block, program_block, source_block, measured_block):
         if block:
             context_blocks.append(block)
 
@@ -3031,6 +3165,11 @@ async def chat(project_id: str, req: ChatDto):
             # call that had the history and not the one that writes the reply.
             if program_block:
                 composed_blocks.append(program_block)
+            # BOTH CALLS, for the reason the `program_block` comment above
+            # gives: a turn classified with the numbers in view and then
+            # ANSWERED blind is the defect this block exists to end.
+            if measured_block:
+                composed_blocks.append(measured_block)
             composed_blocks.append(boundaries.pipeline_state_brief(project_id))
         # EVERYTHING written by a call that saw the work context is work
         # context. Scoping only the context OBJECT left three doors open: the
