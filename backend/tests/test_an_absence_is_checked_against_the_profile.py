@@ -149,21 +149,35 @@ def test_a_true_absence_passes_untouched(log_ledger, answer):
     assert res.safe, res.summary()
 
 
-def test_a_true_absence_is_not_evidence_that_it_is_absent(log_ledger):
+def test_a_true_absence_is_decided_and_still_certifies_nothing(log_ledger):
     """MUTANT 1, and the reason the control above asserts `safe`, not `certifiable`.
 
-    A profile records what IS there. It can REFUTE "X is missing"; it can never
-    ESTABLISH it, because the name is the writer's own choice and any invented
-    string is missing from every profile. Calling that GROUNDED would let a
-    model certify any refusal it cares to write.
+    THE RULE IS UNCHANGED AND THE DOOR IT IS GUARDED AT MOVED. A profile records
+    what IS there. It can REFUTE "X is missing", and letting it ESTABLISH one
+    would let a model certify any refusal it cares to write, because the name is
+    the writer's own choice and any invented string is missing from every
+    profile.
+
+    That was enforced by refusing the VERDICT, which also refused to report a
+    decision the judge had already made: the run profiled the file the sentence
+    names, so over the evidence it holds the question IS answered, and the
+    reason it printed was "it only fails to find one". BUILD_GATE3 moved the
+    refusal to the CERTIFICATION door — `_NON_CERTIFYING_KINDS` — exactly as F2
+    moved the withdrawn claim, so the verdict can be honest without being
+    spendable. MEASURED over the pinned corpus: grounding the absence moved
+    `certifiable` on ZERO of 253 runs and `safe` on zero.
+
+    The mutant this test exists to kill is therefore asserted where it now
+    lives: the absence may trace, and it may not buy the badge.
     """
     res = Gate.check(
         "shipment_log.csv does not contain a customs_duty column.", log_ledger)
     verdicts = _absences(res)
     assert verdicts, res.summary()
-    assert verdicts[0].verdict is Verdict.UNVERIFIABLE
+    assert verdicts[0].verdict is Verdict.GROUNDED
+    assert verdicts[0].supporting_ref, "a decided absence must name the profile"
     assert not verdicts[0].blocks
-    assert not any(v.verdict is Verdict.GROUNDED for v in verdicts)
+    assert not res.certifiable, "an absence bought the badge"
 
 
 # ===========================================================================

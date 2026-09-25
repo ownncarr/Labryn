@@ -787,6 +787,33 @@ class ClaimKind(str, Enum):
     TEMPORAL = "temporal"
 
 
+#: Kinds that may be GROUNDED and may never be the claim that CERTIFIES.
+#:
+#: NOT a list of kinds. A PROPERTY, named here because it has been written as a
+#: list of ONE — `kind is not ClaimKind.ENTITY` — since the third costume, and
+#: the second member arrived the moment a judge was allowed to ground it.
+#:
+#: THE PROPERTY: the claim's SUBJECT IS A NAME THE WRITER CHOSE, and the profile
+#: settles it either way. Grounding such a claim says the name is in the data
+#: (ENTITY) or that it is not (ABSENCE). Neither says anything about the DATA,
+#: and both are satisfiable by any text that cares to write one — which is
+#: exactly what made narration certify, "every question contains a noun from its
+#: own data". An absence is that sentence with a minus sign: any string nobody
+#: has is missing from every profile, so a certifying absence would let an
+#: answer manufacture a badge for any refusal it cared to write.
+#:
+#: `_judge_absence` has carried that second sentence in prose since it was
+#: written, and enforced it through the VERDICT door by refusing GROUNDED
+#: outright — which also refused to report a decision it had already made. F2
+#: separated the two doors for `withdrawn`; this is the same separation for the
+#: same reason, and it is what lets the absence judge say what it found.
+#:
+#: WHICH WAY A NEW KIND DEFAULTS is unchanged: `certifiable`'s note stands, a
+#: new kind certifies unless it is put here, and putting one here is a claim
+#: about its SUBJECT, not about how much we trust it.
+_NON_CERTIFYING_KINDS = frozenset({ClaimKind.ENTITY, ClaimKind.ABSENCE})
+
+
 class Provenance(str, Enum):
     """WHOSE figure a grounded claim rests on. Three answers, not two.
 
@@ -1036,7 +1063,8 @@ class GateResult:
         """
         return (
             self.safe
-            and any(v.verdict is Verdict.GROUNDED and v.claim.kind is not ClaimKind.ENTITY
+            and any(v.verdict is Verdict.GROUNDED
+                    and v.claim.kind not in _NON_CERTIFYING_KINDS
                     and not v.withdrawn
                     for v in self.verdicts)
             and not any(v.unresolved for v in self.verdicts)
@@ -1050,9 +1078,16 @@ class GateResult:
         then `provenance`) arriving declared instead: without it a reader sees
         "All 1 checkable claim(s) traced to recorded evidence" beside
         `certifiable: false` and has nothing that says why.
+
+        BOTH POLARITIES, because both are names. A text whose only traced
+        claims are "the data has no X" reaches this same dead end the moment
+        the absence judge is allowed to report its decision, and it would reach
+        it with the reason field EMPTY — the third time this exact hole would
+        have been opened by a change that had nothing to do with reporting.
+        `_mention_clause` says which polarity it saw.
         """
         grounded = [v for v in self.verdicts if v.verdict is Verdict.GROUNDED]
-        return bool(grounded) and all(v.claim.kind is ClaimKind.ENTITY for v in grounded)
+        return bool(grounded) and all(v.claim.kind in _NON_CERTIFYING_KINDS for v in grounded)
 
     @property
     def withdrawn_only(self) -> bool:
@@ -1065,7 +1100,8 @@ class GateResult:
         wherever this is True.
         """
         predicating = [v for v in self.verdicts
-                       if v.verdict is Verdict.GROUNDED and v.claim.kind is not ClaimKind.ENTITY]
+                       if v.verdict is Verdict.GROUNDED
+                       and v.claim.kind not in _NON_CERTIFYING_KINDS]
         return bool(predicating) and all(v.withdrawn for v in predicating)
 
     @property
@@ -1162,6 +1198,15 @@ class GateResult:
         """
         if not self.mentions_only:
             return ""
+        # The ENTITY-only wording is unchanged TO THE BYTE, so every summary
+        # string this file already produces is the string it produced before.
+        # The second branch exists only for texts that could not reach here
+        # until the absence judge was allowed to report a decision.
+        if any(v.claim.kind is ClaimKind.ABSENCE for v in self.verdicts
+               if v.verdict is Verdict.GROUNDED):
+            return (" Every claim traced here is a NAME — present or absent — and not a "
+                    "statement about the data, so there is nothing here to certify. The "
+                    "answer is not wrong; it established nothing.")
         return (" Every claim traced here is a NAME that exists in the data and not a "
                 "statement about it, so there is nothing here to certify.")
 
@@ -3139,11 +3184,48 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
     # each is one word away from the next writer's replacement — the verb list
     # is the wrong place to look. The time frame is not.
     if forms:
+        # A FIGURE THIS RUN RECORDED IS NOT A PERIOD ANYBODY MENTIONED.
+        #
+        # `_TIME_ANCHOR_RE` already carries this rule, in its own comment, for
+        # this exact reason: "A YEAR, not any four digits. `\d{4}` matched the
+        # `2957` inside a measured r of 0.2957 and the `1196` of an honest
+        # sample size, so the sentence that states the run's own headline
+        # result became a trend claim about a period nobody mentioned." The
+        # rule is about the LEDGER. It was implemented as a SHAPE guard, which
+        # stops 2957 and 1196 and cannot stop 2023, because 2023 is shaped like
+        # a year whatever it is a measurement of.
+        #
+        # MEASURED, `dab-batch-1681`, ONE SPAN. Characters 1016-1020 of the
+        # answer carry BOTH verdicts at once:
+        #     numeric  '2023'  GROUNDED    "matches a recorded observation"
+        #     temporal '2023'  UNGROUNDED  "the evidence covers no time point(s)"
+        # The same four characters are a figure this run measured and a trend
+        # it never measured, and the blocking half decides the page. The
+        # sentence they sit in is one row of the run's own recorded profile,
+        # `year,numeric,2023|2023|2023|2023|2023,[],0,1,2023,2023,2023`, and
+        # `_SENTENCE_RE` splits on newlines so a table row IS a sentence. 18 of
+        # 45 partial-report run-units in the corpus are condemned on this and
+        # nothing else.
+        #
+        # THE POOL IS THE NUMERIC JUDGE'S OWN, not a second copy: the guard
+        # fires exactly where `_judge_numeric` would call the same token
+        # GROUNDED, so the two halves of the contradiction can never disagree
+        # about which token is a measurement.
+        #
+        # IT SCOPES ITSELF. `_normalize_number` reads none of the other arms of
+        # `_TIME_NOUN_RE` — `quarters`, `march`, `q3`, `over time` — so they can
+        # never be skipped, and the next anchor in the same sentence is still
+        # taken. What is given up is a trend claim carrying NO change verb
+        # whose only time frame is a year the run itself recorded as a number.
+        # The change-verb path is untouched, and a year the run did NOT record
+        # still creates a claim and still blocks.
+        recorded = ledger.numbers() if ledger is not None else []
         for sentence_start, sentence in sentences:
             masked = _mask_columns(sentence, forms)
             if _RATE_EXPRESSION_RE.search(masked):
                 continue  # "per additional month" is a gradient, not a trend
-            anchor = _TIME_NOUN_RE.search(masked)
+            anchor = next((m for m in _TIME_NOUN_RE.finditer(masked)
+                           if not _is_grounded_number(m.group(), recorded)), None)
             if not anchor:
                 continue
             span = (sentence_start + anchor.start(), sentence_start + anchor.end())
@@ -3718,10 +3800,36 @@ class AntiHallucinationEngine:
                     unresolved=True,
                 )
         seen = sorted({str(c) for cols in by_file.values() for c in cols})
+        # THE DECIDED CASE, REPORTED AS DECIDED. Every branch above has been
+        # ruled out: something was profiled, and any file the sentence named is
+        # one of the files profiled. A profile ENUMERATES its file's columns —
+        # that is what `columnCount` counts — so over the evidence this run
+        # holds, the question "is this name there" is answered, and answering
+        # it is the whole job. What the old UNVERIFIABLE said instead was "it
+        # only fails to find one", on a run that had looked at every column it
+        # had. MEASURED: 57 of 57 corpus runs carrying an absence claim had
+        # EVERY absence verdict UNVERIFIABLE, and 13 of them certified nothing
+        # while nothing blocked.
+        #
+        # THE REASON THAT VERDICT WAS REFUSED IS STILL RIGHT, AND IT IS NOW
+        # ENFORCED WHERE IT BELONGS. Grounding an absence would let any text
+        # mint a badge by naming a column nobody has; `_NON_CERTIFYING_KINDS`
+        # refuses that at the certification door, the way F2 refused the
+        # withdrawn claim, so this verdict can be honest without being
+        # spendable. It still does not block, it still certifies nothing, and
+        # `certifiable` cannot move because of it.
+        #
+        # AND IT CLAIMS ONLY WHAT IT CHECKED. The reason names the files it
+        # read, because a run that profiled two of three files has decided the
+        # question over two — the third is the UNVERIFIABLE branch above
+        # whenever the sentence names it, and is outside this run's evidence
+        # whenever it does not.
         return ClaimVerdict(
-            claim, Verdict.UNVERIFIABLE,
-            f"{claim.text!r} is not among the {len(seen)} column(s) this run profiled "
-            f"({', '.join(seen[:12])}) — which refutes no absence, it only fails to find one",
+            claim, Verdict.GROUNDED,
+            f"{claim.text!r} is not among the {len(seen)} column(s) of the "
+            f"{len(by_file)} profile(s) this run recorded "
+            f"({', '.join(seen[:12])}) — nothing this run read carries it",
+            supporting_ref=ledger.ref_of(lambda e: bool(e.meta.get("columns"))),
         )
 
     @staticmethod

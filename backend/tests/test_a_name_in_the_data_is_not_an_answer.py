@@ -135,17 +135,36 @@ def test_a_statement_about_the_data_still_certifies(world, frame, level, column,
 
 
 @pytest.mark.parametrize("frame,level,column,absent", WORLDS)
-def test_an_honest_refusal_still_certifies(world, frame, level, column, absent):
-    """MEASURED: six of the eleven certifications in W6's run graph are this
-    shape -- "the file has no X, SO Y cannot be determined" -- and every one is
-    a correct abstention by the strongest model in the sweep. A change that
-    silenced them would have destroyed the one thing `certified` got right."""
+def test_an_honest_refusal_is_not_refused_and_does_not_certify(world, frame, level, column, absent):
+    """THE MEASUREMENT THIS TEST WAS WRITTEN FROM, AND THE ONE THAT OVERRULED IT.
+
+    Written when six of the eleven certifications in W6's run graph were this
+    shape -- "the file has no X, SO Y cannot be determined" -- every one a
+    correct abstention by the strongest model in the sweep, and silencing them
+    would have destroyed the one thing `certified` got right.
+
+    F2 (`5197455`) then took the badge away from this sentence ON PURPOSE and
+    left this test RED: the certification was never bought by the refusal, it
+    was bought by the negated `determined`, a claim the writer had withdrawn,
+    and `certifiable`'s own docstring calls that the fourth costume of one
+    defect. BUILD_GATE3 keeps that call and closes the door it left ajar --
+    `_NON_CERTIFYING_KINDS` -- so the absence cannot buy the badge back by
+    being grounded either. The two measurements disagree about what the badge
+    IS: W6 read it as "this answer is right", and this file's rule is "a
+    finding was traced". `stopped_reason` is the field that says a refusal is
+    legitimate, and the answer is not marked wrong: nothing blocks.
+
+    Asserted here so the disagreement is recorded rather than left as a red.
+    """
     led = world(frame)
     res = Gate.check("The data does not contain a " + absent
                      + " column, so it cannot be determined.", led)
     assert res.safe is True
-    assert res.certifiable is True
-    assert res.mentions_only is False
+    assert not res.blocking
+    assert res.certifiable is False
+    # ...and the reader is TOLD why, which is the half a red test cannot assert.
+    assert "nothing here to certify" in res.summary() or (
+        "WITHDRAWS" in res.summary()), res.summary()
 
 
 @pytest.mark.parametrize("frame,level,column,absent", WORLDS)
