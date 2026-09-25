@@ -1,0 +1,96 @@
+"""Mutation-test the rewritten test_modes guard.
+
+The coordinator mutation-tested `test_welcome_layout_tracks` (six mutations) and
+did NOT claim any for `test_modes`. A guard rewritten so it goes green is the
+one thing this repo punishes hardest, so: does the new guard still REFUSE?
+
+Driven at the HTML level rather than by editing TopBar.tsx -- the guard's whole
+discriminating power is `_modes()` plus the two assertions, and a fabricated
+render exercises them without touching another agent's product file.
+"""
+import sys
+
+sys.path.insert(0, "backend")
+sys.path.insert(0, "backend/tests")
+
+from tests.test_modes import _modes  # noqa: E402
+
+
+def render(options, label='aria-label="Workspace mode"'):
+    """A header containing one <select>, built from (value, selected) pairs."""
+    body = "".join(
+        f'<option value="{v}"{" selected" if s else ""}>{v}</option>'
+        for v, s in options
+    )
+    return (
+        '<header><div class="pane-header">'
+        f"<select {label} class=\"t-mono\">{body}</select>"
+        "</div></header>"
+    )
+
+
+HEALTHY = [("mode:build", True), ("mode:execute", False),
+           ("route:/bench", False), ("route:/design", False)]
+
+
+def guard(html, workspace_mode):
+    """The two assertions the rewritten tests make, as one callable."""
+    modes = _modes(html)
+    assert set(modes) == {"build", "execute"}, f"options are {sorted(modes)}"
+    chosen = [m for m, sel in modes.items() if sel]
+    assert chosen == [workspace_mode], f"box shows {chosen}, server says {workspace_mode}"
+
+
+def check(name, html, workspace_mode, must_fail):
+    try:
+        guard(html, workspace_mode)
+        caught = False
+        why = ""
+    except AssertionError as e:
+        caught, why = True, str(e)[:90]
+    verdict = "CAUGHT" if caught else "MISSED"
+    ok = caught == must_fail
+    print(f"  {'ok ' if ok else 'BAD'} {name:<52s} {verdict:<7s} {why}")
+    return ok
+
+
+print("CONTROL — the healthy render must PASS")
+allok = check("healthy render, workspace in build", render(HEALTHY), "build", must_fail=False)
+
+print()
+print("MUTATIONS — each must be CAUGHT")
+m = [
+    # 1. the defect the docstring is about: the box shows a mode the server is not in
+    ("wrong mode selected (server build, box execute)",
+     render([("mode:build", False), ("mode:execute", True), ("route:/bench", False)]), "build"),
+    # 2. what `"selected" in html` could never see: a ROUTE is selected, no mode is
+    ("a route is selected and no mode is",
+     render([("mode:build", False), ("mode:execute", False), ("route:/bench", True)]), "build"),
+    # 3. a mode the reader cannot choose is a state they cannot leave
+    ("the execute option is gone",
+     render([("mode:build", True), ("route:/bench", False)]), "build"),
+    # 4. nothing is selected at all -- the empty box the unset test exists for
+    ("no option is selected",
+     render([("mode:build", False), ("mode:execute", False)]), "build"),
+    # 5. both modes selected -- a render that cannot be read
+    ("both modes selected at once",
+     render([("mode:build", True), ("mode:execute", True)]), "build"),
+    # 6. the namespace is dropped, so a route becomes indistinguishable from a mode
+    ("namespace dropped: values are bare again",
+     render([("build", True), ("execute", False), ("/bench", False)]), "build"),
+]
+for name, html, mode in m:
+    allok &= check(name, html, mode, must_fail=True)
+
+print()
+print("MUTATION — the selector itself is gone; the parser must REFUSE, not return {}")
+try:
+    _modes("<header>no select here at all</header>")
+    print("  BAD  missing selector                                MISSED")
+    allok = False
+except AssertionError as e:
+    print(f"  ok   missing selector                                CAUGHT {str(e)[:60]}")
+
+print()
+print("ALL MUTATIONS BEHAVED" if allok else "A MUTATION WAS MISSED")
+sys.exit(0 if allok else 1)

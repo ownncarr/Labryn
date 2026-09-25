@@ -864,3 +864,56 @@ the right tool for attributing a red, and the wrong tool for counting one. An
 absolute red count belongs to a tree that has been installed; a red DIFF belongs
 in a worktree. Quoting the second as the first is what happened here, twice,
 independently.
+
+## 9.6 THE BLIND SPOT AFTER `51547b7` — STILL 36, NOW 0 RED, AND I MUTATION-TESTED THE HALF NOBODY DID
+
+§9.5's structural figure stands and its red figure is now stale. Re-measured at
+`51547b7`, both ways, same nine files:
+
+                                    passed  skipped  failed
+    detached worktree at HEAD          113       36       0
+    main tree at HEAD                  149        0       0
+
+**149 − 113 = 36. The worktree is still blind to exactly 36 tests across 9
+files — and 0 of them are red now, where 2 were.** The tree's count and the
+worktree's have converged; §9.5's rule survives the convergence and is the part
+to keep, because the next uninstalled worktree will be blind to the same 36
+whether or not any of them is red on the day.
+
+**WHAT MOVED, hashed rather than diffed.** `TopBar.tsx` is `2d61e41f` at my base
+`6ae73d8`, at my last commit `671defa`, and at HEAD — **byte-identical through
+all three**. `51547b7` touches `test_modes.py`, `test_welcome_layout_tracks.py`
+and `ROADMAP.md` and nothing else. So "the tests, not the product" is true, and
+the guards had drifted from a control that became MORE correct.
+
+### The check nobody had run
+
+`test_welcome_layout_tracks` shipped with six executed mutations.
+`test_modes` shipped with none, and **a guard rewritten until it goes green is
+the single most dangerous edit in this repository.** So I mutation-tested it —
+driven at the HTML level through the new `_modes()` parser, because that plus
+the two assertions is the whole of its discriminating power, and a fabricated
+render exercises it without editing another agent's product file.
+
+    CONTROL  healthy render, workspace in build                 passes
+
+    wrong mode selected (server build, box execute)             CAUGHT
+    a route is selected and no mode is                          CAUGHT
+    the execute option is gone                                  CAUGHT
+    no option is selected                                       CAUGHT
+    both modes selected at once                                 CAUGHT
+    namespace dropped: values are bare again                    CAUGHT
+    the selector is absent entirely                             CAUGHT
+
+**Seven for seven**, and mutation 2 is the one that matters: a render where a
+ROUTE carries `selected` and no mode does is exactly what the old
+`"selected" in html` could never see, and it is now red. The rewrite is strictly
+stronger, not merely greener.
+
+**One honest wrinkle, because a refusal that fires for the wrong reason is a
+message that will mislead somebody.** The namespace mutation is caught as
+*"options are []"* — the parser finds no `mode:`-prefixed option, so it reports
+that none is OFFERED rather than that the namespace is gone. Red either way,
+which is what matters; but if the control ever reverts to bare values the
+failure will read as "no modes offered", which is not what happened. Not worth a
+change on its own, worth a line here.
