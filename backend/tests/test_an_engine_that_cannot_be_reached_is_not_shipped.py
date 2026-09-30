@@ -49,7 +49,8 @@ wolf, which is the only failure mode a guard does not survive:
     are skipped entirely. Their reason is written there, at length. One fact,
     one place.
 
-Measured at the start commit: **1,270 public engine symbols, 41 unreached**.
+Measured at the start commit: **1,127 public engine symbols in scope, 41
+unreached**.
 Sampled ten by hand against the tree; ten had no call site. None of the 41 is
 reached from `backend/scripts/`, `evals/` or the `_dab*` runners either, so
 "the caller is a human door" is not an explanation available to any of them.

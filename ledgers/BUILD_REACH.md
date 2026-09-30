@@ -133,7 +133,13 @@ correctly.
 | + import resolution, strings only for modules | 55 | re-export tables read as dead |
 | + `__init__.py` strings, minus modules already exempt whole | **41** | **this one** |
 
-**1,270 public engine symbols scanned, 41 unreached - 3.2%.**
+**1,127 public engine symbols in scope, 41 unreached - 3.6%.**
+
+(Counted with the committed scanner itself, not with the throwaway that
+produced the 138. The first draft of this line said 1,270 / 3.2%, carried over
+from a scan whose scope included methods of based classes and the seven
+exempted modules -- the precise defect `test_api_surface_counts.py` exists to
+catch, committed here for about ten minutes.)
 
 Minus the seven modules `test_reachability.UNIMPORTED_ENGINES` already exempts
 whole with argued reasons (`baselines`, `families`, `environment`, `formalize`,
