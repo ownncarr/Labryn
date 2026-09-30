@@ -112,12 +112,8 @@ interface LabrynnContextType {
    *  about the workspace — the mistake the response-level `artifacts` array
    *  made before `messageArtifacts` existed.
    *
-   *  NOT PERSISTED, and that is a stated gap rather than an oversight: a
-   *  message row has no `parts` column, so this is empty after a reload and
-   *  the chip disappears with it. The SENTENCE survives — it is part of
-   *  `reply`, which is stored — so a reload loses the badge and not the fact.
-   *  Inventing a carrier for the kind here would be a fourth spelling of it,
-   *  which `BUILD_DISCLOSE` refused on measurement. */
+   *  Persisted on `messages.conclusion`; the session map is only the bridge for
+   *  the turn that just returned before the transcript reload catches up. */
   messageConclusion: Record<string, string>;
   /** References from the last turn that resolved to NOTHING.
    *
@@ -407,6 +403,31 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [artifacts, setArtifacts] = useState<Artefact[]>([]);
   const [messageArtifacts, setMessageArtifacts] = useState<Record<string, Artefact[]>>({});
   const [messageConclusion, setMessageConclusion] = useState<Record<string, string>>({});
+
+  const artifactsByMessage = (rows: ChatMessage[], figures: Artefact[]) => {
+    const byStep = new Map<string, Artefact[]>();
+    for (const figure of figures) {
+      const stepId = 'sourceStepId' in figure ? figure.sourceStepId : undefined;
+      if (!stepId) continue;
+      const list = byStep.get(stepId) ?? [];
+      list.push(figure);
+      byStep.set(stepId, list);
+    }
+    const byMessage: Record<string, Artefact[]> = {};
+    for (const row of rows) {
+      if (row.stepId && byStep.has(row.stepId)) {
+        byMessage[row.id] = byStep.get(row.stepId) ?? [];
+      }
+    }
+    return byMessage;
+  };
+
+  useEffect(() => {
+    if (!messages.length || !artifacts.length) return;
+    const mapped = artifactsByMessage(messages, artifacts);
+    if (!Object.keys(mapped).length) return;
+    setMessageArtifacts((prev) => ({ ...prev, ...mapped }));
+  }, [messages, artifacts]);
   const [unresolvedRefs, setUnresolvedRefs] = useState<
     { kind: string; ref: string }[]
   >([]);
@@ -664,7 +685,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       try {
         const { fetchArtifactsAPI } = await import('@/lib/api');
         const figures = await fetchArtifactsAPI(forProject);
-        if (!cancelled && activeIdRef.current === forProject) setArtifacts(figures);
+        if (!cancelled && activeIdRef.current === forProject) {
+          setArtifacts(figures);
+        }
       } catch {
         // Nothing. [] is the common case and the panel renders nothing for it,
         // so a failed load and an empty workspace look the same on purpose.
@@ -1168,6 +1191,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
 
   const executeNextAction = (actionId: string) => {
     if (!activeProject) return;
+    const projectId = activeProject.id;
     const action = activeProject.nextActionOptions.find((a) => a.id === actionId);
     if (!action) return;
 
@@ -1180,7 +1204,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
 
     setProjects((prev) =>
       prev.map((p) =>
-        p.id === activeProjectId
+        p.id === projectId
           ? {
               ...p,
               status: 'analyzing',
@@ -1201,13 +1225,13 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     );
 
     import('@/lib/api')
-      .then(({ dispatchWorkflowAction }) => dispatchWorkflowAction(activeProjectId, actionId))
+      .then(({ dispatchWorkflowAction }) => dispatchWorkflowAction(projectId, actionId))
       .then(() => {
         // Results arrive over the existing SSE stream; leave the step as the
         // record of the dispatch rather than claiming an outcome here.
         setProjects((prev) =>
           prev.map((p) =>
-            p.id === activeProjectId
+            p.id === projectId
               ? {
                   ...p,
                   steps: p.steps.map((s) =>
@@ -1223,7 +1247,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       .catch((err) => {
         setProjects((prev) =>
           prev.map((p) =>
-            p.id === activeProjectId
+            p.id === projectId
               ? {
                   ...p,
                   status: 'ready',
@@ -1353,6 +1377,12 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     activePlanId.current = null;
     setActivePlan(null);
     rememberOffered(projectId, null);
+    // A suggested next action belongs to the state that produced it. If the user
+    // asks a new question, leaving old route buttons visible invites Labrynn to
+    // execute yesterday's recovery/action against today's intent.
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, nextActionOptions: [] } : p))
+    );
 
     try {
       const { sendChatAPI } = await import('@/lib/api');
@@ -1377,7 +1407,15 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       setArtifacts(result.artifacts ?? []);
       const agentRow = [...result.messages].reverse().find((m) => m.role === 'agent');
       if (agentRow && result.artifacts?.length) {
-        setMessageArtifacts((prev) => ({ ...prev, [agentRow.id]: result.artifacts ?? [] }));
+        const mapped = artifactsByMessage(result.messages, result.artifacts);
+        const legacy = result.artifacts.filter(
+          (item) => !('sourceStepId' in item) || !item.sourceStepId
+        );
+        setMessageArtifacts((prev) => ({
+          ...prev,
+          ...mapped,
+          ...(legacy.length ? { [agentRow.id]: legacy } : {}),
+        }));
       }
       // WHETHER THIS ANSWER COULD BE VERIFIED, off the typed channel rather
       // than parsed out of the prose. The server decides it from what the RUN

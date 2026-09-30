@@ -1,0 +1,1914 @@
+{
+  "source": "blade-crofoot",
+  "project": "blade-crofoot-qa-20260920-011835-latestqa",
+  "objective": "How do relative group size and contest location influence the probability of a capuchin monkey group winning an intergroup contest? \n\nThe dataset is data/crofoot.csv and data/codebook.md describes every column. Decide which variables answer the question, transform the data as needed, and fit a statistical model.",
+  "dataset": "data/crofoot.csv",
+  "status": "partial",
+  "stopped": "model_unavailable_partial",
+  "detail": "model decision exceeded 25s wall-clock limit before completion returned",
+  "answer": "PARTIAL RESULT \u2014 6 measuring step(s) (map_relationships, profile_dataset, rank_signals, screen_leakage, test_hypothesis, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 2] rank_signals\nSTATUS: ok \u2014 8 feature(s) ranked by measured association.\nitems[8]{feature,kind,effect_size,effect_label,n,null_rate}:\n  dist_focal,numeric,0.2641268058370915,|pearson r| = 0.264,58,0\n  focal,numeric,0.25351220548247544,|pearson r| = 0.254,58,0\n  m_other,numeric,0.24910632380141562,|pearson r| = 0.249,58,0\n  n_other,numeric,0.22140864360068213,|pearson r| = 0.221,58,0\n  f_other,numeric,0.2113714096155693,|pearson r| = 0.211,58,0\n  other,numeric,0.18007253212186133,|pearson r| = 0.180,58,0\n  m_focal,numeric,0.11450112942315381,|pearson r| = 0.115,58,0\n  dist_other,numeric,0.11102814863173754,|pearson r| = 0.111,58,0\n\nMULTIPLICITY: 8 numeric association(s) added to this runs multiple-comparisons denominator (two-sided Pearson p derived from the reported r and n).\n\n[step 3] map_relationships\n13 of 45 pairs move together strongly enough to map. 1 of them VANISH once the columns associated with both sides are held fixed -- m_other/f_other (via n_other, dyad, win) -- so those move together only through a third column. 0 edge(s) carry a direction, and only from a clock or a users assertion; no arrow on this map was drawn from association strength. These rows were observed, so none of this establishes causation. This map did not fit the callers 6000-character observation channel, so it was trimmed here, where the loss can be counted, rather than cut mid-JSON there, where it cannot: 12 of 13 edges, the weakest by strength are NOT named in it. The counts are exact and the entries are missing from the payload, not from the run. To see them: map fewer columns at a time, or call `map_relationships(..., max_chars=0)` from code, which does not trim.\n\nstatus: ok\ntest: relationships\nrows: 58\ncolumns_used[10]: focal,other,dyad,win,n_focal,n_other,m_focal,m_other,f_focal,f_other\ncolumns_skipped[2]{column,reason}:\n  dist_focal,54 distinct values in 58 rows -- an identifier associates with everything and explains nothing\n  dist_other,56 distinct values in 58 rows -- an identifier associates with everything and explains nothing\nmap[1]:\n  [0]:\n    a: n_focal\n    b: f_focal\n    strength: 0.9987\n    n: 58\n    survives: true\n    conditioned_on[3]: m_focal,dyad,f_other\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 8] transform_data\nresultNote: 58 result rows \u2014 more than the 20 this record carries inline; read them back with inspect_rows, narrowing `columns` to the key you need and raising `limit` when the answer is the list itself.\nreadBackAs: data/crofoot_transformed.csv\nnote: Wrote data/crofoot_transformed.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: /Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/workspace/blade-crofoot-qa-20260920-011835-latestqa/data/crofoot_transformed.csv\nrowsOut: 58\nsourcePath: /Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/workspace/blade-crofoot-qa-20260920-011835-latestqa/data/crofoot.csv\nrowsIn: 58\ncolumnsIn: 12\ncolumnsOut: 14\ncolumns[14]:\n  focal\n  other\n  dyad\n  win\n  dist_focal\n  dist_other\n  n_focal\n  n_other\n  m_focal\n  m_other\n  f_focal\n  f_other\n  relative_group_size\n  contest_location\noperations[2]{index,op,rowsBefore,rowsAfter,columnsAfter,detail}:\n  0,derive,58,58,13,relative_group_size = n_focal / n_other over [n_focal, n_other]; range 0.3846 to 2.6, n=58\n  1,derive,58,58,14,contest_location = dist_focal < dist_other over [dist_focal, dist_other]; range 0 to 1, n=58\nflow:\n  handoffs[2]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 9] test_hypothesis\nTEST: multivariate  feature=relative_group_size  target=win  n=58  model=logistic  measure=odds_ratio  controls=[contest_location]  ordering=no column orders these rows in time: all 14 column(s) were put through data_engine.order_column and none produced a time key (checked: focal, other, dyad, win, dist_focal, dist_other, n_focal, n_other, m_focal, m_other, f_focal, f_other ...). That is what was checked - it is not a claim about anything else in these rows.\nREVERSAL: stable \u2014 The effect keeps its sign and magnitude after conditioning on contest_location; no reversal or confounding is detectable from these variables.\n\n  crude     odds_ratio = 1.7410522726770399 [0.7403124594887652, 4.094572470504107]  p = 0.20378880649207087  n = 58  direction = positive\n  adjusted  odds_ratio = 1.63984757560421 [0.6900499618302639, 3.896964306877914]  p = 0.262743928662599  n = 58  direction = positive\n\nMULTIPLICITY: 9 p-value(s) in the correction denominator (1 from test_hypothesis, 0 from strata, 8 derived from rank_signals).\n  Benjamini-Hochberg: {alpha: 0.05, n_tests: 9, rejected: [false, false, false, false, false, false, false, false, false], adjusted_p: [0.1780126786785993, 0.1780126786785993, 0.1780126786785993, 0.20018187695489953, 0.20018187695489953, 0.264263385916459, 0.4066925699152386, 0.4066925699152386, 0.3378136225661987], n_rejected: 0, guarantee: FDR <= alpha ASSUMING independence or positive dependence (not verified here)}\n  \u2026 (truncated; the full observation is on this run's step)\n\n(2 earlier measuring step(s) are in the run's steps and are not repeated here.)\n\nSTILL OPEN\n  \u2022 Larger relative group size increases the probability that a capuchin group wins a contest.\n  \u2022 Contest location influences the probability of winning, independent of group size.\n  \u2022 Larger relative group size increases the probability that a capuchin group wins a contest.\n  \u2022 No conclusion was drawn from the measurements above. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The model layer stopped answering partway through the run. The steps already executed are real; the run is incomplete.",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 10,
+    "stopped_reason": "model_unavailable_partial",
+    "next_action": "The provider stopped answering. Check /health for routing and credentials."
+  },
+  "gate": {
+    "safe": false,
+    "certifiable": false,
+    "vacuous": false,
+    "confidence": 0.0,
+    "summary": "7 unsupported claim(s); 26 unverifiable claim(s)",
+    "claims_checked": 120,
+    "blocking_count": 7,
+    "verdicts": [
+      {
+        "kind": "absence",
+        "text": "conclusion",
+        "span": [
+          144,
+          154
+        ],
+        "verdict": "unverifiable",
+        "reason": "'conclusion' is not among the 14 column(s) this run profiled (contest_location, dist_focal, dist_other, dyad, f_focal, f_other, focal, m_focal, m_other, n_focal, n_other, other) \u2014 which refutes no absence, it only fails to find one",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "causal",
+        "text": "because",
+        "span": [
+          335,
+          342
+        ],
+        "verdict": "grounded",
+        "reason": "causal wording is negated by 'not', so it asserts no causal finding",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "8",
+        "span": [
+          482,
+          483
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.2641268058370915",
+        "span": [
+          558,
+          576
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.264,58",
+        "span": [
+          591,
+          599
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          600,
+          601
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.25351220548247544",
+        "span": [
+          618,
+          637
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.254,58",
+        "span": [
+          652,
+          660
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          661,
+          662
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.24910632380141562",
+        "span": [
+          681,
+          700
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.249,58",
+        "span": [
+          715,
+          723
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          724,
+          725
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.22140864360068213",
+        "span": [
+          744,
+          763
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.221,58",
+        "span": [
+          778,
+          786
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          787,
+          788
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.2113714096155693",
+        "span": [
+          807,
+          825
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.211,58",
+        "span": [
+          840,
+          848
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          849,
+          850
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.18007253212186133",
+        "span": [
+          867,
+          886
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.180,58",
+        "span": [
+          901,
+          909
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          910,
+          911
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.11450112942315381",
+        "span": [
+          930,
+          949
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.115,58",
+        "span": [
+          964,
+          972
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          973,
+          974
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.11102814863173754",
+        "span": [
+          996,
+          1015
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.111,58",
+        "span": [
+          1030,
+          1038
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          1039,
+          1040
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "8",
+        "span": [
+          1056,
+          1057
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-2:rank_signals",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "13",
+        "span": [
+          1218,
+          1220
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "45",
+        "span": [
+          1224,
+          1226
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1",
+        "span": [
+          1271,
+          1272
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "m_other/f_other (via n_other, dyad, win",
+        "span": [
+          1350,
+          1389
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over dyad, f_other, m_other, n_other, win, but the closest recorded test held only win together; run it with the remaining column(s) as controls or as a stratifier",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "6000",
+        "span": [
+          1675,
+          1679
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "12",
+        "span": [
+          1815,
+          1817
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "13",
+        "span": [
+          1821,
+          1823
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "superlative",
+        "text": "weakest",
+        "span": [
+          1835,
+          1842
+        ],
+        "verdict": "ungrounded",
+        "reason": "'weakest' ranks something this run never ranked; the recorded ordering covers dist_focal, dist_other, f_other, focal, m_focal, m_other, and a ranking over one set of candidates says nothing about another",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          2119,
+          2121
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "crofoot.csv",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "10",
+        "span": [
+          2135,
+          2137
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "focal,other,dyad,win,n_focal,n_other,m_focal,m_other,f_focal,f_other",
+        "span": [
+          2140,
+          2208
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over dyad, f_focal, f_other, focal, m_focal, m_other, n_focal, n_other, other, win, but the closest recorded test held only win together; run it with the remaining column(s) as controls or as a stratifier",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "2",
+        "span": [
+          2225,
+          2226
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "54",
+        "span": [
+          2257,
+          2259
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          2279,
+          2281
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "causal",
+        "text": "explains",
+        "span": [
+          2335,
+          2343
+        ],
+        "verdict": "ungrounded",
+        "reason": "causal language ('explains') is not supported by correlational evidence. Replace 'explains' with 'is associated with' and keep the statistic beside it. Or record an interventional design, which would earn the causal reading.",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "56",
+        "span": [
+          2365,
+          2367
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          2387,
+          2389
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "causal",
+        "text": "explains",
+        "span": [
+          2443,
+          2451
+        ],
+        "verdict": "ungrounded",
+        "reason": "causal language ('explains') is not supported by correlational evidence. Replace 'explains' with 'is associated with' and keep the statistic beside it. Or record an interventional design, which would earn the causal reading.",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "a: n_focal",
+        "span": [
+          2475,
+          2489
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about n_focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "b: f_focal",
+        "span": [
+          2490,
+          2504
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about f_focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "0.9987",
+        "span": [
+          2519,
+          2525
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-3:map_relationships",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          2533,
+          2535
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "crofoot.csv",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "m_focal,dyad,f_other",
+        "span": [
+          2578,
+          2598
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over dyad, f_other, m_focal, but the closest recorded test held only none of them together; run it with the remaining column(s) as controls or as a stratifier",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          2696,
+          2698
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "20",
+        "span": [
+          2727,
+          2729
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "entity",
+        "text": "columns",
+        "span": [
+          2803,
+          2810
+        ],
+        "verdict": "grounded",
+        "reason": "appears in the harness's own recorded output, so it is not a column the report invented",
+        "supporting_ref": "step-0:profile_dataset",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "entity",
+        "text": "limit",
+        "span": [
+          2845,
+          2850
+        ],
+        "verdict": "grounded",
+        "reason": "appears in the harness's own recorded output, so it is not a column the report invented",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "011835",
+        "span": [
+          3161,
+          3167
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          3215,
+          3217
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "011835",
+        "span": [
+          3331,
+          3337
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          3372,
+          3374
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "12",
+        "span": [
+          3386,
+          3388
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "14",
+        "span": [
+          3401,
+          3403
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "14",
+        "span": [
+          3412,
+          3414
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "assertion",
+        "text": "focal",
+        "span": [
+          3417,
+          3424
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "other",
+        "span": [
+          3425,
+          3432
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about other that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "dyad",
+        "span": [
+          3433,
+          3439
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about dyad that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "win",
+        "span": [
+          3440,
+          3445
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about win that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "dist_focal",
+        "span": [
+          3446,
+          3458
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about dist_focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "dist_other",
+        "span": [
+          3459,
+          3471
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about dist_other that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "n_focal",
+        "span": [
+          3472,
+          3481
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about n_focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "n_other",
+        "span": [
+          3482,
+          3491
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about n_other that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "m_focal",
+        "span": [
+          3492,
+          3501
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about m_focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "m_other",
+        "span": [
+          3502,
+          3511
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about m_other that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "f_focal",
+        "span": [
+          3512,
+          3521
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about f_focal that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "f_other",
+        "span": [
+          3522,
+          3531
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about f_other that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "relative_group_size",
+        "span": [
+          3532,
+          3553
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about relative_group_size that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "contest_location",
+        "span": [
+          3554,
+          3572
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about contest_location that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          3641,
+          3642
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58,58,13",
+        "span": [
+          3650,
+          3658
+        ],
+        "verdict": "ungrounded",
+        "reason": "58,58,13 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "relational",
+        "text": "relative_group_size = n_focal / n_other",
+        "span": [
+          3659,
+          3698
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over n_focal, n_other, relative_group_size, but the closest recorded test held only relative_group_size together; run it with the remaining column(s) as controls or as a stratifier",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "0.3846",
+        "span": [
+          3730,
+          3736
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "2.6",
+        "span": [
+          3740,
+          3743
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          3747,
+          3749
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1",
+        "span": [
+          3752,
+          3753
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58,58,14",
+        "span": [
+          3761,
+          3769
+        ],
+        "verdict": "ungrounded",
+        "reason": "58,58,14 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "relational",
+        "text": "contest_location = dist_focal < dist_other",
+        "span": [
+          3770,
+          3812
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over contest_location, dist_focal, dist_other, but the closest recorded test held only contest_location together; run it with the remaining column(s) as controls or as a stratifier",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          3850,
+          3851
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1",
+        "span": [
+          3855,
+          3856
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          3860,
+          3862
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-8:transform_data",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "relative_group_size  target=win  n=58  model=logistic  measure=odds_ratio  controls=[contest_location",
+        "span": [
+          4082,
+          4183
+        ],
+        "verdict": "grounded",
+        "reason": "a recorded test held these columns together: contest_location, relative_group_size, win",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          4117,
+          4119
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "universal",
+        "text": "all",
+        "span": [
+          4232,
+          4235
+        ],
+        "verdict": "ungrounded",
+        "reason": "'all' quantifies over the whole population, but the evidence is a sample. Scope it to what was measured: write 'all ... in this sample' rather than 'all', and say how many groups that was.",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "14",
+        "span": [
+          4236,
+          4238
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "focal, other, dyad, win, dist_focal, dist_other, n_focal, n_other, m_focal, m_other, f_focal, f_other",
+        "span": [
+          4330,
+          4431
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts a joint relationship over dist_focal, dist_other, dyad, f_focal, f_other, focal, m_focal, m_other, n_focal, n_other, other, win, but the closest recorded test held only win together; run it with the remaining column(s) as controls or as a stratifier",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "assertion",
+        "text": "REVERSAL: stable \u2014 The effect keeps its sign and magnitude after conditioning on contest_location; no reversal or confounding is detectable from these variables.",
+        "span": [
+          4518,
+          4679
+        ],
+        "verdict": "unverifiable",
+        "reason": "this sentence asserts something about contest_location that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      },
+      {
+        "kind": "numeric",
+        "text": "1.7410522726770399",
+        "span": [
+          4706,
+          4724
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.7403124594887652",
+        "span": [
+          4726,
+          4744
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "4.094572470504107",
+        "span": [
+          4746,
+          4763
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.20378880649207087",
+        "span": [
+          4770,
+          4789
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          4795,
+          4797
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1.63984757560421",
+        "span": [
+          4845,
+          4861
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.6900499618302639",
+        "span": [
+          4863,
+          4881
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "3.896964306877914",
+        "span": [
+          4883,
+          4900
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.262743928662599",
+        "span": [
+          4907,
+          4924
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "58",
+        "span": [
+          4930,
+          4932
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "9",
+        "span": [
+          4970,
+          4971
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "1",
+        "span": [
+          5014,
+          5015
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0",
+        "span": [
+          5038,
+          5039
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "8",
+        "span": [
+          5053,
+          5054
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.1780126786785993",
+        "span": [
+          5219,
+          5237
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.1780126786785993",
+        "span": [
+          5239,
+          5257
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.1780126786785993",
+        "span": [
+          5259,
+          5277
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.20018187695489953",
+        "span": [
+          5279,
+          5298
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.20018187695489953",
+        "span": [
+          5300,
+          5319
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.264263385916459",
+        "span": [
+          5321,
+          5338
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.4066925699152386",
+        "span": [
+          5340,
+          5358
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.4066925699152386",
+        "span": [
+          5360,
+          5378
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "numeric",
+        "text": "0.3378136225661987",
+        "span": [
+          5380,
+          5398
+        ],
+        "verdict": "grounded",
+        "reason": "matches a recorded observation",
+        "supporting_ref": "step-9:test_hypothesis",
+        "blocks": false,
+        "unresolved": false,
+        "provenance": "measured"
+      },
+      {
+        "kind": "relational",
+        "text": "relative group size increases the probability that a capuchin group wins a contest",
+        "span": [
+          5670,
+          5752
+        ],
+        "verdict": "unverifiable",
+        "reason": "a recorded test held contest_location, relative_group_size, win together, but it measured their ASSOCIATION, and this sentence asserts something else about them. State the association, or record the design that licenses the stronger reading",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "causal",
+        "text": "influences",
+        "span": [
+          5775,
+          5785
+        ],
+        "verdict": "ungrounded",
+        "reason": "causal language ('influences') is not supported by correlational evidence. Replace 'influences' with 'is associated with' and keep the statistic beside it. Or record an interventional design, which would earn the causal reading.",
+        "supporting_ref": null,
+        "blocks": true,
+        "unresolved": false,
+        "provenance": null
+      },
+      {
+        "kind": "relational",
+        "text": "relative group size increases the probability that a capuchin group wins a contest",
+        "span": [
+          5852,
+          5934
+        ],
+        "verdict": "unverifiable",
+        "reason": "a recorded test held contest_location, relative_group_size, win together, but it measured their ASSOCIATION, and this sentence asserts something else about them. State the association, or record the design that licenses the stronger reading",
+        "supporting_ref": null,
+        "blocks": false,
+        "unresolved": true,
+        "provenance": null
+      }
+    ]
+  },
+  "evidence_count": 10,
+  "gate_refusals": 3,
+  "usage": {
+    "input_tokens": 333907,
+    "output_tokens": 8625,
+    "cache_read_tokens": 104464,
+    "cache_write_tokens": 0,
+    "total_tokens": 342532,
+    "calls": 23,
+    "measured": false,
+    "note": "model decision exceeded 25s wall-clock limit before completion returned"
+  },
+  "steps": [
+    {
+      "index": 0,
+      "thought": "Profile the raw dataset to understand schema, missingness, and ordering.",
+      "tool": "profile_dataset",
+      "args": {
+        "path": "data/crofoot.csv"
+      },
+      "observation": "fileName: crofoot.csv\nfileSize: 1766\nrowCount: 58\ncolumnCount: 12\ncolumns[12]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  focal,numeric,2|2|2|2|6,[],0,6,1,6,3.09\n  other,numeric,1|1|5|6|2,[],0,6,1,6,3.57\n  dyad,numeric,1|1|5|6|6,[],0,8,1,8,4.45\n  win,numeric,0|0|1|0|0,[],0,2,0,1,0.55\n  dist_focal,numeric,538|749|403|241|256,[],0,54,72,749,352.6\n  dist_other,numeric,577|462|449|805|616,[],0,56,55,853,363.66\n  n_focal,numeric,5|5|5|5|10,[],0,4,5,13,8.12\n  n_other,numeric,13|13|6|10|5,[],0,4,5,13,7.79\n  m_focal,numeric,2|2|2|2|3,[],0,3,2,4,2.67\n  m_other,numeric,4|4|2|3|2,[],0,3,2,4,2.55\n  f_focal,numeric,3|3|3|3|7,[],0,4,3,9,5.45\n  f_other,numeric,9|9|4|7|3,[],0,4,3,9,5.24\npreviewRows[10]{focal,other,dyad,win,dist_focal,dist_other,n_focal,n_other,m_focal,m_other,f_focal,f_other}:\n  2,1,1,0,538,577,5,13,2,4,3,9\n  2,1,1,0,749,462,5,13,2,4,3,9\n  2,5,5,1,403,449,5,6,2,2,3,4\n  2,6,6,0,241,805,5,10,2,3,3,7\n  6,2,6,0,256,616,10,5,3,2,7,3\n  6,2,6,1,441,538,10,5,3,2,7,3\n  6,2,6,0,185,617,10,5,3,2,7,3\n  2,6,6,0,411,539,5,10,2,3,3,7\n  2,5,5,1,426,189,5,6,2,2,3,4\n  5,2,5,0,256,197,6,5,2,2,4,3\ntargetCandidate: f_other\nfilePath: /Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/workspace/blade-crofoot-qa-20260920-011835-latestqa/data/crofoot.csv\n\n=== DATASET NATURE (crofoot.csv; measured once from the file) ===\nOrdering: CROSS_SECTIONAL - no column orders these rows in time: all 12 column(s) were put through data_engine.order_column and none produced a time key (checked: focal, other, dyad, win, dist_focal, dist_other, n_focal, n_other, m_focal, m_other, f_focal, f_other). That is what was checked - it is not a claim about anything else in these rows.\nLeakage: quarantined by verification_engine.screen_leakage: 'other' determines 'f_other' in 100.0% of its 6 multi-row groups: the target is derivable from this column alone.; 'n_other' determines 'f_other' in 100.0% of its 4 multi-row groups: the target is derivable from this column alone.\nSubgroup reversal candidates: 'win' has 2 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='win' checks that; 'm_other' has 2 level(s) of at least 20 rows (multivariate.MIN_STRATUM_ROWS), so an effect measured across all rows can reverse inside them - stratify_by='m_other' checks that",
+      "ok": true,
+      "durationSec": 0.08,
+      "errorClass": null,
+      "groundingKind": "dataset_profile",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 1,
+      "thought": "Run leakage check on outcome win",
+      "tool": "screen_leakage",
+      "args": {
+        "path": "data/crofoot.csv",
+        "target": "win"
+      },
+      "observation": "basis: measured_from_rows\nflags: []\nquarantined_columns: []\nadvisories: []\nchecks_not_evaluated: []\nnot_evaluated_reason: null",
+      "ok": true,
+      "durationSec": 0.035,
+      "errorClass": null,
+      "groundingKind": "statistical_test",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 2,
+      "thought": "Compute univariate associations to identify strongest predictors of win.",
+      "tool": "rank_signals",
+      "args": {
+        "path": "data/crofoot.csv",
+        "target": "win"
+      },
+      "observation": "STATUS: ok \u2014 8 feature(s) ranked by measured association.\nitems[8]{feature,kind,effect_size,effect_label,n,null_rate}:\n  dist_focal,numeric,0.2641268058370915,|pearson r| = 0.264,58,0\n  focal,numeric,0.25351220548247544,|pearson r| = 0.254,58,0\n  m_other,numeric,0.24910632380141562,|pearson r| = 0.249,58,0\n  n_other,numeric,0.22140864360068213,|pearson r| = 0.221,58,0\n  f_other,numeric,0.2113714096155693,|pearson r| = 0.211,58,0\n  other,numeric,0.18007253212186133,|pearson r| = 0.180,58,0\n  m_focal,numeric,0.11450112942315381,|pearson r| = 0.115,58,0\n  dist_other,numeric,0.11102814863173754,|pearson r| = 0.111,58,0\n\nMULTIPLICITY: 8 numeric association(s) added to this run's multiple-comparisons denominator (two-sided Pearson p derived from the reported r and n).",
+      "ok": true,
+      "durationSec": 0.013,
+      "errorClass": null,
+      "groundingKind": "statistical_test",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 3,
+      "thought": "Proceed to map relationships to understand how relative group size and contest location relate to win.",
+      "tool": "map_relationships",
+      "args": {
+        "path": "data/crofoot.csv"
+      },
+      "observation": "13 of 45 pairs move together strongly enough to map. 1 of them VANISH once the columns associated with both sides are held fixed -- m_other/f_other (via n_other, dyad, win) -- so those move together only through a third column. 0 edge(s) carry a direction, and only from a clock or a user's assertion; no arrow on this map was drawn from association strength. These rows were observed, so none of this establishes causation. This map did not fit the caller's 6000-character observation channel, so it was trimmed here, where the loss can be counted, rather than cut mid-JSON there, where it cannot: 12 of 13 edges, the weakest by strength are NOT named in it. The counts are exact and the entries are missing from the payload, not from the run. To see them: map fewer columns at a time, or call `map_relationships(..., max_chars=0)` from code, which does not trim.\n\nstatus: ok\ntest: relationships\nrows: 58\ncolumns_used[10]: focal,other,dyad,win,n_focal,n_other,m_focal,m_other,f_focal,f_other\ncolumns_skipped[2]{column,reason}:\n  dist_focal,54 distinct values in 58 rows -- an identifier associates with everything and explains nothing\n  dist_other,56 distinct values in 58 rows -- an identifier associates with everything and explains nothing\nmap[1]:\n  [0]:\n    a: n_focal\n    b: f_focal\n    strength: 0.9987\n    n: 58\n    survives: true\n    conditioned_on[3]: m_focal,dyad,f_other\n    conditioning_detail: \"SURVIVES: 'n_focal' and 'f_focal' still move together with [m_focal, dyad, f_other] held fixed (stable). The effect keeps its sign and magnitude after conditioning on dyad, f_other, m_focal; no reversal or confounding is detectable from these variables.\"\n    direction: null\n    direction_source: null\n    relationship: null\n    direction_detail: \"NO DIRECTION: no column orders these rows in time: all 12 column(s) were put through data_engine.order_column and none produced a time key (checked: focal, other, dyad, win, dist_focal, dist_other, n_focal, n_other, m_focal, m_other, f_focal, f_other). That is what was checked - it is not a claim about anything else in these rows.\"\n    not_causal_reason: \"These rows were observed, not assigned. No arrangement of them can establish causation, so this edge says only that the columns move together and keep doing so with [m_focal, dyad, f_other] held fixed -- which rules out those columns as the shared explanation and no others.\"\nunderpowered: []\nunscored: []\ndirection_basis:\n  ordering: cross_sectional\n  order_column: null\n  reason: \"no column orders these rows in time: all 12 column(s) were put through data_engine.order_column and none produced a time key (checked: focal, other, dyad, win, dist_focal, dist_other, n_focal, n_other, m_focal, m_other, f_focal, f_other). That is what was checked - it is not a claim about anything else in these rows.\"\nbudget:\n  pairs_possible: 45\n  pairs_scored: 45\n  max_pairs: 400\n  max_conditioned: 25\n  bound: false\n  skipped_scoring: []\n  skipped_conditioning: []\n  payload_trimmed[1]: \"12 of 13 edges, the weakest by strength\"\n  note: Every pair was scored and every strong pair was conditioned; nothing was skipped.\nlayers:\n  association: \"every usable pair, symmetric, the cheapest and least informative layer\"\n  conditioned: strong pairs re-measured with the columns associated with both held fixed\n  direction: \"from the clock or from the user, never from association strength\"\nsummary: \"13 of 45 pairs move together strongly enough to map. 1 of them VANISH once the columns associated with both sides are held fixed -- m_other/f_other (via n_other, dyad, win) -- so those move together only through a third column. 0 edge(s) carry a direction, and only from a clock or a user's assertion; no arrow on this map was drawn from association strength. These rows were observed, so none of this establishes causation. This map did not fit the caller's 6000-character observation channel, so it was trimmed here, where the loss can be counted, rather than cut mid-JSON there, where it cannot: 12 of 13 edges, the weakest by strength are NOT named in it. The counts are exact and the entries are missing from the payload, not from the run. To see them: map fewer columns at a time, or call `map_relationships(..., max_chars=0)` from code, which does not trim.\"",
+      "ok": true,
+      "durationSec": 0.414,
+      "errorClass": null,
+      "groundingKind": "statistical_test",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 4,
+      "thought": "",
+      "tool": "list_files",
+      "args": {
+        "pattern": "*"
+      },
+      "observation": "root: /Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/workspace/blade-crofoot-qa-20260920-011835-latestqa\npattern: *\ncount: 6\ntruncated: false\nfiles[6]{path,size_bytes,modified,readable_as_text}:\n  dependency_graph.labrynn,7338,1789847356.466869,false\n  research_direction.labrynn,4352,1789847332.1811924,false\n  userintent.labrynn,606,1789847332.1795406,false\n  data/crofoot_transformed.csv,2265,1789732907.072052,true\n  data/codebook.md,2282,1789732828.8081033,true\n  data/crofoot.csv,1766,1789732828.8079393,true",
+      "ok": true,
+      "durationSec": 0.002,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 5,
+      "thought": "Record hypothesis about relative group size effect.",
+      "tool": "record_hypothesis",
+      "args": {
+        "hypothesis": "Larger relative group size increases the probability that a capuchin group wins a contest.",
+        "falsifier": {
+          "statistic": "odds_ratio",
+          "comparator": "<",
+          "threshold": 1.0
+        },
+        "feature": "rel_group_size",
+        "target": "win",
+        "direction": "positive",
+        "effect_measure": "odds_ratio"
+      },
+      "observation": "Recorded under 'rel_group_size' at step 5.\n  hypothesis:   Larger relative group size increases the probability that a capuchin group wins a contest.\n  falsified if: odds_ratio < 1.0\n  as a structure:  direction=positive  effect_measure=odds_ratio\n  checkable conditions: odds_ratio < 1\nThis is on the record BEFORE any test of it. Run test_hypothesis next.",
+      "ok": true,
+      "durationSec": 0.001,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 6,
+      "thought": "",
+      "tool": "read_file",
+      "args": {
+        "path": "data/codebook.md"
+      },
+      "observation": "# crofoot\n\nIntergroup competition is a common phenomenon observed in many social animals, ranging from ants to primates, and plays a crucial role in shaping access to resources and, consequently, fitness. Capuchin monkeys (Cebus capucinus) are known for their intense intergroup competition, which can sometimes even lead to lethal aggression. Researchers have been curious to understand the factors influencing the outcome of these contests. While the common belief is that larger groups have a competitive advantage, smaller capuchin groups have been observed defeating larger neighboring groups. This study by Crofoot et al. investigates how the location of an intergroup contest and the relative group sizes influence the probability of winning. The researchers used an Automated Radio Telemetry System (ARTS) to track the movements of six capuchin social groups of varying sizes on Barro Colorado Island, Panama. By analyzing the data on intergroup interactions and their locations, the researchers aim to shed light on the complex dynamics of intergroup competition in capuchin monkeys.\n\n## Columns\n\n- **focal** (`number`): ID of focal group  examples: [2, 6, 3]  distinct: 6\n- **other** (`number`): ID of other group  examples: [1, 5, 3]  distinct: 6\n- **dyad** (`number`): ID of specific dyad pair of groups  examples: [5, 8, 1]  distinct: 8\n- **win** (`number`): 1 if focal won contest, 0 if other won  examples: [1, 0]  distinct: 2\n- **dist_focal** (`number`): Distance in meters of focal group from the center of its home range  examples: [181, 259, 328]  distinct: 54\n- **dist_other** (`number`): Distance in meters of other group from the center of its home range  examples: [577, 538, 469]  distinct: 56\n- **n_focal** (`number`): Number of individuals in focal group  examples: [10, 13, 5]  distinct: 4\n- **n_other** (`number`): Number of individuals in other group  examples: [6, 5, 13]  distinct: 4\n- **m_focal** (`number`): Number of males in focal group  examples: [2, 3, 4]  distinct: 3\n- **m_other** (`number`): Number of males in other group  examples: [4, 2, 3]  distinct: 3\n- **f_focal** (`number`): Number of females in focal group  examples: [7, 9, 3]  distinct: 4\n- **f_other** (`number`): Number of females in other group  examples: [4, 3, 9]  distinct: 4",
+      "ok": true,
+      "durationSec": 0.002,
+      "errorClass": null,
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 7,
+      "thought": "Create transformed dataset with relative group size and contest location variables",
+      "tool": "transform_data",
+      "args": {
+        "path": "data/crofoot.csv",
+        "ops": [
+          {
+            "op": "derive",
+            "name": "relative_group_size",
+            "expression": "n_focal / n_other"
+          },
+          {
+            "op": "derive",
+            "name": "contest_location",
+            "expression": "(dist_focal < dist_other) ? 1 : 0"
+          }
+        ],
+        "output_path": "data/crofoot_transformed.csv"
+      },
+      "observation": "InvalidArguments: derive: '(dist_focal < dist_other) ? 1 : 0' is not a valid expression (invalid syntax)\nremediation: Fix the operation that failed and re-send the whole op list.",
+      "ok": false,
+      "durationSec": 0.005,
+      "errorClass": "retryable_modified",
+      "groundingKind": null,
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 8,
+      "thought": "Create relative_group_size and contest_location columns via derive operations.",
+      "tool": "transform_data",
+      "args": {
+        "path": "data/crofoot.csv",
+        "ops": [
+          {
+            "op": "derive",
+            "name": "relative_group_size",
+            "expression": "n_focal / n_other"
+          },
+          {
+            "op": "derive",
+            "name": "contest_location",
+            "expression": "dist_focal < dist_other"
+          }
+        ],
+        "output_path": "data/crofoot_transformed.csv"
+      },
+      "observation": "resultNote: \"58 result rows \u2014 more than the 20 this record carries inline; read them back with inspect_rows, narrowing `columns` to the key you need and raising `limit` when the answer is the list itself.\"\nreadBackAs: data/crofoot_transformed.csv\nnote: Wrote 'data/crofoot_transformed.csv'. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: /Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/workspace/blade-crofoot-qa-20260920-011835-latestqa/data/crofoot_transformed.csv\nrowsOut: 58\nsourcePath: /Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/workspace/blade-crofoot-qa-20260920-011835-latestqa/data/crofoot.csv\nrowsIn: 58\ncolumnsIn: 12\ncolumnsOut: 14\ncolumns[14]:\n  focal\n  other\n  dyad\n  win\n  dist_focal\n  dist_other\n  n_focal\n  n_other\n  m_focal\n  m_other\n  f_focal\n  f_other\n  relative_group_size\n  contest_location\noperations[2]{index,op,rowsBefore,rowsAfter,columnsAfter,detail}:\n  0,derive,58,58,13,\"relative_group_size = n_focal / n_other over [n_focal, n_other]; range 0.3846 to 2.6, n=58\"\n  1,derive,58,58,14,\"contest_location = dist_focal < dist_other over [dist_focal, dist_other]; range 0 to 1, n=58\"\nflow:\n  handoffs[2]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [derive],derive,58,58,focal|other|dyad|win|dist_focal|dist_other|n_focal|n_other|m_focal|m_other|f_focal|f_other,focal|other|dyad|win|dist_focal|dist_other|n_focal|n_other|m_focal|m_other|f_focal|f_other|relative_group_size,null,true,\"\"\n    1,data_engine -> data_engine [derive],derive,58,58,focal|other|dyad|win|dist_focal|dist_other|n_focal|n_other|m_focal|m_other|f_focal|f_other|relative_group_size,focal|other|dyad|win|dist_focal|dist_other|n_focal|n_other|m_focal|m_other|f_focal|f_other|relative_group_size|contest_location,null,true,\"\"\n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: b976726318d6bc6f",
+      "ok": true,
+      "durationSec": 0.014,
+      "errorClass": null,
+      "groundingKind": "dataset_profile",
+      "produced": [],
+      "provenance": null
+    },
+    {
+      "index": 9,
+      "thought": "Test the effect of relative group size on win, controlling for contest location.",
+      "tool": "test_hypothesis",
+      "args": {
+        "path": "data/crofoot_transformed.csv",
+        "feature": "relative_group_size",
+        "target": "win",
+        "controls": [
+          "contest_location"
+        ]
+      },
+      "observation": "TEST: multivariate  feature=relative_group_size  target=win  n=58  model=logistic  measure=odds_ratio  controls=['contest_location']  ordering=no column orders these rows in time: all 14 column(s) were put through data_engine.order_column and none produced a time key (checked: focal, other, dyad, win, dist_focal, dist_other, n_focal, n_other, m_focal, m_other, f_focal, f_other ...). That is what was checked - it is not a claim about anything else in these rows.\nREVERSAL: stable \u2014 The effect keeps its sign and magnitude after conditioning on contest_location; no reversal or confounding is detectable from these variables.\n\n  crude     odds_ratio = 1.7410522726770399 [0.7403124594887652, 4.094572470504107]  p = 0.20378880649207087  n = 58  direction = positive\n  adjusted  odds_ratio = 1.63984757560421 [0.6900499618302639, 3.896964306877914]  p = 0.262743928662599  n = 58  direction = positive\n\nMULTIPLICITY: 9 p-value(s) in the correction denominator (1 from test_hypothesis, 0 from strata, 8 derived from rank_signals).\n  Benjamini-Hochberg: {\"alpha\": 0.05, \"n_tests\": 9, \"rejected\": [false, false, false, false, false, false, false, false, false], \"adjusted_p\": [0.1780126786785993, 0.1780126786785993, 0.1780126786785993, 0.20018187695489953, 0.20018187695489953, 0.264263385916459, 0.4066925699152386, 0.4066925699152386, 0.3378136225661987], \"n_rejected\": 0, \"guarantee\": \"FDR <= alpha ASSUMING independence or positive dependence (not verified here)\"}\nPOWER: no significant effect at n = 58. A correlation of about 0.36 or larger would have been detected at alpha = 0.05 with 80% power; anything smaller this sample could not have seen. Say what WAS detectable \u2014 a null on an n this size is a limit of the sample, not a finding about the world.\nPRE-REGISTERED: NO. This test was not declared in advance, so it is exploratory. Report it as exploratory, not as a confirmed prediction.",
+      "ok": true,
+      "durationSec": 0.087,
+      "errorClass": null,
+      "groundingKind": "statistical_test",
+      "produced": [],
+      "provenance": null
+    }
+  ]
+}

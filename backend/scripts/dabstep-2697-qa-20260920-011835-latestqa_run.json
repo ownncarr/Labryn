@@ -1,0 +1,31 @@
+{
+  "source": "dabstep-2697",
+  "project": "dabstep-2697-qa-20260920-011835-latestqa",
+  "objective": "For Belles_cookbook_store in January, if we were to move the fraudulent transactions towards a different Authorization Characteristics Indicator (ACI) by incentivizing users to use a different interaction, what would be the preferred choice considering the lowest possible fees?\nAnswer must be just the selected ACI to incentive and the associated cost rounded to 2 decimals in this format: {card_scheme}:{fee}. If a question does not have a relevant or applicable answer for the task, please respond with 'Not Applicable'\n\nAvailable files are in data/: payments.csv, fees.json, merchant_data.json, merchant_category_codes.csv, acquirer_countries.csv, manual.md, and payments-readme.md. Use the local files and finish with only the requested answer format.",
+  "dataset": "data/payments.csv",
+  "status": "failed",
+  "stopped": "model_unavailable",
+  "detail": "provider call failed: ValueError: ResponseError(code='server_error', message='Upstream error from Groq: Failed to parse tool call arguments as JSON', misalignment=None)",
+  "answer": "",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 0,
+    "stopped_reason": "model_unavailable",
+    "next_action": "The provider stopped answering. Check /health for routing and credentials."
+  },
+  "gate": null,
+  "evidence_count": 0,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 14397,
+    "output_tokens": 244,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 14641,
+    "calls": 1,
+    "measured": false,
+    "note": "provider call failed: ValueError: ResponseError(code='server_error', message='Upstream error from Groq: Failed to parse tool call arguments as JSON', misalignment=None)"
+  },
+  "steps": []
+}

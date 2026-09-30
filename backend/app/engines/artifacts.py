@@ -462,7 +462,9 @@ def _figure_identity(b: dict[str, Any]) -> Optional[tuple[str, ...]]:
     )
 
 
-def _newest_figure(per_step: list[list[dict[str, Any]]]) -> Optional[dict[str, Any]]:
+def _newest_figure(
+    per_step: list[tuple[Optional[str], list[dict[str, Any]]]]
+) -> tuple[Optional[dict[str, Any]], Optional[str]]:
     """ONE figure: the newest one these steps measure.
 
     RECENCY CHOOSES WHICH FIGURE, IDENTITY CHOOSES WHICH BLOCKS DRAW IT. The
@@ -523,9 +525,9 @@ def _newest_figure(per_step: list[list[dict[str, Any]]]) -> Optional[dict[str, A
     figures. That is an ordering fault in the store, named here rather than
     worked around with a second opinion about time.
     """
-    flat = [(_figure_identity(b), b) for one in per_step for b in one]
+    flat = [(_figure_identity(b), b) for _step_id, one in per_step for b in one]
     tried: list[tuple[str, ...]] = []
-    for one in reversed(per_step):
+    for step_id, one in reversed(per_step):
         for b in one:
             ident = _figure_identity(b)
             if ident is None or ident in tried:
@@ -534,8 +536,8 @@ def _newest_figure(per_step: list[list[dict[str, Any]]]) -> Optional[dict[str, A
             rows = [x for i, x in flat if i == ident]
             chart = _geo_map(rows) or _scatter_chart(rows) or _grouped_bar_chart(rows)
             if chart:
-                return chart
-    return None
+                return chart, step_id
+    return None, None
 
 
 def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -563,12 +565,13 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     # which fit a coefficient row belongs to, so one model fitted one term per
     # step is still one table. The figure needs to know which step is the
     # NEWEST, which a flattened list cannot say.
-    per_step: list[list[dict[str, Any]]] = []
+    per_step: list[tuple[Optional[str], list[dict[str, Any]]]] = []
     for step in store.admissible_steps(steps):
         found = _blocks_in(step.get("stdout"))
         if found:
-            per_step.append(found)
-    blocks: list[dict[str, Any]] = [b for one in per_step for b in one]
+            step_id = step.get("id") if isinstance(step.get("id"), str) else None
+            per_step.append((step_id, found))
+    blocks: list[dict[str, Any]] = [b for _step_id, one in per_step for b in one]
     if not blocks:
         return []
 
@@ -591,10 +594,17 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         if table:
             artifacts.append(table)
 
-    chart = _newest_figure(
-        [[b for b in one if not _is_coefficient_row(b)] for one in per_step]
+    chart, chart_step_id = _newest_figure(
+        [(step_id, [b for b in one if not _is_coefficient_row(b)])
+         for step_id, one in per_step]
     )
     if chart:
+        if chart_step_id:
+            # The chat route stores the agent reply with this same `stepId`.
+            # Without the id on the artifact, a reload can only attach the figure
+            # to "the latest answer", which is exactly how a chart disappears
+            # from the turn that delivered it and reappears under later prose.
+            chart["sourceStepId"] = chart_step_id
         artifacts.append(chart)
         # A block that became a bar is not also an association row: `by`/`group`
         # is the chart's shape, and it would otherwise be counted twice -- once

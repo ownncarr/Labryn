@@ -28,6 +28,7 @@ from __future__ import annotations
 import pytest
 
 from app import store
+from app.engines import artifacts
 from app.engines import run_graph
 
 # The staging harness and the two domains, one definition.
@@ -117,6 +118,28 @@ def test_the_run_lifecycle_did_not_move(client, temp_workspace, domain):
     _say(client, "bar chart of %s by %s" % (domain["measure"], domain["axis"]))
     runs = [r for r in store.project_runs(PID) if r["id"].startswith("chat-chart-")]
     assert len(runs) == 1 and runs[0].get("status") == "complete"
+
+
+@pytest.mark.parametrize("domain", DOMAINS)
+def test_the_chart_artifact_names_the_reply_step_it_belongs_to(
+    client, temp_workspace, domain
+):
+    """Reload should not move a chart to whichever answer is newest.
+
+    The chat route already stores the agent reply with `step_id`; the artifact
+    must carry the same id so the client can rebuild the per-message figure map
+    from persisted state instead of guessing from recency.
+    """
+    _stage(temp_workspace, domain)
+    _say(client, "bar chart of %s by %s" % (domain["measure"], domain["axis"]))
+
+    agent = [m for m in store.project_messages(PID) if m["role"] == "agent"][-1]
+    chart = next(
+        a for a in artifacts.from_steps(store.project_steps(PID))
+        if a.get("kind") == "chart"
+    )
+
+    assert chart.get("sourceStepId") == agent.get("stepId")
 
 
 def test_recording_cannot_fail_a_turn(client, temp_workspace, monkeypatch):

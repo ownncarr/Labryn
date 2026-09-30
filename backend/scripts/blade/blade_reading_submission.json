@@ -1,0 +1,123 @@
+{
+  "dataset_name": "reading",
+  "analyses": [
+    {
+      "cvars": {
+        "ivs": [
+          {
+            "description": "reader_view",
+            "columns": [
+              "reader_view"
+            ]
+          }
+        ],
+        "dv": {
+          "description": "speed",
+          "columns": [
+            "speed"
+          ]
+        },
+        "controls": [
+          {
+            "description": "page_id",
+            "columns": [
+              "page_id"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "num_words",
+            "columns": [
+              "num_words"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "correct_rate",
+            "columns": [
+              "correct_rate"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "device",
+            "columns": [
+              "device"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "age",
+            "columns": [
+              "age"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "education",
+            "columns": [
+              "education"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "gender",
+            "columns": [
+              "gender"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "language",
+            "columns": [
+              "language"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "retake_trial",
+            "columns": [
+              "retake_trial"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "english_native",
+            "columns": [
+              "english_native"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "Flesch_Kincaid",
+            "columns": [
+              "Flesch_Kincaid"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "page_id",
+            "columns": [
+              "page_id"
+            ],
+            "is_moderator": true,
+            "moderator_on": "reader_view"
+          }
+        ]
+      },
+      "transform_code": "def transform(df):\n    df = df.copy()\n    df = df.query('dyslexia_bin==1')\n    return df\n",
+      "m_code": "def model(df):\n    import statsmodels.formula.api as smf\n    # the run STRATIFIED by 'page_id': one fit per level, not one pooled model\n    return {str(level): smf.ols('speed ~ reader_view + page_id + num_words + correct_rate + device + age + education + gender + language + retake_trial + english_native + Flesch_Kincaid', data=part).fit()\n            for level, part in df.groupby(df['page_id'].astype(str), sort=True)\n            if len(part) >= 20}\n"
+    }
+  ]
+}

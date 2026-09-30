@@ -1,0 +1,31 @@
+{
+  "source": "blade-affairs-intcmp",
+  "project": "blade-affairs-intcmp-qa-20260919-125558",
+  "objective": "Does having children decrease (if at all) the engagement in extramarital affairs? \n\nThe dataset is data/affairs.csv and data/codebook.md describes every column. Decide which variables answer the question, transform the data as needed, and fit a statistical model.",
+  "dataset": "data/affairs.csv",
+  "status": "failed",
+  "stopped": "provider_unreachable",
+  "detail": "circuit breaker open for openrouter/openai/gpt-oss-20b after repeated transport failures",
+  "answer": "",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 0,
+    "stopped_reason": "provider_unreachable",
+    "next_action": "The provider is rate-limiting or unreachable; wait and retry."
+  },
+  "gate": null,
+  "evidence_count": 0,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 0,
+    "calls": 0,
+    "measured": true,
+    "note": "circuit breaker open for openrouter/openai/gpt-oss-20b after repeated transport failures"
+  },
+  "steps": []
+}

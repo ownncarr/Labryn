@@ -1,0 +1,31 @@
+{
+  "source": "dabstep-5",
+  "project": "dabstep-5-qa-20260919-125558",
+  "objective": "Which issuing country has the highest number of transactions?\n\nThe context files are in data/: payments.csv (the transactions), fees.json (the fee rules), merchant_data.json, merchant_category_codes.csv, acquirer_countries.csv, and manual.md which defines every term. Read manual.md before deciding what a term means.\n\nANSWER FORMAT (required): Answer must be just the country code. If a question does not have a relevant or applicable answer for the task, please respond with 'Not Applicable'",
+  "dataset": "data/payments.csv",
+  "status": "failed",
+  "stopped": "model_unavailable",
+  "detail": "provider call failed: OpenAIConnectionError: Connection error.",
+  "answer": "",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 0,
+    "stopped_reason": "model_unavailable",
+    "next_action": "The provider stopped answering. Check /health for routing and credentials."
+  },
+  "gate": null,
+  "evidence_count": 0,
+  "gate_refusals": 0,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "total_tokens": 0,
+    "calls": 0,
+    "measured": false,
+    "note": "provider call failed: OpenAIConnectionError: Connection error."
+  },
+  "steps": []
+}

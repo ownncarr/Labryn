@@ -1,0 +1,65 @@
+{
+  "dataset_name": "boxes",
+  "results": [
+    {
+      "dataset_name": "boxes",
+      "analysis": {
+        "cvars": {
+          "ivs": [
+            {
+              "description": "Age effect on children's reliance on majority preference differs across cultural contexts",
+              "columns": [
+                "age_culture"
+              ]
+            }
+          ],
+          "dv": {
+            "description": "majority_first",
+            "columns": [
+              "majority_first"
+            ]
+          },
+          "controls": [
+            {
+              "description": "age",
+              "is_moderator": false,
+              "moderator_on": "",
+              "columns": [
+                "age"
+              ]
+            },
+            {
+              "description": "culture",
+              "is_moderator": false,
+              "moderator_on": "",
+              "columns": [
+                "culture"
+              ]
+            }
+          ]
+        },
+        "transform_code": "def transform(df):\n    df = df.copy()\n    _n = df[['age', 'culture']].apply(pd.to_numeric, errors='coerce')\n    df['age_culture'] = (_n['age'] * _n['culture']).replace([float('inf'), float('-inf')], float('nan'))\n    return df\n",
+        "m_code": "def model(df):\n    import statsmodels.formula.api as smf\n    return smf.logit('majority_first ~ age_culture + age + culture', data=df).fit()\n"
+      },
+      "eval_run_result": {
+        "info": "Failed to convert submission: Traceback (most recent call last):\n  File \"/Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/.conda-bench/lib/python3.11/site-packages/blade_bench/eval/evaluator.py\", line 107, in process_analysis\n    await self.convert.convert_entire_analysis(analysis)\n  File \"/Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/.conda-bench/lib/python3.11/site-packages/blade_bench/eval/convert.py\", line 106, in convert_entire_analysis\n    await self.get_state_data_from_code(\n  File \"/Users/ownncarr/Documents/Onkar personal/projects/Labryn/backend/.conda-bench/lib/python3.11/site-packages/blade_bench/eval/convert.py\", line 266, in get_state_data_from_code\n    code_and_reflection = self.debug_llm.debug_code(\n                          ^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: DebugCodeLM.debug_code() got an unexpected keyword argument 'background_code'\n",
+        "res_type": 1,
+        "info_transform": null,
+        "res_type_transform": null,
+        "eval_lm_history": {
+          "token_usage_history": [
+            {
+              "prompt_tokens": 4035,
+              "completion_tokens": 1193,
+              "total_tokens": 5228
+            }
+          ]
+        },
+        "eval_metrics": null
+      },
+      "analysis_processed": null,
+      "matched_annotations": null,
+      "metrics": null
+    }
+  ]
+}

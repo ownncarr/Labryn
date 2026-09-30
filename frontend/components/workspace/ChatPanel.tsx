@@ -75,6 +75,9 @@ const Body: React.FC<{ text: string; items: Artefact[]; className?: string }> = 
   </>
 );
 
+const legacyWorkspaceArtefacts = (items: Artefact[]) =>
+  items.filter((item) => !('sourceStepId' in item) || !item.sourceStepId);
+
 const isPipelineWorthy = (step: InvestigationStep | null, stepCount: number): boolean => {
   if (stepCount < 2 || !step) return false;
   const gate = step.gate;
@@ -466,7 +469,10 @@ export const ChatPanel: React.FC = () => {
               // response-level `artifacts` array made an older graph vanish
               // and then reappear under the next answer, which rewrote history
               // in the transcript.
-              artefacts={messageArtifacts[entry.id] ?? (i === transcript.length - 1 ? artifacts : [])}
+              artefacts={
+                messageArtifacts[entry.id] ??
+                (i === transcript.length - 1 ? legacyWorkspaceArtefacts(artifacts) : [])
+              }
               // THE ROW IS THE AUTHORITY, the session map is the fallback —
               // not merged, and not the other way round. The row survives a
               // reload; the map only covers a turn taken before the column

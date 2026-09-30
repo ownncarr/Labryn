@@ -1,0 +1,16 @@
+{
+  "source": "dabstep-1681",
+  "project": "dabstep-1681-timeout-smoke-131344",
+  "status": "failed",
+  "stopped": "model_unavailable",
+  "detail": "model decision exceeded 3s wall-clock limit before completion returned",
+  "answer": "",
+  "health": {
+    "run_health": false,
+    "answer_certified": false,
+    "evidence_count": 0,
+    "stopped_reason": "model_unavailable",
+    "next_action": "The provider stopped answering. Check /health for routing and credentials."
+  },
+  "steps": []
+}

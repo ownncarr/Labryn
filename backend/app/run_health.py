@@ -92,7 +92,8 @@ NEXT_ACTION = {
     "auth_failed": "The provider rejected the credential. Check the API key.",
     "provider_unreachable": "The provider is rate-limiting or unreachable; wait "
                             "and retry.",
-    "no_model": "No provider is configured; set one in backend/.env.",
+    "no_model": "No provider is configured; set OPENROUTER_API_KEY or another "
+                "provider key in backend/.env.",
     "context_overflow": "The prompt outgrew the model's window; narrow the "
                         "question or attach a smaller file.",
     "model_refused": "The model declined to answer this objective.",

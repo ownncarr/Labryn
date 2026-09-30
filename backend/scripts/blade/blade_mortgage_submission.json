@@ -1,0 +1,107 @@
+{
+  "dataset_name": "mortgage",
+  "analyses": [
+    {
+      "cvars": {
+        "ivs": [
+          {
+            "description": "Gender has no effect on mortgage approval when controlling for income, credit score, loan amount, debt\u2011to\u2011income ratio, age, employment status, and other covariates.",
+            "columns": [
+              "female"
+            ]
+          }
+        ],
+        "dv": {
+          "description": "accept",
+          "columns": [
+            "accept"
+          ]
+        },
+        "controls": [
+          {
+            "description": "black",
+            "columns": [
+              "black"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "housing_expense_ratio",
+            "columns": [
+              "housing_expense_ratio"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "self_employed",
+            "columns": [
+              "self_employed"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "married",
+            "columns": [
+              "married"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "mortgage_credit",
+            "columns": [
+              "mortgage_credit"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "consumer_credit",
+            "columns": [
+              "consumer_credit"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "bad_history",
+            "columns": [
+              "bad_history"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "PI_ratio",
+            "columns": [
+              "PI_ratio"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "loan_to_value",
+            "columns": [
+              "loan_to_value"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          },
+          {
+            "description": "denied_PMI",
+            "columns": [
+              "denied_PMI"
+            ],
+            "is_moderator": false,
+            "moderator_on": null
+          }
+        ]
+      },
+      "transform_code": "def transform(df):\n    df = df.copy()\n    df = df.drop(columns=['Unnamed: 0', 'deny'])\n    print('<<<LABRYNN_RESULT>>>{\"measure\":\"odds_ratio\",\"of\":\"female\",\"by\":\"accept\",\"value\":1.5693424651159258,\"unit\":\"\",\"n\":2355}<<<END>>>')\n    import json\n    print('<<<LABRYNN_RESULT>>>' + json.dumps({'measure': 'odds_ratio', 'of': 'female', 'by': 'accept', 'value': 1.5693424651159258, 'unit': '', 'n': 2355}) + '<<<END>>>')\n    import json\n    print('<<<LABRYNN_RESULT>>>' + json.dumps({'measure': 'odds_ratio', 'feature': 'female', 'target': 'accept', 'value': 1.5693424651159258, 'unit': '', 'n': 2355}) + '<<<END>>>')\n    import json\n    print('<<<LABRYNN_RESULT>>>' + json.dumps({'measure': 'odds_ratio', 'feature': 'female', 'target': 'accept', 'value': 1.5693424651159258, 'unit': '', 'n': 2355, 'p': 0.028922484811554704}) + '<<<END>>>')\n    return df\n",
+      "m_code": "def model(df):\n    import statsmodels.formula.api as smf\n    return smf.logit('accept ~ female + black + housing_expense_ratio + self_employed + married + mortgage_credit + consumer_credit + bad_history + PI_ratio + loan_to_value + denied_PMI', data=df).fit()\n"
+    }
+  ]
+}

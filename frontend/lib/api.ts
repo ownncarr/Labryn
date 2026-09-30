@@ -1355,7 +1355,13 @@ export function splitFigures(text: string, available: number): FigureSegment[] {
  *  and erased, so it costs no runtime coupling, and it means the renderer's
  *  contract and the wire's contract cannot drift — which is the whole reason
  *  the chart could not be sent in the first place. */
-export type ChartArtifact = { kind: 'chart' } & BarChartData;
+export type ChartArtifact = {
+  kind: 'chart';
+  /** Persisted step that produced this figure. The matching transcript row
+   *  carries the same `stepId`, so a reload can put the chart back under the
+   *  answer that delivered it instead of under whichever answer is newest. */
+  sourceStepId?: string;
+} & BarChartData;
 
 export type Artefact = ResultArtifact | ChartArtifact;
 

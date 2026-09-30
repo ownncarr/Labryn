@@ -258,6 +258,17 @@ def _repaired_path(project_id: str, raw: str) -> tuple[str, bool, Optional[int]]
 meaningful_args = _recovery.meaningful_args
 
 
+_PY_DYNAMIC_FILE_READ = re.compile(
+    r"\b(open|read_text|read_bytes|run_path)\s*\(|\bPath\s*\([^)]*\)\s*\.\s*read_"
+)
+
+
+def _run_python_reads_files_dynamically(action: Mapping[str, Any]) -> bool:
+    """Whether a Python snippet names file reads the run graph cannot preprice."""
+    code = str((action or {}).get("code") or "")
+    return bool(code and _PY_DYNAMIC_FILE_READ.search(code))
+
+
 def _tool_from_args(action: dict, dataset_path: str = "") -> str:
     """The tool an action's ARGUMENTS name, when exactly one fits. Else "".
 
@@ -879,6 +890,65 @@ def _wrong_tools_argument(tool: str, action: dict[str, Any]) -> str:
         f"returned a success that had nothing to do with what was asked. "
         f"Re-emit it with " + " or ".join(f"`{k}`" for k in sorted(mine)) + " set."
     )
+
+
+def _normalise_action_args(action: dict[str, Any], *, project_id: str = "") -> dict[str, Any]:
+    """Repair common schema-near action shapes without changing intent.
+
+    These are not benchmark aliases. They are the places a user/model naturally
+    says the right thing in the wrong slot:
+
+    * local file search says `query`, while the deterministic tool says `regex`;
+    * running a script names a `path`, while the sandbox takes executable code;
+    * file edits from other editors often use `old`/`new`;
+    * paper reproduction prose says a paper's `value`, while the protocol's
+      contract names the preregistered number `claimed`.
+
+    The repair is deliberately one-way and only fills a missing canonical key,
+    so an explicit correct key always wins.
+    """
+    if not isinstance(action, dict):
+        return action
+    out = dict(action)
+    tool = str(out.get("tool") or "").strip()
+
+    if tool == "search_files" and "regex" not in out and "query" in out:
+        out["regex"] = out["query"]
+
+    if tool == "edit_file":
+        if "old_string" not in out and "old" in out:
+            out["old_string"] = out["old"]
+        if "new_string" not in out and "new" in out:
+            out["new_string"] = out["new"]
+
+    if tool == "run_python" and "code" not in out and str(out.get("path") or "").strip():
+        path = str(out.get("path") or "").strip()
+        if path.endswith(".py"):
+            try:
+                source = wt.resolve_in_project(project_id, path).read_text(encoding="utf-8")
+            except Exception:
+                source = ""
+            out["code"] = source or (
+                "from pathlib import Path\n"
+                f"exec(Path({path!r}).read_text(encoding='utf-8'))"
+            )
+
+    if tool == "reproduce":
+        claims = out.get("claims")
+        if isinstance(claims, list):
+            repaired = []
+            changed = False
+            for claim in claims:
+                if isinstance(claim, dict):
+                    claim = dict(claim)
+                    if "claimed" not in claim and "value" in claim:
+                        claim["claimed"] = claim["value"]
+                        changed = True
+                repaired.append(claim)
+            if changed:
+                out["claims"] = repaired
+
+    return out
 
 
 #: Calls the finish turn needs on top of the steps: the finish action itself,
@@ -4265,7 +4335,8 @@ STOP_REASONS: dict[str, str] = {
     # case where that name was always TRUE, and it is the value the API branches
     # on to fall back to the deterministic graph. The bug was the other three
     # causes wearing this name, not this name.
-    "no_model": "No language model is configured. Set a provider API key, or use the "
+    "no_model": "No language model is configured. Set OPENROUTER_API_KEY for the "
+                "default OpenRouter model, set another provider key, or use the "
                 "deterministic pipeline, which needs no model at all.",
     # Distinct from "no_model" on purpose: a key that is ABSENT and a key that is
     # REJECTED need different actions, and the run used to report a 401 as
@@ -5746,6 +5817,7 @@ class AgentLoop:
                 result.stopped_detail = detail
                 break
 
+            action = _normalise_action_args(action, project_id=self.project_id)
             tool = str(action.get("tool") or "").strip()
             inferred_tool = ""
             # WHICH DECLARATION WAS REPLACED, "" when there was none. One notice
@@ -5863,6 +5935,8 @@ class AgentLoop:
                         and len(history) >= _GROUND_BY
                         and not any(s.tool in _LOCAL_GROUNDING
                                     for s in result.steps)):
+                    self._refused_turn(result, history, i, tool, thought, action,
+                                       _ground_note, sorted(self._ground_gate or ()))
                     result.stopped_reason = "ungrounded"
                     result.stopped_detail = _UNGROUNDED_DETAIL
                     break
@@ -8810,7 +8884,7 @@ class AgentLoop:
         first_test = self.first_test_step.setdefault(feature, step_index)
         bh = benjamini_hochberg([t["p_value"] for t in self.tests_run])
 
-        pre = self._lookup_registration(feature)
+        pre = self._lookup_registration(feature, target=target)
         verdict = None
         if pre:
             pre["tested"] = True
@@ -11242,7 +11316,7 @@ class AgentLoop:
         ]
         return "\n".join(lines)
 
-    def _lookup_registration(self, feature: str) -> Optional[dict[str, Any]]:
+    def _lookup_registration(self, feature: str, *, target: str = "") -> Optional[dict[str, Any]]:
         """Find the registration covering `feature`, however it was keyed.
 
         Registrations are keyed by feature when the model gave one and by a
@@ -11255,10 +11329,17 @@ class AgentLoop:
         if not feature:
             return None
         direct = self.registered.get(feature)
-        if direct:
+        if direct and (not target or not direct.get("target")
+                       or str(direct.get("target")) == target):
             return direct
+        if target:
+            direct = self.registered.get(f"{feature}->{target}")
+            if direct:
+                return direct
         for r in self.registered.values():
-            if (r.get("feature") or "") == feature:
+            if ((r.get("feature") or "") == feature
+                    and (not target or not r.get("target")
+                         or str(r.get("target")) == target)):
                 return r
         word = re.compile(r"\b" + re.escape(feature) + r"\b", re.I)
         for r in self.registered.values():
@@ -12723,6 +12804,8 @@ class AgentLoop:
         """
         if tool in _REPORTS_ITS_OWN_REPEATS:
             return ""
+        if tool == "run_python" and _run_python_reads_files_dynamically(action):
+            return ""
         mine = _recovery.fingerprint(tool, action)
         for step in self._steps_so_far:
             if not getattr(step, "ok", False) or step.tool != tool:
@@ -12829,6 +12912,8 @@ class AgentLoop:
         # whose whole value is the route it names instead. Nothing else this can
         # serve has a guard downstream of here that depends on run state.
         if not tool or tool in distill.NOT_OURS:
+            return None
+        if tool == "run_python" and _run_python_reads_files_dynamically(action):
             return None
         run_id = getattr(self, "run_id", "")
         if not run_id:
@@ -14311,7 +14396,12 @@ class AgentLoop:
                         "A claim with no falsifier is not a hypothesis.",
                         False, "InvalidArguments",
                     )
-                key = feature or f"h{len(self.registered) + 1}"
+                base_key = feature or f"h{len(self.registered) + 1}"
+                target = str(action.get("target") or "").strip()
+                key = base_key
+                prior_for_key = self.registered.get(key) or {}
+                if prior_for_key and target and str(prior_for_key.get("target") or "") != target:
+                    key = f"{base_key}->{target}"
                 # The hypothesis as a node, so a verdict has something to
                 # attach to and `why()` has a middle to walk through.
                 self.graphs.observe_hypothesis(hypothesis, step=step_index)
@@ -14325,7 +14415,7 @@ class AgentLoop:
                 structured = _hypothesis_from({
                     "claim": hypothesis,
                     "feature": feature,
-                    "target": str(action.get("target") or ""),
+                    "target": target,
                     "direction": action.get("direction"),
                     "effect_measure": action.get("effect_measure"),
                     "controls": action.get("controls") or [],
@@ -14350,7 +14440,7 @@ class AgentLoop:
                         structured.history = carried + list(structured.history or [])
                 self.registered[key] = {
                     "hypothesis": hypothesis, "falsifier": falsifier,
-                    "feature": feature,
+                    "feature": feature, "target": target,
                     # A re-registration does not un-test the claim.
                     "tested": bool(prior.get("tested")),
                     # The ordering is the whole check. See __init__. The FIRST
@@ -14425,7 +14515,7 @@ class AgentLoop:
                         f"{list(df.columns)}", False, "InvalidArguments",
                     )
                 preflight = self._registered_test_mismatch(
-                    self._lookup_registration(feature),
+                    self._lookup_registration(feature, target=target),
                     target=target, controls=controls, stratify_by=stratify_by, frame=df,
                 )
                 if preflight:
