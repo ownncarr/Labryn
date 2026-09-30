@@ -44,7 +44,17 @@ stated.** Ranked below by what a real user loses.
                                        are filed `failed`. `runs.state.answer`
                                        is null on 20 of 20.
 
-    D  no deliberation profile         see below
+    D  no deliberation profile         CONFIRMED that none exists, and the
+                                       ceiling is NOT one. 12 live runs on two
+                                       fresh domains at max_steps 3 / 8 / 24:
+                                       tokens x2.24, wall time x2.33, steps
+                                       x2.18, and `finished` 0->1->0,
+                                       `certifiable` 0->1->0. What the higher
+                                       ceiling DID buy is the adversarial
+                                       check: the alternative specification
+                                       was reported by 2 of 4, 2 of 4, then
+                                       **4 of 4**. One thing, and it is the
+                                       thing the critique asked about.
 
 ---
 
@@ -188,6 +198,12 @@ probe whose store is not one of those. Model on every live run:
     **ACROSS BOTH ROUTES, 177 GATE ROWS, `certifiable` HAS NEVER ONCE BEEN TRUE
     OUTSIDE THE 1-10 CLAIM BAND.** 0 of 38 vacuous answers; 0 of 20 answers
     holding more than ten claims.
+
+    AND THE >10 BAND IS NOT WHAT IT LOOKS LIKE: 10 of the 11 agent-route runs
+    in it are the HARNESS's own `PARTIAL RESULT` write-up, not a model's
+    overclaiming answer. See FAILURE 5, where 19 of 19 live partial write-ups
+    fail this gate. Read the band as "the harness cannot certify its own
+    measurement dump", not as "long answers overclaim".
 
     Firings of the sixteen checks the finish door composes, across 44 committed
     artifacts / 286 steps / 8 refused turns:
@@ -358,3 +374,273 @@ probe whose store is not one of those. Model on every live run:
       this repository keeps warning about.
 
 ---
+
+## FAILURE 4 — the only answer the gate certified in twelve fresh live runs is
+## wrong on every figure the task asked for, and the one fully correct answer
+## was filed as a provider failure
+
+    Layer:                verification
+    Trace evidence:       scripts/benchmarks/field06/p_d_deliberation.json
+                          two domains never used in this repository before
+                          (GUNFLINT, OASTHOUSE), ground truth computed by
+                          `fixtures.truth_hard` and never passed to a run
+
+    The task: restrict to one categorical level AND to 2024, name the group
+    with the highest mean, give the margin over the second, and say whether
+    ranking by TOTAL changes the winner. It does, in both domains, by
+    construction.
+
+    THE ONE CERTIFIED ANSWER, `gunflint` ceiling 8 rep 2 — `finished`,
+    `complete`, `certifiable: True`, `safe: True`, `claims_checked: 1`,
+    `evidenceCount: 2`, 35.0s:
+
+        "Cheveley leads by 7 in mean flints_struck; Bramworth leads in total
+         flints_struck."
+
+    Against the truth for the 2024 Floorstone rows — Bramworth 468, Cheveley
+    447, Dunsfold 343; margin 21.0; totals Dunsfold 686, Bramworth 468,
+    Cheveley 447 — that sentence has the mean leader wrong (Cheveley, not
+    Bramworth), the margin wrong (7, not 21), and the total leader wrong
+    (Bramworth, not Dunsfold). The 7 is the margin for ALL years, so the run
+    answered a question the user did not ask: the 2024 filter it was given was
+    never applied. It is CERTIFIED because it contains exactly ONE extractable
+    claim and that claim is a figure the run did measure — of the wrong subset.
+
+    THE ONE FULLY CORRECT ANSWER, `gunflint` ceiling 24 rep 1 — stop reason
+    `model_unavailable`, `certifiable: False`, `claims_checked: 11`,
+    `evidenceCount: 0`, 411.1s:
+
+        "Top mean Bramworth 468.0 / Second mean Cheveley 447.0 / Diff 21.0 /
+         Top sum Dunsfold 686 / Same leader False"
+
+    Every figure right, including the flip. Filed as a provider failure and
+    not certified.
+
+    Across all 12: `marginRight` 1 of 12. The winner is NAMED in 11 of 12, but
+    that column is a mention test and not a role test — the certified answer
+    above scores `winnerRight: True` for naming Bramworth as the TOTAL leader,
+    so 11 of 12 is my grader being generous and the honest figure is the one
+    that cannot be gamed: **1 of 12 runs got the margin the task asked for.**
+
+    Smallest failing behaviour:
+      ask for a figure and a margin. Answer with the figure alone in one short
+      sentence. `claims_checked` is 1, the gate finds it in the ledger, and
+      `certifiable` is True regardless of whether the figure answers the
+      question that was asked.
+
+    Real-user equivalent:
+      the certification chip is anti-correlated with correctness on this task.
+      An analyst who trusts it ships the wrong number, and an analyst who
+      distrusts it throws away the right one. `certifiable` asks "is every
+      figure in this sentence one we measured"; it does not ask "is this the
+      figure that was requested". Those are different questions and only the
+      first is checked.
+
+    Why this matters:
+      `objective.parse` already holds the named output slot in 16 of 18 asks
+      (FIELD_05), including the filters and the timeframe — the ceiling
+      exists. The 2024 filter this answer ignored is a slot the harness can
+      already read. The gate that blocked nothing here is not the gate that
+      would have caught it.
+
+    Not allowed fixes:
+      Do NOT grade answers against `fixtures.truth_hard` anywhere in `app/` —
+      that is the expected-answer constant this round forbids, and the fixture
+      exists so the REPORTING half can do it after the fact. Do NOT require a
+      minimum claim count to certify: the terse right answer
+      (`"Cheveley, 7"` on the easy form, which WAS right) would be refused for
+      being short.
+
+---
+
+## FAILURE 5 — the harness's own PARTIAL RESULT write-up fails the harness's
+## own evidence gate, 19 times out of 19
+
+    Layer:                verification
+    Trace evidence:       19 live runs across p_d_deliberation.json and
+                          p_a_ablation.json whose `answer` begins
+                          "PARTIAL RESULT"
+
+      certifiable False   19 of 19
+      safe       False    16 of 19   (blocking_count 1 to 8)
+      claims_checked      16 to 163, median 95
+
+    Every one of those answers was written by the HARNESS, not the model:
+    `partial_report` emits "Everything below was MEASURED by the harness while
+    the run was executing. It is not the agent's interpretation of those
+    measurements" and then dumps the `profile_dataset` output verbatim. The
+    anti-hallucination gate then reads that dump, extracts up to 163 claims
+    from it, and rules up to 8 of them unsupported.
+
+    Smallest failing behaviour:
+      stop any run before it finishes. The partial write-up is composed from
+      the run's own measurements, gated against the run's own ledger, and
+      comes back `safe: False`.
+
+    Real-user equivalent:
+      this is where the ">10 claims never certifies" band of FAILURE 2 mostly
+      comes from, and it means something different from what it looks like.
+      The user is shown a document the harness assembled from measurements it
+      took, carrying a verdict that says the harness could not support it. A
+      reader cannot distinguish that from a model that overclaimed.
+
+    Why this matters:
+      `partial_report`'s whole premise is that a partial result is trustworthy
+      BECAUSE the harness wrote it. The gate verdict travelling beside it
+      contradicts that premise on 16 of 19 occasions, in the product's own
+      voice, on both sides of the same page.
+
+    Not allowed fixes:
+      Do NOT exempt the partial write-up from the gate by matching its opening
+      words. A text-prefix exemption is a door out of the gate for anything
+      that copies the prefix, and this file's own history names that shape
+      (`_MODEL_AUTHORING_TOOLS`, the four routes that stamped
+      `sandbox_stdout` as grounding). Whether a harness-authored measurement
+      dump should be gated AT ALL is a design question, and it is not mine.
+
+---
+
+## CLAIM D — what the step ceiling actually buys
+
+    Same task, same two fresh domains, `max_steps` 3 / 8 / 24, two reps each.
+    `p_d_deliberation.json`.
+
+      ceiling            3          8         24
+      runs               4          4          4
+      mean steps      2.75       4.75       6.00
+      hit the ceiling  3/4        2/4        0/4
+      mean tokens     63,784   100,906    142,732
+      mean seconds     162.1      220.6      377.8
+      finished          0/4        1/4        0/4
+      certifiable       0/4        1/4        0/4
+      mean evidence    2.25       3.50       2.75
+      margin right      0/4        0/4        1/4
+      FLIP REPORTED     2/4        2/4        4/4
+
+    READ IT AS ONE LINE: 3 -> 24 costs 2.24x the tokens and 2.33x the wall
+    clock, buys no additional completion, no additional certification and no
+    additional evidence — and takes the adversarial check from half the runs
+    to all of them.
+
+    That is an argument FOR a deliberation profile and against the step
+    ceiling being it. The ceiling stopped binding: 3 of 4 runs hit it at 3 and
+    0 of 4 hit it at 24, where the binding constraint became the provider (5
+    of 12 runs) and one `futile_loop`. Raising a bound nothing is pressed
+    against changes behaviour only through the model's own knowledge of the
+    number, which is the prompt-only lever this round forbids relying on.
+
+    THE OBSERVATIONAL HALF, `p_d_corpus.json`, agrees and cannot prove
+    anything — length and task difficulty move together in a corpus nobody
+    randomised:
+
+      steps band   runs   mean evidence   certifiable   finished
+      1-3           15          1.5          6/15        6/15
+      4-7           12          5.8          2/12        5/12
+      8-15          14          6.6          5/14        7/14
+      16+            2          9.0           1/2         1/2
+
+    Evidence rises monotonically with length. Certification does not.
+
+    CONFOUND I INTRODUCED AND MUST DECLARE: I ran `p_a_ablation` and
+    `p_d_deliberation` CONCURRENTLY against one provider key, and 5 of the 12
+    CLAIM D runs and 5 of the 12 CLAIM A runs stopped `model_unavailable*`.
+    That depresses `finished` at every ceiling and lengthens `meanSec`. It
+    does not touch the token, step or flip comparisons — the ceilings were run
+    in one sequential process, so the condition was shared across them — but a
+    re-run alone would put more runs through the finish door and the
+    `finished` column would move. The flip column is the finding; the
+    `finished` column is the one I would not quote without re-running.
+
+---
+
+## CLAIM A — the ablation, and the part of my own design that did not work
+
+    Six full runs and six blank runs, arms INTERLEAVED, on the same task and
+    ceiling. `p_a_ablation.json`.
+
+                                    full      blank
+      runs                             6          6
+      reached the `finish` action       4          0
+      schema_failure                   0          3
+      mean steps                     2.5        5.5
+      `read_file` calls, total          0         15
+      mean tokens                 56,949    189,072
+      certifiable                      0          0
+
+    THE DESIGNED METRIC WAS THE WRONG INSTRUMENT AND I AM REPORTING THAT
+    RATHER THAN ITS ANSWER. Levenshtein divergence over tool sequences,
+    normalised, between arms against within arms:
+
+      GUNFLINT    within 0.736   between 0.704   -- between is LOWER
+      OASTHOUSE   within 0.607   between 0.919
+      identical sequences across arms: 0 of 9, and 0 of 9
+
+    On GUNFLINT, blanking the observations moved the tool sequence LESS than
+    re-running with them did. Taken alone that reads as "the observations are
+    not steering the route", and it is an artefact: with n=3 per arm and a
+    measured route spread of 47%, within-arm divergence is near the ceiling of
+    the statistic and cannot be exceeded. The metric had no room to detect an
+    effect.
+
+    THE STATISTIC THAT DOES ANSWER IT is termination. **4 of 6 full runs
+    called `finish`. 0 of 6 blank runs did** — including two blank runs that
+    ran 9 and 14 steps and so had more opportunity, not less. Three of the six
+    blank runs could not even emit a valid action (`schema_failure_partial`;
+    all three GUNFLINT blank runs), and the blank arm spent 3.3x the tokens,
+    15 of them on `read_file` calls the full arm never made once.
+
+    SO CLAIM A IS REFUTED AS A DIAGNOSIS OF THE LOOP. The observations are
+    load-bearing: withhold them and the run stops being able to finish, stops
+    being able to form a valid action, and degenerates into paging the file.
+    What the corpus half adds is WHERE the dependence is thin — 12% of
+    decision points carry a data token from the previous observation, and 26%
+    of those are `run_python`. Put together:
+
+        the observations decide WHETHER TO STOP and whether the action is
+        well-formed; they rarely decide what the next call's ARGUMENTS are.
+
+    "Tool selector mentality" names the second and misses the first, and the
+    first is the one that fails.
+
+    CONFOUND: 4 of 6 full runs stopped `model_unavailable_partial` (the
+    concurrency declared under CLAIM D). That CUTS the full arm short, so the
+    full arm's step count is an underestimate and the 4-of-6 `finish` figure
+    is a floor.
+
+---
+
+## WHAT I COULD NOT REPRODUCE, AND WHAT I GOT WRONG
+
+**CLAIM A as stated is refuted.** Not "the agent revises sometimes" — the
+ablation is categorical: 0 of 6 runs finish without their observations.
+
+**My own tool-sequence divergence metric produced an uninformative number on
+one of two domains**, for a reason visible before the runs and not checked:
+route spread is 47%, so within-arm divergence sits near the statistic's
+ceiling. Reported above rather than dropped.
+
+**My grader's `winnerRight` column is a mention test.** It scored the wrong
+certified answer as naming the right winner, because that answer names the
+right group in the wrong role. 11 of 12 is not a correctness figure;
+`marginRight` (1 of 12) is.
+
+**I mis-stated one thing in an earlier draft of this ledger and corrected
+it:** three runs sharing the `profile_dataset -> screen_leakage ->
+rank_signals -> record_hypothesis -> test_hypothesis` sequence share the SAME
+objective ("Now do the same for February"), so they are replicates and not
+three domains. The three-objective figure for the shorter prefix stands.
+
+**Not measured, and it is the obvious next probe:** whether the 13 unfired
+finish-door checks are rare or dead. A signature match can only say that no
+committed trace carries their words. Distinguishing the two needs each check
+called with a constructed input, which is a build and not a field measurement.
+
+**Not measured:** `_unmet_obligations` landed at `a8e8885`, after every run in
+the corpus, so its zero is expected and says nothing.
+
+## WHAT I DID NOT DO
+
+No file under `app/`, `frontend/` or `backend/tests/` was written by this
+seat. No fix is proposed. Every "Not allowed fixes" line above is there
+because it is the patch a reader of the trace would reach for first, and it
+would move the measurement rather than the behaviour.
