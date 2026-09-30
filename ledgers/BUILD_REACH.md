@@ -65,3 +65,215 @@ count, and every subsequent change to it has to be argued.
 ---
 
 *(Everything below this line was written after the measurement.)*
+
+---
+
+## THE MEASUREMENT
+
+### What "reachable" means here, and why the obvious definitions are wrong
+
+**The loose one, already in the tree.** `test_reachability.py::test_the_engines_carry_no_unreferenced_public_function`
+asks `corpus.count(name) <= 1` over `app/` **plus `tests/`**. It is green at
+`a8e8885`, and it is green on **every one of the 41 symbols this build finds**.
+It cannot be otherwise: a symbol passes the moment its own unit test mentions
+it, and the seven inert engines the audit named were all test-covered. That
+check answers "is this named anywhere"; the defect is "does anything RUN it".
+
+**The crude strict one, from the charter.** No `name(` call and no `.name`
+anywhere in `app/` returns **138**. It over-counts: it cannot see a function
+reached only through its own module, a lazy re-export, or a registry.
+
+**The one I would defend.** A **transitive name closure over `app/` alone**,
+seeded where control really enters, with references resolved **through each
+file's imports** rather than by bare name:
+
+* seeds: every module-level statement in `app/`; every DECORATED def (a route
+  handler's caller is not in this repository); every method of a class that has
+  BASES (`visit_Name` is dispatched by the stdlib's visitor from a table no
+  scan here can read);
+* an edge from a reached symbol to every symbol its body names;
+* **tests are not in the corpus.** That is the entire difference from the
+  existing check, and it is the point: a test is evidence that a symbol is
+  deliberately public, never evidence that anything reaches it.
+
+### Import resolution is not a refinement - it is the measurement
+
+The first version of this scan matched names, not modules. It reported **32**
+unreached symbols and **`recovery::exhausted` was not among them** - the exact
+function the ROADMAP audit names as having zero production callers.
+
+    app/engines/discover.py:581   def exhausted(hypotheses, proposals)   <- called
+                                    every run from orchestrator.py:443, :1075
+    app/engines/recovery.py:1530  def exhausted(ledger)                  <- called
+                                    by nothing
+
+Two public functions, one name. A name-level scan says both are alive. A ratchet
+built on it would have been a permanent green light over its own headline case.
+Resolving `discovery.exhausted` through `from app.engines import discover as
+discovery` tells them apart; nothing cheaper does.
+
+One more thing had to change for the same reason. String literals were counted
+as references, to catch `capabilities.py` dispatching with
+`module="app.engines.deep"`. The literal `"exhausted"` appears in `discover.py`
+as a *report field value* - data, not a call - and that alone resurrected
+`recovery::exhausted`. String literals now count only when they name a module,
+**except inside an `__init__.py`**, which is where lazy re-export tables live:
+`app/engines/__init__.py` maps seventeen public names to their modules in
+strings and PEP 562 resolves them on attribute access. That one exception is
+what keeps `VerificationEngine` and the whole re-export set off the list,
+correctly.
+
+### The honest number
+
+| definition | unreached | why not this one |
+|---|---|---|
+| named anywhere in `app/` + `tests/` (the existing guard) | **0** | a unit test is not a caller |
+| charter's crude AST scan | **138** | blind to same-module, re-export, registry |
+| name-level closure, production only | 32 | cannot tell two `exhausted()` apart |
+| + import resolution, strings only for modules | 55 | re-export tables read as dead |
+| + `__init__.py` strings, minus modules already exempt whole | **41** | **this one** |
+
+**1,270 public engine symbols scanned, 41 unreached - 3.2%.**
+
+Minus the seven modules `test_reachability.UNIMPORTED_ENGINES` already exempts
+whole with argued reasons (`baselines`, `families`, `environment`, `formalize`,
+`pipeline_fragments`, `fragment_runtime`, `migrate_jsonl`) - that set is
+**imported**, not duplicated, so those reasons stay in one place.
+
+### Is the 41 real?
+
+Ten sampled by hand against the tree at `a8e8885`; **ten had no call site.**
+`graph::Graph.subgraph` is called - from inside `graph::Graph.reaches`, which
+is itself on the list, so the pair is one dead cluster and the closure was
+right to report both. A single grep of `scripts/`, `evals/` and the four
+`_dab*` runners for all 41 leaf names returned **one hit, and it was a local
+function of `grade.py` with the same name** - so "the caller is a human door",
+the reason that legitimately exempts `baselines` and `families`, is available
+to none of these 41.
+
+Direction of error is deliberate. An attribute the scan cannot resolve
+(`obj.fetch()`, an inherited `self.fetch()`) marks **every** `fetch` in the
+tree reached. So the scan **under**-reports. Everything it names is a finding;
+what it misses is the price of not crying wolf.
+
+### The four the audit named that are NOT on the list, and that is the point
+
+`objective.parse`, `clarify.resume`, `clarify.pending` and
+`run_graph.obligations` were all inert when the audit measured them and are all
+**wired now** (`b303f24`, `api/projects.py:3001` and `:3471`, and the finish
+door in `a8e8885`). The scan agrees with the repository's own history without
+being told about it, which is the closest thing to a calibration this has.
+`open_questions`, `parts` and `partial_report` are payload FIELDS, not
+functions; a function-level guard is silent about them and says so rather than
+pretending coverage.
+
+---
+
+## WHAT WAS BUILT
+
+`backend/tests/test_an_engine_that_cannot_be_reached_is_not_shipped.py`, seven
+tests, ~15s. One file; the backlog lives in it as a dict because a second file
+would be a second place to look.
+
+**The ratchet** - `test_no_new_engine_symbol_is_shipped_with_nothing_to_reach_it`
+compares the scan against `BACKLOG` and fails **naming `module::symbol`**. Names,
+not a count: a count says something broke and is satisfied by deleting one dead
+function while adding another; a name says what, and the message says what the
+three ways out are.
+
+**The non-vacuity half** - `test_the_backlog_does_not_outlive_what_it_records`
+fails when an entry is no longer unreached. Without it the list rots into a fig
+leaf, and the bigger it gets the better it hides the next real one. Clearing a
+symbol forces its line out.
+
+**The anti-vacuity half** - `test_the_scan_is_not_vacuous` fails on an empty
+result (a broken scan is indistinguishable from a healthy tree) and on >200 (a
+scan that has lost resolution reports the tree, not the defect).
+
+### The design decisions, with the reasons
+
+**Test-only callers do NOT count as reachable.** This is the whole build. The
+existing guard counts them and therefore catches nothing. The cost is that
+deliberately-public API lands on the list (`retriever`'s four methods), and the
+`BACKLOG` is where that cost is paid - once, visibly, with a tag.
+
+**Who may add a line, and on what.** Each entry carries `AUDITED` (named in the
+ROADMAP audit as built-and-inert), `VERIFIED` (hand-grepped, no call site
+anywhere including the human doors) or `SIBLING` (its only caller is another
+entry). The rule written into the file: **"it has a test" is not a route** -
+that is exactly the excuse that let seven inert engines ship. An engine whose
+wiring belongs to a file you do not own takes the handover the brief already
+prescribes: the branch verbatim in your ledger plus a strict xfail.
+
+**Cry-wolf budget.** `LOOP.md`: a guard that cries wolf is deleted by the next
+person it annoys. The existing test's own docstring puts a number on it -
+tightening to exclude test-only callers "would make this fail on 115 symbols".
+It fires on 41, every one hand-checkable, and it under-reports by construction.
+A new engine that is legitimately unwired costs its author one line and one
+tag, which is less than the ledger entry they are already writing.
+
+---
+
+## GATE 3 - DID THE QUESTIONS PREDICT THE BUILD?
+
+**Q1 - does the definition catch the named seven?** It predicted the right risk
+and caught the build's one near-fatal error. The first definition I wrote
+**missed `recovery::exhausted`**, which would have shipped a ratchet that was
+green over its own reason for existing. The question is why that was found in
+an hour rather than after it was committed. Four of the seven turned out to be
+wired already and the scan agreed without being told - unplanned, and the best
+evidence here that the definition tracks the thing.
+
+**Q2 - ratchet or noise?** It predicted a three-way outcome (too many / too few
+/ usable) and the answer was the middle one, 41. What it did not predict is
+that the most valuable single number would be **0** - the count the existing
+guard reports on the same 41 symbols. The case for building at all is that gap,
+not the 41.
+
+**Q3 - names it, and green with no tuning?** Yes to both, and the discipline it
+imposed mattered: `BACKLOG` was generated once from the scan and never edited
+to get green. The mutation test grew past what the question asked, to both
+directions - an unreached probe is named, and **the same probe with one real
+call site goes green**, which is the half that proves the guard is not simply
+allergic to new code.
+
+---
+
+## MUTATION TEST
+
+Detached worktree at `a8e8885` under `%TEMP%` (Standing Order 3/4 - nothing
+stashed, nothing restored in the main tree).
+
+    guard on the untouched tree                      7 passed
+    + dead `purfling_unreached_probe` in modes.py    1 failed, 6 passed:
+        "public engine symbol(s) no production path reaches:
+         ['modes::purfling_unreached_probe']"
+    + the same probe WITH a real call site           7 passed
+    both reverted -> `git status --short` clean, `git diff HEAD` empty
+
+The two synthetic-tree tests make the mutation permanent, on **two domains
+sharing no vocabulary** (Gate 2): a tidepool package (`anemone`, `barnacle`,
+`tidepool`) and a luthier package (`soundpost`, `fretboard`, `purfling`). Both
+vocabularies grepped against `ledgers/` and `backend/tests/` at `a8e8885` -
+**zero files each**. The second pair reproduces the two-`exhausted()` collision
+in miniature: a twin of the same public name in another module must land on the
+list while the called one does not, which a name-level scan cannot do at all.
+A guard proved only against the tree it was tuned on is a guard tuned until it
+went green.
+
+## WHAT I REFUSED
+
+**A ratchet on the charter's 138.** That number is not a property of the tree,
+it is a property of a scan that cannot see same-module calls or re-exports.
+Committing it as backlog would have written ~97 false findings into the
+repository as though they were understood.
+
+**Counting instead of naming**, and **a second allowlist file.** The seven
+module-level exemptions are imported from `test_reachability.py` rather than
+copied; a copied reason is the duplicate-fact defect this codebase keeps paying
+for.
+
+**Wiring anything.** `app/` is read-only to this charter and the whole point is
+that the guard finds these, not that I do. The 41 are recorded, tagged and now
+un-ignorable, which is the deliverable. Whether `recovery::exhausted` should be
+called by the futile door is a SOURCE decision and belongs to that seat.
