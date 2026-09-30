@@ -51,7 +51,8 @@ NEW_STATE_EVENTS: dict[str, tuple[str, str]] = {
 #: Everything a client is allowed to see about a step. An ALLOW-list, not a
 #: deny-list, because the deny-list is exactly how this leaked: `redact_step`
 #: dropped `codeSnippet` and nothing else, so `agentAction.args.code` — the same
-#: source, truncated to 400 chars — went out on every path, and each new field
+#: source, clipped (400 chars when this was written, `_ARG_CEILING` = 4,000
+#: now) — went out on every path, and each new field
 #: anyone added shipped by default.
 #: Two step shapes reach a client: the InvestigationStep record the graph and
 #: the persistence layer use, and the raw agent `Step.to_dict()` that

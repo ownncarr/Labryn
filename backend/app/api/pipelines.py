@@ -472,10 +472,13 @@ def _agent_step(
 
     Two things used to go wrong here at once, and they compounded.
 
-    `agent_loop.Step.to_dict` truncates every string argument at 400 characters
-    for display, so ANY sandbox step with more than 400 characters of source —
-    which is most of them; real agent source is 1–3 KB — arrived truncated. The
-    truncated copy is not the only copy: `_loop_step_record` persists the full
+    `agent_loop.Step.to_dict` truncates every string argument for display, and
+    the ceiling was 400 characters — so ANY sandbox step with more than 400
+    characters of source, which was most of them (measured since: median 807,
+    p90 1,614), arrived truncated. The ceiling is now `_ARG_CEILING` = 4,000,
+    which keeps 68 of the 69 scripts in the corpus whole; the reasoning below
+    stands either way, because a ceiling is still a ceiling. The clipped copy
+    is not the only copy: `_loop_step_record` persists the full
     source alongside it as `codeSnippet`, so the step is recoverable and the
     truncation is not a reason to drop anything. Measured before this: three
     steps in, two promoted, the dropped one was the 540-character step that

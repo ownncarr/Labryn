@@ -4168,3 +4168,34 @@ diagnosis of itself.
 
 The real fix was therefore not a notebook and not a wire to the loop: it was
 pointing the CHAT read at the carrier that actually has rows.
+
+
+## 4. AND THE SUSPECT I NAMED FOR THE ORDERING REGRESSION WAS INNOCENT
+
+I told the user `_normalise_action_args` was the obvious suspect for
+`test_a_registered_target_mismatch_is_refused_before_testing` going red, and
+told the SOURCE seat to verify rather than assume. It verified, and the suspect
+is EXONERATED: `_normalise_action_args` is called from the run loop, and the
+failing test calls `loop._execute(...)` directly, so it never runs.
+
+**The preflight was never re-ordered — it was BLINDED.**
+`_registered_test_mismatch` still sits above the fit, where `262edac` put it.
+`0d6a76e` gave `_lookup_registration` a `target` filter, and that helper has two
+callers asking different questions: the verdict path asks *"which registration
+is this test adjudicating"* (the filter is right), and the preflight exists to
+catch a test whose target CONTRADICTS the registration. A lookup filtered by
+target can only ever hand the preflight a registration whose target already
+matches, so the mismatch branch became unreachable for every registration that
+names its feature.
+
+The repair is an ordered fallback at the one call site — exact match still
+wins, so the new capability survives — not a revert, and not "restore the
+ordering", which was already right.
+
+**AND THE SOURCE WAS NEVER GONE FROM THE DATABASE.** `store.agent_step_record`
+writes the untruncated script beside the clipped copy as `codeSnippet`. What
+was clipped is `agentAction.args`, which is what `handoff`, `run_ledger`,
+`partial_report` and replay read, while only `api/pipelines.py` knew the whole
+copy existed. So it is this round's pattern once more, and my framing of it as
+"code is thrown away" was wrong: recorded, served to ONE surface, and the
+readers who needed it never told.

@@ -39,7 +39,9 @@ load-bearing rather than stylistic:
   cannot walk -- i.e. cannot prove is guarded -- until somebody remembers to
   extend that table. `resources.py` gave up a route over this.
 * **No second redactor.** Step nodes carry `attrs["inputs"]`, the tool's
-  arguments at 400 characters a value, and for a sandbox step one of those
+  arguments clipped at `agent_loop._ARG_CEILING` (4,000) a value — it was 400
+  when this was written, and the point is unchanged: the values are clipped,
+  not absent. For a sandbox step one of those
   values is generated Python. The router-wide `NoSourceRoute` is this
   codebase's single choke point for that and it covers this router because the
   router is MOUNTED, not because anyone remembered. A second scrubber here
