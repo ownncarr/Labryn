@@ -1953,6 +1953,54 @@ def _geo_columns(profile: dict[str, Any]) -> tuple[Optional[str], Optional[str]]
     return lat, lon
 
 
+#: The same cap `workspace_state._MAX_QUESTIONS` renders for the agent. Two
+#: surfaces over one list must not disagree about how much of it exists.
+_OPEN_QUESTION_CAP = 4
+
+
+def _open_questions(project_id: str, run_state: Any) -> list[str]:
+    """What this investigation asked and has never answered — ONE carrier.
+
+    THIS ROUTE IS THE ONLY WRITER OF A QUESTION AND WAS NOT ITS READER. Every
+    `inspect`/`analyse` intent of a chat turn is folded into the knowledge
+    graph a few hundred lines below (`GraphRecorder.observe_question`), and
+    `workspace_state._graph_lines` renders `knowledge_graph.unanswered()` into
+    the block the agent loop compiles. So the agent has always been told. What
+    stood here instead read `runs.state["research_program_state"]`, which over
+    the live corpus is present on **0 of 291 runs** — its only writer is the
+    workflow route in `engines/orchestrator.py`, which has produced none of
+    them. The field was therefore `[]` on every turn ever served, while 59 of
+    317 persisted graphs held a question nobody had answered.
+
+    PRECEDENCE, STATED ONCE, AND NO SECOND CARRIER. `research_program_state`
+    stays FIRST: it is the declared shape, the workflow route does write it,
+    and deleting the branch would break that route the day someone runs it.
+    The graph is the fallback because it is where the data actually is — the
+    same object and the same `unanswered()` call the agent's block reads, not a
+    copy of it into a new table.
+
+    Never raises. An unreadable graph means "no open questions block", which is
+    what this turn had before; it must never mean a failed chat turn.
+    """
+    program = (run_state.get("research_program_state") or {}) if isinstance(run_state, dict) else {}
+    declared = [
+        str(q.get("question") or "") for q in (program.get("unresolved_questions") or [])
+        if isinstance(q, dict) and q.get("question")
+    ]
+    if declared:
+        return declared[:_OPEN_QUESTION_CAP]
+    try:
+        from app.engines.graph_recorder import GraphRecorder
+
+        unanswered = GraphRecorder(project_id).knowledge.unanswered()
+    except Exception:  # pragma: no cover - a record must not fail the turn
+        logger.warning("knowledge graph unreadable for open questions", exc_info=True)
+        return []
+    return [str(n.label) for n in unanswered if str(getattr(n, "label", "") or "").strip()][
+        :_OPEN_QUESTION_CAP
+    ]
+
+
 def _prior_user_turns(transcript: list[dict[str, Any]]) -> str:
     """The last four user turns, WITHOUT this one.
 
@@ -2750,11 +2798,7 @@ async def chat(project_id: str, req: ChatDto):
 
     ruled_out = render_ruled_out(store.project_hypotheses(project_id))
     run_state = (store.latest_run(project_id) or {}).get("state") or {}
-    program = (run_state.get("research_program_state") or {}) if isinstance(run_state, dict) else {}
-    open_questions = [
-        str(q.get("question") or "") for q in (program.get("unresolved_questions") or [])
-        if isinstance(q, dict) and q.get("question")
-    ]
+    open_questions = _open_questions(project_id, run_state)
 
     # `render_dataset` already existed and this route had its own second
     # renderer of the same three facts. Two renderers, one used, guaranteed to

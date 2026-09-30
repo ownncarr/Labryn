@@ -182,5 +182,26 @@ code to answer. That is the whole argument for committing them first.
 
 ## MUTATION EVIDENCE
 
-Each guard was reverted, watched go red, and restored byte-identical
-(`git diff --quiet` after restore). Recorded in the table below when run.
+Four mutants, each applied to `app/api/projects.py`, run, then the file
+restored from a pre-mutation copy and checked **MD5-identical**
+(`5191272b...`). No mutant survived.
+
+    mutant                                   killed by
+    M1  `if declared:` -> `if True:`         both domains of `..._comes_back_to_this_route`,
+        (the body this route had before)     both of `..._is_not_still_open`, and the cap test
+                                             — 5 failed, 6 passed
+    M2  `unanswered()` -> `of_kind(QUESTION)` both domains of `an_answered_question_is_not_
+                                             still_open` — 2 failed, 9 passed
+    M3  `if declared:` -> `if False:`        `the_declared_carrier_still_wins_when_it_has_
+        (precedence reversed)                anything` — 1 failed, 10 passed
+    M4  the `[:_OPEN_QUESTION_CAP]` slice     `both_surfaces_cap_the_list_at_the_same_
+        dropped                              number` — 1 failed, 10 passed
+
+M1 is the one that matters: it is the code that was in the tree this morning,
+and five assertions fail under it. The wire was not decorative.
+
+The refusal is guarded too.
+`test_the_agent_was_already_being_told_which_is_why_no_patch_went_to_it`
+asserts `workspace_state.build()` still renders `OPEN QUESTIONS` with both
+domains' questions in it. If the agent's reader is ever removed, that test —
+not a stale `xfail` marker — is what says the handover is now owed.
