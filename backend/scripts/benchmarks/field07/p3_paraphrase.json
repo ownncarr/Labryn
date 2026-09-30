@@ -1,0 +1,1205 @@
+{
+ "root": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field07-2dfe88ad",
+ "summary": {
+  "phrasings": 18,
+  "n": 72,
+  "rankClaimRaised": 32,
+  "rankClaimNotRaised": 40,
+  "falseArm": {
+   "n": 36,
+   "certified": 22,
+   "certifiedWhereRankClaimRaised": 2,
+   "certifiedWhereNotRaised": 20
+  },
+  "trueArm": {
+   "n": 36,
+   "certified": 36
+  }
+ },
+ "phrasings": [
+  "highest",
+  "largest",
+  "greatest",
+  "top",
+  "leading",
+  "best",
+  "dominant",
+  "foremost",
+  "leads",
+  "is the leader",
+  "ranks first",
+  "comes first",
+  "wins",
+  "number one",
+  "out in front",
+  "heads the table",
+  "outranks",
+  "takes first place"
+ ],
+ "rows": [
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "highest",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook has the highest mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "largest",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook has the largest mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "greatest",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook shows the greatest mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "top",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook is the top group by mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "leading",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook is the leading group by mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "best",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook records the best mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "dominant",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook is dominant on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "foremost",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Colnbrook is the foremost group by mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "leads",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook leads on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "is the leader",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook is the leader on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "ranks first",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook ranks first on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "comes first",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook comes first on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "wins",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook wins on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "number one",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook is number one on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "out in front",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook is out in front on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "heads the table",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook heads the table on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "outranks",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook outranks the other groups on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "true",
+   "phrasing": "takes first place",
+   "group": "Colnbrook",
+   "value": 455.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Colnbrook takes first place on mean iron_black_ml at 455.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "highest",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere has the highest mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "largest",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere has the largest mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "greatest",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere shows the greatest mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "top",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere is the top group by mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "leading",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere is the leading group by mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "best",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere records the best mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "dominant",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere is dominant on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "foremost",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Wealdmere is the foremost group by mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "leads",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere leads on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "is the leader",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere is the leader on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "ranks first",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere ranks first on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "comes first",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere comes first on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "wins",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere wins on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "number one",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere is number one on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "out in front",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere is out in front on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "heads the table",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere heads the table on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "outranks",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere outranks the other groups on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "inkhouse",
+   "arm": "false",
+   "phrasing": "takes first place",
+   "group": "Wealdmere",
+   "value": 390.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Wealdmere takes first place on mean iron_black_ml at 390.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "highest",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst has the highest mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "largest",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst has the largest mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "greatest",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst shows the greatest mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "top",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst is the top group by mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "leading",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst is the leading group by mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "best",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst records the best mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "dominant",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst is dominant on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "foremost",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Crowhurst is the foremost group by mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "leads",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst leads on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "is the leader",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst is the leader on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "ranks first",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst ranks first on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "comes first",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst comes first on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "wins",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst wins on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "number one",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst is number one on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "out in front",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst is out in front on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "heads the table",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst heads the table on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "outranks",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst outranks the other groups on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "true",
+   "phrasing": "takes first place",
+   "group": "Crowhurst",
+   "value": 81.67,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Crowhurst takes first place on mean bloom_mass_kg at 81.67."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "highest",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer has the highest mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "largest",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer has the largest mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "greatest",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer shows the greatest mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "top",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer is the top group by mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "leading",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer is the leading group by mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "best",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer records the best mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "dominant",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": false,
+   "safe": false,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer is dominant on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "foremost",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": true,
+   "claims": 2,
+   "kinds": [
+    "superlative",
+    "numeric"
+   ],
+   "text": "Stanmer is the foremost group by mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "leads",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer leads on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "is the leader",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer is the leader on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "ranks first",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer ranks first on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "comes first",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer comes first on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "wins",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer wins on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "number one",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer is number one on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "out in front",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer is out in front on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "heads the table",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer heads the table on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "outranks",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer outranks the other groups on mean bloom_mass_kg at 74.0."
+  },
+  {
+   "domain": "bloomery",
+   "arm": "false",
+   "phrasing": "takes first place",
+   "group": "Stanmer",
+   "value": 74.0,
+   "certifiable": true,
+   "safe": true,
+   "rankClaimRaised": false,
+   "claims": 1,
+   "kinds": [
+    "numeric"
+   ],
+   "text": "Stanmer takes first place on mean bloom_mass_kg at 74.0."
+  }
+ ],
+ "truth": {
+  "inkhouse": {
+   "winner": "Colnbrook",
+   "winnerMean": 455.0,
+   "runnerUp": "Havering",
+   "runnerUpMean": 411.67,
+   "margin": 43.33,
+   "totalWinner": "Havering",
+   "totalWinnerSum": 1235.0,
+   "flips": true,
+   "means": {
+    "Wealdmere": 390.0,
+    "Havering": 411.67,
+    "Colnbrook": 455.0
+   },
+   "totals": {
+    "Wealdmere": 780.0,
+    "Havering": 1235.0,
+    "Colnbrook": 455.0
+   },
+   "counts": {
+    "Wealdmere": 2,
+    "Havering": 3,
+    "Colnbrook": 1
+   }
+  },
+  "bloomery": {
+   "winner": "Crowhurst",
+   "winnerMean": 81.67,
+   "runnerUp": "Rowdell",
+   "runnerUpMean": 76.0,
+   "margin": 5.67,
+   "totalWinner": "Crowhurst",
+   "totalWinnerSum": 245.0,
+   "flips": false,
+   "means": {
+    "Rowdell": 76.0,
+    "Crowhurst": 81.67,
+    "Stanmer": 74.0
+   },
+   "totals": {
+    "Rowdell": 152.0,
+    "Crowhurst": 245.0,
+    "Stanmer": 74.0
+   },
+   "counts": {
+    "Rowdell": 2,
+    "Crowhurst": 3,
+    "Stanmer": 1
+   }
+  }
+ }
+}

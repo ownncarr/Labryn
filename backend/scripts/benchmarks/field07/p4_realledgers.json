@@ -1,0 +1,75 @@
+{
+ "summary": {
+  "runs": 1,
+  "runsWithAnyEvidence": 1,
+  "runsWithGrounding": 1,
+  "runsRecordingARanking": 0,
+  "wouldCertify_right": 0,
+  "wouldCertify_wrongsub": 0,
+  "wouldCertify_fabricated": 0,
+  "wouldCertifyBothRightAndWrong": 0,
+  "wouldCertifyWrongOnly": 0,
+  "wouldCertifyRightOnly": 0,
+  "wouldCertifyNeither": 1
+ },
+ "rows": [
+  {
+   "project": "f07a-inkhouse-9f0dfd",
+   "domain": "inkhouse",
+   "form": "allyears",
+   "rep": 1,
+   "stopped": "model_unavailable_partial",
+   "ledgerItems": 4,
+   "ledgerKinds": {
+    "dataset_profile": 4
+   },
+   "ownAnswerCertifiable": false,
+   "ownAnswerCorrect": false,
+   "hasGrounding": true,
+   "recordsARanking": false,
+   "right": {
+    "certifiable": false,
+    "safe": false,
+    "claims": 4,
+    "blocking": 3
+   },
+   "wrongsub": {
+    "certifiable": false,
+    "safe": false,
+    "claims": 4,
+    "blocking": 3
+   },
+   "fabricated": {
+    "certifiable": false,
+    "safe": false,
+    "claims": 4,
+    "blocking": 4
+   }
+  }
+ ],
+ "sourceModel": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-20b",
+  "is_mock": false,
+  "reason": "ok",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-20b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probe_reply": "PONG-0601"
+ }
+}
