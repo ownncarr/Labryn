@@ -4082,7 +4082,7 @@ it says otherwise.
 | Gate weakness (`safe` vs `certifiable`) | **TRUE BY DESIGN, now disclosed** | the two are deliberately separate; what was missing was a reader, and it shipped this round. |
 | Recovery is advisory | **CONFIRMED** | `recovery.exhausted()` has **zero production callers**; `_recovery_options` is bound, stamped on the step and now disclosed -- and never chooses an action. **8 of 8 futile-door stops had 1-3 routes left.** |
 | Engine reachability gap | **CONFIRMED, repeatedly** | `objective.parse` filed a contract on **0 of 291** runs from the chat route until `b303f24`. Four engines shipped inert in one round. |
-| Investigation notebook | **HALF EXISTS, WRONG READER** | `open_questions` is persisted in `runs.state` and rendered into the CHAT context. `grep open_questions agent_loop.py` -> **nothing**. The actor that could resolve them never sees them. |
+| Investigation notebook | ~~HALF EXISTS, WRONG READER~~ **MY DIAGNOSIS WAS BACKWARDS — see the correction below** | |
 | Deliberation / thoroughness profile | **DOES NOT EXIST** | `converse.TURN_MODES` is discuss/plan and `modes.py` is build/execute -- a PERMISSION, not an effort setting. Nothing trades speed for exhaustiveness. |
 | Self-critique pass | **PARTLY EXISTS** | the finish door already runs 13 adversarial checks. There is no reviewer for missing evidence, confounds or overclaims as such. |
 
@@ -4096,3 +4096,75 @@ would act. The critique reads as ten missing engines; the measurement says it
 is mostly one missing wire, seven times.
 
 So the build order is PROMOTE BEFORE YOU ADD, and the first one lands here.
+
+
+---
+
+# TWO CORRECTIONS AGAINST THE AUDIT ABOVE (2026-09-30)
+
+Both came from Architects measuring the charter I wrote for them, which is what
+the charter tells them to do.
+
+## 1. "138 UNREACHED ENGINE FUNCTIONS" WAS A PROPERTY OF MY SCAN, NOT THE TREE
+
+My number came from matching a name across `app/`. It cannot see a same-module
+call, a re-export, or which of two same-named functions is meant. Rebuilt as a
+transitive closure with references resolved **through each file's imports**:
+
+    my crude AST scan                                     138
+    name-level closure, production only                    32   <- and it MISSES the headline case
+    + import resolution                                    55
+    + `__init__.py` re-exports, - already-exempt modules   41
+
+**41 of 1,127 public engine symbols, 3.6%.** The decisive detail: there are two
+public `exhausted()` -- `discover.py:581`, called every run, and
+`recovery.py:1530`, called by nothing. A name-level scan calls both alive, so a
+ratchet built on my number would have been a permanent green light over its own
+headline case.
+
+**AND THE GUARD THAT ALREADY EXISTED RETURNS 0 AND CANNOT FAIL.**
+`test_reachability.py::test_the_engines_carry_no_unreferenced_public_function`
+counts a UNIT TEST as a caller -- and all seven inert engines were test-covered.
+A test is evidence a symbol is deliberately public; it is never evidence
+anything reaches it. That vacuous 0, not the 41, is the number that justified
+building a real one.
+
+## 2. "SEVEN OF THE TEN ARE ONE DEFECT" IS TWO DEFECTS, AND I MERGED THEM
+
+Back-tested against history rather than argued: at `b303f24^`, `objective.parse`
+**had** a production caller, and so did `clarify.pending`. Those were never
+"nothing calls it" -- they were **"the CHAT route does not call it"**, one door
+of two. And `open_questions`, `parts` and `partial_report` are FIELDS, not
+symbols. A caller graph is blind to both.
+
+    caught by a caller graph          2 of 7   (clarify::resume, recovery::exhausted)
+    structurally invisible to one     5 of 7
+
+So the root is TWO roots: symbol reachability, now ratcheted; and **per-route
+coverage**, which needs a measurement of RUNS, not of source, and is not built.
+A guard advertised as closing all seven would be believed, would be green, and
+the next route-coverage gap would ship under it.
+
+## 3. AND THE NOTEBOOK DIAGNOSIS WAS BACKWARDS
+
+I wrote that `open_questions` is "persisted, rendered to chat, invisible to the
+agent loop". Measured against the corpus:
+
+    runs whose state holds `research_program_state`      0 of 291
+    runs with >=1 `unresolved_questions`                 0 of 291
+
+The carrier I named **has never been written by the live route** -- its only
+writer is the workflow route, which produced 0 of 291 runs. So the field was
+`[]` on every turn ever served: not withheld from the agent, shown to nobody.
+
+**And the agent was already being told**, under a different name. The chat route
+writes question nodes into the knowledge graph (`api/projects.py:3061`, 59 of
+317 persisted graphs hold one), and `workspace_state` renders them as `OPEN
+QUESTIONS` into the block the agent loop hands the prompt compiler. My
+`grep open_questions agent_loop.py` returned nothing because **the agent holds
+the fact under the graph's name** -- one fact, two spellings, which is the exact
+defect class I was in the middle of diagnosing. It caught me inside the
+diagnosis of itself.
+
+The real fix was therefore not a notebook and not a wire to the loop: it was
+pointing the CHAT read at the carrier that actually has rows.
