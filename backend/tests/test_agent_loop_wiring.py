@@ -137,8 +137,32 @@ def test_agent_run_persists_steps_and_gates_its_answer(client, db, no_llm, monke
     assert started.status_code == 200, started.text
 
     steps = store.project_steps(pid)
-    assert [s["title"] for s in steps] == ["list_files"]
+    # AND THE REFUSALS ARE ON THE RECORD. This read `== ["list_files"]`, which
+    # pinned the defect as if it were the contract: `_refused_turn` appended to
+    # `result.steps` and `continue`d, and the loop's only row writer sat inside
+    # the executed-tool branch. MEASURED on the live corpus at `5bbed31`: 0 of
+    # 426 `steps` rows carried `RefusedBeforeExecution` while 27 runs held both
+    # steps and a recorded finish-door refusal -- so 2 of the 17 checks the
+    # finish door composes had an attributable firing anywhere, and nobody
+    # could tell a rare check from a dead one.
+    assert steps[0]["title"] == "list_files"
     assert steps[0]["id"].startswith(started.json()["runId"])
+    refused = [s for s in steps
+               if (s.get("agentAction") or {}).get("errorClass") == "RefusedBeforeExecution"]
+    # DERIVED FROM THE TWO BOUNDS, not a count typed in beside them: this run
+    # spends the ground gate's refusals and then the answer gate's, and a change
+    # to either constant must move this number with it.
+    assert len(refused) == MAX_GROUND_REFUSALS + MAX_GATE_REFUSALS
+    assert len(steps) == 1 + len(refused), "no step row invented and none dropped"
+    # THE TEXT, which is what makes a check attributable. The row carries the
+    # refusal the door composed, so a reader can ask WHICH check fired rather
+    # than only how many did -- the missing thing was never a counter.
+    assert sum("FINISH REFUSED by the evidence gate" in (s.get("stdout") or "")
+               for s in refused) == MAX_GATE_REFUSALS
+    assert sum("This run has not observed anything yet" in (s.get("stdout") or "")
+               for s in refused) == MAX_GROUND_REFUSALS
+    # A refusal is not an observation: nothing it proposed may ground anything.
+    assert not any(s.get("groundingKind") for s in refused)
 
     findings = store.project_findings(pid)
     assert len(findings) == 1

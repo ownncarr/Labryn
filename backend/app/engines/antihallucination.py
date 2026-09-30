@@ -78,6 +78,41 @@ class EvidenceKind(str, Enum):
                                            # out of a document we did not author
     WORKSPACE_INVENTORY = "workspace_inventory"  # local file listing measured by the harness
     MODEL_GENERATED = "model_generated"    # an LLM said it — NEVER grounding
+    WORKSPACE_INDEX = "workspace_index"
+    #: The harness asked the FILESYSTEM whether a path the user's own objective
+    #: named is there, and recorded the answer. NEVER GROUNDING, and that is
+    #: the entire reason it is a separate kind rather than a member of
+    #: `GROUNDING_KINDS`.
+    #:
+    #: WHY IT IS RECORDED AT ALL. `EvidenceLedger.has_grounding` is the one
+    #: question "did this run observe anything a claim may rest on", and
+    #: `evidence_count` -- `len(items)` -- is the different question "did this
+    #: run LOOK". Those were the same number, so a run whose named input does
+    #: not exist could not answer the second: `profile_dataset` on a missing
+    #: path returns `capability_unavailable`, `list_files` grounds nothing, and
+    #: the run that was RIGHT about an absent file had nothing recorded
+    #: anywhere saying the harness had checked. MEASURED on the live corpus at
+    #: `5bbed31`: 20 runs filed `ungrounded`, 9 of them naming a path in the
+    #: USER'S objective and correctly reporting it absent, all 20 filed
+    #: `failed`.
+    #:
+    #: WHY IT MAY NEVER GROUND, and this is the cost the charter named. A
+    #: directory listing is full of names and numbers -- sizes, counts, dates --
+    #: none of which is a measurement of the DATA. Admitting it to
+    #: `GROUNDING_KINDS` would release `has_grounding` for every run that ever
+    #: listed a folder, which is the fail-open `SANDBOX_STDOUT`'s note above is
+    #: written about. So this takes exactly the shape `SANDBOX_STDOUT` already
+    #: has: in `_items`, out of `can_ground`, therefore out of
+    #: `grounding_text`, `numbers`, `measured_numbers` and `has_grounding`. It
+    #: carries no `columns`, `values`, `rowCount` or `measured_columns` meta,
+    #: so every meta-keyed reader on the ledger skips it too, and
+    #: `_measured_scalars` is kind-gated and contributes nothing for it.
+    #:
+    #: THE SAME ARGUMENT `ClaimKind.ABSENCE` ALREADY MAKES, one level out. An
+    #: absence may be TRUE without being CERTIFIABLE, because the name is the
+    #: writer's own choice and any string nobody has is missing from every
+    #: profile. This is that distinction for the RUN: the harness's own look is
+    #: on the record, and it buys the run no claim it could not otherwise make.
     REPLAYED_DERIVATION = "replayed_derivation"
     #: A figure produced by a MODEL-AUTHORED PROCEDURE that the harness
     #: re-executed itself, from the original uploads, in a fresh sandbox, and

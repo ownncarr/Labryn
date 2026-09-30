@@ -5540,6 +5540,10 @@ class AgentLoop:
         #: fact from an unparsed contract, and `_declared_bindings` already
         #: reads it as one.
         self._objective_contract: Optional[Any] = None
+        #: Paths the objective named that the workspace does not hold, asked
+        #: once. `None` means "not asked yet"; `()` means asked and everything
+        #: is there. See `_absent_named_inputs`, which also records the look.
+        self._absent_inputs: Optional[tuple[str, ...]] = None
         #: step index -> the observation string that turn actually carried.
         #: Read by `demote_finished_reads`; see the append site for why it is stored
         #: rather than recomputed.
@@ -6110,11 +6114,21 @@ class AgentLoop:
                     # unanswerable run is not harmed — establishing that no
                     # column records X is what `profile_dataset` and
                     # `inspect_rows` do, and either one grounds.
-                    if self.ledger.has_grounding:
-                        result.stopped_reason = "unanswerable"
-                    else:
-                        result.stopped_reason = "ungrounded"
-                        result.stopped_detail = _UNGROUNDED_DETAIL
+                    #
+                    # AND THAT LAST SENTENCE IS TRUE OF A MISSING COLUMN AND
+                    # FALSE OF A MISSING FILE, which is the half of it that
+                    # cost 9 runs. `profile_dataset` on a path that is not
+                    # there returns `capability_unavailable` and grounds
+                    # nothing, so a run that is RIGHT about an absent input
+                    # had no reachable way to be filed as anything but a
+                    # failure. `_absent_named_inputs` asks the FILESYSTEM
+                    # about the paths the USER'S objective named -- never the
+                    # answer's prose -- and a run that says a present file is
+                    # missing still lands on the floor below.
+                    result.stopped_reason, _detail = (
+                        self._settle_without_grounding(answer, "unanswerable"))
+                    if _detail:
+                        result.stopped_detail = _detail
                     break
 
                 # AN AMBIGUITY THE HARNESS FOUND MAY NOT BE RESOLVED IN SILENCE.
@@ -6243,15 +6257,20 @@ class AgentLoop:
                 # measured nothing did not answer the objective — it reported
                 # that it could not, which is a true thing to say and not a
                 # success to file.
-                grounded = self.ledger.has_grounding
                 result.answer = answer
-                result.stopped_reason = (
-                    "unanswerable"
-                    if self._grounded_absence_answer(answer, gate)
-                    else ("finished" if grounded else "ungrounded")
-                )
-                if not grounded:
-                    result.stopped_detail = _UNGROUNDED_DETAIL
+                # ONE SETTLEMENT FOR BOTH ABSENCE SHAPES. Two fixes landed
+                # on this line independently -- `_grounded_absence_answer`
+                # (grounded, and the model forgot to flag its negative result)
+                # and `_settle_without_grounding` (nothing grounded, and a path
+                # the objective named is not in the workspace). They are not
+                # duplicates: they cover disjoint halves of `has_grounding`, and
+                # the measured 11-of-20 case is the second one. Keeping both
+                # calls here would have been one fact decided in two places, so
+                # the helper owns the whole decision and is handed the gate.
+                result.stopped_reason, _detail = self._settle_without_grounding(
+                    answer, "finished", gate=gate)
+                if _detail:
+                    result.stopped_detail = _detail
                 self._mark_plan_step("summarise", i)
                 result.gate = gate.to_dict()
                 # No `if not gate.safe` branch here any more: `safe` is exactly
@@ -6847,31 +6866,24 @@ class AgentLoop:
                                          scope=self.scope,
                                          dataset_path=self.dataset_path or "")
 
-            # AND THE ROW, ON THE SAME BEAT AND FOR THE SAME REASON. This is
-            # the one place BOTH execution paths pass through. `on_step` above
-            # is the API route's OPTIONAL callback, and `store.append_step` was
-            # called from `api/workflows.on_step` and from nowhere else -- so a
-            # run driven straight through this loop (every benchmark script,
-            # every field task, every direct caller) persisted no `steps` rows
-            # at all. Measured on the live store: 16 rows across 4 runs of 96.
-            # A run with no rows hands the next run an empty evidence index, so
-            # the durability half of the model-switch claim was false for
-            # exactly the runs every field measurement is taken on.
+            # AND THE ROW, ON THE SAME BEAT AND FOR THE SAME REASON. `on_step`
+            # above is the API route's OPTIONAL callback, and
+            # `store.append_step` was called from `api/workflows.on_step` and
+            # from nowhere else -- so a run driven straight through this loop
+            # (every benchmark script, every field task, every direct caller)
+            # persisted no `steps` rows at all. Measured on the live store: 16
+            # rows across 4 runs of 96. A run with no rows hands the next run
+            # an empty evidence index, so the durability half of the
+            # model-switch claim was false for exactly the runs every field
+            # measurement is taken on.
             #
-            # One row shape, not a second writer: `store.agent_step_record` IS
-            # `api.workflows._loop_step_record`, and it memoises its row on the
-            # step, so the copy `on_step` streamed and the copy persisted here
-            # are the same dict with the same authorship delta.
-            try:
-                from app import store as _step_store
-
-                _step_store.append_step(
-                    self.run_id, self.project_id, step.index,
-                    _step_store.agent_step_record(self.run_id, step,
-                                                  self.project_id, self))
-            except Exception:  # pragma: no cover - a row must not kill a run
-                logger.exception("could not persist step %s of run %s",
-                                 step.index, self.run_id)
+            # THE WRITER IS `_persist_step` AND THIS IS NO LONGER ITS ONLY
+            # CALLER. It said "the one place BOTH execution paths pass through"
+            # and that was true of the two paths this branch holds and false of
+            # the loop: `_refused_turn` `continue`s before reaching here, so 0
+            # of 426 live rows carried a `RefusedBeforeExecution`. See the
+            # writer's docstring and `_refused_turn`'s.
+            self._persist_step(step)
 
             # MOVED DOWN WITH THE RECORD, so a run stopped here still leaves a
             # graph node and a streamed step for the turn that stopped it. Safe
@@ -11642,6 +11654,153 @@ class AgentLoop:
         return ""
 
     # ------------------------------------------------------------------
+    def _absent_named_inputs(self) -> tuple[str, ...]:
+        """Paths THE USER'S OBJECTIVE named that are not in the workspace.
+
+        Asked of the FILESYSTEM by the harness, at the door, once per run. It
+        reads the objective and `stat`; it reads no model output at all.
+
+        WHY THIS EXISTS. `has_grounding` is asked at both exits that end with
+        an answer, and a False there is filed `ungrounded` -> `failed`. That is
+        the right verdict for a run that only ever read its own output back,
+        and it is the WRONG verdict for a run whose input is not there:
+        `profile_dataset` on a missing path returns `capability_unavailable`,
+        `list_files` grounds nothing by construction and must not (see
+        `EvidenceKind.WORKSPACE_INDEX`), so no sequence of tool calls can carry
+        such a run to any other door. MEASURED on the live corpus at
+        `5bbed31`: 20 runs carry `runs.error LIKE 'ungrounded:%'`, 15 name a
+        data path in the objective, and 9 of those correctly report that path
+        absent -- "File not found", "The file <p> does not exist in the
+        workspace" -- every one of them filed `failed`, under a next action
+        ("Check the dataset is attached and readable") that contradicts the
+        run's own correct finding.
+
+        THE OBJECTIVE, NEVER THE ANSWER, and that is what keeps it out of
+        expected-answer territory. FIELD_06 forbids matching "file not found"
+        prose, and rightly: the next phrasing walks past it, and a string
+        match on the model's words lets the model buy the door. The objective
+        is the USER'S text, the path in it is the user's own, and whether that
+        path exists is a fact the harness owns outright. A run that says a
+        present file is missing gets nothing from this -- the `stat` succeeds
+        and the run stays `ungrounded`.
+
+        ANY missing input is enough. "Join A and B" with B absent cannot be
+        answered as asked, so the set is reported rather than a count, and
+        `stopped_detail` names them.
+
+        NEITHER BRANCH INVENTS A REASON. A path that will not resolve inside
+        the project root is a sandbox refusal, not an absence, and a `stat`
+        that raises is a question the harness could not ask -- both fall
+        through to the floor that was already there, which is the safe
+        direction. `_FILENAME_RE` is `_judge_absence`'s own regex, imported
+        rather than restated: one owner for "what looks like a data file",
+        which is already the set of suffixes the absence judge decides over.
+
+        ONE CALL, BOTH HALVES -- the shape `_refused_turn`'s docstring states.
+        The DECISION and the RECORD of having looked are one event: without
+        the ledger row, `run_health.assess`'s counterweight ("an abstention is
+        a FINDING only if the run LOOKED", `evidence_count > 0`) would deny
+        health to the very runs this opens the door for, and `run_status`
+        'complete' beside `run_health` False is two definitions of "did this
+        run work" disagreeing. The row is WORKSPACE_INDEX, so it is counted
+        and can never be cited. Memoised because the two exits below must not
+        be able to count the same look twice.
+        """
+        if self._absent_inputs is not None:
+            return self._absent_inputs
+        # One owner for "what looks like a data file": the absence judge's.
+        from app.engines.antihallucination import _FILENAME_RE
+
+        named: list[str] = []
+        for m in _FILENAME_RE.finditer(str(self._objective or "")):
+            if m.group() not in named:
+                named.append(m.group())
+        missing: list[str] = []
+        for raw in named:
+            try:
+                if not wt.resolve_in_project(self.project_id, raw).exists():
+                    missing.append(raw)
+            except Exception:
+                # Outside the root, or unstattable. Claims nothing either way.
+                continue
+        self._absent_inputs = tuple(missing)
+        if missing:
+            self.ledger.add(Evidence(
+                kind=EvidenceKind.WORKSPACE_INDEX,
+                content=("the harness resolved every path this objective names against "
+                         "the workspace; absent: " + ", ".join(missing)),
+                ref_id="workspace:objective",
+            ))
+        return self._absent_inputs
+
+    def _settle_without_grounding(
+        self, answer: str, grounded_reason: str, *, gate: Any = None,
+    ) -> tuple[str, str]:
+        """`(stopped_reason, stopped_detail)` for the two exits that end with an answer.
+
+        ONE PLACE, because it was two. Both exits read `has_grounding` and
+        picked between their own door and `ungrounded`, so the third outcome
+        had to be added to both or the `unanswerable=true` branch would keep
+        filing the same run differently from the plain finish -- the "one fact,
+        two spellings" this file's comments name as its dominant defect class.
+
+        THREE OUTCOMES, NOT TWO:
+
+          * something grounded            -> the caller's own door, untouched.
+          * nothing grounded, and a path the OBJECTIVE named is not in the
+            workspace -> `unanswerable`. The question cannot be answered as
+            asked, the harness established that itself, and `run_status` has
+            called this door `complete` since MASTER DECISION 2: "Establishing
+            that a question cannot be answered from the data is the most
+            expensive thing this product does; a user who gets it has the
+            answer they came for."
+          * nothing grounded and every named input is there -> `ungrounded`,
+            exactly as before. This is the floor `test_ungrounded_floor`
+            pins and it does not move: DABstep unseen 61 and dev 70 both name
+            no file, so both still land here.
+
+        THE ANSWER MUST SAY SOMETHING. An empty answer is not a finding about
+        an absent file, it is a run that returned nothing, and MEASURED on the
+        live corpus 3 of the 20 `ungrounded` runs are exactly that
+        (`loop-1fa20bd1fc`, `loop-5f55630816`, `loop-c9bf96ac9b`) -- the only
+        three of the twenty where `failed` describes what happened. They keep
+        it. `_finish_with_no_answer` already refuses this shape on the
+        abstention door and this is the same rule at the settlement.
+
+        WHY THIS IS NOT THE OTHER ROAD. Widening `GROUNDING_KINDS` so a
+        workspace read can ground would release `has_grounding` itself -- and
+        `has_grounding` gates the ground gate, `_partial_answer` and the
+        assertion floor, not just this label. `ClaimKind.ABSENCE` is in
+        `_NON_CERTIFYING_KINDS` for the matching reason one level in: an
+        absence may be TRUE without being CERTIFIABLE, because the name is the
+        writer's own choice. So the absence is RECORDED (the harness's look, as
+        `WORKSPACE_INDEX`) and files the run honestly, and it buys no claim:
+        the gate row travels unchanged, `certifiable` cannot move, and nothing
+        in the answer becomes citable.
+        """
+        if self.ledger.has_grounding:
+            # THE GROUNDED HALF, and it is the OTHER absence. A run that DID
+            # measure something and then reports a negative result -- "no
+            # column records X" -- has established an absence too, and the
+            # model routinely forgets to set `unanswerable`. Filing that as
+            # `finished` is not wrong the way `failed` was, but it is a
+            # different finding and `run_status` treats the two doors
+            # differently. `_grounded_absence_answer` is the reader of that
+            # case; it already requires `has_grounding`, so the two branches
+            # here are disjoint by construction and neither can shadow the
+            # other.
+            if self._grounded_absence_answer(answer, gate):
+                return "unanswerable", ""
+            return grounded_reason, ""
+        missing = self._absent_named_inputs()
+        if missing and str(answer or "").strip():
+            return "unanswerable", (
+                "the workspace holds no " + ", ".join(sorted(missing))
+                + " — the harness resolved every path this objective names and that "
+                  "one is not there, so the question cannot be answered as asked")
+        return "ungrounded", _UNGROUNDED_DETAIL
+
+    # ------------------------------------------------------------------
     def _ground_refusal(self, tool: str) -> str:
         """Why this call is not being made, when the run has observed nothing.
 
@@ -12705,9 +12864,64 @@ class AgentLoop:
             options=tuple(options or ()),
         )
         result.steps.append(step)
+        # AND THE ROW, on the same beat, for the reason this docstring already
+        # gives about the pair being one event. MEASURED on the live corpus at
+        # `5bbed31`: 0 of 426 `steps` rows carry `errorClass`
+        # `RefusedBeforeExecution`, while 27 runs hold both persisted steps and
+        # a recorded finish-door refusal (40 `gate_refusals` and 9
+        # `finish_bounced` between them) -- so every refusal the harness has
+        # ever made is unattributable, and only 2 of the 17 checks the finish
+        # door composes have an attributable firing anywhere. Nobody could tell
+        # a check that is rare from one that has been dead since it was
+        # written. `RefusedAsFutile` DOES appear (4 rows) because it is set
+        # INSIDE the executing branch and falls through to the common record
+        # below; this door `continue`s before reaching it.
+        #
+        # THE ROW IS ALREADY IN THE PROMPT. `history.append` above sends this
+        # same observation to the model on this turn and every later one, so
+        # the row costs the model NOTHING -- pinned by execution in
+        # `test_a_refusal_the_harness_made_is_on_the_record`, which compares
+        # the prompts byte for byte with the writer removed.
+        #
+        # NOT the graph node and NOT `on_step`. `_run_graph.record_agent_step`
+        # would file a `tool_call` node for a call that never ran, and the
+        # graph is what `partial_report` and `handoff` read to say what the run
+        # DID. The missing thing measured was the step ROW.
+        self._persist_step(step)
         # Same mirror the executed path keeps, same list object, for the same
         # reason: `_next_action` has no handle on `result`.
         self._steps_so_far = result.steps
+
+    def _persist_step(self, step: "Step") -> None:
+        """One `steps` row for one step, whichever door built it.
+
+        PERSISTED AS IT HAPPENS, not at the end: the run that most needs its
+        record is the one that dies before reaching the return. This is the one
+        place BOTH EXECUTION PATHS AND EVERY REFUSAL pass through --
+        `store.append_step` was called from `api/workflows.on_step` and from
+        nowhere else until BUILDER-G1, and then from the executed-tool branch
+        only, which is how `RefusedBeforeExecution` came to be 0 of 426 rows.
+
+        One row shape, not a second writer: `store.agent_step_record` IS
+        `api.workflows._loop_step_record`, and it memoises its row on the step,
+        so the copy `on_step` streamed and the copy persisted here are the same
+        dict with the same authorship delta.
+
+        A ROW MUST NOT KILL A RUN, which is why the whole body is guarded and
+        the failure is logged rather than raised. That was true of the call
+        site this was lifted out of and is the only reason it is a method
+        rather than two lines.
+        """
+        try:
+            from app import store as _step_store
+
+            _step_store.append_step(
+                self.run_id, self.project_id, step.index,
+                _step_store.agent_step_record(self.run_id, step,
+                                              self.project_id, self))
+        except Exception:  # pragma: no cover - a row must not kill a run
+            logger.exception("could not persist step %s of run %s",
+                             step.index, self.run_id)
 
     #: How much of a file's head is sampled to learn its bytes-per-character.
     #:
