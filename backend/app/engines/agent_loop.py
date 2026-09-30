@@ -4243,6 +4243,40 @@ def preamble_tokens(reachable: Iterable[str]) -> int:
     )
 
 
+#: How much of a string ARGUMENT a persisted step keeps. Raised from 400.
+#:
+#: MEASURED on the live corpus (274 projects / 291 runs / 426 steps), reading
+#: `steps.payload -> agentAction.args`: of 69 `run_python` steps, **54 end in
+#: the truncation ellipsis**, and the length histogram is flat against the old
+#: cap -- 13 under 200, 1 at 200-299, 1 at 300-399, 54 pinned at 400-499. 78%
+#: of every piece of analysis code this system has ever run is unreproducible
+#: from its own record. One `write_file` `content` was clipped the same way.
+#:
+#: THE CODEBASE ALREADY KNEW. `_promote_to_pipeline` below passes `s.args`
+#: rather than `s.to_dict()` with the note "a pipeline saved from truncated
+#: source is a pipeline of syntax errors". ONE consumer was given a bypass and
+#: the clip stayed for the persisted row, `handoff`, `run_ledger`,
+#: `partial_report` and replay -- every reader that has to answer "what did it
+#: actually run?".
+#:
+#: WHY 4,000 AND NOT A NEW NUMBER. `replay.Procedure.as_meta()` already clips
+#: the procedure SOURCE at 4,000 when it travels with the evidence, so this is
+#: the repository's existing answer for this exact artifact rather than a third
+#: opinion about it.
+#:
+#: WHAT IT COSTS. Nothing on the prompt: `Step.to_dict` feeds `LoopResult`
+#: serialisation and nothing the model reads (pinned by
+#: `test_a_step_record_keeps_the_code_it_ran`). On disk, at most 3,600 extra
+#: characters on the at-most-one long argument a step carries -- against a row
+#: that ALREADY writes an uncapped `observation`, measured at a maximum payload
+#: of 444,423 characters. Worst case over the whole corpus is 54 x 3,600 =
+#: 194 KB on a 20.8 MB database, 0.9%.
+#:
+#: STILL CAPPED, AND STILL HONEST: past the ceiling the ellipsis stays, because
+#: a record that silently stops mid-source is the defect, not the length.
+_ARG_CEILING = 4_000
+
+
 @dataclass
 class Step:
     """One model decision and the real result of executing it."""
@@ -4302,7 +4336,8 @@ class Step:
     def to_dict(self) -> dict[str, Any]:
         return {
             "index": self.index, "thought": self.thought, "tool": self.tool,
-            "args": {k: (v[:400] + "…" if isinstance(v, str) and len(v) > 400 else v)
+            "args": {k: (v[:_ARG_CEILING] + "…"
+                         if isinstance(v, str) and len(v) > _ARG_CEILING else v)
                      for k, v in self.args.items()},
             "observation": self.observation, "ok": self.ok,
             "durationSec": round(self.duration_sec, 3), "errorClass": self.error_class,
@@ -14582,8 +14617,30 @@ class AgentLoop:
                         f"{missing} is not a column. Available: "
                         f"{list(df.columns)}", False, "InvalidArguments",
                     )
+                # THE EXACT REGISTRATION IF THERE IS ONE, ELSE THE FEATURE'S.
+                #
+                # `_lookup_registration(feature, target=...)` answers "which
+                # registration is this test ADJUDICATING", which is right for
+                # the verdict path that also calls it. It is the wrong question
+                # here: this guard exists to catch a test whose target
+                # CONTRADICTS the registration, and a lookup filtered by target
+                # can only ever return one whose target already matches. So
+                # from `0d6a76e` the mismatch branch was unreachable for every
+                # registration that names its feature -- measured: with
+                # `tickets -> churn_binary` on the record, a test of
+                # `tickets -> churn` got `pre=None`, no refusal, and the model
+                # was then told only that its controls were collinear. A run
+                # with two problems hears about one, fixes that one, and ships
+                # the other: here it would have fixed the controls and gone on
+                # testing the wrong outcome.
+                #
+                # The fallback is ORDERED, not merged: an exact target match
+                # still wins, so a project holding two registrations for one
+                # feature -- which is what `0d6a76e` built the filter for --
+                # keeps testing each of them without a refusal.
                 preflight = self._registered_test_mismatch(
-                    self._lookup_registration(feature, target=target),
+                    self._lookup_registration(feature, target=target)
+                    or self._lookup_registration(feature),
                     target=target, controls=controls, stratify_by=stratify_by, frame=df,
                 )
                 if preflight:
