@@ -154,9 +154,29 @@ def certifiable() -> dict:
     }
 
 
+def certifiable_chat() -> dict:
+    """The same question on the CHAT route, from `gate_results` in the live
+    store -- 134 rows, all of them in projects whose runs are `chat-*` (72) or
+    `run-*` (4). FIELD_05 measured 22 turns; this is every row the store has."""
+    import sqlite3
+
+    conn = sqlite3.connect("file:" + traces.LIVE_DB.as_posix() + "?mode=ro", uri=True)
+    band = collections.Counter()
+    n = cert = 0
+    for (payload,) in conn.execute("SELECT payload FROM gate_results"):
+        g = json.loads(payload or "{}")
+        n += 1
+        cert += bool(g.get("certifiable"))
+        c = g.get("claims_checked") or 0
+        b = "0 claims (vacuous)" if c == 0 else "1-10 claims" if c <= 10 else ">10 claims"
+        band[f"{b} / certifiable={bool(g.get('certifiable'))}"] += 1
+    conn.close()
+    return {"rows": n, "certifiableTrue": cert, "byClaimBand": dict(band)}
+
+
 def main() -> None:
     report = {"state": from_state(), "artifacts": from_artifacts(),
-              "certifiable": certifiable()}
+              "certifiable": certifiable(), "certifiableChat": certifiable_chat()}
     print("LIVE STORE (the only counters it keeps)")
     print(json.dumps(report["state"], indent=1))
     print()
@@ -173,6 +193,10 @@ def main() -> None:
     print(f"  {c['certifiableTrue']} of {c['runsWithGate']} runs certifiable; "
           f"{c['safeTrue']} safe")
     for k, v in c["byClaimBand"].items():
+        print(f"    {k:<40} {v}")
+    cc = report["certifiableChat"]
+    print(f"CERTIFIABLE, chat route: {cc['certifiableTrue']} of {cc['rows']} gate rows")
+    for k, v in sorted(cc["byClaimBand"].items()):
         print(f"    {k:<40} {v}")
     out = pathlib.Path(__file__).with_name("p_b_refusals.json")
     out.write_text(json.dumps(report, indent=1), encoding="utf-8")

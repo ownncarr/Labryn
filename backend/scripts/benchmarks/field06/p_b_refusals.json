@@ -382,5 +382,15 @@
     "blocking": 0
    }
   ]
+ },
+ "certifiableChat": {
+  "rows": 134,
+  "certifiableTrue": 8,
+  "byClaimBand": {
+   ">10 claims / certifiable=False": 9,
+   "1-10 claims / certifiable=False": 87,
+   "1-10 claims / certifiable=True": 8,
+   "0 claims (vacuous) / certifiable=False": 30
+  }
  }
 }

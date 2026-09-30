@@ -1,0 +1,37 @@
+{
+ "confound": "length and task difficulty move together; this cannot separate them",
+ "bands": {
+  "1-3 steps": {
+   "runs": 15,
+   "meanSteps": 2,
+   "meanEvidence": 1.5,
+   "meanClaims": 8.7,
+   "certifiable": "6/15",
+   "finished": "6/15"
+  },
+  "4-7 steps": {
+   "runs": 12,
+   "meanSteps": 5.7,
+   "meanEvidence": 5.8,
+   "meanClaims": 12.4,
+   "certifiable": "2/12",
+   "finished": "5/12"
+  },
+  "8-15 steps": {
+   "runs": 14,
+   "meanSteps": 11.1,
+   "meanEvidence": 6.6,
+   "meanClaims": 27.7,
+   "certifiable": "5/14",
+   "finished": "7/14"
+  },
+  "16+ steps": {
+   "runs": 2,
+   "meanSteps": 16,
+   "meanEvidence": 9,
+   "meanClaims": 25,
+   "certifiable": "1/2",
+   "finished": "1/2"
+  }
+ }
+}
