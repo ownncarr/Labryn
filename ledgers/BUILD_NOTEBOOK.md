@@ -64,6 +64,18 @@ is shown to nobody, because nothing fills it.
     program.open_questions()  (KIND_QUESTION)   program.render_for_context   0 of 17 entries
     knowledge_graph.unanswered()                workspace_state:498         59 of 317 graphs
 
+The charter asked what ELSE in `research_program_state` is persisted and
+unread — "the questions may be the smallest part of what is being dropped".
+The answer is **nothing**: the schema declares eight counts plus
+`hypotheses`, `findings`, `rejected_explanations`, `unresolved_questions`,
+`assumption_graph` and `latest_synthesis` (`schemas/research_program.py:60-85`),
+and not one of them is persisted on any of the 291 runs, because the whole key
+is absent. Every one of those six collections has a live carrier elsewhere that
+the chat route already reads — `store.project_hypotheses`,
+`store.project_findings`, `render_ruled_out`, the graph, and the program
+ledger. The state object is a second shape over rows that already have one,
+which is the exact copy this build refuses to make a third of.
+
 The `socratic` journal holds 17 `kind="program"` rows across 11 projects and
 **all 17 are `kind:"test"`**. `KIND_QUESTION` has zero production writers —
 `grep` finds it in `program.py` and in three test files, nowhere else. So the
