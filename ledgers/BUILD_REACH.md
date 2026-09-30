@@ -175,6 +175,57 @@ pretending coverage.
 
 ---
 
+## THE BACK-TEST: would it have caught them?
+
+Asserting a guard would have caught a past defect is free. This was run. The
+committed scanner was copied into detached worktrees at two historical commits
+and pointed at the `app/` of that day.
+
+    7aecb9b^  ("The clarify engine is reachable from a real turn" MINUS ONE)
+              43 unreached, and two of them are
+              **clarify::resume**  and  clarify::format_answer
+
+`clarify.resume` is one of the seven the audit names -- *"complete and inert;
+0 rows in the store"*. On the day before it was wired, this guard names it. The
+next commit's title is the fix. Nobody had to read the file.
+
+    b303f24^  ("The model that writes the answer is told what the answer has
+              to be" MINUS ONE)
+              41 unreached, of which **recovery::exhausted**
+
+Same 41 as today: `recovery::exhausted` has been on this list across at least
+that span, and is still on it.
+
+### And the five it would NOT have caught, which matters more
+
+At `b303f24^`, **`objective.parse` had a production caller**
+(`agent_loop.py:5598`) and `clarify.pending` had one (`api/projects.py:3466`).
+Both were in the audit's seven. A caller graph says they are reached, and a
+caller graph is right: the defect was never *"nothing calls it"*, it was
+**"the CHAT route does not call it"** -- 0 contracts filed from one of two
+doors while the other door filed them all run.
+
+So the honest scorecard of this guard against its own charter is **two of
+seven**:
+
+| the audit's finding | shape | this guard |
+|---|---|---|
+| `recovery.exhausted` -- zero production callers | nothing calls it | **names it** |
+| `clarify.resume` / `pending` -- complete and inert | nothing calls it | **named it at `7aecb9b^`** |
+| `objective.parse` -- 0 of 291 from the chat route | one route of two | blind |
+| `run_graph.obligations` -- read by 3 surfaces, not the finish door | one reader missing | blind |
+| `open_questions` -- rendered to chat, invisible to the loop | a FIELD, not a symbol | blind |
+| typed `parts` / `partial_report` | FIELDS | blind |
+
+Saying this out loud is the deliverable's honesty condition. A guard advertised
+as closing "the root cause behind seven items" would be believed, would be
+green, and the next route-coverage gap would ship under it. **It closes the
+`nothing calls it` half.** The `one route of two calls it` half needs a
+different instrument -- per-route coverage against the live corpus, which is a
+measurement of runs and not of source, and is not this build.
+
+---
+
 ## WHAT WAS BUILT
 
 `backend/tests/test_an_engine_that_cannot_be_reached_is_not_shipped.py`, seven
