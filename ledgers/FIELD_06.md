@@ -56,6 +56,25 @@ stated.** Ranked below by what a real user loses.
                                        **4 of 4**. One thing, and it is the
                                        thing the critique asked about.
 
+## THE FINDING THAT WAS ON NOBODY'S LIST
+
+Two things fell out of the live runs that none of the four claims named, and
+both outrank three of the four by what a user loses:
+
+    * **the certification verdict was ANTI-CORRELATED with correctness.** In 12
+      live runs on two unseen domains the gate certified exactly one answer,
+      and that answer has the winner, the margin and the total-ranked winner
+      all wrong and never applied the timeframe it was given. The one fully
+      correct answer in those 12 was filed `model_unavailable` and left
+      uncertified. FAILURE 4.
+    * **the harness cannot certify its own write-up.** 19 of 19 live
+      `PARTIAL RESULT` documents -- text `partial_report` composes from
+      measurements the harness took and explicitly labels as not the model's
+      -- come back `certifiable: False`, and 16 of 19 come back `safe: False`
+      with up to 8 blocking verdicts. FAILURE 5. This is also where the
+      ">10 claims never certifies" band comes from, so that band does NOT mean
+      "long answers overclaim".
+
 ---
 
 ## PROVENANCE
