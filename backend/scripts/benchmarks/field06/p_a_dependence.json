@@ -1,0 +1,2598 @@
+{
+ "sources": {
+  "db": {
+   "runs": 45,
+   "decisionPoints": 229,
+   "carriedLoose": 57,
+   "carriedStrict": 28,
+   "reactive": 32,
+   "carriedOrReactiveLoose": 85,
+   "carriedOrReactiveStrict": 58,
+   "repeat": 22,
+   "runsWithAnyStrictCarried": 21,
+   "runsWithNoDependenceAtAll": 14
+  },
+  "json": {
+   "runs": 38,
+   "decisionPoints": 242,
+   "carriedLoose": 51,
+   "carriedStrict": 28,
+   "reactive": 42,
+   "carriedOrReactiveLoose": 90,
+   "carriedOrReactiveStrict": 68,
+   "repeat": 24,
+   "runsWithAnyStrictCarried": 18,
+   "runsWithNoDependenceAtAll": 8
+  }
+ },
+ "byTool": {
+  "run_python": [
+   101,
+   28,
+   26
+  ],
+  "transform_data": [
+   85,
+   20,
+   7
+  ],
+  "read_file": [
+   87,
+   13,
+   7
+  ],
+  "profile_dataset": [
+   22,
+   2,
+   2
+  ],
+  "screen_leakage": [
+   31,
+   17,
+   2
+  ],
+  "record_hypothesis": [
+   17,
+   11,
+   4
+  ],
+  "test_hypothesis": [
+   23,
+   2,
+   0
+  ],
+  "write_file": [
+   4,
+   0,
+   0
+  ],
+  "search_files": [
+   38,
+   2,
+   0
+  ],
+  "list_files": [
+   12,
+   2,
+   1
+  ],
+  "rank_signals": [
+   13,
+   0,
+   0
+  ],
+  "inspect_rows": [
+   17,
+   5,
+   2
+  ],
+  "read_document": [
+   6,
+   0,
+   0
+  ],
+  "reproduce": [
+   9,
+   6,
+   5
+  ],
+  "map_relationships": [
+   4,
+   0,
+   0
+  ],
+  "finish": [
+   2,
+   0,
+   0
+  ]
+ },
+ "runs": [
+  {
+   "source": "db",
+   "runId": "loop-01264f3ac6",
+   "steps": 7,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "transform_data",
+    "run_python",
+    "run_python",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "if",
+      "read"
+     ],
+     "strict": [
+      "read"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-0653e64d55",
+   "steps": 9,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "run_python",
+    "transform_data",
+    "run_python",
+    "transform_data",
+    "run_python",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "as",
+      "clear",
+      "in",
+      "line_condition",
+      "of",
+      "row"
+     ],
+     "strict": [
+      "clear",
+      "line_condition"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-0698c1b55a",
+   "steps": 3,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-08b6685cad",
+   "steps": 6,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 1,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "run_python",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "as",
+      "clear",
+      "line_condition"
+     ],
+     "strict": [
+      "clear",
+      "line_condition"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "block"
+     ],
+     "strict": [
+      "block"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-1131c89377",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "transform_data",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "column",
+      "month"
+     ],
+     "strict": [
+      "month"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-1f14e12bb6",
+   "steps": 15,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 9,
+   "tools": [
+    "reproduce",
+    "profile_dataset",
+    "screen_leakage",
+    "record_hypothesis",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-399e9183f1",
+   "steps": 5,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "test_hypothesis",
+    "write_file"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "1",
+      "as",
+      "operator",
+      "press_date",
+      "sheet_waste"
+     ],
+     "strict": [
+      "press_date"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "group",
+      "measure"
+     ],
+     "strict": [
+      "group",
+      "measure"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-419b37dff4",
+   "steps": 6,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 1,
+   "repeat": 1,
+   "tools": [
+    "run_python",
+    "profile_dataset",
+    "run_python",
+    "transform_data",
+    "transform_data",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "line_condition"
+     ],
+     "strict": [
+      "line_condition"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-4aaf0fc658",
+   "steps": 3,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 1,
+   "tools": [
+    "run_python",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-4c2d8de7e4",
+   "steps": 16,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 3,
+   "repeat": 5,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "run_python",
+    "read_file",
+    "read_file",
+    "search_files",
+    "search_files",
+    "read_file",
+    "read_file",
+    "run_python",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "read_file",
+     "carried": [
+      "as",
+      "code",
+      "month",
+      "payments",
+      "re"
+     ],
+     "strict": [
+      "month",
+      "payments"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-4e2c38c9fc",
+   "steps": 12,
+   "carried": 4,
+   "strict": 1,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "list_files",
+    "list_files",
+    "profile_dataset",
+    "transform_data",
+    "transform_data",
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "record_hypothesis",
+    "test_hypothesis",
+    "record_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "profile_dataset",
+     "prev_tool": "list_files",
+     "carried": [
+      "draw_sheet.csv"
+     ],
+     "strict": [
+      "draw_sheet.csv"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-594b8da401",
+   "steps": 5,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "transform_data",
+    "transform_data",
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-5edc9a953b",
+   "steps": 4,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "list_files",
+    "read_file",
+    "read_file",
+    "profile_dataset"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-63ce07203a",
+   "steps": 15,
+   "carried": 2,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "read_file",
+    "inspect_rows",
+    "search_files",
+    "search_files",
+    "search_files",
+    "search_files",
+    "search_files",
+    "transform_data",
+    "search_files",
+    "transform_data",
+    "transform_data",
+    "read_file",
+    "search_files"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-6963bf42c8",
+   "steps": 8,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 2,
+   "repeat": 0,
+   "tools": [
+    "list_files",
+    "inspect_rows",
+    "transform_data",
+    "run_python",
+    "transform_data",
+    "transform_data",
+    "read_file",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "transform_data",
+     "prev_tool": "inspect_rows",
+     "carried": [
+      "fired_grade"
+     ],
+     "strict": [
+      "fired_grade"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": true,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-6acf46e935",
+   "steps": 10,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 2,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "transform_data",
+    "transform_data",
+    "run_python",
+    "run_python",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "as",
+      "escapement_type",
+      "technician"
+     ],
+     "strict": [
+      "escapement_type",
+      "technician"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "json.dumps",
+      "labrynn_result",
+      "print"
+     ],
+     "strict": [
+      "json.dumps",
+      "labrynn_result",
+      "print"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-7e65582cb3",
+   "steps": 6,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "record_hypothesis",
+    "test_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "screen_leakage",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "pebble_temp_c",
+      "target"
+     ],
+     "strict": [
+      "pebble_temp_c"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-87c64471db",
+   "steps": 6,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "transform_data",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "01",
+      "02",
+      "2026",
+      "column",
+      "operator",
+      "press_date"
+     ],
+     "strict": [
+      "2026",
+      "press_date"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-89b782b585",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "run_python",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "block",
+      "group",
+      "in",
+      "mean_beat_error_ms",
+      "measure",
+      "of"
+     ],
+     "strict": [
+      "block",
+      "group",
+      "mean_beat_error_ms",
+      "measure"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": true,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-8e00d13e2c",
+   "steps": 6,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "transform_data",
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "record_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-90e23ee160",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "as",
+      "fired_grade",
+      "in",
+      "row",
+      "sound"
+     ],
+     "strict": [
+      "fired_grade",
+      "sound"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-912d137425",
+   "steps": 2,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-98ab8653f6",
+   "steps": 3,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "transform_data",
+    "list_files",
+    "list_files"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-a63eb0ee83",
+   "steps": 5,
+   "carried": 2,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "record_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-a9fc47ab8e",
+   "steps": 5,
+   "carried": 2,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "run_python",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-ade409c515",
+   "steps": 5,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "screen_leakage",
+    "rank_signals",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-b0a320bb0d",
+   "steps": 10,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "1",
+      "as",
+      "operator",
+      "press_date",
+      "sheet_waste"
+     ],
+     "strict": [
+      "press_date"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "block",
+      "mean_ink_grams",
+      "measure"
+     ],
+     "strict": [
+      "block",
+      "mean_ink_grams",
+      "measure"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-b14b49c0e7",
+   "steps": 3,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "run_python",
+    "run_python",
+    "run_python"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-b5cd11fb6f",
+   "steps": 9,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 2,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "transform_data",
+    "read_file",
+    "read_file",
+    "search_files",
+    "search_files",
+    "read_file",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "has_fraudulent_dispute",
+      "merchant"
+     ],
+     "strict": [
+      "merchant"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-b7e071af2d",
+   "steps": 6,
+   "carried": 3,
+   "strict": 2,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "read_document",
+    "record_hypothesis",
+    "test_hypothesis",
+    "reproduce"
+   ],
+   "evidence": [
+    {
+     "i": 3,
+     "tool": "record_hypothesis",
+     "prev_tool": "read_document",
+     "carried": [
+      "3.91",
+      "kg"
+     ],
+     "strict": [
+      "3.91"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 5,
+     "tool": "reproduce",
+     "prev_tool": "test_hypothesis",
+     "carried": [
+      "3.9121491228794674"
+     ],
+     "strict": [
+      "3.9121491228794674"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-c2b5277e8b",
+   "steps": 5,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 1,
+   "tools": [
+    "read_file",
+    "profile_dataset",
+    "screen_leakage",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-c49b8ec48b",
+   "steps": 3,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "rank_signals",
+    "test_hypothesis"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-c68c68f3a4",
+   "steps": 11,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 3,
+   "repeat": 0,
+   "tools": [
+    "read_file",
+    "profile_dataset",
+    "record_hypothesis",
+    "test_hypothesis",
+    "run_python",
+    "run_python",
+    "run_python",
+    "test_hypothesis",
+    "reproduce",
+    "write_file",
+    "reproduce"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "record_hypothesis",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "ambient_c",
+      "spoilage_rate",
+      "target"
+     ],
+     "strict": [
+      "ambient_c",
+      "spoilage_rate"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 8,
+     "tool": "reproduce",
+     "prev_tool": "test_hypothesis",
+     "carried": [
+      "0.05",
+      "ols"
+     ],
+     "strict": [
+      "0.05"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-cb322f1f9f",
+   "steps": 4,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "inspect_rows",
+    "run_python",
+    "inspect_rows"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-cde76491d9",
+   "steps": 8,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 3,
+   "repeat": 0,
+   "tools": [
+    "run_python",
+    "transform_data",
+    "transform_data",
+    "run_python",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-e4f3c7cba7",
+   "steps": 8,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "list_files",
+    "read_file",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "as",
+      "fired_grade",
+      "sound"
+     ],
+     "strict": [
+      "fired_grade",
+      "sound"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "measure"
+     ],
+     "strict": [
+      "measure"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-e6c784e3b9",
+   "steps": 4,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "transform_data",
+    "profile_dataset",
+    "transform_data",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "transform_data",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "line_condition"
+     ],
+     "strict": [
+      "line_condition"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-e87562f54d",
+   "steps": 3,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "rank_signals",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-eb8e44c06b",
+   "steps": 8,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "map_relationships",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "loop-f81fdc329a",
+   "steps": 5,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "transform_data",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "column",
+      "escapement_type",
+      "technician"
+     ],
+     "strict": [
+      "escapement_type",
+      "technician"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "db",
+   "runId": "loop-fd22a05584",
+   "steps": 3,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "read_document",
+    "search_files",
+    "search_files"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "run-690494af",
+   "steps": 5,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "search_files",
+    "profile_dataset",
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "run-98a16e08",
+   "steps": 4,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "map_relationships",
+    "record_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "run-a63e5ebf",
+   "steps": 5,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "map_relationships",
+    "screen_leakage",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "db",
+   "runId": "run-b397e956",
+   "steps": 2,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "inspect_rows"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_13_run.json",
+   "steps": 10,
+   "carried": 2,
+   "strict": 0,
+   "reactive": 3,
+   "repeat": 2,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "test_hypothesis",
+    "transform_data",
+    "transform_data",
+    "inspect_rows",
+    "transform_data",
+    "transform_data",
+    "inspect_rows"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1433_run.json",
+   "steps": 12,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "screen_leakage",
+    "run_python",
+    "run_python",
+    "read_file",
+    "read_file",
+    "read_file",
+    "inspect_rows",
+    "search_files",
+    "run_python",
+    "inspect_rows"
+   ],
+   "evidence": [
+    {
+     "i": 4,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "merchant_df"
+     ],
+     "strict": [
+      "merchant_df"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": true,
+     "is_repeat": false
+    },
+    {
+     "i": 11,
+     "tool": "inspect_rows",
+     "prev_tool": "run_python",
+     "carried": [
+      "max_fee_mccs.csv"
+     ],
+     "strict": [
+      "max_fee_mccs.csv"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1679_run.json",
+   "steps": 14,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "record_hypothesis",
+    "read_file",
+    "read_file",
+    "transform_data",
+    "read_file",
+    "search_files",
+    "search_files",
+    "transform_data",
+    "read_file",
+    "search_files",
+    "transform_data",
+    "inspect_rows"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1681_run.json",
+   "steps": 13,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "read_document",
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "read_file",
+    "run_python",
+    "read_file",
+    "inspect_rows",
+    "transform_data",
+    "inspect_rows",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 6,
+     "tool": "run_python",
+     "prev_tool": "read_file",
+     "carried": [
+      "matches"
+     ],
+     "strict": [
+      "matches"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 7,
+     "tool": "read_file",
+     "prev_tool": "run_python",
+     "carried": [
+      "fee_ids.txt"
+     ],
+     "strict": [
+      "fee_ids.txt"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1683_run.json",
+   "steps": 14,
+   "carried": 6,
+   "strict": 6,
+   "reactive": 3,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "run_python",
+    "read_file",
+    "profile_dataset",
+    "run_python",
+    "run_python",
+    "read_file",
+    "run_python",
+    "run_python",
+    "read_file",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 3,
+     "tool": "run_python",
+     "prev_tool": "run_python",
+     "carried": [
+      "if",
+      "there"
+     ],
+     "strict": [
+      "there"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 4,
+     "tool": "read_file",
+     "prev_tool": "run_python",
+     "carried": [
+      "merchant_id.txt"
+     ],
+     "strict": [
+      "merchant_id.txt"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 6,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "merchant_category_code"
+     ],
+     "strict": [
+      "merchant_category_code"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1753_run.json",
+   "steps": 16,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 3,
+   "repeat": 5,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "run_python",
+    "read_file",
+    "read_file",
+    "search_files",
+    "search_files",
+    "read_file",
+    "read_file",
+    "run_python",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "read_file",
+     "carried": [
+      "as",
+      "code",
+      "fees.json",
+      "month",
+      "payments",
+      "re"
+     ],
+     "strict": [
+      "fees.json",
+      "month",
+      "payments"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1789_run.json",
+   "steps": 6,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "transform_data",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_1871_run.json",
+   "steps": 16,
+   "carried": 3,
+   "strict": 1,
+   "reactive": 2,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "read_file",
+    "inspect_rows",
+    "search_files",
+    "search_files",
+    "search_files",
+    "search_files",
+    "search_files",
+    "transform_data",
+    "search_files",
+    "transform_data",
+    "transform_data",
+    "finish",
+    "read_file",
+    "search_files"
+   ],
+   "evidence": [
+    {
+     "i": 14,
+     "tool": "read_file",
+     "prev_tool": "finish",
+     "carried": [
+      "payments-readme.md"
+     ],
+     "strict": [
+      "payments-readme.md"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": true,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_19_run.json",
+   "steps": 14,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 9,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "screen_leakage",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "run_python",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_2385_run.json",
+   "steps": 7,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "read_file",
+    "inspect_rows",
+    "read_file",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_2697_run.json",
+   "steps": 5,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 1,
+   "tools": [
+    "read_file",
+    "profile_dataset",
+    "screen_leakage",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_30_run.json",
+   "steps": 8,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "read_file",
+    "screen_leakage",
+    "run_python",
+    "inspect_rows",
+    "transform_data",
+    "record_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": [
+    {
+     "i": 4,
+     "tool": "inspect_rows",
+     "prev_tool": "run_python",
+     "carried": [
+      "payments_2023_ecom.csv"
+     ],
+     "strict": [
+      "payments_2023_ecom.csv"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_59_run.json",
+   "steps": 7,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "transform_data",
+    "run_python",
+    "transform_data",
+    "inspect_rows"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_62_run.json",
+   "steps": 9,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "read_file",
+    "search_files",
+    "profile_dataset",
+    "search_files",
+    "search_files",
+    "search_files"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "screen_leakage",
+     "carried": [
+      "need",
+      "to"
+     ],
+     "strict": [
+      "need"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_70_run.json",
+   "steps": 10,
+   "carried": 3,
+   "strict": 1,
+   "reactive": 3,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "run_python",
+    "transform_data",
+    "read_file",
+    "read_file",
+    "search_files",
+    "search_files",
+    "read_file",
+    "finish",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "has_fraudulent_dispute",
+      "merchant"
+     ],
+     "strict": [
+      "merchant"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "dabstep_72_run.json",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "run_python",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "file",
+      "merchant",
+      "them"
+     ],
+     "strict": [
+      "file",
+      "merchant",
+      "them"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field01_dabstep_1871_rep1.json",
+   "steps": 4,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "list_files",
+    "read_file",
+    "read_file",
+    "profile_dataset"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field01_dabstep_70_rep1.json",
+   "steps": 8,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "map_relationships",
+    "read_file",
+    "read_file",
+    "read_file",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_f02-curl-r1-t1_run.json",
+   "steps": 3,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_f02-curl-r1-t2_run.json",
+   "steps": 5,
+   "carried": 2,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "record_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_f02-curl-r2-t2_run.json",
+   "steps": 6,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 1,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "record_hypothesis",
+    "test_hypothesis",
+    "test_hypothesis"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "screen_leakage",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "pebble_temp_c",
+      "target"
+     ],
+     "strict": [
+      "pebble_temp_c"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_f02-curl-r3-t1_run.json",
+   "steps": 5,
+   "carried": 2,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "run_python",
+    "run_python",
+    "transform_data"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_f02-curl-r3-t2_run.json",
+   "steps": 9,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 3,
+   "repeat": 4,
+   "tools": [
+    "transform_data",
+    "list_files",
+    "list_files",
+    "list_files",
+    "list_files",
+    "inspect_rows",
+    "profile_dataset",
+    "profile_dataset",
+    "profile_dataset"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_g2a_run.json",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "search_files",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "read_file",
+     "prev_tool": "search_files",
+     "carried": [
+      "appendix_g_reconciliation.md"
+     ],
+     "strict": [
+      "appendix_g_reconciliation.md"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_g2b_run.json",
+   "steps": 3,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "list_files",
+    "search_files",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_g2c_run.json",
+   "steps": 4,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "list_files",
+    "list_files",
+    "search_files",
+    "read_file"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_t1a_run.json",
+   "steps": 6,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "run_python",
+    "read_document",
+    "list_files",
+    "list_files",
+    "profile_dataset",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "list_files",
+     "prev_tool": "read_document",
+     "carried": [
+      "consignments_2024.csv"
+     ],
+     "strict": [
+      "consignments_2024.csv"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 4,
+     "tool": "profile_dataset",
+     "prev_tool": "list_files",
+     "carried": [
+      "consignments.csv"
+     ],
+     "strict": [
+      "consignments.csv"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_t1b_run.json",
+   "steps": 3,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "record_hypothesis",
+    "test_hypothesis",
+    "run_python"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "run_python",
+     "prev_tool": "test_hypothesis",
+     "carried": [
+      "0.3881153241274503",
+      "0.40908573827560574",
+      "0.43005615242376116",
+      "240",
+      "8.430591330347059",
+      "e-104"
+     ],
+     "strict": [
+      "0.3881153241274503",
+      "0.40908573827560574",
+      "0.43005615242376116",
+      "8.430591330347059",
+      "e-104"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_t1c_run.json",
+   "steps": 8,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "read_file",
+    "read_document",
+    "read_file",
+    "record_hypothesis",
+    "test_hypothesis",
+    "reproduce",
+    "write_file",
+    "reproduce"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_t1ha_run.json",
+   "steps": 11,
+   "carried": 2,
+   "strict": 2,
+   "reactive": 3,
+   "repeat": 0,
+   "tools": [
+    "read_file",
+    "profile_dataset",
+    "record_hypothesis",
+    "test_hypothesis",
+    "run_python",
+    "run_python",
+    "run_python",
+    "test_hypothesis",
+    "reproduce",
+    "write_file",
+    "reproduce"
+   ],
+   "evidence": [
+    {
+     "i": 2,
+     "tool": "record_hypothesis",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "ambient_c",
+      "spoilage_rate",
+      "target"
+     ],
+     "strict": [
+      "ambient_c",
+      "spoilage_rate"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 8,
+     "tool": "reproduce",
+     "prev_tool": "test_hypothesis",
+     "carried": [
+      "0.05",
+      "ols"
+     ],
+     "strict": [
+      "0.05"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_t1hb_run.json",
+   "steps": 15,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 9,
+   "tools": [
+    "reproduce",
+    "profile_dataset",
+    "screen_leakage",
+    "record_hypothesis",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python",
+    "run_python"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_t3_run.json",
+   "steps": 7,
+   "carried": 2,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "read_document",
+    "read_file",
+    "transform_data",
+    "reproduce",
+    "test_hypothesis"
+   ],
+   "evidence": [
+    {
+     "i": 5,
+     "tool": "reproduce",
+     "prev_tool": "transform_data",
+     "carried": [
+      "41.2417777778",
+      "48.5293333333"
+     ],
+     "strict": [
+      "41.2417777778",
+      "48.5293333333"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_t3h_run.json",
+   "steps": 6,
+   "carried": 3,
+   "strict": 2,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "screen_leakage",
+    "read_document",
+    "record_hypothesis",
+    "test_hypothesis",
+    "reproduce"
+   ],
+   "evidence": [
+    {
+     "i": 3,
+     "tool": "record_hypothesis",
+     "prev_tool": "read_document",
+     "carried": [
+      "3.91",
+      "kg"
+     ],
+     "strict": [
+      "3.91"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    },
+    {
+     "i": 5,
+     "tool": "reproduce",
+     "prev_tool": "test_hypothesis",
+     "carried": [
+      "3.9121491228794674"
+     ],
+     "strict": [
+      "3.9121491228794674"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_t4_run.json",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "search_files",
+    "read_file"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "read_file",
+     "prev_tool": "search_files",
+     "carried": [
+      "appendix_g_reconciliation.md"
+     ],
+     "strict": [
+      "appendix_g_reconciliation.md"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  },
+  {
+   "source": "json",
+   "runId": "field_t4d1_run.json",
+   "steps": 3,
+   "carried": 1,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "search_files",
+    "list_files",
+    "search_files"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_t4d1r3_run.json",
+   "steps": 2,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 1,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "search_files"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_t4h_run.json",
+   "steps": 3,
+   "carried": 0,
+   "strict": 0,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "read_document",
+    "search_files",
+    "search_files"
+   ],
+   "evidence": []
+  },
+  {
+   "source": "json",
+   "runId": "field_t5h_run.json",
+   "steps": 2,
+   "carried": 1,
+   "strict": 1,
+   "reactive": 0,
+   "repeat": 0,
+   "tools": [
+    "profile_dataset",
+    "transform_data"
+   ],
+   "evidence": [
+    {
+     "i": 1,
+     "tool": "transform_data",
+     "prev_tool": "profile_dataset",
+     "carried": [
+      "column",
+      "month"
+     ],
+     "strict": [
+      "month"
+     ],
+     "is_carried": true,
+     "is_strict": true,
+     "is_reactive": false,
+     "is_repeat": false
+    }
+   ]
+  }
+ ],
+ "vocabSize": 203
+}

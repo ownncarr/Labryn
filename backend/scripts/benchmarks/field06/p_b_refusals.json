@@ -1,0 +1,386 @@
+{
+ "state": {
+  "agentRuns": 137,
+  "counters": {
+   "finish_bounced": 13,
+   "abstention_bounced": 6,
+   "gate_refusals > 0": 29,
+   "rate_clashes non-empty": 4,
+   "rate_refusals > 0": 1
+  }
+ },
+ "artifacts": {
+  "artifacts": 44,
+  "steps": 286,
+  "refusedSteps": 8,
+  "fired": {
+   "_invented_formula": 1,
+   "_nothing_matched_a_rules_table": 1
+  },
+  "where": {
+   "_invented_formula": [
+    "dabstep_1871_run.json#13"
+   ],
+   "_nothing_matched_a_rules_table": [
+    "dabstep_70_run.json#8"
+   ]
+  }
+ },
+ "certifiable": {
+  "runsWithGate": 43,
+  "certifiableTrue": 14,
+  "safeTrue": 25,
+  "byClaimBand": {
+   "0 claims (vacuous) / certifiable=False": 8,
+   "1-10 claims / certifiable=False": 10,
+   "1-10 claims / certifiable=True": 14,
+   ">10 claims / certifiable=False": 11
+  },
+  "rows": [
+   {
+    "run": "dabstep_13_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 1,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_1433_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 8,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_1679_run.json",
+    "stopped": "budget_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 101,
+    "blocking": 2
+   },
+   {
+    "run": "dabstep_1681_run.json",
+    "stopped": "finished",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_1683_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 1,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_1753_run.json",
+    "stopped": "budget_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 49,
+    "blocking": 2
+   },
+   {
+    "run": "dabstep_1789_run.json",
+    "stopped": "unanswerable",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_1871_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 1,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_19_run.json",
+    "stopped": "max_steps_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 54,
+    "blocking": 3
+   },
+   {
+    "run": "dabstep_1_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 1,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_2385_run.json",
+    "stopped": "unanswerable",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_2697_run.json",
+    "stopped": "model_unavailable_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 52,
+    "blocking": 2
+   },
+   {
+    "run": "dabstep_30_run.json",
+    "stopped": "finished",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_59_run.json",
+    "stopped": "finished",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_5_run.json",
+    "stopped": "model_unavailable_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 49,
+    "blocking": 2
+   },
+   {
+    "run": "dabstep_62_run.json",
+    "stopped": "unanswerable",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "dabstep_70_run.json",
+    "stopped": "schema_failure_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 91,
+    "blocking": 3
+   },
+   {
+    "run": "dabstep_72_run.json",
+    "stopped": "unanswerable",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   },
+   {
+    "run": "field01_dabstep_1871_rep1.json",
+    "stopped": "budget_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 49,
+    "blocking": 2
+   },
+   {
+    "run": "field01_dabstep_5_rep1.json",
+    "stopped": "model_unavailable_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 49,
+    "blocking": 2
+   },
+   {
+    "run": "field01_dabstep_70_rep1.json",
+    "stopped": "budget_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 95,
+    "blocking": 2
+   },
+   {
+    "run": "field_f02-curl-r1-t1_run.json",
+    "stopped": "uncertified",
+    "certifiable": false,
+    "safe": false,
+    "claims": 7,
+    "blocking": 1
+   },
+   {
+    "run": "field_f02-curl-r1-t2_run.json",
+    "stopped": "uncertified",
+    "certifiable": false,
+    "safe": false,
+    "claims": 11,
+    "blocking": 2
+   },
+   {
+    "run": "field_f02-curl-r2-t2_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 10,
+    "blocking": 0
+   },
+   {
+    "run": "field_f02-curl-r3-t1_run.json",
+    "stopped": "uncertified",
+    "certifiable": false,
+    "safe": false,
+    "claims": 8,
+    "blocking": 2
+   },
+   {
+    "run": "field_f02-curl-r3-t2_run.json",
+    "stopped": "ungrounded",
+    "certifiable": false,
+    "safe": true,
+    "claims": 1,
+    "blocking": 0
+   },
+   {
+    "run": "field_g2a_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 2,
+    "blocking": 0
+   },
+   {
+    "run": "field_g2b_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 2,
+    "blocking": 0
+   },
+   {
+    "run": "field_g2c_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 2,
+    "blocking": 0
+   },
+   {
+    "run": "field_t1a_run.json",
+    "stopped": "finished",
+    "certifiable": false,
+    "safe": true,
+    "claims": 5,
+    "blocking": 0
+   },
+   {
+    "run": "field_t1b_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 5,
+    "blocking": 0
+   },
+   {
+    "run": "field_t1c_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 7,
+    "blocking": 0
+   },
+   {
+    "run": "field_t1ha_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 6,
+    "blocking": 0
+   },
+   {
+    "run": "field_t1hb_run.json",
+    "stopped": "max_steps_partial",
+    "certifiable": false,
+    "safe": false,
+    "claims": 23,
+    "blocking": 1
+   },
+   {
+    "run": "field_t1hc_run.json",
+    "stopped": "finished",
+    "certifiable": true,
+    "safe": true,
+    "claims": 5,
+    "blocking": 0
+   },
+   {
+    "run": "field_t3_run.json",
+    "stopped": "uncertified",
+    "certifiable": false,
+    "safe": false,
+    "claims": 9,
+    "blocking": 2
+   },
+   {
+    "run": "field_t3h_run.json",
+    "stopped": "finished",
+    "certifiable": false,
+    "safe": true,
+    "claims": 3,
+    "blocking": 0
+   },
+   {
+    "run": "field_t4_run.json",
+    "stopped": "ungrounded",
+    "certifiable": false,
+    "safe": false,
+    "claims": 2,
+    "blocking": 1
+   },
+   {
+    "run": "field_t4d1_run.json",
+    "stopped": "ungrounded",
+    "certifiable": false,
+    "safe": false,
+    "claims": 2,
+    "blocking": 1
+   },
+   {
+    "run": "field_t4d1r2_run.json",
+    "stopped": "ungrounded",
+    "certifiable": false,
+    "safe": false,
+    "claims": 3,
+    "blocking": 1
+   },
+   {
+    "run": "field_t4d1r3_run.json",
+    "stopped": "ungrounded",
+    "certifiable": false,
+    "safe": false,
+    "claims": 2,
+    "blocking": 1
+   },
+   {
+    "run": "field_t4h_run.json",
+    "stopped": "unanswerable",
+    "certifiable": true,
+    "safe": true,
+    "claims": 2,
+    "blocking": 0
+   },
+   {
+    "run": "field_t5h_run.json",
+    "stopped": "finished",
+    "certifiable": false,
+    "safe": true,
+    "claims": 0,
+    "blocking": 0
+   }
+  ]
+ }
+}
