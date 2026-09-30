@@ -4046,3 +4046,53 @@ record, and +22 passed is the cases the re-aimed guards added.
   none.** Three of the thirteen were literals: `lg:grid-cols-3`,
   `value="build"`, an index base. Each was replaced by a comparison between the
   two copies of the fact rather than a restatement of one of them.
+
+---
+
+# THE TEN-WEAKNESS CRITIQUE, AUDITED (2026-09-30)
+
+A review list arrived naming ten weaknesses and ten things to build. Every item
+was treated as a HYPOTHESIS and measured against the code and the live corpus
+before anything was built. **Three of the ten are refuted or already built; the
+rest are real, and two of them are much sharper than the critique stated.**
+
+## THE MEASUREMENTS
+
+**Separating the two routes is what makes these numbers mean anything.** A
+`chat-chart-*` run is ONE step by construction -- a direct chart off the chat
+route, no agent involved -- and there are 148 of them against 49 agent runs.
+Pooled, they drag every per-run statistic to the floor and make the agent look
+like it gives up instantly. Every figure below is the agent route alone unless
+it says otherwise.
+
+    agent runs                     49        chat-chart runs        148
+    steps/run  median 5, mean 5.7, max 16     steps/run  median 1, max 1
+    runs with <=2 steps  9 of 49              148 of 148
+
+## THE VERDICT, ITEM BY ITEM
+
+| claim | verdict | the number |
+|---|---|---|
+| Rush-to-finish bias | **REFUTED as stated** | agent runs: median 5 steps, max 16, only 9 of 49 end by step 2. The "finishes instantly" impression is the chat route's 148 one-step charts. |
+| No obligation tracker | **EXISTS, UNREAD** | `run_graph.obligations` is written every run and read by `api/runs`, `handoff`, `partial_report` -- and by NONE of the 13 finish refusals. **35 of 70 completed runs finished carrying unexplained obligations.** |
+| Weak self-correction | **CONFIRMED** | agent runs: complete 70 / partial 38 / failed 35. **51% do not complete.** |
+| Shallow code authoring | **CONFIRMED, and sharper** | `run_python` is used -- 69 calls, 22 of 49 runs. But **`write_file` = 2 and `edit_file` = 0 in the entire corpus.** Code is written and thrown away; no script is ever persisted, so nothing is rerunnable or revisable. |
+| Premature certainty | **PARTLY, and already moving** | `certifiable` was False on 22 of 22 measured turns; the chip that says so shipped in `721013f`/`ecf4771`. |
+| Incomplete observability (model/provider) | **REFUTED** | **785 of 785** `llm_call` nodes carry provider, model and `isMock`. |
+| Gate weakness (`safe` vs `certifiable`) | **TRUE BY DESIGN, now disclosed** | the two are deliberately separate; what was missing was a reader, and it shipped this round. |
+| Recovery is advisory | **CONFIRMED** | `recovery.exhausted()` has **zero production callers**; `_recovery_options` is bound, stamped on the step and now disclosed -- and never chooses an action. **8 of 8 futile-door stops had 1-3 routes left.** |
+| Engine reachability gap | **CONFIRMED, repeatedly** | `objective.parse` filed a contract on **0 of 291** runs from the chat route until `b303f24`. Four engines shipped inert in one round. |
+| Investigation notebook | **HALF EXISTS, WRONG READER** | `open_questions` is persisted in `runs.state` and rendered into the CHAT context. `grep open_questions agent_loop.py` -> **nothing**. The actor that could resolve them never sees them. |
+| Deliberation / thoroughness profile | **DOES NOT EXIST** | `converse.TURN_MODES` is discuss/plan and `modes.py` is build/execute -- a PERMISSION, not an effort setting. Nothing trades speed for exhaustiveness. |
+| Self-critique pass | **PARTLY EXISTS** | the finish door already runs 13 adversarial checks. There is no reviewer for missing evidence, confounds or overclaims as such. |
+
+## THE PATTERN IN THE VERDICTS
+
+Seven of the ten real items are the SAME defect: **the fact is recorded and the
+actor who could use it is never told.** The obligation tracker, the notebook,
+the recovery options, the objective contract, the conclusion kind -- all
+written, all served to some surface, none reaching the loop or the reader that
+would act. The critique reads as ten missing engines; the measurement says it
+is mostly one missing wire, seven times.
+
+So the build order is PROMOTE BEFORE YOU ADD, and the first one lands here.

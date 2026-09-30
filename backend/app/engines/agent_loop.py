@@ -5993,6 +5993,11 @@ class AgentLoop:
                 refusals = abstention + [r for r in (
                     self._adjudication_refusal(blocking) if blocking else "",
                     self._unadjudicated_reproduction(answer),
+                    # THE PLAN'S OWN UNFINISHED BUSINESS. Measured: 35 of 70
+                    # completed runs carried unexplained obligations, and the
+                    # tracker that knows has been read by three other surfaces
+                    # and never by this door.
+                    self._unmet_obligations(),
                     self._invented_formula(result.steps, answer),
                     self._nothing_matched_a_rules_table(result.steps, answer),
                     self._selected_from_a_rules_table(result.steps, answer),
@@ -10299,6 +10304,69 @@ class AgentLoop:
             "in the numbers can tell you any of those.\n\n"
             "If none of them define it, say so in your answer and finish "
             "again. You will not be stopped a second time."
+        )
+
+    def _unmet_obligations(self) -> str:
+        """Did this run file a plan and then finish without calling half of it?
+
+        MEASURED on the live store, over every run that is not a one-step chat
+        chart: **35 of 70 runs that ended `complete` were carrying UNEXPLAINED
+        obligations** -- plan steps the run itself offered, never called, and
+        never failed. Half. The named capabilities are ordinary and load-bearing
+        (`test_hypothesis`, `screen_leakage`, `rank_signals`, `run_python`), not
+        exotica the plan threw in.
+
+        THE TRACKER ALREADY EXISTED AND THE FINISH DOOR NEVER ASKED IT.
+        `run_graph.obligations` is written on every run and read by
+        `api/runs.py`, `handoff` and `partial_report` -- so the fact was
+        recorded, served and rendered, and the one actor who could act on it
+        was the one nobody told. That is this codebase's standing defect class
+        wearing its most expensive shape: not a missing engine, a missing
+        reader.
+
+        `unexplained_only=True` IS THE WHOLE RESTRAINT. `_abandonment_reason`
+        has three verdicts and only one of them is the run's to answer for:
+        `unreachable` is a workspace limitation and `attempted` already has a
+        cause on the record. Neither is mentioned here, because a refusal that
+        names something the harness knows will not work teaches the model to
+        ignore refusals.
+
+        BOUNCED ONCE, NEVER TRAPPED, and this is what makes it safe to add:
+        `_finish_bounced` is a single flag for the whole run. If another
+        refusal already fired this joins that one message rather than costing a
+        second turn, and the next finish is accepted whatever this says. A run
+        that decides a step is genuinely unnecessary must still be able to end
+        -- it just has to end having been told, once, what it skipped.
+
+        A CHECK IS NEVER WORTH THE RUN: any failure to read the graph returns
+        "", the same trade every other reader of it makes.
+        """
+        try:
+            from app.engines import run_graph as _rg
+
+            rows = _rg.obligations(self.project_id, self.run_id,
+                                   unexplained_only=True) or []
+        except Exception:  # pragma: no cover - a check never fails a run
+            logger.debug("could not read obligations for %s", self.run_id,
+                         exc_info=True)
+            return ""
+        # ORDERED AND DEDUPLICATED, first occurrence wins: a plan may offer the
+        # same capability twice and a reader counting them would read one
+        # skipped step as two.
+        named: dict[str, None] = {}
+        for row in rows:
+            action = str((row or {}).get("action") or "").strip()
+            if action:
+                named.setdefault(action, None)
+        if not named:
+            return ""
+        which = ", ".join(list(named)[:5])
+        return (
+            f"PLAN STEPS THIS RUN OFFERED AND NEVER CALLED: {which}. They were "
+            "not attempted and did not fail -- the plan named them and the run "
+            "went past them. Either call them now, or say in your answer why "
+            "the question is settled without them. Finishing is allowed either "
+            "way; answering as though they were never planned is not."
         )
 
     def _unadjudicated_reproduction(self, answer: str) -> str:
