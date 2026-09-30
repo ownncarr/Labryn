@@ -212,6 +212,30 @@ restored from a pre-mutation copy and checked **MD5-identical**
 M1 is the one that matters: it is the code that was in the tree this morning,
 and five assertions fail under it. The wire was not decorative.
 
+## WHAT RAN, AND WHAT THE MACHINE WOULD NOT LET RUN
+
+    13 new tests in `test_open_questions_reach_the_conversation.py`   green
+    +`test_no_benchmark_vocabulary_reaches_the_model.py` (GATE 1)     green
+    +`test_prompt_compression.py` (the preamble fixture's own file)   green
+    135 tests over the direct consumers of both changed modules       green
+      (`test_context`, `_engine`, `_usage`, `test_chat_composition`,
+       `test_chat_scope`, `test_api_wiring`, GATE 1)
+    live corpus after every run: 274/291/426/557/4004 — unmoved
+
+A FULL comparative baseline was started in a detached worktree at `e675674`
+and **did not finish**: six to eight other seats' pytest processes were
+resident on this box for the whole round and the worktree run reached 49% in
+roughly two hours. It was restarted, scoped to the 44 test modules that import
+`app.api.projects` or `app.engines.context`, and that pair of runs was still
+in flight at hand-off.
+
+Two things make that honest rather than a gap. First, the main tree carries
+another seat's UNCOMMITTED edit to `agent_loop.py` right now, so a full
+main-tree suite could not have attributed a red to me anyway. Second, the
+reachable surface of this change is one function with one caller
+(`grep "open_questions=" app/` returns exactly two lines: the call site and
+the renderer's own parameter), and the four mutants prove the tests bind to it.
+
 The refusal is guarded too.
 `test_the_agent_was_already_being_told_which_is_why_no_patch_went_to_it`
 asserts `workspace_state.build()` still renders `OPEN QUESTIONS` with both
