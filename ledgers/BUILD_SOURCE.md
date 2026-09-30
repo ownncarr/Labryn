@@ -77,20 +77,42 @@ code this system has ever run is unreproducible from its own record.
 
 ### WHAT A PERSISTED STEP LOOKS LIKE
 
-BEFORE — `agentAction.args.code`, 401 characters, ending mid-statement:
+BEFORE — a REAL corpus row, `agentAction.args.code`, 401 characters, its last
+bytes:
 
-    import pandas as pd
-    import numpy as np
-    df = pd.read_csv(...)
-    ...
-    corr = df[[a, b]].corr().iloc[0, 1]
-    print(f"corr={corr:.3f}, n={len(d…
+    ... the single column into multiple columns by tab
+    cols = raw.iloc[:,0].str.split('	', expand=True)
+    cols.columns = ['consignment_id','dwell_hours','ambient_c','sp…
 
-The line that printed the result is not on the record. Nothing downstream can
-say what that step computed, only that it computed something.
+The cut lands INSIDE a string literal, mid-token, so this is not merely
+incomplete — it cannot be parsed, diffed or re-run in any partial form. That
+step's real script was 1,064 characters.
 
-AFTER — the whole script, byte-identical to what the sandbox ran, up to 4,000
-characters; past that it is still clipped and still carries the ellipsis.
+AFTER — the whole 1,064, byte-identical to what the sandbox ran. Past 4,000 it
+is still clipped and still carries the ellipsis.
+
+### THE TRUE LENGTHS, RECOVERED — AND THE EXACT PRICE
+
+`store.agent_step_record` writes the untruncated source beside the clipped copy
+as `codeSnippet`, so the real distribution IS measurable on this corpus:
+
+    run_python source length, characters
+        n 69    min 102    median 807    mean 876    p90 1,614    max 4,949
+        over 4,000:  1 of 69
+
+So 4,000 keeps **68 of 69** scripts this system has ever run whole, and the one
+it does not is the outlier at 4,949. The cost is not a bound, it is a count:
+raising the clip from 400 to 4,000 adds **35,357 characters** across the entire
+corpus — 35 KB on a 20.8 MB database, **0.17%**.
+
+### WHAT WAS ACTUALLY LOST, STATED PRECISELY
+
+`codeSnippet` means the source was not gone from the DATABASE. It was gone from
+`agentAction.args`, which is what `handoff`, `run_ledger`, `partial_report`, a
+replay and every future reader of a step read — and only `api/pipelines.py`
+knows the `codeSnippet` column exists. The defect is therefore exactly the one
+this round keeps finding: the fact was recorded, served to one surface, and the
+readers who needed it were never told.
 
 ### THE CEILING: 4,000, AND ITS PRICE
 
@@ -108,9 +130,8 @@ Priced against `steps` rows, measured on the same corpus:
 The row ALREADY writes an uncapped `observation` — twice, as `stdout` and
 inside `agentAction` — which is what the 444,423 is. So an argument ceiling of
 4,000 is strictly cheaper than what the record already tolerates, and the clip
-was never what protected row size. Worst case over the whole corpus, if every
-clipped script were exactly at the new ceiling: 54 × 3,600 = 194 KB on a 20.8 MB
-database, **0.9%**.
+was never what protected row size. The measured cost of the raise across the
+whole corpus is 35 KB, 0.17% — see the recovered length distribution above.
 
 Prompt cost: **zero**, and pinned by execution rather than by a grep.
 `test_no_prompt_pays_for_the_widened_record` replaces `Step.to_dict` with a
@@ -252,3 +273,28 @@ moved.
   silently re-truncate the next long argument anyone adds.
 * **Removing the clip entirely.** The ellipsis is the record's honesty about
   its own limit; a record that stops mid-source without saying so is the defect.
+
+---
+
+## THREE COMMENTS IN OTHER SEATS' FILES NOW NAME A STALE NUMBER
+
+Prose only -- nothing behavioural, so no `xfail` handover is owed. Each says
+"400" where the ceiling is now `agent_loop._ARG_CEILING` (4,000). The sentence
+around each stays TRUE; only the figure is out of date:
+
+* `backend/app/api/pipelines.py:475` -- *"truncates every string argument at 400
+  characters ... ANY sandbox step with more than 400 characters of source"*. The
+  `codeSnippet` recovery it describes still works and should stay.
+* `backend/app/api/runs.py:42` -- *"arguments at 400 characters a value"*.
+* `backend/app/api/workflows.py:54` -- *"the same source, truncated to 400
+  chars -- went out on every path"*. This one describes a LEAK THAT IS CLOSED;
+  the allow-lists it goes on to name are what
+  `test_the_widened_record_still_reaches_no_client` now pins from this side.
+
+One more, in a test module this seat does not own:
+`backend/tests/test_the_run_states_the_analysis_it_ran.py:352` --
+*"`Step.to_dict` cuts an argument at 400 chars"*. The test itself builds its own
+ellipsis-terminated string and does not depend on the number, so it stays green.
+
+The bypass comment inside `agent_loop.py` -- the one that diagnosed this -- was
+rewritten in this commit rather than left to outrun its code.

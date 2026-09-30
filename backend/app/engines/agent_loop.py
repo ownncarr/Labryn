@@ -4264,13 +4264,18 @@ def preamble_tokens(reachable: Iterable[str]) -> int:
 #: the repository's existing answer for this exact artifact rather than a third
 #: opinion about it.
 #:
+#: AND THE TRUE LENGTHS ARE KNOWN. `store.agent_step_record` writes the
+#: untruncated source beside the clipped copy as `codeSnippet`, so the real
+#: distribution is measurable: n=69, min 102, median 807, mean 876, p90 1,614,
+#: max 4,949 -- **exactly 1 of 69 over 4,000**. The ceiling keeps 68 of 69
+#: scripts this system has ever run whole.
+#:
 #: WHAT IT COSTS. Nothing on the prompt: `Step.to_dict` feeds `LoopResult`
 #: serialisation and nothing the model reads (pinned by
-#: `test_a_step_record_keeps_the_code_it_ran`). On disk, at most 3,600 extra
-#: characters on the at-most-one long argument a step carries -- against a row
-#: that ALREADY writes an uncapped `observation`, measured at a maximum payload
-#: of 444,423 characters. Worst case over the whole corpus is 54 x 3,600 =
-#: 194 KB on a 20.8 MB database, 0.9%.
+#: `test_a_step_record_keeps_the_code_it_ran`). On disk, 35,357 characters
+#: across the entire corpus -- 35 KB on a 20.8 MB database, 0.17% -- against a
+#: row that ALREADY writes an uncapped `observation`, measured at a maximum
+#: payload of 444,423 characters. The clip never was what protected row size.
 #:
 #: STILL CAPPED, AND STILL HONEST: past the ceiling the ellipsis stays, because
 #: a record that silently stops mid-source is the defect, not the length.
@@ -10840,9 +10845,18 @@ class AgentLoop:
             result.pipeline_id = PipelineEngine.from_agent_steps(
                 self.project_id,
                 objective[:120] or "investigation",
-                # The FULL arguments, not step.to_dict() — that truncates a long
-                # string arg to 400 chars for display, and a pipeline saved from
+                # The FULL arguments, not step.to_dict() — that clips a long
+                # string arg at `_ARG_CEILING`, and a pipeline saved from
                 # truncated source is a pipeline of syntax errors.
+                #
+                # THIS BYPASS WAS THE WHOLE DIAGNOSIS. It was written when the
+                # clip was 400 characters, i.e. shorter than most real scripts,
+                # and it fixed the problem for ONE reader while the persisted
+                # row, `handoff`, `run_ledger`, `partial_report` and replay
+                # kept the 400. The clip is now 4,000, so the bypass is belt
+                # and braces rather than the only copy — and it stays, because
+                # a promoted pipeline is the one artifact that must be exact at
+                # any ceiling.
                 # `produced` travels with the step. Promotion works out a
                 # step's outputs from its ARGUMENTS, which cannot work for a
                 # tool that names its own output -- so every later step that

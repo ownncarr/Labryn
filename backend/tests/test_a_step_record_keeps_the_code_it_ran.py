@@ -8,8 +8,14 @@ MEASURED on the live corpus (274 projects / 291 runs / 426 steps), reading
     length histogram, 100-char buckets   100:13  200:1  300:1  400:54
 
 Flat against the cap. Seventy-eight per cent of every piece of analysis code
-this system has ever run is unreproducible from its own record, and the record
-is the only thing `handoff`, `run_ledger`, `partial_report` and a replay have.
+this system has ever run is unreproducible from `agentAction.args`, which is
+the only thing `handoff`, `run_ledger`, `partial_report` and a replay read.
+
+The TRUE lengths are recoverable, from the `codeSnippet` column that only
+`api/pipelines.py` knows about: n=69, median 807, mean 876, p90 1,614, max
+4,949, and exactly ONE over 4,000. So the ceiling here keeps 68 of 69 scripts
+whole, and costs 35,357 characters across the whole corpus -- 0.17% of the
+database.
 
 The codebase already knew twice. `_promote_to_pipeline` passes `s.args` instead
 of `s.to_dict()` because "a pipeline saved from truncated source is a pipeline
