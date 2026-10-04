@@ -312,6 +312,29 @@ UNIMPORTED_ENGINES = {
     # entry when a caller exists; the non-vacuity test below will not let it
     # rot.
     "environment",
+    # THE DATASET CONTRACT, deliberately unwired in the round that wrote it.
+    #
+    # `scout_contract` holds `DatasetContract` (the roadmap's ten slots) and
+    # `required_evidence`, which turns a contract plus whatever was acquired
+    # into the list of addresses still missing BY NAME. It is finished, it is
+    # deterministic, and it reads nothing: a caller hands it `Cell` records.
+    #
+    # It sits unimported because the two things that would import it are the
+    # next round, not this one: a constrained call that DRAFTS a contract, and
+    # an acquisition loop that records one `Cell` per address. Writing either
+    # here would mean inventing a drafting schema with no caller and editing
+    # the agent loop to carry an acquisition stage nobody has measured --
+    # exactly the "shipped the wiring before the thing" shape the roadmap warns
+    # against, and `BUILD_SCOUT_WIRING` is in flight on that file.
+    #
+    # It has no import-time side effects, nothing depends on it, and it spends
+    # nothing from the preamble ceiling. The wiring branch is written verbatim
+    # in `ledgers/BUILD_CONTRACT3.md` §9, and
+    # `test_a_missing_cell_is_named_not_counted.py` carries a STRICT xfail that
+    # xpasses the day a caller appears. Delete this entry then; the
+    # non-vacuity test below will not let it rot, and the matching line in
+    # `test_an_engine_that_cannot_be_reached_is_not_shipped.py` goes with it.
+    "scout_contract",
 }
 
 

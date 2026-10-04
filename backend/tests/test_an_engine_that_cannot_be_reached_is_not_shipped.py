@@ -300,18 +300,12 @@ BACKLOG = {
     "retriever::ResearchMemoryRetriever.sync_project": "VERIFIED",
     "retriever::rebuild": "VERIFIED",
     "run_log::rebuild_index": "VERIFIED",
-    # VERIFIED by hand at 26f8c7a: `grep -rn` over `app/`, `scripts/`, `evals/`
-    # and the benchmark runners finds no call site. The dataset contract and its
-    # required-evidence map are the Scout program's first round and the thing
-    # that would call them -- a drafting call, and an acquisition loop that
-    # records a `Cell` per cell -- is the NEXT round, deliberately not built
-    # here (`ledgers/BUILD_CONTRACT3.md` §6). The wiring branch is written
-    # verbatim in that ledger §8 and
-    # `test_a_missing_cell_is_named_not_counted.py` carries the strict xfail
-    # that xpasses the day it lands.
-    "scout_contract::Cell.missing_provenance": "VERIFIED",
-    "scout_contract::EvidenceMap": "VERIFIED",
-    "scout_contract::required_evidence": "VERIFIED",
+    # NOTHING FOR `scout_contract` HERE, AND THAT IS NOT AN OVERSIGHT. The
+    # whole module is exempted by `test_reachability.UNIMPORTED_ENGINES`, which
+    # this file's `skip_modules` already honours, so a symbol line here would
+    # be a second exemption for the same fact -- and the non-vacuity test below
+    # correctly calls it stale, because the scan it would exempt never reaches
+    # the symbol. One exemption, one place. See `ledgers/BUILD_CONTRACT3.md` §9.
     "timeseries::stationarity": "VERIFIED",
     "walkforward::horizon_profile": "VERIFIED",
 }

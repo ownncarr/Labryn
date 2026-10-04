@@ -418,26 +418,42 @@ untouched, and nothing had to be removed to pay for anything.
   at claim granularity. A `conflicted` cell's detail is written to be handed to
   that engine, not to replace it.
 
-## 9. THE INERT-ENGINE RATCHET, AND THE WIRING BRANCH VERBATIM
+## 9. THE INERT-ENGINE RATCHETS, AND THE WIRING BRANCH VERBATIM
 
-`test_an_engine_that_cannot_be_reached_is_not_shipped` caught this round, and
-it was right to: `required_evidence`, `EvidenceMap` and
-`Cell.missing_provenance` have **no call site in `app/`**. That is deliberate
-(§6: there is no Scout to call them, and a drafting call with no caller is
-scaffolding), but "deliberate" is exactly what the seven engines the
-2026-09-30 audit found shipped inert would also have said.
+**Two ratchets caught this round, and both were right to.**
 
-So all three tags the ratchet accepts were considered and the honest one was
-taken: **VERIFIED** — `grep -rn` over `app/`, `scripts/`, `evals/` and the
-benchmark runners at `26f8c7a` finds nothing. Not `AUDITED` (the ROADMAP's
-ten-weakness audit predates this module) and not `SIBLING` (its caller is not
-another backlog entry; it has no caller at all).
+`test_an_engine_that_cannot_be_reached_is_not_shipped` named
+`scout_contract::required_evidence`, `::EvidenceMap` and
+`::Cell.missing_provenance`: nothing in `app/` calls them.
+`test_reachability::test_no_new_engine_module_becomes_unreachable` then named
+the whole module. That is deliberate (§6: there is no Scout to call it, and a
+drafting schema with no caller is scaffolding) — but "deliberate" is exactly
+what the seven engines the 2026-09-30 audit found shipped inert would also
+have said, which is why the ratchets do not take it on trust.
+
+**One exemption, one place — and getting that wrong was the round's own
+lesson.** I first added three symbol lines to `BACKLOG` *and* the module to
+`UNIMPORTED_ENGINES`. That turned `test_the_backlog_does_not_outlive_what_it_
+records` red, correctly: `test_an_engine_that_cannot_be_reached_is_not_shipped`
+imports `UNIMPORTED_ENGINES` as its own `skip_modules`, so a whole-module
+exemption means the symbol scan never reaches those symbols and a line
+exempting them stands in front of nothing. The module entry is the one that
+carries the fact; the three symbol lines were a second copy of it. They are
+gone, and a comment where they were says why, so the next person does not
+re-add them.
+
+So the record is a single entry in `test_reachability.UNIMPORTED_ENGINES`,
+alongside `formalize` and `environment`, with the same three things its
+neighbours carry: what the module is, why it is not wired, and what to delete
+when it is. Its non-vacuity test will not let it rot.
 
 And the ratchet's own note names the move for an engine whose wiring belongs
 to someone else's file: the branch verbatim in the ledger plus a strict xfail
-that xpasses the day it lands. The xfail is
+that xpasses the day it lands. That xfail is
 `test_a_production_path_reaches_the_required_evidence_map`, which **fails the
-suite the moment the wiring exists**, so the BACKLOG line cannot outlive it.
+suite the moment a caller exists**, so the exemption cannot outlive it.
+`BUILD_SCOUT_WIRING` is in flight on exactly that file; when it lands, the
+`UNIMPORTED_ENGINES` entry and that xfail both come out, together.
 
 The branch, verbatim, for whoever wires it. It belongs wherever a dataset run
 decides whether to keep acquiring — `agent_loop` or the orchestrator, neither
@@ -451,15 +467,30 @@ of which is mine:
     emap = required_evidence(dataset_contract, acquired_cells)
     todo = emap.next_actions(limit=5)
     if todo:
-        # Named by the gap, not by the frontier. These sentences go to the
-        # model as the next objective; nothing else from this module reaches a
-        # prompt, and the contract's own `__str__` must not (see §4.2).
+        # Named by the gap, not by the frontier. These sentences are what goes
+        # to the model as the next objective; nothing else from this module
+        # reaches a prompt, and the contract's own `__str__` must not (§4.2).
         ...
     for row in emap.checks():
-        record_slot(row)          # same SlotCheck the objective already files
+        record_slot(row)          # the same SlotCheck the objective already files
 
 Two preconditions the next seat owns, neither of them this module's to invent:
 `dataset_contract` has to be drafted and FILED (a constrained call plus
 `DatasetContract.from_dict`, not a regex), and `acquired_cells` has to be
 recorded — one `Cell` per address, carrying the `locator` that
-`acquire.Provenance` does not have because it is per-FILE.
+`acquire.Provenance` does not have, because it is per-FILE.
+
+## 10. THE TWO FAILURES THAT ARE NOT MINE
+
+Running the ten repo-wide source-scanning tests surfaced two reds I did not
+cause and did not touch:
+
+    test_a_benchmark_artifact_carries_the_whole_result.py
+      ::test_the_runner_does_not_spell_a_result_for_itself[p3_silence.py]
+      ::test_the_runner_does_not_spell_a_result_for_itself[p6_milestone.py]
+
+Both are `scripts/benchmarks/field08/`, committed at `0091ecf`, which
+`git merge-base --is-ancestor` confirms predates my start commit `ea4ea0e`.
+Pre-existing, FIELD_08's corridor, left alone. Recorded here rather than
+fixed, because a seat quietly repairing another seat's measurement corridor is
+how a corridor stops meaning anything.
