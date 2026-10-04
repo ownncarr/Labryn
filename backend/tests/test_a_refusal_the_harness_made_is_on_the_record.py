@@ -250,30 +250,44 @@ def test_the_row_costs_nothing_the_history_was_not_already_paying(
 def test_the_row_comes_back_through_recall_and_that_is_the_cost(
     temp_workspace, monkeypatch, domain
 ):
-    """THE MEASURED COST OF THIS BUILD, named rather than discovered later.
+    """THE MEASURED COST OF THIS BUILD -- and the LABEL half has since been paid.
 
     `retriever.sync_project` indexes every row in the `steps` table on the next
-    search, and `retriever._step_doc` sets `source = "measured" if stdout else
-    "llm"`. A refusal HAS stdout -- the harness's own refusal text -- so the row
-    is indexed as measured output and `recall` renders it into the next prompt
-    under "WHAT THIS WORKSPACE ALREADY ESTABLISHED THAT BEARS ON THIS TURN".
+    search, so a persisted refusal does come back: `recall` renders it into the
+    next prompt under "WHAT THIS WORKSPACE ALREADY ESTABLISHED THAT BEARS ON
+    THIS TURN". **That return is the cost and it is unchanged** -- it is what
+    this test exists to keep visible.
 
-    The CONTENT is honest and self-describing: it opens "FINISH REFUSED by the
-    evidence gate (the harness, not you)" and carries the gate's own verdict, so
-    no reader is told the refused figure was established. The LABEL is wrong,
-    and the fix belongs in `retriever._step_doc`, which is not this seat's file
-    -- see the xfail below and `ledgers/BUILD_GROUND.md` for the verbatim patch.
+    WHAT CHANGED, AND THIS TEST WAS WRITTEN TO MAKE SOMEONE READ IT. The label
+    used to be wrong: `_step_doc` set `source = "measured" if stdout else "llm"`
+    and a refusal HAS stdout, so the row arrived as `[measured output]`. The
+    content was always honest and self-describing -- it opens "FINISH REFUSED by
+    the evidence gate (the harness, not you)" -- so no reader was told the
+    refused figure was established; but a label is what a later reader believes.
+    `_step_doc` now asks `store.is_admissible_step`, the one predicate that
+    already answers "may this row's output be treated as measured", instead of
+    keeping a fourth copy of the rule.
 
-    Pinned as it IS, so that when the patch lands this test fails and has to be
-    read rather than a silent behaviour change going unnoticed.
+    So the assertions below are: the row still reaches the next prompt, and it
+    is NOT labelled as measured output.
     """
     from app.engines import recall as _recall
 
     result, rid, llm, loop = _run(monkeypatch, domain)
 
     assert _recall.HEADER[:40] in llm.prompts[1]
-    assert "[measured output]" in llm.prompts[1]
-    assert "finish (failed)" in llm.prompts[1]
+    assert "finish (failed)" in llm.prompts[1], (
+        "the refused row no longer reaches the next prompt at all; this test "
+        "exists to keep that COST visible, not to see it disappear"
+    )
+    # THE LABEL, which is the half that was fixed. Scoped to the line the row
+    # arrives on rather than the whole prompt: `[measured output]` legitimately
+    # labels OTHER recalled rows, and asserting its absence from the entire
+    # prompt would pass for the wrong reason the moment a run recalls nothing.
+    line = next(l for l in llm.prompts[1].splitlines() if "finish (failed)" in l)
+    assert "[measured output]" not in line, (
+        f"the refused row is still labelled as measured output: {line!r}"
+    )
 
 
 #: One refused row, in the shape `store.agent_step_record` files it.
@@ -285,15 +299,12 @@ REFUSED_ROW = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="`retriever._step_doc` keys `source` on bool(stdout) and a refusal has "
-           "stdout. The verbatim patch is in ledgers/BUILD_GROUND.md; this XPASSES "
-           "-- and so goes RED under strict -- the day it lands, which is the signal "
-           "to delete this marker.",
-)
 def test_a_refused_step_is_not_indexed_as_measured_output():
-    """THE HANDOVER, as an acceptance test.
+    """THE HANDOVER, LANDED -- the marker is gone because it XPASSED.
+
+    It shipped as `xfail(strict=True)` whose reason said it would go red the
+    day the patch landed, and that red is the signal to delete the marker. It
+    did, and this is now an ordinary guard.
 
     `store.is_admissible_step` is already THE one predicate for "may this row's
     output be treated as MEASURED", and `admissible_steps`'s own docstring says

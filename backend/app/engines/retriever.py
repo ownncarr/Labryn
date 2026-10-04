@@ -344,6 +344,42 @@ def _hypothesis_doc(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _measured_output(payload: dict[str, Any]) -> bool:
+    """Is this row's stdout a MEASUREMENT, or narration?
+
+    NOT the same question as `store.is_admissible_step`, and conflating them
+    was wrong -- two tests written before this said so and they were right:
+
+      * `store.is_admissible_step` asks "may this output be CITED as
+        evidence", and denies a row whose `groundingKind` key is MISSING
+        because that is legacy history with no provenance recorded. Its own
+        comment states the rule: *"a MISSING key is legacy history, a key
+        present and empty is the guard doing its job on a refused
+        measurement."*
+      * This asks "measurement or narration", which is what `recall`'s
+        `[measured output]` / `planned step` labels mean. A real tool's stdout
+        IS a measurement whether or not provenance was stamped on it, and
+        `test_a_step_with_real_output_is_still_recalled_as_a_measurement`
+        pins exactly that with a hand-written row that carries no key.
+
+    So only the SECOND of those two shapes is excluded here: a row the harness
+    itself REFUSED, which is `groundingKind` present and falsy. A refusal has
+    stdout -- the harness's own refusal text -- so `bool(stdout)` alone called
+    it measured, and `recall` handed it to the next prompt under "WHAT THIS
+    WORKSPACE ALREADY ESTABLISHED". The content is self-describing ("FINISH
+    REFUSED by the evidence gate (the harness, not you)") so no reader was
+    told the figure held; the LABEL was wrong, and a label is what a later
+    reader believes.
+
+    A MISSING key keeps the old reading, deliberately. Narrowing further than
+    the defect would relabel every legacy row as narration, which is the
+    over-refusal direction a freshly tightened rule always leaves untested.
+    """
+    if "groundingKind" in payload and not payload.get("groundingKind"):
+        return False
+    return bool(payload.get("stdout"))
+
+
 def _step_doc(payload: dict[str, Any]) -> dict[str, Any]:
     stdout = payload.get("stdout")
     return {
@@ -390,8 +426,31 @@ def _step_doc(payload: dict[str, Any]) -> dict[str, Any]:
         "body": _clean(stdout) if stdout else "",
         "keywords": _clean(payload.get("type")),
         "ident": " ".join(str(v) for v in (payload.get("id"), payload.get("type")) if v),
-        # Real subprocess output is measured; a step with no stdout is narration.
-        "source": "measured" if stdout else "llm",
+        # THE ONE PREDICATE, NOT A FOURTH COPY OF IT. This read
+        # `"measured" if stdout else "llm"` -- real subprocess output is
+        # measured, a step with no stdout is narration -- which is true of
+        # every row EXCEPT the one the harness itself refused.
+        #
+        # MEASURED, and it became reachable the day a refusal started leaving a
+        # step row: a refused `finish` HAS stdout (the harness's own refusal
+        # text), so `sync_project` indexed it and `recall` rendered it into the
+        # next prompt under "[measured output]" and the header "WHAT THIS
+        # WORKSPACE ALREADY ESTABLISHED THAT BEARS ON THIS TURN". The CONTENT is
+        # honest and self-describing -- it opens "FINISH REFUSED by the evidence
+        # gate (the harness, not you)" and carries the gate's verdict -- so no
+        # reader was told the refused figure was established. The LABEL was
+        # wrong, and a label is what a later reader believes.
+        #
+        # NARROWED TO THE DEFECT, after two existing tests refuted the wider
+        # rule. Asking `store.is_admissible_step` outright also denies a row
+        # whose `groundingKind` key is MISSING -- legacy history -- and that
+        # relabels a real tool's output as narration. "May this be cited as
+        # evidence" and "is this a measurement" are different questions. See
+        # `_measured_output`.
+        #
+        # `stdout` still gates the BODY above, which is right for a different
+        # reason: a row with no output has nothing to index.
+        "source": "measured" if _measured_output(payload) else "llm",
         "confidence": None,
         "status": payload.get("type"),
     }
