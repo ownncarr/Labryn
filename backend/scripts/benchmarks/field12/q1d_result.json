@@ -1,0 +1,46 @@
+{
+  "last_column_is_a_date": {
+    "file": "date_last",
+    "columns": [
+      "tenter_id",
+      "hooking_frame",
+      "stretch_pct",
+      "cloth_mass_kg",
+      "tenter_hours",
+      "racked_on"
+    ],
+    "targetCandidate": "racked_on",
+    "target_is_a_real_outcome": false,
+    "error": null,
+    "hypotheses": [
+      {
+        "statement": "No data-driven hypothesis could be formed: no feature showed a computable association with 'racked_on'.",
+        "target_feature": "tenter_id",
+        "status": "not_formed",
+        "discloses_that_the_target_is_a_guess": false
+      }
+    ]
+  },
+  "last_column_is_free_text": {
+    "file": "text_last",
+    "columns": [
+      "tenter_id",
+      "hooking_frame",
+      "stretch_pct",
+      "cloth_mass_kg",
+      "tenter_hours",
+      "inspector_note"
+    ],
+    "targetCandidate": "inspector_note",
+    "target_is_a_real_outcome": false,
+    "error": null,
+    "hypotheses": [
+      {
+        "statement": "No data-driven hypothesis could be formed: no feature showed a computable association with 'inspector_note'.",
+        "target_feature": "tenter_id",
+        "status": "not_formed",
+        "discloses_that_the_target_is_a_guess": false
+      }
+    ]
+  }
+}

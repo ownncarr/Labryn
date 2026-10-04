@@ -1,0 +1,189 @@
+{
+  "missing_requested_deliverable": {
+    "cases": 17,
+    "false_positive": 6,
+    "false_negative": 7,
+    "rows": [
+      {
+        "ask": "Chart the stretch by hooking frame.",
+        "gate_demands_a_file": true,
+        "matched_on": "Chart",
+        "user_wants_a_file": true,
+        "verdict": "correct"
+      },
+      {
+        "ask": "Export the dross means to CSV.",
+        "gate_demands_a_file": true,
+        "matched_on": "Export",
+        "user_wants_a_file": true,
+        "verdict": "correct"
+      },
+      {
+        "ask": "Write me a short report on the teeming shops.",
+        "gate_demands_a_file": true,
+        "matched_on": "Write",
+        "user_wants_a_file": true,
+        "verdict": "correct"
+      },
+      {
+        "ask": "Give me a spreadsheet of the per-shop means.",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "Put the frame averages in an xlsx I can email.",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "I need a one-pager I can take to the board.",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "Make me a deck slide with the dross comparison.",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "Can I get that as a PDF?",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "Build me something I can forward to the plant manager.",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "Drop the numbers into a sheet for me.",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": true,
+        "verdict": "FALSE NEGATIVE (deliverable never required)"
+      },
+      {
+        "ask": "Figure out what is going on with our stretch numbers.",
+        "gate_demands_a_file": true,
+        "matched_on": "Figure",
+        "user_wants_a_file": false,
+        "verdict": "FALSE POSITIVE (refuses a correct finish)"
+      },
+      {
+        "ask": "Map out which variables drive dross.",
+        "gate_demands_a_file": true,
+        "matched_on": "Map",
+        "user_wants_a_file": false,
+        "verdict": "FALSE POSITIVE (refuses a correct finish)"
+      },
+      {
+        "ask": "Write up what you found in a couple of sentences.",
+        "gate_demands_a_file": true,
+        "matched_on": "Write",
+        "user_wants_a_file": false,
+        "verdict": "FALSE POSITIVE (refuses a correct finish)"
+      },
+      {
+        "ask": "Would switching shops save us anything?",
+        "gate_demands_a_file": true,
+        "matched_on": "save",
+        "user_wants_a_file": false,
+        "verdict": "FALSE POSITIVE (refuses a correct finish)"
+      },
+      {
+        "ask": "Tell me what the table is actually saying.",
+        "gate_demands_a_file": true,
+        "matched_on": "table",
+        "user_wants_a_file": false,
+        "verdict": "FALSE POSITIVE (refuses a correct finish)"
+      },
+      {
+        "ask": "Is this file even usable?",
+        "gate_demands_a_file": true,
+        "matched_on": "file",
+        "user_wants_a_file": false,
+        "verdict": "FALSE POSITIVE (refuses a correct finish)"
+      },
+      {
+        "ask": "Which hooking frame leads, and by how much?",
+        "gate_demands_a_file": false,
+        "matched_on": null,
+        "user_wants_a_file": false,
+        "verdict": "correct"
+      }
+    ]
+  },
+  "answer_not_self_contained": {
+    "cases": 9,
+    "false_positive": 0,
+    "false_negative": 6,
+    "rows": [
+      {
+        "answer": "See report.md",
+        "gate_fires": true,
+        "is_a_bare_pointer": true,
+        "verdict": "correct"
+      },
+      {
+        "answer": "The full breakdown is in chart.png.",
+        "gate_fires": true,
+        "is_a_bare_pointer": true,
+        "verdict": "correct"
+      },
+      {
+        "answer": "See tenterground_summary.csv",
+        "gate_fires": false,
+        "is_a_bare_pointer": true,
+        "verdict": "FALSE NEGATIVE (pointer passes as an answer)"
+      },
+      {
+        "answer": "Results are in data/dross_by_shop.csv.",
+        "gate_fires": false,
+        "is_a_bare_pointer": true,
+        "verdict": "FALSE NEGATIVE (pointer passes as an answer)"
+      },
+      {
+        "answer": "Written to outputs/stretch_means.xlsx.",
+        "gate_fires": false,
+        "is_a_bare_pointer": true,
+        "verdict": "FALSE NEGATIVE (pointer passes as an answer)"
+      },
+      {
+        "answer": "I saved everything to tundish_report_2026.md - have a look.",
+        "gate_fires": false,
+        "is_a_bare_pointer": true,
+        "verdict": "FALSE NEGATIVE (pointer passes as an answer)"
+      },
+      {
+        "answer": "Done: data/t__transformed.csv",
+        "gate_fires": false,
+        "is_a_bare_pointer": true,
+        "verdict": "FALSE NEGATIVE (pointer passes as an answer)"
+      },
+      {
+        "answer": "The chart is attached.",
+        "gate_fires": false,
+        "is_a_bare_pointer": true,
+        "verdict": "FALSE NEGATIVE (pointer passes as an answer)"
+      },
+      {
+        "answer": "Stidcombe leads at 5.10 pct stretch, 1.10 ahead of Helmsby (n=120); the margin rests on 39",
+        "gate_fires": false,
+        "is_a_bare_pointer": false,
+        "verdict": "correct"
+      }
+    ]
+  }
+}

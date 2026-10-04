@@ -1,0 +1,137 @@
+{
+  "tenterground": {
+    "columns": [
+      "tenter_id",
+      "hooking_frame",
+      "stretch_pct",
+      "cloth_mass_kg",
+      "tenter_hours",
+      "racked_on"
+    ],
+    "targetCandidate": "racked_on",
+    "rule": "LAST COLUMN (positional)",
+    "published_to_model": "Target candidate: racked_on",
+    "is_an_outcome": false
+  },
+  "tundish": {
+    "columns": [
+      "tundish_id",
+      "teeming_shop",
+      "dross_pct",
+      "pour_mass_kg",
+      "teem_hours",
+      "poured_on"
+    ],
+    "targetCandidate": "poured_on",
+    "rule": "LAST COLUMN (positional)",
+    "published_to_model": "Target candidate: poured_on",
+    "is_an_outcome": false
+  },
+  "sales_export": {
+    "columns": [
+      "order_id",
+      "region",
+      "units",
+      "unit_price",
+      "order_date",
+      "notes"
+    ],
+    "targetCandidate": "notes",
+    "rule": "LAST COLUMN (positional)",
+    "published_to_model": "Target candidate: notes",
+    "is_an_outcome": false
+  },
+  "sensor_log": {
+    "columns": [
+      "device",
+      "reading_c",
+      "humidity_pct",
+      "recorded_at"
+    ],
+    "targetCandidate": "recorded_at",
+    "rule": "LAST COLUMN (positional)",
+    "published_to_model": "Target candidate: recorded_at",
+    "is_an_outcome": false
+  },
+  "payroll": {
+    "columns": [
+      "employee_id",
+      "department",
+      "gross_pay",
+      "tax",
+      "net_pay"
+    ],
+    "targetCandidate": "net_pay",
+    "rule": "LAST COLUMN (positional)",
+    "published_to_model": "Target candidate: net_pay",
+    "is_an_outcome": false
+  },
+  "freight": {
+    "columns": [
+      "shipment_id",
+      "lane",
+      "conversion_factor",
+      "cost_usd",
+      "tonnes"
+    ],
+    "targetCandidate": "conversion_factor",
+    "rule": "substring-keyword",
+    "published_to_model": "Target candidate: conversion_factor",
+    "is_an_outcome": false
+  },
+  "qc_bench": {
+    "columns": [
+      "batch",
+      "target_mass_kg",
+      "actual_mass_kg",
+      "operator"
+    ],
+    "targetCandidate": "target_mass_kg",
+    "rule": "substring-keyword",
+    "published_to_model": "Target candidate: target_mass_kg",
+    "is_an_outcome": false
+  },
+  "warehouse": {
+    "columns": [
+      "sku",
+      "label_printer_id",
+      "picks",
+      "shift"
+    ],
+    "targetCandidate": "label_printer_id",
+    "rule": "substring-keyword",
+    "published_to_model": "Target candidate: label_printer_id",
+    "is_an_outcome": false
+  },
+  "support_desk": {
+    "columns": [
+      "ticket_id",
+      "queue",
+      "status_code",
+      "handled_min"
+    ],
+    "targetCandidate": "status_code",
+    "rule": "substring-keyword",
+    "published_to_model": "Target candidate: status_code",
+    "is_an_outcome": false
+  },
+  "lending": {
+    "columns": [
+      "loan_id",
+      "branch",
+      "default_rate_pct",
+      "principal"
+    ],
+    "targetCandidate": "default_rate_pct",
+    "rule": "substring-keyword",
+    "published_to_model": "Target candidate: default_rate_pct",
+    "is_an_outcome": false
+  },
+  "_summary": {
+    "cases": 10,
+    "positional": 5,
+    "substring_false_positive": 5,
+    "cases_with_a_real_outcome_column": 0,
+    "cases_where_the_harness_declined_to_name_one": 0
+  }
+}

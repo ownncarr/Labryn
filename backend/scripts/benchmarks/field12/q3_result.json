@@ -1,0 +1,226 @@
+{
+  "a_recogniser": {
+    "phrasings": 20,
+    "recognised": 7,
+    "coverage_pct": 35.0,
+    "fixture_phrasings_recognised": 1,
+    "rows": [
+      {
+        "ask": "Which hooking frame stretches most, and by how much?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Which hooking frame leads, and by how much?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Which teeming shop has the highest dross, and by how much?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Which frame is best and by what margin?",
+        "recognised": true,
+        "matched_on": "margin"
+      },
+      {
+        "ask": "Which site is best and by what margin?",
+        "recognised": true,
+        "matched_on": "margin"
+      },
+      {
+        "ask": "Tell me the top hooking frame and the gap to second place.",
+        "recognised": true,
+        "matched_on": "gap"
+      },
+      {
+        "ask": "Rank the teeming shops and tell me how far ahead the winner is.",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "What is the difference between the top two hooking frames?",
+        "recognised": true,
+        "matched_on": "difference between the top"
+      },
+      {
+        "ask": "Who is in front, and by how far?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Which shop wins, and by what distance?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "How much better is the best frame than the runner-up?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Which frame comes out on top and how big is the lead?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Give me the leading shop and the spread over the next one.",
+        "recognised": true,
+        "matched_on": "leading shop and the spread over the next"
+      },
+      {
+        "ask": "Which frame stretches the most? Quantify the advantage.",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "I need the winner and the delta to number two.",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Highest dross shop, plus how much it beats the second.",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Which of the frames is ahead, and by how much?",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "Compare the shops and state the margin for the leader.",
+        "recognised": true,
+        "matched_on": "margin"
+      },
+      {
+        "ask": "which row of skeps draws the purest wax, and by how much",
+        "recognised": false,
+        "matched_on": null
+      },
+      {
+        "ask": "how much does it lead the next one? We need the margin stated explicitly.",
+        "recognised": true,
+        "matched_on": "how much does it lead"
+      }
+    ]
+  },
+  "b_composer": {
+    "two_col_aggregate": {
+      "encoding": "TOON",
+      "observation_first_lines": [
+        "rowsIn: 120",
+        "rowsOut: 3",
+        "readBackAs: data/t__transformed.csv",
+        "result[3]{hooking_frame,stretch_pct}:",
+        "  Wrayburn,3.65",
+        "  Stidcombe,5.1",
+        "  Helmsby,4"
+      ],
+      "rows_the_regex_found": [
+        [
+          "Wrayburn",
+          "3.65"
+        ],
+        [
+          "Stidcombe",
+          "5.1"
+        ],
+        [
+          "Helmsby",
+          "4"
+        ]
+      ],
+      "composed": "Answer: Stidcombe leads with 5.100; the next highest is Helmsby at 4.000, so the measured lead is 1.100."
+    },
+    "three_col_aggregate": {
+      "encoding": "TOON",
+      "observation_first_lines": [
+        "rowsIn: 120",
+        "rowsOut: 3",
+        "result[3]{hooking_frame,stretch_pct,n}:",
+        "  Wrayburn,3.65,41",
+        "  Stidcombe,5.1,39",
+        "  Helmsby,4,40"
+      ],
+      "rows_the_regex_found": [],
+      "composed": "(nothing composed)"
+    },
+    "non_numeric_second_col": {
+      "encoding": "TOON",
+      "observation_first_lines": [
+        "result[2]{teeming_shop,grade}:",
+        "  Calderstone,A2",
+        "  Nethergate,B1"
+      ],
+      "rows_the_regex_found": [],
+      "composed": "(nothing composed)"
+    },
+    "thousands_values": {
+      "encoding": "TOON",
+      "observation_first_lines": [
+        "result[2]{teeming_shop,pour_mass_kg}:",
+        "  Calderstone,1234.5",
+        "  Nethergate,998"
+      ],
+      "rows_the_regex_found": [
+        [
+          "Calderstone",
+          "1234.5"
+        ],
+        [
+          "Nethergate",
+          "998"
+        ]
+      ],
+      "composed": "Answer: Calderstone leads with 1234.500; the next highest is Nethergate at 998.000, so the measured lead is 236.500."
+    },
+    "null_counts_table_NOT_the_answer": {
+      "encoding": "TOON",
+      "observation_first_lines": [
+        "rowsIn: 120",
+        "rowsOut: 6",
+        "result[3]{column,nulls}:",
+        "  stretch_pct,14",
+        "  cloth_mass_kg,3",
+        "  tenter_hours,0"
+      ],
+      "rows_the_regex_found": [
+        [
+          "stretch_pct",
+          "14"
+        ],
+        [
+          "cloth_mass_kg",
+          "3"
+        ],
+        [
+          "tenter_hours",
+          "0"
+        ]
+      ],
+      "composed": "Answer: stretch_pct leads with 14.000; the next highest is cloth_mass_kg at 3.000, so the measured lead is 11.000."
+    },
+    "row_counts_NOT_the_answer": {
+      "encoding": "TOON",
+      "observation_first_lines": [
+        "result[2]{hooking_frame,runs}:",
+        "  Wrayburn,41",
+        "  Stidcombe,39"
+      ],
+      "rows_the_regex_found": [
+        [
+          "Wrayburn",
+          "41"
+        ],
+        [
+          "Stidcombe",
+          "39"
+        ]
+      ],
+      "composed": "Answer: Wrayburn leads with 41.000; the next highest is Stidcombe at 39.000, so the measured lead is 2.000."
+    }
+  }
+}

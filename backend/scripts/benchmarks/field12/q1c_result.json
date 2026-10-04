@@ -1,0 +1,126 @@
+{
+  "blocks": [
+    {
+      "name": "SYSTEM_RULES",
+      "lines": 89,
+      "chars": 26309
+    }
+  ],
+  "total_chars": 26397,
+  "snake_case_identifiers_in_preamble": [
+    [
+      "run_python",
+      15
+    ],
+    [
+      "transform_data",
+      6
+    ],
+    [
+      "test_hypothesis",
+      5
+    ],
+    [
+      "map_relationships",
+      5
+    ],
+    [
+      "screen_leakage",
+      5
+    ],
+    [
+      "rank_signals",
+      5
+    ],
+    [
+      "stratify_by",
+      4
+    ],
+    [
+      "inspect_rows",
+      4
+    ],
+    [
+      "profile_dataset",
+      4
+    ],
+    [
+      "test_precedence",
+      4
+    ],
+    [
+      "train_model",
+      4
+    ],
+    [
+      "output_path",
+      4
+    ],
+    [
+      "fetch_api",
+      3
+    ],
+    [
+      "fetch_source",
+      3
+    ],
+    [
+      "open_page",
+      3
+    ],
+    [
+      "read_document",
+      3
+    ],
+    [
+      "write_file",
+      3
+    ],
+    [
+      "record_hypothesis",
+      2
+    ],
+    [
+      "p_value",
+      2
+    ],
+    [
+      "series_by",
+      2
+    ],
+    [
+      "read_file",
+      2
+    ],
+    [
+      "old_string",
+      2
+    ],
+    [
+      "read_page",
+      2
+    ],
+    [
+      "cases_per_100k",
+      2
+    ],
+    [
+      "values_path",
+      2
+    ]
+  ],
+  "bare_subject_nouns": {
+    "churn": 5,
+    "churning": 2,
+    "tickets": 4,
+    "tenure": 1,
+    "customers": 1
+  },
+  "distinct_snake_case_identifiers": 57,
+  "churn_family_total": 7,
+  "action_schema_chars": 17450,
+  "action_schema_churn_hits": 1,
+  "action_schema_churn_lines": [
+    "Arguments for a pipeline node, e.g. column 'target' value 'churned'. The dataset and the project are supplied by the run, so do not set them; set one only to point THIS node at a diffe"
+  ]
+}

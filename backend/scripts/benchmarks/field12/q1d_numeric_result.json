@@ -1,0 +1,42 @@
+{
+  "last_column_is_numeric_but_not_an_outcome": {
+    "file": "num_last",
+    "columns": [
+      "tundish_id",
+      "teeming_shop",
+      "dross_pct",
+      "pour_mass_kg",
+      "teem_hours",
+      "reheat_minutes"
+    ],
+    "targetCandidate": "reheat_minutes",
+    "target_is_a_real_outcome": false,
+    "error": null,
+    "hypotheses": [
+      {
+        "statement": "'dross_pct' is associated with 'reheat_minutes' (observed |pearson r| = 0.713 on 140 rows).",
+        "target_feature": "dross_pct",
+        "status": "untested",
+        "discloses_that_the_target_is_a_guess": false
+      },
+      {
+        "statement": "'reheat_minutes' differs across levels of 'teeming_shop' (observed group-mean spread = 3.907 (highest teeming_shop=Oxbarrow at 37.6522, lowest teeming_shop=Calderstone at 33.7447) across 3 levels).",
+        "target_feature": "teeming_shop",
+        "status": "untested",
+        "discloses_that_the_target_is_a_guess": false
+      },
+      {
+        "statement": "'pour_mass_kg' is associated with 'reheat_minutes' (observed |pearson r| = 0.019 on 140 rows).",
+        "target_feature": "pour_mass_kg",
+        "status": "untested",
+        "discloses_that_the_target_is_a_guess": false
+      },
+      {
+        "statement": "'teem_hours' is associated with 'reheat_minutes' (observed |pearson r| = 0.008 on 140 rows).",
+        "target_feature": "teem_hours",
+        "status": "untested",
+        "discloses_that_the_target_is_a_guess": false
+      }
+    ]
+  }
+}

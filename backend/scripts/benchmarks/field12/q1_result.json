@@ -1,0 +1,37 @@
+{
+  "B_target_keywords": [
+    "churn",
+    "churned",
+    "is_churn",
+    "target",
+    "label",
+    "status",
+    "converted",
+    "conversion",
+    "outcome",
+    "default",
+    "attrition"
+  ],
+  "B_detected_on_tenterground": "racked_on",
+  "B_key_present_in_profile": true,
+  "B_pick_is_keyword_ordered": {
+    "outcome": "outcome",
+    "label": "label",
+    "churn": "churn"
+  },
+  "A_profile_as_profiler_produces_it": "racked_on",
+  "A_profile_key_absent": "churn",
+  "A_profile_key_none": null,
+  "A_profile_empty": "churn",
+  "A_instruction_from_profiler": "Test whether 'hooking_frame' is associated with 'racked_on' using an executed statistical test.",
+  "A_step_title_from_profiler": "Test: hooking_frame vs racked_on",
+  "A_instruction_key_absent": "Test whether 'hooking_frame' is associated with 'churn' using an executed statistical test.",
+  "A_step_title_key_absent": "Test: hooking_frame vs churn",
+  "A_other_readers": {
+    "projects.py:2162": "str(profile.get(\"targetCandidate\") or \"\")",
+    "orchestrator.py:463": "dataset_profile.get(\"targetCandidate\")",
+    "investigation.py:280": "dataset_profile.get(\"targetCandidate\")",
+    "context_engine.py:796": "profile.get('targetCandidate') or 'none detected'",
+    "orchestrator.py:641": "dataset_profile.get(\"targetCandidate\", \"churn\")"
+  }
+}

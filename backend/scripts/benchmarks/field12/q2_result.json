@@ -1,0 +1,277 @@
+{
+  "cases": 28,
+  "false_positives": 15,
+  "false_negatives": 8,
+  "false_positive_paths": [
+    "gold_prices.csv",
+    "sold_units_2026.csv",
+    "household_survey.csv",
+    "threshold_table.csv",
+    "holdings.csv",
+    "cold_chain_breaches.csv",
+    "manifold_pressure.csv",
+    "scaffold_inspections.csv",
+    "archive_2026.csv",
+    "priority_queue.csv",
+    "prior_authorizations.csv",
+    "gold/2026_q1.csv",
+    "data/folder_map.csv",
+    "bolder_estimates.csv",
+    "Oldham_branch_sales.csv"
+  ],
+  "false_negative_paths": [
+    "tenterground_v1.csv",
+    "tundish_2024.csv",
+    "tenterground_superseded.csv",
+    "tundish_deprecated.csv",
+    "tenterground_runs_DRAFT.csv",
+    "copy of tundish.csv",
+    "tenterground_runs (1).csv",
+    "~$tundish.csv"
+  ],
+  "firings_per_token": {
+    "old": 13,
+    "stale": 1,
+    "backup": 1,
+    "archive": 1,
+    "prior": 3,
+    "last season": 0,
+    "last_campaign": 0
+  },
+  "rows": [
+    {
+      "path": "gold_prices.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "sold_units_2026.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "household_survey.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "threshold_table.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "holdings.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "cold_chain_breaches.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "manifold_pressure.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "scaffold_inspections.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "mould_counts.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": false,
+      "verdict": "correct"
+    },
+    {
+      "path": "archive_2026.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "archive"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "priority_queue.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "prior"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "prior_authorizations.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "prior"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "gold/2026_q1.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "data/folder_map.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "bolder_estimates.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "Oldham_branch_sales.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": false,
+      "verdict": "FALSE POSITIVE"
+    },
+    {
+      "path": "tenterground_old.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "old"
+      ],
+      "actually_superseded": true,
+      "verdict": "correct"
+    },
+    {
+      "path": "tundish_backup.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "backup"
+      ],
+      "actually_superseded": true,
+      "verdict": "correct"
+    },
+    {
+      "path": "stale_pour_log.csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "stale"
+      ],
+      "actually_superseded": true,
+      "verdict": "correct"
+    },
+    {
+      "path": "tenterground_runs (prior).csv",
+      "flagged_STALE": true,
+      "by_tokens": [
+        "prior"
+      ],
+      "actually_superseded": true,
+      "verdict": "correct"
+    },
+    {
+      "path": "tenterground_v1.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "tundish_2024.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "tenterground_superseded.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "tundish_deprecated.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "tenterground_runs_DRAFT.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "copy of tundish.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "tenterground_runs (1).csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    },
+    {
+      "path": "~$tundish.csv",
+      "flagged_STALE": false,
+      "by_tokens": [],
+      "actually_superseded": true,
+      "verdict": "FALSE NEGATIVE"
+    }
+  ]
+}

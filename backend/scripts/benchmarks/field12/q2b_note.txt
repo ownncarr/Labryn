@@ -1,0 +1,21 @@
+===== only_table_is_called_gold =====
+WORKSPACE TRIAGE — deterministic pre-read before choosing a tool.
+Do not infer the objective from a date/id column. First use user notes to identify the actual question, then choose the main non-stale table that answers it.
+If a note says a *_old/stale/prior file should not be used, treat it as a distractor unless the user explicitly asks for history.
+Files:
+  - data\gold_prices.csv [table, 182 bytes] STALE/DISTRACTOR
+  - note.txt [note, 85 bytes]
+Note excerpt from note.txt: Use the cloth-drying export. Report the top frame and the margin over the next one.
+Table header from data\gold_prices.csv: tenter_id, hooking_frame, stretch_pct, cloth_mass_kg, tenter_hours, racked_on (sample rows read: 3)
+
+===== good_and_stale_both_flagged =====
+WORKSPACE TRIAGE — deterministic pre-read before choosing a tool.
+Do not infer the objective from a date/id column. First use user notes to identify the actual question, then choose the main non-stale table that answers it.
+If a note says a *_old/stale/prior file should not be used, treat it as a distractor unless the user explicitly asks for history.
+Files:
+  - data\gold_prices.csv [table, 182 bytes] STALE/DISTRACTOR
+  - data\tenterground_v1.csv [table, 182 bytes]
+  - note.txt [note, 47 bytes]
+Note excerpt from note.txt: Ignore tenterground_v1.csv, it was the draft.
+Table header from data\gold_prices.csv: tenter_id, hooking_frame, stretch_pct, cloth_mass_kg, tenter_hours, racked_on (sample rows read: 3)
+Table header from data\tenterground_v1.csv: tenter_id, hooking_frame, stretch_pct, cloth_mass_kg, tenter_hours, racked_on (sample rows read: 3)
