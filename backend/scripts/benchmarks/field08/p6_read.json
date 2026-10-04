@@ -1,0 +1,86 @@
+{
+ "case": "read",
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field08-m1\\.labrynn\\labrynn.db",
+ "runs": [
+  {
+   "answerChars": 6055,
+   "answerHead": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, rank_signals, screen_leakage, transform_data) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's ",
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 6055,
+    "isHarnessDocument": true,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a bare figure",
+     "next": "a modal next-step phrase"
+    },
+    "offsets": {
+     "answer": -1,
+     "caveat": 2137,
+     "evidence": 17,
+     "next": 5970
+    },
+    "paragraphs": 8,
+    "present": {
+     "answer": false,
+     "caveat": true,
+     "evidence": true,
+     "next": true
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 3
+   },
+   "artifactPaths": [
+    "data/tanpits.csv",
+    "bay_means.csv",
+    "lead_margin.txt"
+   ],
+   "blockedBy": [
+    {
+     "blocks": true,
+     "kind": "superlative",
+     "provenance": null,
+     "reason": "'highest' ranks something this run never ranked; the recorded ordering covers hide_batch, soak_days, tanned_on, tanpit_id, tanyard_bay, and a ranking over one set of candidates says nothing about another",
+     "span": [
+      5628,
+      5635
+     ],
+     "supporting_ref": null,
+     "text": "highest",
+     "unresolved": false,
+     "verdict": "ungrounded"
+    }
+   ],
+   "error": "the token budget ran out at step 8: ~14497 tokens left, below the ~16173 a finish turn was measured to need",
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 156,
+    "dataset": 1,
+    "evidence": 2,
+    "file": 2,
+    "llm_call": 6,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 7,
+    "transform": 1
+   },
+   "persistedSteps": 8,
+   "project": "f08-tanyard-c8b43ca1",
+   "run": "loop-b86e7beb9c",
+   "status": "partial",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "transform_data",
+    "finish",
+    "transform_data",
+    "run_python",
+    "finish"
+   ],
+   "stoppedReason": "budget_partial"
+  }
+ ]
+}

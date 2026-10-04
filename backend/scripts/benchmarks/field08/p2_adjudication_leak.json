@@ -17,7 +17,7 @@
    "markerOffset": 226,
    "modelAnswer": "Soak length does not move the liquor strength. Across the twelve pits the association is not detectable at the usual threshold, so the recorded figures do not support the idea that a longer soak yields a stronger liquor.",
    "modelAnswerChars": 220,
-   "project": "f08-tanyard-ab7b5866",
+   "project": "f08-tanyard-4bc7f5db",
    "status": "complete",
    "stopped": "finished",
    "stripperWouldRemoveIt": true
@@ -38,7 +38,7 @@
    "markerOffset": 225,
    "modelAnswer": "Cooling time does not track the finished mass. Over the twelve castings the association is not detectable at the usual threshold, so the recorded figures do not support the idea that a longer cool yields a heavier bell.",
    "modelAnswerChars": 219,
-   "project": "f08-bellcote-47b5b74b",
+   "project": "f08-bellcote-b64e199e",
    "status": "complete",
    "stopped": "finished",
    "stripperWouldRemoveIt": true

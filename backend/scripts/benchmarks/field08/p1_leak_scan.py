@@ -49,6 +49,12 @@ UNSTRIPPED: dict[str, str] = {
     "uncertified": "a stopped_reason value",
     "ungrounded": "a stopped_reason value",
     "the harness, not you": "the SECOND-PERSON tell, substring of 3 markers",
+    # THE OTHER BOUNCE FAMILY, and it is the larger one. `_HARNESS_TO_MODEL`
+    # holds four markers; `grep -n '"REFUSED\\.' agent_loop.py` returns 14
+    # separate second-person bounce openings, none of them listed. A deny-list
+    # covers what someone remembered.
+    "REFUSED.": "agent_loop, 14 distinct bounce openings, NONE in the blocklist",
+    "SUPERSEDING TEST": "agent_loop's re-test adjudication, not in the blocklist",
 }
 
 
@@ -166,9 +172,20 @@ def demo() -> None:
     unknown = "NOT RUN. This run has not observed anything yet.\n\nThe answer is 41.2."
     assert "NOT RUN." in strip(unknown), (
         "NOT RUN. is now stripped -- UNSTRIPPED is stale and this probe must be re-read")
-    # An answer that is nothing BUT a bounce is handed back whole, by design.
+    # THE SPECIFICATION CHANGED UNDER THIS PROBE, mid-session, and it is
+    # recorded rather than papered over. At `6930b4b` an answer that was
+    # NOTHING BUT a bounce came back verbatim (`return out or answer`), so the
+    # strip fired and undid itself. COMPOSE changed that at `18fee25`: it now
+    # returns EMPTY, and the finish door bounces an empty answer. The assert
+    # tracks the live behaviour and names both, so the day it moves again a
+    # reader is told which way.
     only = "FINISH REFUSED by the evidence gate (the harness, not you). revise."
-    assert strip(only) == only, "an all-bounce answer was erased"
+    assert strip(only) == "", (
+        "an all-bounce answer is no longer emptied -- re-read "
+        "_without_harness_feedback; at 6930b4b it returned the bounce verbatim")
+    # AND THE APPEND IS STILL ON THE FAR SIDE OF ALL OF IT. Whatever this
+    # function does, `agent_loop` adds `_adjudication_refusal` to
+    # `result.answer` ~400 lines later; p2 reproduces that end to end.
     print("demo ok")
 
 

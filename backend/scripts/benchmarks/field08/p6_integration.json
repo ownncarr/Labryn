@@ -1,0 +1,60 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": true,
+  "before": "FieldInfo",
+  "field": "tool_defs",
+  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+ },
+ "answer": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, rank_signals, screen_leakage, transform_data) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: tanpits.csv\nfileSize: 568\nrowCount: 12\ncolumnCount: 6\ncolumns[6]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  tanpit_id,text,TP-01|TP-02|TP-03|TP-04|TP-05,TP-01|TP-02|TP-03|TP-04|TP-05|TP-06|TP-07|TP-08|TP-09|TP-10|TP-11|TP-12,0,12,null,null,null\n  tanyard_bay,text,Wrayholt|Wrayholt|Wrayholt|Shalbourne|Shalbourne,Linthwaite|Shalbourne|Wrayholt,0,3,null,null,null\n  hide_batch,text,HB-1|HB-2|HB-3|HB-4|HB-5,HB-1|HB-10|HB-11|HB-12|HB-2|HB-3|HB-4|HB-5|HB-6|HB-7|HB-8|HB-9,0,12,null,null,null\n  liquor_degrees,numeric,41.0|44.5|39.0|43.0|40.5,[],0,12,38.5,46,42.04\n  soak_days,numeric,12|11|13|12|11,[],0,3,11,13,12\n  tanned_on,datetime,2024-03-04|2024-03-18|2024-04-02|2024-04-16|2024-05-01,[],0,12,null,null,null\npreviewRows[10]{tanpit_id,tanyard_bay,hide_batch,liquor_degrees,soak_days,tanned_on}:\n  TP-01,Wrayholt,HB-1,41,12,2024-03-04\n  TP-02,Wrayholt,HB-2,44.5,11,2024-03-18\n  TP-03,Wrayholt,HB-3,39,13,2024-04-02\n  TP-04,Shalbourne,HB-4,43,12,2024-04-16\n  TP-05,Shalbourne,HB-5,40.5,11,2024-05-01\n  TP-06,Shalbourne,HB-6,45,13,2024-05-15\n  TP-07,Linthwaite,HB-7,38.5,12,2024-06-03\n  TP-08,Linthwaite,HB-8,42,11,2024-06-17\n  TP-09,Linthwaite,HB-9,46,13,2024-07-01\n  TP-10,Wrayholt,HB-10,41.5,12,2024-07-15\ntargetCandidate: tanned_on\nfilePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field08-m1\\\\workspace\\\\f08-tanyard-c8b43ca1\\\\data\\\\tanpits.csv\n\n=== DATASET NATURE (tanpits.csv; measured once from the file) ===\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 1] screen_leakage\nbasis: measured_from_rows\nflags[1]:\n  [0]:\n    column: tanpit_id\n    check: name_hint\n    severity: advisory\n    detail: The NAME tanpit_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\nquarantined_columns: []\nadvisories[1]:\n  [0]:\n    column: tanpit_id\n    check: name_hint\n    severity: advisory\n    detail: The NAME tanpit_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n[step 2] rank_signals\nSTATUS: ok \u2014 5 feature(s) ranked by measured association.\nitems[5]:\n  [0]:\n    feature: tanpit_id\n    kind: categorical\n    effect_size: 3.1282314429180724\n    effect_label: group-mean spread = 7.5 (highest tanpit_id=TP-09 at 46, lowest tanpit_id=TP-07 at 38.5)\n    highest_level: TP-09\n    highest_mean: 46\n    lowest_level: TP-07\n    lowest_mean: 38.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [1]:\n    feature: hide_batch\n    kind: categorical\n    effect_size: 3.1282314429180724\n    effect_label: group-mean spread = 7.5 (highest hide_batch=HB-9 at 46, lowest hide_batch=HB-7 at 38.5)\n    highest_level: HB-9\n    highest_mean: 46\n    lowest_level: HB-7\n    lowest_mean: 38.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [2]:\n    feature: tanned_on\n    kind: categorical\n    effect_size: 3.1282314429180724\n    effect_label: group-mean spread = 7.5 (highest tanned_on=2024-07-01 at 46, lowest tanned_on=2024-06-03 at 38.5)\n    highest_level: 2024-07-01\n    highest_mean: 46\n    lowest_level: 2024-06-03\n    lowest_mean: 38.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [3]:\n    feature: tanyard_bay\n    kind: categorical\n    effect_size: 0.6256462885836145\n    effect_label: group-mean spread = 1.5 (highest tanyard_bay=Shalbourne at 43, lowest tanyard_bay=Wrayholt at 41.5)\n    highest_level: Shalbourne\n    highest_mean: 43\n    lowest_level: Wrayholt\n    lowest_mean: 41.5\n    n: 12\n    null_rate: 0\n    levels: 3\n  [4]:\n    feature: soak_days\n    kind: numeric\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 3] transform_data\nresult[3]{bay,mean_liquor}:\n  Shalbourne,43\n  Linthwaite,41.625\n  Wrayholt,41.5\nreadBackAs: bay_means.csv\nnote: Wrote bay_means.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field08-m1\\\\workspace\\\\f08-tanyard-c8b43ca1\\\\bay_means.csv\nrowsOut: 3\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field08-m1\\\\workspace\\\\f08-tanyard-c8b43ca1\\\\data\\\\tanpits.csv\nrowsIn: 12\ncolumnsIn: 6\ncolumnsOut: 2\ncolumns[2]: bay,mean_liquor\noperations[3]:\n  [0]:\n    index: 0\n    op: aggregate\n    rowsBefore: 12\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: tanyard_bay\n      agg:\n        liquor_degrees: mean\n  [1]:\n    index: 1\n    op: rename\n    rowsBefore: 3\n    rowsAfter: 3\n    columnsAfter: 2\n    detail: renamed {tanyard_bay: bay, liquor_degrees: mean_liquor}\n  [2]:\n    index: 2\n    op: sort\n    rowsBefore: 3\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: mean_liquor\n      ascending: false\nflow:\n  handoffs[3]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [aggregate],aggregate,12,3,tanpit_id|tanyard_bay|hide_batch|liquor_degrees|soak_days|tanned_on,tanyard_bay|liquor_degrees,null,true,\n    1,data_engine -> data_engine [rename],rename,3,3,tanyard_bay|liquor_degrees,bay|mean_liquor,null,true,\n  \u2026 (truncated; the full observation is on this run's step)\n\nSTILL OPEN\n  \u2022 Bay A has the highest average liquor strength.\n  \u2022 No conclusion was drawn from the measurements above. The token budget ran out before the agent wrote its conclusion, so the harness reported what had actually been measured, and what is still open. Those measurements stand; the conclusion is NOT the agent's and was never reached. To finish the argument, re-run with a higher maxTokens to let the agent take these measurements to an answer.",
+ "ask": "Using the tan pit records, which tanyard bay runs the strongest liquor on average and by how much does it lead the next one? Write the per-bay means to a file I can keep. Say what you measured.",
+ "case": "integration",
+ "gate": {
+  "blocking_count": 1,
+  "certifiable": false,
+  "claims_checked": 156,
+  "safe": false,
+  "summary": "1 unsupported claim(s); 30 unverifiable claim(s)",
+  "vacuous": false
+ },
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "probe_reply": "PONG-0601",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f08-tanyard-c8b43ca1",
+ "runIdHint": null,
+ "runStatus": "partial",
+ "stoppedDetail": "the token budget ran out at step 8: ~14497 tokens left, below the ~16173 a finish turn was measured to need",
+ "stoppedReason": "budget_partial",
+ "tools": [
+  "profile_dataset",
+  "screen_leakage",
+  "rank_signals",
+  "transform_data",
+  "finish",
+  "transform_data",
+  "run_python",
+  "finish"
+ ]
+}

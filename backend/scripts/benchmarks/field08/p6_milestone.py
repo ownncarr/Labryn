@@ -74,7 +74,21 @@ def _record(name: str, payload: dict) -> None:
 # the four live cases
 # ---------------------------------------------------------------------------
 
-def case_integration(tag: str) -> dict:
+#: The two asks. The FIRST is the task as a user would really phrase it, with
+#: three parts and a deliverable. The SECOND is the same task with one part,
+#: run because the first exhausted its token budget before the finish door and
+#: one run proves nothing: route spread across identical field runs is 47%
+#: (ROUND3_BRIEF). Both are reported; neither is a retry-until-green.
+ASKS = {
+    "": ("Using the tan pit records, which tanyard bay runs the strongest "
+         "liquor on average and by how much does it lead the next one? "
+         "Write the per-bay means to a file I can keep. Say what you measured."),
+    "2": ("Using the tan pit records, write the mean liquor_degrees per tanyard "
+          "bay to a file I can keep, and say which bay is highest."),
+}
+
+
+def case_integration(tag: str, variant: str = "") -> dict:
     """ONE end-to-end task. The run half; `case_read` is the cold-store half."""
     import p2_adjudication_leak as p2
     from app.engines.agent_loop import AgentLoop
@@ -82,9 +96,7 @@ def case_integration(tag: str) -> dict:
     env = _live()
     domain = p2.DOMAINS[0]
     pid, rel = p2._stage(domain)
-    ask = ("Using the tan pit records, which tanyard bay runs the strongest "
-           "liquor on average and by how much does it lead the next one? "
-           "Write the per-bay means to a file I can keep. Say what you measured.")
+    ask = ASKS[variant]
     loop = AgentLoop(pid, max_steps=10, dataset_path=rel, save_pipeline=False)
     result = loop.run(ask)
     gate = getattr(result, "gate", None) or {}
@@ -308,7 +320,9 @@ if __name__ == "__main__":
         raise SystemExit(0)
     which, tag = sys.argv[1], sys.argv[2]
     _isolate(tag)
-    fn = {"integration": case_integration, "missing": case_missing,
+    fn = {"integration": case_integration,
+          "integration2": lambda t: case_integration(t, "2"),
+          "missing": case_missing,
           "nearmiss": case_nearmiss, "clarify": case_clarify,
           "read": case_read}[which]
     rec = fn(tag)

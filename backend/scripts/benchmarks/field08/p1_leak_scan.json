@@ -74,6 +74,24 @@
      "n": 38,
      "written_by": "agent_loop.partial_report"
     },
+    "SUPERSEDING TEST": {
+     "cases": [
+      {
+       "bytes": "nt at alpha = 0.05 (p = 5.862e-05, n = 84), and no registered falsifier fired.\n\nSUPERSEDING TEST (attempt 2). This hypothesis has already been adjudicated 1 time(s):\n  - attempt 1: TEST MISMATCH (welch_f = 20.845401244808816, p = 5.8615730164313676e-05, n ",
+       "id": "loop-edc600e2f1",
+       "len": 2031,
+       "offset": 854
+      },
+      {
+       "bytes": "ress it. Re-run with a test whose effect measure matches the registered claim.\n\nSUPERSEDING TEST (attempt 2). This hypothesis has already been adjudicated 1 time(s):\n  - attempt 1: TEST MISMATCH (coefficient = -0.25123626375470387, p = 0.2040878659667037, ",
+       "id": "loop-7e65582cb3",
+       "len": 2404,
+       "offset": 1221
+      }
+     ],
+     "n": 2,
+     "written_by": "agent_loop's re-test adjudication, not in the blocklist"
+    },
     "max_steps": {
      "cases": [
       {

@@ -1,0 +1,53 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": true,
+  "before": "FieldInfo",
+  "field": "tool_defs",
+  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+ },
+ "answer": "Unable to compute the mean bell mass per founder pit because the required dataset data/absent_founder_ledger.csv is missing from the workspace and no source URL was supplied.",
+ "ask": "Using data/absent_founder_ledger.csv, what was the mean bell mass per founder pit? Say what you measured.",
+ "case": "missing",
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "probe_reply": "PONG-0601",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f08-bellcote-dd5fbb90",
+ "runStatus": "complete",
+ "stepInputs": [
+  null,
+  null,
+  null,
+  null
+ ],
+ "stoppedDetail": "",
+ "stoppedReason": "unanswerable",
+ "tools": [
+  "list_files",
+  "list_files",
+  "fetch_source",
+  "web_search"
+ ]
+}
