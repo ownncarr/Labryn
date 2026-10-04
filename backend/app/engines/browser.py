@@ -52,7 +52,7 @@ from functools import lru_cache
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Optional
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urljoin, urlparse
 
 from app.engines.acquire import (
     ALLOWED_SUFFIXES,
@@ -180,16 +180,23 @@ def _gate_error(status: int, headers: dict[str, str]) -> "BrowserError":
     retry = (headers.get("retry-after") or headers.get("Retry-After") or "").strip()
     if status == 429:
         extra = f" It asked us to wait {retry}s." if retry.isdigit() else ""
-        return BrowserError(
+        err = BrowserError(
             f"That site is rate-limiting this client (HTTP 429).{extra} "
             "The page was NOT read."
         )
-    if status == 403:
-        return BrowserError(
+    elif status == 403:
+        err = BrowserError(
             "That site refused an automated reader (HTTP 403): the page is "
             "gated, not empty."
         )
-    return BrowserError(f"The server returned {status} for that page.")
+    else:
+        err = BrowserError(f"The server returned {status} for that page.")
+    # The status, CARRIED rather than left to be read back out of the sentence.
+    # A caller deciding whether to spend a browser on this needs the number, and
+    # re-parsing it out of prose is how a message edit becomes a behaviour
+    # change.
+    err.status = status
+    return err
 
 
 def _retry_after(headers: Any) -> float:
@@ -256,6 +263,12 @@ class RenderedPage:
     #: page) instead of content. Kept SEPARATE from `error` so "we were blocked"
     #: can never be read as "the page had nothing on it".
     gated: str = ""
+    #: Non-empty when the redirect chain DROPPED query parameters the request
+    #: carried. `finalUrl` recorded the hop honestly all along and nothing read
+    #: it, so a catalog search that 301'd to the site root came back ok=true,
+    #: status=200, with a page of plausible dataset links and not one of them an
+    #: answer to the question. See `_dropped_query`.
+    redirect: str = ""
     #: What robots.txt said, when it was consulted.
     robots: str = ""
     #: Request counts from the route guard, for the render that produced this.
@@ -276,6 +289,7 @@ class RenderedPage:
             "elapsedSec": round(self.elapsedSec, 2),
             "escalation": self.escalation,
             "gated": self.gated,
+            "redirect": self.redirect,
             "robots": self.robots,
             "blocked": self.blocked,
             "embeddedJsonCount": len(self.embeddedJson),
@@ -410,15 +424,36 @@ def _scan(html: str) -> _Scan:
     return p
 
 
+#: Markup that makes a payload a DOCUMENT — something a browser could render
+#: differently from how it arrived. Absent, the bytes are a data response or a
+#: fragment: already the whole answer, and a render changes nothing about them.
+_DOCUMENT_MARKERS = re.compile(
+    r"<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|<script[\s>]", re.I)
+
+
 def _looks_like_shell(html: str, text_len: int) -> str:
     """Return WHY this looks like an unrendered shell, or "" if it looks real.
 
     This decides whether to spend a browser launch. Getting it wrong in one
     direction wastes ~2s; in the other it hands the caller a page that has no
     data in it and calls that "nothing found".
+
+    MEASURED, in the direction that was costing: this is a text-LENGTH test, and
+    a short API response is short for the obvious reason. A 321-character XML
+    answer from a public indicator endpoint was called a shell and got a full
+    Chromium launch inside a step budget. So a payload that is not a document at
+    all is not a shell — nothing in it is waiting for JavaScript.
+
+    It still misses the other direction and that is NOT fixed here: measured on
+    three real server-rendered dashboards it fired 0 of 3, because all three
+    serve plenty of text while the DATA arrives by XHR. No text-shaped test can
+    see that; `ledgers/BUILD_SCOUT_WIRING.md` records what would.
     """
     if not html.strip():
         return "empty response body"
+    if not _DOCUMENT_MARKERS.search(html) and not any(
+            pat.search(html) for pat in _JS_APP_MARKERS):
+        return ""
     if text_len < SHELL_TEXT_CHARS:
         for pat in _JS_APP_MARKERS:
             if pat.search(html):
@@ -802,13 +837,14 @@ def fetch_page(url: str, *, force_browser: bool = False,
         page.robots += " (overridden by ignore_robots=True)"
 
     html, final_url, status, method = "", url, 0, ""
-    cheap_error = ""
+    cheap_error, cheap_status = "", 0
     if not force_browser:
         try:
             html, final_url, status = _fetch_httpx(url)
             method = "httpx"
         except (BrowserError, AcquisitionError) as e:
             cheap_error = str(e)
+            cheap_status = int(getattr(e, "status", 0) or 0)
         except Exception as e:  # transport failures have no common base class
             cheap_error = f"Could not reach that page: {e}"
 
@@ -817,6 +853,19 @@ def fetch_page(url: str, *, force_browser: bool = False,
         reason = _looks_like_shell(html, scan.text_len)
     else:
         scan, reason = None, (cheap_error or "the browser was asked for directly")
+
+    # A 5xx IS NOT WORTH A BROWSER. MEASURED: 10.9s spent launching Chromium
+    # against a 503 the cheap path had already been told, inside a step budget
+    # the run needed for the source that works. A server error is the publisher
+    # saying it is broken, and rendering the same broken response cannot change
+    # it. 403 and 429 are deliberately NOT included — a bot wall is the one wall
+    # a real browser is for.
+    if reason and 500 <= cheap_status < 600:
+        page.escalation = (
+            f"Not escalated: the publisher answered {cheap_status}, which a render "
+            "cannot change. No browser was launched."
+        )
+        return _bail(page, cheap_error, started)
 
     if reason:
         available, why = playwright_status()
@@ -848,6 +897,7 @@ def fetch_page(url: str, *, force_browser: bool = False,
 
     page.html = html
     page.finalUrl = final_url
+    page.redirect = _dropped_query(url, final_url)
     page.status = status
     page.method = method
     page.sizeBytes = len(html.encode("utf-8", errors="ignore"))
@@ -862,6 +912,43 @@ def fetch_page(url: str, *, force_browser: bool = False,
     page.ok = bool(method) and not page.gated
     page.elapsedSec = time.monotonic() - started
     return page
+
+
+def _dropped_query(url: str, final_url: str) -> str:
+    """Query parameters the request carried that the redirect did not keep.
+
+    THE WORST FAILURE IN THE SURVEY, and the fix is one comparison.
+    `catalog.data.gov/dataset?q=cancer+incidence` 301s to `catalog.data.gov/` —
+    the SITE drops the query. The fetch followed it, reported ok=true and
+    status=200, and handed back twenty-two data links off the HOMEPAGE. The word
+    searched for was not in the returned HTML at all, and `?page=2` came back
+    byte-identical, so pagination was indistinguishable from working.
+
+    NARROW ON PURPOSE. `url != finalUrl` is also true for a trailing slash, a
+    case-folded host and a tracking-parameter strip, and a warning that fires on
+    those is one a caller learns to ignore — which puts the finding back where it
+    started. The only redirect that makes a failed search read as a successful
+    one is one that loses a parameter the request asked with, so that is the
+    only thing compared. A path change alone is reported by `finalUrl`, which is
+    already there.
+    """
+    if not final_url or final_url == url:
+        return ""
+    try:
+        asked = {k for k, _v in parse_qsl(urlparse(url).query, keep_blank_values=True)}
+        kept = {k for k, _v in parse_qsl(urlparse(final_url).query, keep_blank_values=True)}
+    except Exception:  # pragma: no cover - defensive
+        return ""
+    lost = sorted(asked - kept)
+    if not lost:
+        return ""
+    return (
+        f"The redirect to {final_url} DROPPED the query parameter(s) "
+        f"{', '.join(lost)} that this request asked with. What came back answers a "
+        "different address, so anything on it is not a result for what was asked. "
+        "Look for the publisher's search or API endpoint, or the catalog's own "
+        "dataset page."
+    )
 
 
 def _bail(page: RenderedPage, message: str, started: float) -> RenderedPage:
@@ -1187,6 +1274,7 @@ class BrowserSession:
         out = self.snapshot(url=url)
         out.status = status
         out.finalUrl = final_url
+        out.redirect = _dropped_query(url, final_url)
         out.robots = page.robots
         out.elapsedSec = time.monotonic() - started
         # A cached failure would be a lie the second time it is read, so only

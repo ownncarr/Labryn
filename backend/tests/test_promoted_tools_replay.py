@@ -209,7 +209,8 @@ def test_page_open_is_bound_and_refuses_a_page_it_could_not_open(monkeypatch):
 
     monkeypatch.setattr(
         acquire, "open_page",
-        lambda url, project_id=None: {"ok": False, "note": "robots.txt disallows it"})
+        lambda url, project_id=None, render=False: {
+            "ok": False, "note": "robots.txt disallows it"})
     with pytest.raises(CapabilityError) as raised:
         registry.invoke("page_open", url="https://example.org/tables", project_id="p")
     assert "robots" in raised.value.message

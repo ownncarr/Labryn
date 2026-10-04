@@ -147,7 +147,7 @@ def test_the_key_is_chosen_for_identifying_rows_not_for_being_first():
     base = pd.DataFrame({"month": ["jan", "jan"], "sku": ["a", "b"], "units": [1, 2]})
     right = pd.DataFrame({"month": ["jan", "feb"], "sku": ["a", "b"], "price": [9.0, 8.0]})
     key, why = choose_key(base, right)
-    assert key == "sku", f"chose {key!r} ({why})"
+    assert key == ["sku"], f"chose {key!r} ({why})"
 
 
 def test_a_key_that_matches_almost_nothing_is_refused():
@@ -163,7 +163,7 @@ def test_a_key_that_matches_almost_nothing_is_refused():
 def test_a_shared_key_with_full_overlap_is_taken():
     base = pd.DataFrame({"id": [1, 2], "v": [1, 2]})
     right = pd.DataFrame({"id": [1, 2], "w": [3, 4]})
-    assert choose_key(base, right)[0] == "id"
+    assert choose_key(base, right)[0] == ["id"]
 
 
 @pytest.mark.parametrize("overlap", [0.0, MIN_KEY_OVERLAP / 2])

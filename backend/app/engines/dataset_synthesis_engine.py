@@ -215,13 +215,29 @@ class DatasetSynthesisEngine:
     # -------------------------------------------------------------------------
     @classmethod
     def discover_sources(cls, project_id: str) -> list[Path]:
-        """Return ingestible files actually present in the project workspace."""
+        """Return ingestible files actually present in the project workspace.
+
+        A DOTFILE IN `data/` IS OUR OWN BOOKKEEPING, not a source. `sources.
+        list_sources` already skipped them with a comment saying exactly why —
+        "the provenance record is a .json and would otherwise be offered to the
+        user as a dataset" — and this listing, in the module whose whole job is
+        building datasets, checked nothing.
+
+        MEASURED, on a project holding two real published CSVs:
+        `.provenance.json` matched `.json`, sorted first, became the BASE frame,
+        and both real files were then refused for sharing no column with it. The
+        delivered dataset was ten rows of URLs, timestamps, byte counts and
+        sha256 hashes, with one contract feature reported satisfied against a
+        column of hashes. The rule was written down and enforced in one module;
+        this is the second place that needed it.
+        """
         data_dir = settings.WORKSPACE_ROOT / project_id / "data"
         if not data_dir.exists():
             return []
         return sorted(
             p for p in data_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in _INGESTIBLE_SUFFIXES
+            if p.is_file() and not p.name.startswith(".")
+            and p.suffix.lower() in _INGESTIBLE_SUFFIXES
         )
 
     @staticmethod

@@ -1173,7 +1173,38 @@ def _check_arguments(cap: Capability, kwargs: dict[str, Any]) -> None:
 # No analysis logic lives here; these adapt call shape and classify failure.
 # ======================================================================
 def _profile_dataset(file_path: str) -> dict[str, Any]:
-    return DataEngine.profile_file(file_path).model_dump()
+    """Measure a file, clearing a title banner first if that is what stopped it.
+
+    `acquire._trim_preamble` exists for exactly one publisher behaviour — four
+    lines of "Data Source","..." above the real header — and was reachable only
+    from `acquire.verify`, on the `fetch_source` path. The path the model takes
+    is `fetch_api` -> `profile_dataset`, which had neither this nor the archive
+    reader, so a real bulk export arrived, unpacked, and died on `ParserError:
+    Expected 3 fields in line 5, saw 72`.
+
+    SECOND AND LAST ATTEMPT, and only for that one recoverable shape. The trim
+    runs on evidence (the header is the first row whose field count matches most
+    of the file) and returns [] for anything else, so an unreadable file stays a
+    failure and its bytes are untouched — the same contract `verify` has.
+
+    THREE STATES. `preambleDropped` is present with the lines when a banner was
+    removed, absent when the first read worked, and an exception when the file
+    is not a table at all. A key on every profile would say nothing.
+    """
+    from app.engines import acquire
+
+    try:
+        return DataEngine.profile_file(file_path).model_dump()
+    except Exception:
+        dropped = acquire._trim_preamble(str(file_path))
+        if not dropped:
+            raise
+        out = DataEngine.profile_file(file_path).model_dump()
+        # Said out loud: removing lines from a publisher's file is a fact about
+        # our parsing, and a row count that quietly does not match the download
+        # is the kind of silence this codebase keeps being bitten by.
+        out["preambleDropped"] = dropped[:acquire.MAX_PREAMBLE_LINES]
+        return out
 
 
 #: Rows one `inspect_rows` call may return BY DEFAULT. A report names a league
@@ -1279,8 +1310,23 @@ def _inspect_rows(
         else:
             df = pd.read_csv(path, sep="\t" if suffix == ".tsv" else ",")
     except Exception as exc:
-        return {**out, "status": "file_unreadable",
-                "detail": f"{type(exc).__name__}: {exc}", "rows": []}
+        # SAME SECOND ATTEMPT AS `profile_dataset`, and for the same measured
+        # reason: this is the other tool the run reached for, and it returned
+        # `file_unreadable` with pandas' ParserError on a file whose only
+        # problem was a title banner above the header. The recovery lived in
+        # `acquire.verify` and neither read tool called it.
+        from app.engines import acquire
+
+        dropped = acquire._trim_preamble(str(path))
+        if not dropped:
+            return {**out, "status": "file_unreadable",
+                    "detail": f"{type(exc).__name__}: {exc}", "rows": []}
+        try:
+            df = pd.read_csv(path, sep="\t" if path.suffix.lower() == ".tsv" else ",")
+        except Exception as again:
+            return {**out, "status": "file_unreadable",
+                    "detail": f"{type(again).__name__}: {again}", "rows": []}
+        out["preambleDropped"] = dropped[:acquire.MAX_PREAMBLE_LINES]
 
     out["totalRows"] = int(len(df))
     # Reported BEFORE any narrowing by `columns`, so this is what the file
@@ -2091,6 +2137,45 @@ def _score_model(artifact_path: str, dataset_path: str) -> dict[str, Any]:
 # `record_provenance` are the citation record the download path already writes.
 # A second SSRF predicate here would be the two-copies defect this codebase
 # keeps paying for, and the outbound call is the one place it must not happen.
+#: Query parameter names that ask an endpoint for a particular serialisation.
+#: Not a whitelist of anything — it is read only to find out whether the caller
+#: has ALREADY asked, so the refusal can stop telling them to.
+_FORMAT_PARAMS = ("format", "f", "output", "outputformat", "downloadformat",
+                  "accept", "type", "rformat", "resultformat")
+
+
+def _format_advice(url: str) -> str:
+    """What to say about serialisation, given what the URL already asks for.
+
+    MEASURED, twice in one run: the refusal read "Ask the endpoint for JSON or
+    CSV (most take a format= parameter)" against a URL that already carried
+    `format=csv`, and the model complied with advice it had already followed.
+    A refusal names the edit that would lift it, and an edit already in the
+    address is not one — so the remediation reads the query string, which costs
+    one parse and is the only measurement available here.
+
+    Nothing is inferred about the platform: the sentence says what the request
+    asked for and that the answer did not match it. That is a fact about the
+    two strings in hand.
+    """
+    from urllib.parse import parse_qsl, urlsplit
+
+    try:
+        asked = [(k, v) for k, v in parse_qsl(urlsplit(url).query) if v]
+    except Exception:  # pragma: no cover - defensive
+        asked = []
+    already = [f"{k}={v}" for k, v in asked if k.lower() in _FORMAT_PARAMS]
+    if not already:
+        return "Ask the endpoint for JSON or CSV (most take a format= parameter)."
+    return (
+        f"This URL already asks for a format ({', '.join(already)}) and the platform "
+        "answered with something else, so repeating that parameter will not help. "
+        "Either the path is a landing page rather than the export — look for the "
+        "download URL the page links to — or this endpoint names the parameter "
+        "differently. open_page(url) reports what a page actually links to."
+    )
+
+
 def _external_api_fetch(
     url: str,
     project_id: str,
@@ -2232,8 +2317,7 @@ def _external_api_fetch(
                         str(e), capability_id="external_api_fetch",
                         remediation=(
                             "This stores a data response, not a web page: the platform served "
-                            f"{ctype or 'no content type'}. Ask the endpoint for JSON or CSV "
-                            "(most take a format= parameter)."
+                            f"{ctype or 'no content type'}. " + _format_advice(url)
                         ),
                     ) from None
                 ceiling = acquire._ceiling_for(name)
@@ -2299,6 +2383,34 @@ def _external_api_fetch(
             remediation="Check the host is reachable and the URL is exactly as published.",
         ) from e
 
+    # THE ARCHIVE IS OPENED, exactly as `acquire.download` opens one.
+    #
+    # MEASURED: `fetch_api` stored `en.atm.co2e.zip` with full provenance and
+    # stopped there, so the next tool met pandas' "Multiple files found in ZIP
+    # file. Only one file per ZIP" — a refusal for a condition `_unpack` and
+    # `_pick_member` have had a deterministic answer to all along, reachable
+    # only from `download()`. The path the model actually takes had neither.
+    #
+    # HERE rather than in the profiler, for one reason: the provenance sidecar
+    # is keyed by FILE NAME. Unpacking at read time would leave the record
+    # pointing at an archive that is no longer on disk, and the source would
+    # lose its citation — so the unpack belongs where the record is written.
+    # `sizeBytes` and `sha256` still describe the ARCHIVE, which is what was
+    # actually fetched; `download` makes the same choice for the same reason.
+    try:
+        final_path = Path(acquire._unpack(str(target_path), url))
+    except acquire.AcquisitionError as e:
+        raise ExecutionFailed(
+            str(e), capability_id="external_api_fetch",
+            remediation=(
+                "The archive arrived and could not be opened. Look for the publisher's "
+                "single-file export, or fetch the member URL directly if the catalog "
+                "names one."
+            ),
+        ) from None
+    unpacked = final_path != target_path
+    target_path = final_path
+
     acquire.record_provenance(project_id, str(target_path), prov)
     return {
         "ok": True,
@@ -2316,7 +2428,10 @@ def _external_api_fetch(
         # the distinction has to be said rather than implied by a success.
         "verified": False,
         "note": (
-            "Stored, not parsed: nothing here has read these bytes as data. Profile the file "
+            (f"The response was an archive; {target_path.name} is the data member taken out "
+             "of it, and the provenance below describes the archive that was fetched. "
+             if unpacked else "")
+            + "Stored, not parsed: nothing here has read these bytes as data. Profile the file "
             "before citing any figure from it. The licence is whatever the platform declared "
             "— empty means the publisher stated none, which is UNKNOWN, not permissive."
         ),
@@ -2946,8 +3061,15 @@ def _precedence_test(
         frame, feature, target, order_by=order_by, controls=controls, max_lag=max_lag)
 
 
-def _page_open(url: str, project_id: str) -> dict[str, Any]:
+def _page_open(url: str, project_id: str, render: bool = False) -> dict[str, Any]:
     """Report what data is ON a page, and write out any table that is only HTML.
+
+    `render=True` is HOW THE RENDERED LEVEL GETS REQUESTED. It was unreachable:
+    `browser.fetch_page(force_browser=True)` had no caller, no tool argument and
+    no API field, so the only thing that could choose Chromium was a
+    text-length heuristic — which fired on a 321-character XML response and
+    missed every modern dashboard. A caller who has just been told "found no
+    downloadable data files on it" is the one who knows to try, and now can.
 
     THE SIBLING ARGUMENT IS THE WHOLE JUSTIFICATION. `_ACQUIRING_TOOLS` holds
     three names -- `fetch_source`, `read_document`, `open_page` -- and the
@@ -2962,7 +3084,7 @@ def _page_open(url: str, project_id: str) -> dict[str, Any]:
     """
     from app.engines import acquire
 
-    out = acquire.open_page(url, project_id)
+    out = acquire.open_page(url, project_id, render=bool(render))
     if not out.get("ok"):
         raise ExecutionFailed(
             f"{url} could not be opened: {out.get('note') or 'no reason reported'}",
@@ -4206,12 +4328,18 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "than naming none. `note` is load-bearing: gated, robots-refused and errored "
             "are three different facts and only one of them means there is no data here. "
             "Concluding 'the page is empty' from an empty candidate list without reading "
-            "the note is how a 403 becomes a finding."
+            "the note is how a 403 becomes a finding. If the note says no data files were "
+            "found and the page is a dashboard or a dataset listing, open it again with "
+            "render=true: a page whose rows arrive by XHR serves real text, so nothing "
+            "about the text it served can tell you the rows are missing."
         ),
         input_schema=schema_of(_page_open, {
             "url": "The exact URL of the page to open.",
             "project_id": "Project whose data/ directory receives any table written "
                           "out of the page. Supplied by the run.",
+            "render": "Open it in a real browser instead of a plain fetch. Costs a "
+                      "browser launch, so ask for it when a plain read of a page that "
+                      "should list data came back with none.",
         }),
         output_type="OpenedPage",
         fn=_page_open,

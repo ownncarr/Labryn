@@ -136,29 +136,137 @@ class _Scored:
     unique_left: bool = False
 
 
-def _key_quality(base: pd.DataFrame, right: pd.DataFrame, key: str) -> tuple[bool, float, int]:
+#: How many columns a composite key may hold.
+#:
+#: A key wider than this is not a key, it is the row: a join on eight columns
+#: matches only records that agree on all eight, and any one of them changing
+#: between the two files drops the row silently. Four covers the shapes that
+#: actually occur — entity x period, entity x period x measure, and a
+#: three-part geography — and refuses the row-identity match.
+MAX_KEY_COLUMNS = 4
+
+
+def _key_values(df: pd.DataFrame, key: tuple[str, ...]) -> pd.Series:
+    """The key's values as ONE hashable series, rows missing any part dropped.
+
+    A composite key is null wherever any of its columns is null, which is why
+    the drop happens on the FRAME and not on the assembled series: a tuple
+    containing a NaN is a perfectly hashable value that matches nothing, and it
+    would count as a key present on both sides.
+
+    ponytail: `zip` over the columns rather than `.apply(tuple, axis=1)`, which
+    is two orders of magnitude slower and this runs over whole files. If keys
+    ever need ordering rather than equality, a MultiIndex is the upgrade.
+    """
+    sub = df[list(key)].dropna()
+    if len(key) == 1:
+        return sub[key[0]]
+    return pd.Series(list(zip(*(sub[c] for c in key))), index=sub.index)
+
+
+def _as_key(key: Any) -> tuple[str, ...]:
+    """One column name or several, as a tuple. Callers may pass either."""
+    return (key,) if isinstance(key, str) else tuple(key)
+
+
+def _key_quality(base: pd.DataFrame, right: pd.DataFrame,
+                 key: Any) -> tuple[bool, float, int]:
     """`(unique on the right, overlap of base keys into right, right duplicates)`.
 
     Uniqueness is the load-bearing half: it is what decides whether a join adds
     columns or multiplies rows.
+
+    `key` is one column name or a sequence of them. It was `key: str` by
+    signature, which is why no composite was ever tried and why a panel — entity
+    x period, the shape of most research data — could not be joined at all: the
+    entity alone does not identify its rows, so the only route left was a rollup
+    that collapses the period axis.
     """
-    right_keys = right[key].dropna()
+    key = _as_key(key)
+    right_keys = _key_values(right, key)
     duplicates = int(right_keys.duplicated().sum())
     unique = duplicates == 0
-    base_keys = base[key].dropna()
+    base_keys = _key_values(base, key)
     if base_keys.empty:
         return unique, 0.0, duplicates
     overlap = float(base_keys.isin(set(right_keys)).mean())
     return unique, overlap, duplicates
 
 
-def choose_key(base: pd.DataFrame, right: pd.DataFrame) -> tuple[Optional[str], str]:
-    """The best shared column to join on, or `(None, why not)`.
+def _grown_key(base: pd.DataFrame, right: pd.DataFrame,
+               shared: list[str], scored: list[_Scored]) -> Optional[tuple[str, ...]]:
+    """A composite key that identifies rows on the right, or None.
+
+    GREEDY, and every column in it has to earn its place. Enumerating subsets
+    also finds a working key, and on two real panels — which share an entity
+    name, an entity code and a period — several subsets are unique on the right.
+    Taking the first or the widest of those joins correctly and REPORTS a key
+    with a passenger column in it, and the reported key is what the lineage
+    tells the user they were joined on.
+
+    So: seed with the single column closest to identifying rows, then add only a
+    column that strictly REDUCES duplicates, then drop anything the key stays
+    unique without. The last pass is not decoration — the seed was chosen before
+    the key was known, so the seed itself can be the passenger.
+
+    ponytail: greedy, not exhaustive. It can miss a key whose first column
+    looks no better than the rest; the backward pass means what it does return
+    is minimal. Exhaustive subsets up to MAX_KEY_COLUMNS if that ever bites.
+    """
+    if len(shared) < 2:
+        return None
+
+    def quality(key: tuple[str, ...]) -> tuple[bool, float, int]:
+        try:
+            return _key_quality(base, right, key)
+        except Exception:  # pragma: no cover - an unhashable column
+            return False, 0.0, 10**9
+
+    current = (min(scored, key=lambda s: s.duplicates).key,)
+    unique, overlap, duplicates = quality(current)
+    while not unique and len(current) < MAX_KEY_COLUMNS:
+        best: Optional[tuple[tuple[int, float], str, bool, float, int]] = None
+        for column in shared:
+            if column in current:
+                continue
+            u, o, d = quality(current + (column,))
+            # MUST TIGHTEN. A column that leaves the duplicate count where it
+            # was is carried, not used, and an overlap under the floor buys
+            # uniqueness by matching nothing.
+            if d >= duplicates or o < MIN_KEY_OVERLAP:
+                continue
+            rank = (d, -o)
+            if best is None or rank < best[0]:
+                best = (rank, column, u, o, d)
+        if best is None:
+            break
+        _rank, column, unique, overlap, duplicates = best
+        current += (column,)
+
+    if not unique or overlap < MIN_KEY_OVERLAP:
+        return None
+
+    for column in list(current):
+        if len(current) == 1:
+            break
+        trial = tuple(c for c in current if c != column)
+        u, o, _d = quality(trial)
+        if u and o >= MIN_KEY_OVERLAP:
+            current = trial
+    return current
+
+
+def choose_key(base: pd.DataFrame, right: pd.DataFrame) -> tuple[Optional[list[str]], str]:
+    """The best shared column OR COLUMNS to join on, or `(None, why not)`.
 
     Chosen by EVIDENCE — uniqueness on the right first, then how much of the
     base actually matches — rather than by `shared[0]`, which is whichever
     column name the two files happened to share first and carries no claim to
     being a key at all.
+
+    A list, always, even for one column: the single-column signature is what
+    made a panel unjoinable, and a return type that can only express one answer
+    is how that kind of gap survives a rewrite.
     """
     shared = [c for c in base.columns if c in right.columns]
     if not shared:
@@ -186,7 +294,14 @@ def choose_key(base: pd.DataFrame, right: pd.DataFrame) -> tuple[Optional[str], 
         # base. Overlap alone cannot separate `month` from `sku` when both are
         # unique on the right and both match everything — and only one of them
         # is the key.
-        return max(usable, key=lambda s: (s.unique_left, s.overlap)).key, ""
+        return [max(usable, key=lambda s: (s.unique_left, s.overlap)).key], ""
+
+    # NO SINGLE COLUMN IDENTIFIES ROWS — which is not the same as no key. Tried
+    # before either refusal below, because the measured failure was a true
+    # composite key reported as "no shared column identifies rows".
+    grown = _grown_key(base, right, [s.key for s in scored], scored)
+    if grown:
+        return list(grown), ""
 
     # Nothing usable: say which failure it was, because the two have different
     # remedies and a single "could not join" tells the user nothing.
@@ -200,9 +315,11 @@ def choose_key(base: pd.DataFrame, right: pd.DataFrame) -> tuple[Optional[str], 
         )
     worst = min(scored, key=lambda s: s.duplicates)
     return None, (
-        f"no shared column identifies rows in the incoming file: '{worst.key}' has "
-        f"{worst.duplicates} duplicate value(s) there, so joining on it would MULTIPLY "
-        "this dataset's rows rather than widen it"
+        f"no shared column or combination of shared columns identifies rows in the "
+        f"incoming file: '{worst.key}' has {worst.duplicates} duplicate value(s) there "
+        "and no combination of up to "
+        f"{MAX_KEY_COLUMNS} shared columns removes them, so joining on it would "
+        "MULTIPLY this dataset's rows rather than widen it"
     )
 
 
@@ -305,15 +422,38 @@ def combine(frames: Sequence[tuple[Path, pd.DataFrame]]) -> Combination:
             # one row per key is exactly the remedy `data_engine.join` names.
             # Refusing here threw away usable data; this keeps it, and keeps
             # the totals intact because the aggregated side is now unique.
-            key = _fan_out_key(out.frame, df)
-            rolled, produced = aggregate_to_key(df, key, stem=path.stem)
+            roll = _fan_out_key(out.frame, df)
+            rolled, produced = aggregate_to_key(df, roll, stem=path.stem)
+            # WHAT THE ROLLUP COST, in words. MEASURED: on two real panels the
+            # decision read "'Code' does not identify its rows, so it was rolled
+            # up to one row per 'Code'" — true, honest, and nobody reads it as
+            # "I collapsed your time axis". Every row of one country then
+            # carried the same mean for every year, and the question the frame
+            # was built to answer could no longer be asked of it.
+            #
+            # So the decision names the depth of the collapse and the columns
+            # that stopped varying. Derived from the frame, so it says this of
+            # whatever columns the file brought.
+            depth = int(df.groupby(roll, dropna=False).size().max())
+            lost = [str(c) for c in df.columns if str(c) != str(roll)]
+            shown = ", ".join(lost[:6]) + (", ..." if len(lost) > 6 else "")
+            # Read BEFORE the merge: afterwards the frame carries the rolled-up
+            # columns too, and the remedy would name them as shared.
+            in_common = ", ".join(str(c) for c in out.frame.columns if c in df.columns)
             out.frame = out.frame.merge(
-                rolled, on=key, how="left", suffixes=("", f"__{path.stem}"))
+                rolled, on=roll, how="left", suffixes=("", f"__{path.stem}"))
             out.decisions.append(Decision(
-                source=path.name, action="aggregated", key=key,
-                reason=(f"'{key}' does not identify its rows, so it was rolled up to one "
-                        f"row per {key!r} first — " + "; ".join(produced)),
+                source=path.name, action="aggregated", key=roll,
+                reason=(f"'{roll}' does not identify its rows — up to {depth} rows share "
+                        f"one {roll!r} there — so it was rolled up to one row per {roll!r} "
+                        f"first. Its other columns ({shown}) are now AGGREGATES over those "
+                        f"rows and no longer vary within a {roll!r}: " + "; ".join(produced)),
                 rows_before=before, rows_after=len(out.frame),
+                remedy=(
+                    f"If a column in {path.name} has to keep its own value per row, join on "
+                    f"a key that includes it. This dataset and that file share only "
+                    f"{in_common[:120]}, and no combination of those identifies its rows."
+                ),
             ))
             if len(out.frame) != before:  # pragma: no cover - defends an invariant
                 logger.error("aggregate-then-join still changed the row count")
@@ -332,12 +472,17 @@ def combine(frames: Sequence[tuple[Path, pd.DataFrame]]) -> Combination:
             continue
 
         _unique, overlap, _dupes = _key_quality(out.frame, df, key)
+        # A COMPOSITE KEY IS NAMED IN FULL. `key` is a list of one or more
+        # columns, and the merge takes the whole list — which is the difference
+        # between joining a panel and rolling its period axis away.
+        label = " + ".join(key)
         out.frame = out.frame.merge(
             df, on=key, how="left", suffixes=("", f"__{path.stem}"))
         out.decisions.append(Decision(
-            source=path.name, action="join", key=key,
-            reason=(f"'{key}' identifies its rows, and {overlap:.0%} of this dataset's "
-                    "rows find a match"),
+            source=path.name, action="join", key=label,
+            reason=(f"'{label}' identifies its rows"
+                    + (" (no single shared column does)" if len(key) > 1 else "")
+                    + f", and {overlap:.0%} of this dataset's rows find a match"),
             rows_before=before, rows_after=len(out.frame),
         ))
         # A left join on a key unique to the right CANNOT change the row count.
@@ -347,6 +492,6 @@ def combine(frames: Sequence[tuple[Path, pd.DataFrame]]) -> Combination:
         if len(out.frame) != before:  # pragma: no cover - defends an invariant
             logger.error(
                 "join on %r changed the row count %d -> %d despite a unique key",
-                key, before, len(out.frame),
+                label, before, len(out.frame),
             )
     return out
