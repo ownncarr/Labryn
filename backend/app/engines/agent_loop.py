@@ -151,6 +151,15 @@ _OBSERVATION_HISTORY_SHARE = 1 / 6
 #: behaviour rather than a limitation.
 _OBSERVATION_CEILING_CHARS = 40_000
 
+#: Name words that SUGGEST a file has been superseded, for the triage note's
+#: hint. FIVE, and the list does not grow: `last season` and `last_campaign`
+#: were fitted to a measured task and are gone, and nothing was added in their
+#: place. A vocabulary with one entry per benchmark is not a recogniser, it is a
+#: record of what has been seen — and the hint it feeds never quarantines
+#: anything on its own, so a word this set does not hold costs a reading, not an
+#: answer.
+_SUPERSEDED_NAME_WORDS = frozenset({"old", "stale", "backup", "archive", "prior"})
+
 
 def _workspace_triage_note(project_id: str, objective: str) -> str:
     """Deterministic workspace reading before the model chooses tools.
@@ -179,23 +188,46 @@ def _workspace_triage_note(project_id: str, objective: str) -> str:
             kind = "note"
         elif lower.endswith((".csv", ".tsv", ".xlsx", ".xls", ".json", ".jsonl")):
             kind = "table"
-        stale = any(tok in lower for tok in ("old", "stale", "backup", "archive", "prior", "last season", "last_campaign"))
+        # A NAME IS A HINT, NEVER A VERDICT, and this codebase already says so
+        # about exactly this situation: `screen_leakage` reports "the NAME
+        # 'run_id' pattern-matches an id/score/outcome column. This is a hint
+        # only; it never quarantines on its own and must be confirmed against
+        # the data." That is the right epistemics for a filename too, and it is
+        # borrowed rather than reinvented.
+        #
+        # IT WAS A SUBSTRING MATCH AND THE SUBSTRING WAS `old`. On a real
+        # workspace `household.csv`, `threshold.csv`, `goldfield.csv` and
+        # anything under a directory called `folder/` were every one of them
+        # announced to the model as STALE/DISTRACTOR, in a note that tells it to
+        # pick "the main non-stale table" — a false flag on a user's only good
+        # file is a silent wrong answer, which is the worst outcome this product
+        # has. Matching the name's own WORDS means a word has to BE the word.
+        #
+        # AND TWO OF THE TOKENS WERE FITTED TO A MEASURED TASK. `last season`
+        # could never match anything (it carries a space, and a filename splits
+        # on non-alphanumerics) and `last_campaign` is a phrase from a benchmark
+        # no fixture in this repository exercises. Both deleted: a vocabulary
+        # that grows one entry per task we happened to measure is the defect,
+        # not the guard. Nothing was added in their place.
+        words = set(re.split(r"[^a-z0-9]+", lower))
+        hinted = bool(words & _SUPERSEDED_NAME_WORDS)
         try:
             size = path.stat().st_size
         except OSError:
             size = 0
-        rows.append({"rel": rel, "kind": kind, "stale": stale, "size": size, "path": path})
+        rows.append({"rel": rel, "kind": kind, "hinted": hinted, "size": size,
+                     "path": path})
     if not rows:
         return ""
 
     note_lines = [
         "WORKSPACE TRIAGE — deterministic pre-read before choosing a tool.",
-        "Do not infer the objective from a date/id column. First use user notes to identify the actual question, then choose the main non-stale table that answers it.",
-        "If a note says a *_old/stale/prior file should not be used, treat it as a distractor unless the user explicitly asks for history.",
+        "Do not infer the objective from a date/id column. First use user notes to identify the actual question, then choose the table that answers it.",
+        "A `name hint` below reads the FILENAME ONLY and is not evidence: a file whose name carries `old` or `archive` may still be the only current one, and a superseded file may be named anything at all. What settles it is a note that names the file, or the data. If a note says a file should not be used, treat it as a distractor unless the user explicitly asks for history.",
         "Files:",
     ]
     for row in rows[:24]:
-        mark = " STALE/DISTRACTOR" if row["stale"] else ""
+        mark = " (name hint: may be superseded; confirm)" if row["hinted"] else ""
         note_lines.append(f"  - {row['rel']} [{row['kind']}, {row['size']} bytes]{mark}")
 
     for row in [r for r in rows if r["kind"] == "note"][:4]:
@@ -1303,6 +1335,18 @@ def budget_for_steps(max_steps: int) -> int:
     return max(DEFAULT_MAX_TOKENS,
                int(max_steps * MEASURED_TOKENS_PER_STEP) + MEASURED_TOKENS_PER_STEP)
 
+#: WHAT TO DO ON A LAST STEP. One copy, because there are TWO ways to arrive at
+#: one — the token ceiling and the step ceiling — and the advice does not depend
+#: on which budget ran out. Two copies of it would drift, which is this file's
+#: dominant defect class ("one fact written in two places", `_refused_turn`).
+_LAST_STEP_INSTRUCTION = (
+    "Write the answer from what you have already observed: state what you "
+    "MEASURED with its figures, say plainly which questions are still open, and "
+    "do not open a new line of enquiry. A partial answer that says what is "
+    "settled and what is not is a correct answer; a step whose result nobody "
+    "reads is not."
+)
+
 #: Output tokens to reserve for an answer before this run has measured any of
 #: its own. Used for exactly one call (the first), after which the reserve is
 #: computed from this run's own mean output per call. A floor, never an
@@ -2151,8 +2195,14 @@ ACTION_SCHEMA: dict[str, Any] = {
         # nodes-built-with-no-arguments outcome one level further down. It
         # travels as a pair array for the reason `llm.schema.mapping_schema`
         # gives.
+        # A SHAPE, NOT A SUBJECT. The example named a column value out of thin
+        # air. MEASURED, FIELD_09: the planner's only worked example supplied
+        # its own subject noun and that noun -- in no file and in no user word
+        # -- reached the FINAL ANSWER of 2 of 3 live runs as a pre-registered
+        # hypothesis. What this example has to teach is that `args` travels as
+        # key/value pairs; the pair it demonstrates is the run's own.
         "args": mapping_schema(
-            "Arguments for a pipeline node, e.g. column 'target' value 'churned'. "
+            "Arguments for a pipeline node, e.g. a column name and a value. "
             "The dataset and the project are supplied by the run, so do not set "
             "them; set one only to point THIS node at a different file."
         ),
@@ -2588,10 +2638,15 @@ SYSTEM_RULES = [
     "HOW TO THINK",
     "Look before you theorise. Profile the data, see its shape, its nulls, its "
     "cardinalities. Data has surprises in it and they are usually the interesting part.",
-    "Form COMPETING explanations, not one. If tickets correlate with churn, the rival "
-    "explanations are: reverse causation (churning users file tickets), a confounder "
-    "(tenure drives both), selection (who is in this table at all), and coincidence. "
-    "Name the rivals, then design something that would separate them.",
+    # THE FOUR RIVAL KINDS ARE THE SHAPE; THE PAIR WAS A SUPPLIED SUBJECT.
+    # MEASURED, FIELD_09: the planner's only worked example named a subject noun
+    # out of thin air and that noun -- in no file and in no user word -- reached
+    # the FINAL ANSWER of 2 of 3 live runs as a pre-registered hypothesis. Every
+    # rival below still names what it is; none of them names what it is about.
+    "Form COMPETING explanations, not one. If two columns correlate, the four "
+    "rival explanations are: reverse causation (the outcome drives the predictor), a "
+    "confounder (a third column drives both), selection (who is in this table at all), "
+    "and coincidence. Name the rivals, then design something that would separate them.",
     "Try to KILL your favourite hypothesis. The test worth running is the one that would "
     "prove you wrong. If you cannot think of an observation that would change your mind, "
     "you do not yet have a hypothesis — you have an opinion.",
@@ -2616,9 +2671,9 @@ SYSTEM_RULES = [
     "are tests you no longer have to run.",
     "An association that disappears under conditioning is a RESULT, not a dead end: it says the "
     "third variable is doing the work. Report it as a finding.",
-    "Be curious beyond the literal question. If the user asks what predicts churn and you "
-    "notice 40% of a column is missing, or two columns are identical, or the target is 3% "
-    "positive, say so — that changes what any answer is worth.",
+    "Be curious beyond the literal question. If the user asks what predicts an outcome and "
+    "you notice 40% of a column is missing, or two columns are identical, or the target is "
+    "3% positive, say so — that changes what any answer is worth.",
     "",
     "HOW TO WORK",
     "State a hypothesis with record_hypothesis BEFORE you test it, including what result "
@@ -2653,7 +2708,7 @@ SYSTEM_RULES = [
     # person. The gate refuses these anyway; being refused still costs the step.
     "DO NOT RUN AHEAD OF THE PERSON WHO ASKED. Anything that PERSISTS — a cleaned dataset, a "
     "trained model, a saved pipeline — is built only when the objective actually asks for it. "
-    "'Why are customers churning' asks for an explanation, not a churn model; if a model is the "
+    "A question that asks WHY asks for an explanation, not a model; if a model is the "
     "right next move, say so in your answer and let them ask. These three are gated and the gate "
     "will refuse you, so an unasked-for attempt costs a step and returns nothing.",
     "The opposite rule applies to everything that does NOT persist. Hypotheses, tests, "
@@ -2663,8 +2718,8 @@ SYSTEM_RULES = [
     "",
     "HOW TO REPORT",
     "Write for a scientific reader: state the effect, its magnitude, its uncertainty, the "
-    "test used, and n. 'tickets is associated with churn (Pearson r = 0.357, p = 2e-16, "
-    "n = 500)' — not 'tickets seems important'.",
+    "test used, and n: name the two columns, then '(Pearson r = 0.357, p = 2e-16, "
+    "n = 500)' — not 'that column seems important'.",
     "Separate what you measured from what you infer. Say which alternatives you ruled out "
     "and which remain open. An honest 'three explanations remain consistent with this "
     "evidence' is a stronger result than a confident wrong one.",
@@ -2753,9 +2808,13 @@ SYSTEM_RULES = [
     # already fills correctly -- rather than as a rule to remember.
     "- FIGURES. Never describe or draw a chart: print ONE MEASURED ROW PER BAR and "
     "the harness draws it. "
-    "<<<LABRYNN_RESULT>>>{\"measure\":\"rate\",\"of\":\"churn\","
-    "\"by\":\"support_tickets\",\"group\":\"0\","
-    "\"series_by\":\"tenure_band\",\"series\":\"under 12 months\","
+    # THE KEYS ARE THE SHAPE; THE VALUES WERE A SUPPLIED SUBJECT. Four invented
+    # column names sat in the one block the model is told to emit verbatim, in
+    # the preamble of every call of every run -- see FIELD_09's measurement at
+    # `args` above. The slots now say what goes in them.
+    "<<<LABRYNN_RESULT>>>{\"measure\":\"rate\",\"of\":\"<measured>\","
+    "\"by\":\"<split col>\",\"group\":\"<level>\","
+    "\"series_by\":\"<2nd col>\",\"series\":\"<level>\","
     "\"value\":17.2,\"unit\":\"%\",\"n\":2348}<<<END>>> — one block per bar. "
     "A SPLIT NAMES ITS COLUMN AND ITS LEVEL, as `by`/`group` do: `series_by`/"
     "`series`, or `within_by`/`within` for a whole-figure filter; omit both for a "
@@ -6025,13 +6084,43 @@ class AgentLoop:
                         result.stopped_reason = "budget_exhausted"
                         result.stopped_detail = detail
                     break
-                if remaining < 2 * reserve and not self._told_last_step:
-                    # Room for ONE more call. Say so, while there is still a
+                if (remaining < reserve + self._measured_step_cost(i, reserve)
+                        and not self._told_last_step):
+                    # Room for ONE more STEP. Say so, while there is still a
                     # call left to say it in — a notice the budget then refuses
                     # to deliver is the same as no notice at all.
                     #
-                    # This window is `reserve` wide, so it only works while
-                    # `reserve` is at least what one turn costs. It was not: the
+                    # THE WINDOW IS ONE STEP WIDE, NOT ONE CALL. It was
+                    # `2 * reserve` — one call of reserve plus one call of room
+                    # — and a STEP is 3.2 CALLS by this file's own
+                    # `MEASURED_CALLS_PER_STEP`: a structured-output repair, a
+                    # strategy step-down, a gate refusal and an adjudication
+                    # bounce each spend a CALL inside the same step. So the
+                    # check at the top of a step could see room, the step could
+                    # spend four calls, and `remaining` arrived at the next
+                    # check below zero having jumped the window whole.
+                    #
+                    # MEASURED, FIELD_10, gpt-oss-20b on both domains: the run
+                    # stopped at step 11 of 18 with `remaining` at **-22,345**
+                    # and **-21,927** against reserves of 16,895 and 16,428 —
+                    # so one step moved `remaining` by at least 39,240 across a
+                    # window 16,895 wide. Both runs had called `finish` three
+                    # times, had the measurements, and never wrote an answer.
+                    #
+                    # AND THE WIDENING IS THIS RUN'S OWN ARITHMETIC, not a
+                    # constant: `_measured_step_cost` divides what this run has
+                    # actually spent by the steps it actually took. A multiplier
+                    # chosen here would be a number fitted to the task we
+                    # happened to measure, and on a run whose steps are cheap it
+                    # would announce a last step that was four steps away —
+                    # which is the false statement `_deadlock_note` refuses to
+                    # make ("OUT OF ROAD on a run that still has twenty steps").
+                    # Floored at `reserve`, so this can never fire LATER than
+                    # the old `2 * reserve` did.
+                    #
+                    # The old note: this window is `reserve` wide, so it only
+                    # works while `reserve` is at least what one turn costs. It
+                    # was not: the
                     # reserve counted the PREVIOUS prompt with no allowance for
                     # the observation about to be added to it, and on turn 1 it
                     # counted no prompt at all — so `remaining` stepped straight
@@ -6049,6 +6138,45 @@ class AgentLoop:
                     # of opening a line of enquiry it will never close.
                     self._told_last_step = True
                     history.append(self._last_step_notice(remaining, reserve))
+
+            # AND THE OTHER CEILING, WHICH HAD NO NOTICE AT ALL.
+            #
+            # This harness has owned a measured "this is your last step" notice
+            # for as long as it has had a token budget, and the sentence above
+            # states what it is worth: "an agent told 'this is your last step,
+            # conclude' behaves completely differently from one cut off
+            # mid-thought". It was wired to ONE of the two ceilings that can end
+            # a run. The step ceiling — the `break` at the top of this loop —
+            # fired with no warning of any kind, and
+            # `grep "steps remaining|steps left|max_steps"` over
+            # `prompt_compiler.py` returns nothing: the model was never told its
+            # step budget in any form, on any turn.
+            #
+            # WHY THAT PENALISES CAPABILITY, which is the user's complaint
+            # stated mechanically. The step ceiling is the ceiling a PERSISTENT
+            # run meets. A model that concludes early never reaches it and never
+            # needed the notice; a model that keeps investigating is the only
+            # one that does, and it was the only one that got nothing. MEASURED,
+            # FIELD_10 limit task, 18 steps, three models, two domains each:
+            # gpt-oss-120b reached the step ceiling on both domains, called
+            # `finish` ZERO times, and handed the user the harness's partial
+            # write-up. qwen3-8b concluded at step 6 and wrote the best answer
+            # of the six.
+            #
+            # ONE FLAG FOR BOTH DOORS. Whichever budget arrives first owns the
+            # notice; being told twice in one run is noise, and the advice is
+            # identical because it does not depend on which ceiling ran out —
+            # see `_LAST_STEP_INSTRUCTION`.
+            #
+            # READ AT THE TOP OF THE STEP, so a ceiling that has already moved
+            # is reflected: `_budget.reconsider` may widen `self.max_steps` at
+            # the END of a step, and the widening branch below clears this flag
+            # for exactly that reason. A run told it is on its last step and
+            # then handed four more has been lied to in the one message meant to
+            # make it conclude.
+            if not self._told_last_step and i + 1 >= self.max_steps:
+                self._told_last_step = True
+                history.append(self._final_step_notice(i + 1, self.max_steps))
 
             action = self._next_action(objective, dataset_path, history)
             # Refreshed on EVERY turn, including the ones that end the run. A
@@ -6153,7 +6281,25 @@ class AgentLoop:
             # exit `finish` was just refused. See `_ground_refusal`.
             _ground_note = self._ground_refusal(tool)
             if _ground_note:
-                # A REFUSAL COSTS NO STEP BUT IT STILL COSTS A CALL — ~8.4k of
+                # A REFUSAL COSTS A STEP AND A CALL, and this comment said it
+                # cost no step. `_refused_turn` — the function this branch calls
+                # — says the opposite in its own docstring, in capitals: "every
+                # turn consumes `i`". The docstring is right; `continue` returns
+                # to a `for i in range(...)` and the `i >= self.max_steps` test
+                # at the top does not care why the turn ended. Three statements
+                # in this file believed the comment, two of them addressed to
+                # the model, and `test_a_refused_turn_costs_a_step_and_says_so`
+                # now pins all four to the loop's own arithmetic.
+                #
+                # MEASURED, FIELD_10: of gpt-oss-120b's 36 steps across the two
+                # domains, 19 (52.8%) were calls refused before execution, each
+                # one announced to it as free; qwen3-8b spent 1 of 11 (9.1%) and
+                # gpt-oss-20b 7 of 22 (31.8%). The share of a run's budget this
+                # harness confiscates while calling it free rises with the
+                # model's persistence, which is the user's complaint — "bigger
+                # models get worse" — as arithmetic.
+                #
+                # A refusal still costs a CALL too: ~8.4k of
                 # preamble and history every time. Bouncing until `max_steps`
                 # would relocate the waste rather than remove it, which is the
                 # whole complaint against the thing this replaces. So the gate
@@ -6208,7 +6354,13 @@ class AgentLoop:
                 # next turn re-sends.
                 self._ground_refusals += 1
                 if (self._ground_refusals > MAX_GROUND_REFUSALS
-                        and len(history) >= _GROUND_BY
+                        # STEPS TAKEN, NOT HISTORY ENTRIES — `i` is the loop's
+                        # own counter and `_GROUND_BY` is a number of steps.
+                        # See the note at the narrowing site in `_next_action`:
+                        # the triage note and every gate refusal add history
+                        # entries that are not steps, so this condition used to
+                        # move with the contents of the user's workspace.
+                        and i >= _GROUND_BY
                         and not any(s.tool in _LOCAL_GROUNDING
                                     for s in result.steps)):
                     self._refused_turn(result, history, i, tool, thought, action,
@@ -7252,6 +7404,17 @@ class AgentLoop:
                     # by a token budget sized for 25. The call ceiling moves for
                     # the same reason.
                     self._raise_funding()
+                    # AND THE LAST-STEP NOTICE IS NO LONGER TRUE. A run told
+                    # "this is your last step" and then handed more steps was
+                    # lied to in the one message meant to make it conclude —
+                    # the fault `_deadlock_note` names in its own header
+                    # ("OUT OF ROAD on a run that still has twenty steps is a
+                    # false statement"). Clearing the flag costs nothing and
+                    # lets the real last step announce itself, which is the
+                    # only way "last" can stay a fact on a MOVABLE ceiling.
+                    # The token door shares the flag and is unaffected: its
+                    # window re-opens on the next step's own headroom read.
+                    self._told_last_step = False
                 # A CUT IS A DEADLOCK, and a deadlock is where `moonshot`
                 # earns its place: the engine that only speaks once every
                 # conventional path is closed. Engaged, it hands the run a
@@ -7786,6 +7949,28 @@ class AgentLoop:
         growth = max(int(self._prompt_growth * _GROWTH_MARGIN), _OBSERVATION_GROWTH_TOKENS)
         return remaining, prompt + growth + answer
 
+    def _measured_step_cost(self, steps_taken: int, floor: int) -> int:
+        """What a STEP of THIS run has cost, in tokens, measured.
+
+        THE RUN'S OWN ARITHMETIC, NOT A CONSTANT, and that is the whole reason
+        this is a method rather than a multiplier at the call site. A number
+        chosen here would be a number fitted to whatever task was last
+        measured: `MEASURED_CALLS_PER_STEP` is 3.2 on an alpha corpus and the
+        FIELD_10 limit task moved `remaining` by more than 39,000 tokens in one
+        step, so a run whose steps are expensive and a run whose steps are
+        cheap need different windows and neither is a property of the harness.
+        Total spend divided by steps taken is a fact about this run.
+
+        FLOORED, and the floor is the caller's reserve: before step 1 there is
+        nothing to divide, and a window narrower than the one this replaces
+        would make the change a regression in the direction that costs the
+        answer. So this can widen the notice window and never narrow it.
+        """
+        if steps_taken <= 0:
+            return floor
+        spent = LEDGER.totals(self.scope)
+        return max(floor, int(spent.total_tokens // steps_taken))
+
     def _last_step_notice(self, remaining: int, reserve: int) -> str:
         """Tell the model, in its observation stream, that this is the last one.
 
@@ -7798,11 +7983,34 @@ class AgentLoop:
             "[budget] THIS IS YOUR LAST STEP. About "
             f"{remaining} tokens remain and a finish turn costs about {reserve}, so there "
             "is room for one more action and it must be finish(answer).\n"
-            "Write the answer from what you have already observed: state what you "
-            "MEASURED with its figures, say plainly which questions are still open, and "
-            "do not open a new line of enquiry. A partial answer that says what is "
-            "settled and what is not is a correct answer; a step whose result nobody "
-            "reads is not."
+            + _LAST_STEP_INSTRUCTION
+        )
+
+    def _final_step_notice(self, step: int, cap: int) -> str:
+        """The same notice, for the ceiling that counts STEPS instead of tokens.
+
+        THE ARITHMETIC IS THE WHOLE MESSAGE. Both numbers are the loop's own
+        counters — the step about to be taken and the ceiling currently in force
+        — so this says nothing that depends on the task, the files, the question
+        or the model. That is deliberate: a conclusion trigger that read the
+        shape of the objective would be a rule fitted to whatever objective was
+        last benchmarked, and it would stop applying the moment a user phrased
+        the same request differently.
+
+        WHY IT IS A FACT AND NOT ADVICE. The harness has always known this
+        number and never said it. `grep "steps remaining|steps left|max_steps"`
+        over `prompt_compiler.py` returns nothing, and in this file "steps left"
+        appears only inside the rare moonshot/deadlock branch — so a run's step
+        budget reached the model on no turn of any run. Telling it is the
+        harness disclosing its own clock, which is the opposite of telling the
+        model to try harder: the thing that changes is what the model KNOWS,
+        not how hard it is being asked to work.
+        """
+        return (
+            f"[budget] THIS IS YOUR LAST STEP. This is step {step} of the {cap} "
+            "this run has, so there is room for one more action and it must be "
+            "finish(answer). Nothing after this one will run.\n"
+            + _LAST_STEP_INSTRUCTION
         )
 
     def _raise_funding(self) -> None:
@@ -10856,9 +11064,34 @@ class AgentLoop:
     #: question the gate did not think asked for a margin could still be
     #: answered with one -- the composer fired on the mere presence of a
     #: two-column aggregate.
+    #: TWO FIXTURE NOUNS WERE IN A PRODUCTION PREDICATE. `richest` and `purest`
+    #: are the superlatives of two domains this repository invented for its own
+    #: regressions (a placer box; a girandole's `gilt_purity_pct`), and they
+    #: were sitting in the recogniser that decides whether a USER'S question
+    #: asked for a margin. Deleted, and the generic English superlatives kept:
+    #: `top`, `highest` and `lowest` are how a question is phrased, the other
+    #: two are how a benchmark was phrased.
+    #:
+    #: AND GATE 1 CANNOT SEE THIS CLASS, which is why it survived.
+    #: `test_no_benchmark_vocabulary_reaches_the_model` checks what is SAID to
+    #: the model; this is a predicate that DECIDES for it, and no gate reads
+    #: those. A list that grows one superlative per measured domain is a record
+    #: of what has been seen, not a recogniser.
+    #:
+    #: THE DIRECTION IS DECLARED: this can only ever recognise FEWER questions,
+    #: so a question phrased with one of those two words stops being refused for
+    #: a missing margin. Measured over both halves of this gate's own
+    #: regressions and the two fresh domains in
+    #: `test_the_prompt_supplies_no_subject_of_its_own`, every generic phrasing
+    #: is still recognised. What remains unmeasured is the recogniser CLASS —
+    #: "which site is best and by what margin" is caught, and some phrasing
+    #: nobody here has thought of is not — and that is stated in
+    #: `ledgers/BUILD_TERMINATE.md` as a refusal rather than patched with more
+    #: words, because every word added to this list is another thing fitted to
+    #: the last example somebody looked at.
     _ASKS_A_LEAD = re.compile(
         r"\b((?:by|how) much .*lead|lead(?:s|ing)? .*next|margin|gap|"
-        r"difference between (?:the )?(?:top|highest|lowest|richest|purest))\b",
+        r"difference between (?:the )?(?:top|highest|lowest))\b",
         re.I,
     )
 
@@ -12322,7 +12555,7 @@ class AgentLoop:
             return (
                 "NOT RUN. This run has not observed anything yet — no tool that can "
                 "ground a claim has returned a result — so there is nothing for an "
-                f"answer to rest on and no step was spent on this one. Measured across "
+                f"answer to rest on. THIS TURN STILL COST YOU A STEP. Measured across "
                 "62 benchmark runs, four runs quit here at step 1-2 with 'Not "
                 "Applicable' off a single document; one of them had the answer "
                 "-0.94810300000017 sitting in a file it never measured. Ground "
@@ -12337,7 +12570,7 @@ class AgentLoop:
             "file in slices is what the last steps did and it grounds nothing: measured, "
             "one run paged 0.6% of a 23.5 MB CSV through six reads for 558,638 tokens "
             "and answered nothing, while `profile_dataset` on that same file returns "
-            "~700 characters and grounds. No step was spent on this call.\n"
+            "~700 characters and grounds. A REFUSED CALL STILL COSTS A STEP.\n"
             f"Until something is measured, only these can run: {', '.join(sorted(allowed))}."
         )
 
@@ -12686,7 +12919,24 @@ class AgentLoop:
         if not self.ledger.has_grounding:
             only_grounding = reachable & (_LOCAL_GROUNDING | {"finish"})
             if only_grounding - {"finish"}:
-                if len(history) >= _GROUND_BY:
+                # STEPS TAKEN, NOT HISTORY ENTRIES. `_GROUND_BY` is a number of
+                # STEPS and `history` is not a step count — this file says so
+                # itself, 300 lines down: "`history` takes appends that are not
+                # steps (the last-step notice, the gate refusals), so index N of
+                # one list is not index N of the other". Two consequences, both
+                # real before this round:
+                #
+                #   * `_workspace_triage_note` is appended before step 1, so on
+                #     a workspace holding any file this gate narrowed one step
+                #     EARLIER than on an empty one. A gate that fires at a
+                #     different step depending on whether the user attached a
+                #     readable file is keyed on the workspace, not on the run;
+                #   * every gate refusal appended its own entry, so a run that
+                #     bounced moved the gate again.
+                #
+                # `_steps_so_far` is the same list object as `result.steps`, so
+                # it cannot drift from the loop's own count.
+                if len(self._steps_so_far) >= _GROUND_BY:
                     reachable = only_grounding
                     self._ground_gate = frozenset(only_grounding)
                 else:
