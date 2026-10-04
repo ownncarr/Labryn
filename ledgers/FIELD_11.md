@@ -1029,6 +1029,33 @@ The bottom row is the fixture I first ran: without the ranking evidence item it
 reported `highest` blocked in every arm, which would have libelled a producer
 that works. The arm is kept as the fixture's own control.
 
+### THE FIX LANDED WHILE THIS RAN, AND I DID NOT VERIFY IT
+
+`0c238fc` -- "a margin between two groups one aggregate measured is a
+derivation" -- reads this file, credits the live `gpt-oss-20b` trace above, and
+adds `_aggregate_cells` / `ranked_cells` / `margin_operands` to
+`antihallucination.py` (present in the working tree; 6 hits for its own
+symbols). It also records the sharper fact that corrected my number.
+
+**I RE-RAN `p7_length` at HEAD AND THE DELIVERABLE STILL BLOCKS ON `3.83`. I AM
+NOT REPORTING THAT AS A FAILURE OF THE FIX.** The fix links a ranking item to
+its sibling aggregate by step prefix and reads the cells out of that item's
+content; my fixture is hand-built, and I could not establish that it carries
+what the fix reads in the form the fix reads it. A negative from a fixture I
+wrote myself, against a rule I reverse-engineered from a diff, is exactly the
+shape of a false finding -- it would read as "the fix does not work" when what
+it measures is my own `Evidence` construction. I fixed one real mismatch along
+the way (my aggregate's `ref_id` was `step-8`, and the product's own live gate
+verdicts cite `step-8:transform_data`), and stopped there.
+
+**Verification of `0c238fc` belongs on a LIVE run at HEAD**, on a fresh domain,
+scored the way the matrix above is scored -- which is that seat's call and not
+this one's. The measurement this seat can offer them is the discriminator: the
+run certifies iff the stated margin grounds, and `p5_summary.py`'s
+`groundedOffFlowReview` column says whether a review paragraph did it instead.
+A run that certifies with that column EMPTY and `correctMargin` PASSING is the
+first one this task has produced.
+
 A NOTE ON THE THIRD ROW: it is a BOUND, not a prescription. It was obtained by
 filing the aggregate as a `STATISTICAL_TEST`, which `agent_loop.py:1538-1544`
 and `EvidenceKind`'s own docstring forbid -- the causal check reads provenance,

@@ -80,7 +80,13 @@ def _ledger():
     # -- if that mapping changes this probe follows it instead of contradicting
     # it.
     led.add(Evidence(
-        kind=_GROUNDING_TOOLS["transform_data"], content=OBS, ref_id="step-8",
+        kind=_GROUNDING_TOOLS["transform_data"],
+        content=OBS,
+        # THE PRODUCT'S OWN REF SHAPE, taken from a live gate verdict
+        # (`ref=step-8:transform_data`). My first fixture said `step-8`, which
+        # does not pair with the ranking item's `step-8:transform_data:ranking`
+        # -- so any rule that links the two by step could not see my fixture.
+        ref_id="step-8:transform_data",
         # `rowsOut`, not `rowCount` -- see the note in `counterfactuals`.
         meta={"rowsOut": 3, "rowsIn": 18, "columnsOut": 2,
               "result": [{"curd_room": k, "rind_firmness": v}
@@ -144,7 +150,7 @@ def counterfactuals() -> dict:
         # GENEROUS than the product: it reported `measured_numbers() == [3.0]`
         # where the real evidence gives **[]**. An aggregate contributes ZERO
         # admissible operands, not one. Verified both ways in `demo()`.
-        return Evidence(kind=kind, content=OBS, ref_id="step-8",
+        return Evidence(kind=kind, content=OBS, ref_id="step-8:transform_data",
                         meta={"rowsOut": 3, "rowsIn": 18, "columnsOut": 2,
                               "result": [{"curd_room": k, "rind_firmness": v}
                                          for k, v in MEANS.items()]})
