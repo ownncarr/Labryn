@@ -429,3 +429,114 @@ re-run after that commit, against the merged tree: **89 passed** over
 `test_the_objective_reaches_a_reader` + `test_a_finished_run_can_be_inspected` +
 `test_frontend_gate_contract` + Gate 1, with the store still reading
 **87 runs / 1,304 nodes / 1,775 edges**.
+
+---
+---
+
+# ROUND 3 — RELEVANCE REACHES THE CONVERSATION, OR IS REFUSED WITH A NUMBER
+
+AGENT B, HARNESS ARCHITECT, charter RELEVANCE. Start commit **`3a664f3`**.
+Files owned: `app/engines/objective.py`, `app/api/projects.py`, tests I create,
+this file. Everything else READ.
+
+The half of `FIELD_07`'s FAILURE 1 this seat was sent for: **"does this answer
+the question that was asked" has an engine and it never reaches the
+conversation.** `objective.check` is served to `/api/runs/inspect` (§1-§8
+above, the agent route). `objective.parse` is called from
+`agent_loop.py:5735` and nowhere else, so the CHAT route files no contract --
+FIELD_05 measured 0 of 291.
+
+## R0. GATE 3 — THE THREE QUESTIONS, COMMITTED BEFORE ANY CODE
+
+Committed at this commit, scored at the bottom of this section. Two
+measurements were taken BEFORE these questions were written, because the
+charter's standing order is MEASURE FIRST and a question written after the
+affordability number would be theatre. Those two are stated as measurements
+below, not as predictions. The three questions are the ones still open with
+those numbers in hand.
+
+**Q1. Does the fix change the verdict on any turn where the restriction WAS
+applied?**
+The disclosure's whole value is that it is quiet when the measurement did the
+work. A fix that starts talking on a correctly-filtered turn is the cry-wolf
+failure this module's own comments exist to prevent.
+*Prediction: no change -- 0 of the control asks gain a note, in both domains,
+and the applied-filter figures stay byte-identical.*
+
+**Q2. How much of the silent case is the suppression, and how much is
+`_YEARISH` never matching at all?**
+`consumable` suppresses the disclosure only when some column name matches
+`_YEARISH`; on every other dataset it is empty and the existing note already
+fires. So the suppression's reach is bounded by that predicate's own hit rate.
+*Prediction: the suppression is NARROW -- under 10% of real profiled projects
+-- and the larger silent population is datasets whose time column `_YEARISH`
+cannot see, where the behaviour is already honest. I expect to report a small
+number and to REFUSE widening `_YEARISH`, because widening it converts a
+disclosed limitation into an applied filter and that is a capability change on
+97% of projects, not a relevance fix.*
+
+**Q3. Does the note reach the USER, or only the writer's context?**
+In `deliver="chart"` the route appends notes to the reply it returns. In
+`deliver="measure"` nothing is filed and the note travels inside
+`_measured_block` into the prompt of the model that writes the answer -- which
+is advice, and this project has measured six times that advice is not a
+mechanism.
+*Prediction: measure mode reaches the writer only, the writer does NOT reliably
+repeat it, and I will have to state that as a limit rather than fix it -- the
+composer is not my file.*
+
+## R1. THE TWO MEASUREMENTS TAKEN BEFORE THE QUESTIONS
+
+**1. A per-turn `objective.parse` IS NOT AFFORDABLE, and the number is wall
+clock, not tokens.** Live, serial, one process, isolated store under `%TEMP%`,
+real model established by a real call returning `PONG-R3` BEFORE
+`describe_active_model()` was read: `{"provider": "openrouter", "model":
+"openai/gpt-oss-20b", "is_mock": false}`.
+
+    chat turn today        13.98 s (2 llm calls)   272.92 s (4 llm calls)
+    objective.parse alone   8.38 s                  52.09 s
+
+`parse` adds **+8.4 s to a 14.0 s turn (+60%) and 52.1 s on the second ask**.
+It costs the ALPHA PREAMBLE nothing -- it is a separate constrained call with
+its own stable prefix, priced here at **1,130 tokens** (SYSTEM 193 + wire
+schema 937) -- so the 36-token headroom is NOT the binding constraint and
+saying it was would be the wrong refusal. The binding constraint is latency on
+a route where a blocking call has already taken a turn from 11 s to 90 s.
+n=2 and the variance is the provider's; 8.4 s is a LOWER BOUND on the cost and
+it is already more than half the fast turn.
+
+**2. The shape checks would CRY WOLF on real chat prose.** Over the 278 agent
+chat answers in the live store (`mode=ro`), measured with the engine's own
+regexes:
+
+    tokens per answer      p10 7   median 18   p90 80   max 584
+    <= 6 tokens, which `output_format: value_only` requires   22 of 278 (7.9%)
+    carry any figure at all                                   43 of 278 (15%)
+    match `_TABLE_SHAPE`                                       3 of 278 (1%)
+    match `_LIST_SHAPE`                                      256 of 278 (92%)
+
+A `value_only` contract would be VIOLATED on 92% of real chat answers and a
+`list` contract SATISFIED on 92% -- one slot that always complains and one
+that never does. `output_format` is already the largest single source of
+violations in the agent corpus (23 of 50, `BUILD_CONTRACT2` §4) and the first
+live run to carry it violated it on a CORRECT answer (§6 above). Surfacing
+that per chat turn buys a badge that is wrong nine times in ten.
+
+## R2. GATE 2 — TWO FRESH DOMAINS, GREPPED THREE WAYS
+
+**BRICKFIELD** (a brick clamp's firings) and **GLASSPOT** (a glasshouse's
+crucible benches). Every identifier grepped `-riw` against `ledgers/`,
+`backend/tests/` AND `backend/scripts/` separately BEFORE any fixture existed
+-- 0 hits in all three trees for all 22:
+
+    bricks.csv brick_id clamp_yard pug_batch brick_mass_kg fired_on
+    Tarrant Pilsdon Hemyock Gault Brickearth
+    pots.csv pot_id crucible_bench frit_batch gather_grams blown_on
+    Wrenbury Cossington Bredicot Soda Potash
+
+REJECTED as already spent (non-zero in those trees): `saltern` (13),
+`ropewalk` (14), `Bexwell` (11), `withy` (11), `hides.csv` (25),
+`green_bricks` (41), `glasshouse` (13), `osier` (4), `fulling` (4),
+`Marl` (7), `Shalbourne` (4), `cidery` (4), `tanyard` (2), `pan_id` (2),
+`Quarrendon` (1). The first two were a whole domain pair, discarded after the
+grep and before a line of fixture existed.
