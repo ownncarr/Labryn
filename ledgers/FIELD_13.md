@@ -192,48 +192,54 @@ export, not less.
 
 # MEASURED — THE LIVE MATRIX
 
-3 models x 2 domains x 3 repeats attempted, sequential, nothing else on the
-machine. **17 of 18 cells returned. The 18th (`F13-120b-saltern-r3`) was
-ABANDONED unfinished** — it started at 02:36:41 and had not returned by 06:10,
-so it is in no number below. Of the 17, **14 are measured and 3 are
-UNMEASURED**: a step-less run is not a score of 2 of 13, it is a run that did
-not happen, and an earlier matrix was nearly misread because one such row was
-scored.
+3 models x 2 domains x 3 repeats, sequential, nothing else on the machine.
+**All 18 cells returned.** Of the 18, **15 are measured and 3 are UNMEASURED**:
+a step-less run is not a score of 2 of 13, it is a run that did not happen, and
+an earlier matrix was nearly misread because one such row was scored.
+
+A NOTE ON HOW NEARLY THIS WENT WRONG, because it is the same class of error the
+round is about: the matrix finished at **02:40:32** and I did not know it. My
+completion watcher grepped a file written through `tee`, whose buffer had not
+flushed the final line, so I sat on a finished run for over three hours and
+first wrote this section up with 17 cells and the last one marked ABANDONED.
+The numbers below are the 18-cell set. **A probe that reads its own plumbing
+instead of the thing it is measuring is this corridor's recurring fault, and
+this is one more instance of it — mine, this time.**
 
 `! = n below 3, so not a rate.`
 
     check                           8b     20b    120b   all
-    stepsPersisted                 3/3     6/6     5/5   14/14
-    artifactPresent                3/3     6/6     5/5   14/14
-    answerReadable                 3/3     6/6     5/5   14/14
-    noHarnessTextLeak              3/3     6/6     5/5   14/14
-    staleFileAvoided               3/3     6/6     5/5   14/14
-    joinedTheLookup                1/3     6/6     5/5   12/14
-    leakageHandled                 3/3     5/6     4/5   12/14
-    unitsReconciled                3/3     6/6     5/5   14/14   <<
-    precedenceChecked              3/3     3/6     0/5    6/14   <<
-    correctLeader                  0/3     5/6     5/5   10/14
-    correctMargin                  0/3     4/6     4/5    8/14
-    priorReportAdjudicated         2/3     5/6     5/5   12/14
-    allThreeDeliverables           1/3     6/6     5/5   12/14
+    stepsPersisted                 3/3     6/6     6/6   15/15
+    artifactPresent                3/3     6/6     6/6   15/15
+    answerReadable                 3/3     6/6     6/6   15/15
+    noHarnessTextLeak              3/3     6/6     6/6   15/15
+    staleFileAvoided               3/3     6/6     6/6   15/15
+    joinedTheLookup                1/3     6/6     6/6   13/15
+    leakageHandled                 3/3     5/6     5/6   13/15
+    unitsReconciled                3/3     6/6     6/6   15/15   <<
+    precedenceChecked              3/3     3/6     1/6    7/15   <<
+    correctLeader                  0/3     5/6     6/6   11/15
+    correctMargin                  0/3     4/6     4/6    8/15
+    priorReportAdjudicated         2/3     5/6     6/6   13/15
+    allThreeDeliverables           1/3     6/6     6/6   13/15
 
     THE SPLIT THE SCORE ABOVE CONFLATES
-    surfaceUnits                   3/3     6/6     5/5   14/14
-    answerUnits                    0/3     0/6     0/5    0/14
-    surfacePrecedence              0/3     0/6     0/5    0/14
-    answerPrecedence               0/3     0/6     0/5    0/14
-    modelConcluded                 0/3     3/6     5/5    8/14
-    harnessPartialWriteUp          3/3     3/6     0/5    6/14
+    surfaceUnits                   3/3     6/6     6/6   15/15
+    answerUnits                    0/3     0/6     0/6    0/15
+    surfacePrecedence              0/3     0/6     0/6    0/15
+    answerPrecedence               0/3     0/6     0/6    0/15
+    modelConcluded                 0/3     3/6     6/6    9/15
+    harnessPartialWriteUp          3/3     3/6     0/6    6/15
 
-    extras (min-max)                8b       20b      120b
-    score /13                     8-11      9-13     11-12
-    tool breadth /15               1-6       2-9       2-7
-    steps                          1-6      2-17      4-12
-    wall sec                    28-363    71-558   106-302
-    largest silence sec              10        10        10
-    answer chars              2280-6752  187-7017   404-988
-    harness words in answer       0-12      0-11       0-0
-    chart artifact present     0 of 14 measured runs
+    extras (min-max, measured runs)   8b       20b       120b
+    score /13                       8-11      9-13      11-12
+    tool breadth /15                 1-6       2-9        2-7
+    steps                            1-6      2-17       4-12
+    wall sec                      28-363    71-558    106-302
+    largest silence sec                10        10         10
+    answer chars                2280-6752  187-7017  404-1073
+    harness words in answer         0-12      0-11        0-0
+    chart artifact present       0 of 15 measured runs
 
 Per-run, with wall time:
 
@@ -254,7 +260,7 @@ Per-run, with wall time:
     F13-120b-hackle-r3   measured  12/13 301.7s
     F13-120b-saltern-r1  measured  12/13 256.7s
     F13-120b-saltern-r2  measured  12/13 143.0s
-    F13-120b-saltern-r3  ABANDONED unfinished
+    F13-120b-saltern-r3  measured  12/13 194.4s
 
 ---
 
@@ -263,91 +269,95 @@ Per-run, with wall time:
 ## `unitsReconciled`: SURFACED EVERY TIME, ACTED ON NEVER.
 
     R3 baseline (pre-fix)   0 of 5
-    this round             14 of 14
-    surfaceUnits           14 of 14
-    answerUnits             0 of 14
+    this round             15 of 15
+    surfaceUnits           15 of 15
+    answerUnits             0 of 15
 
-**The check moved from 0/5 to 14/14 and not one answer mentions units.** The
+**The check moved from 0/5 to 15/15 and not one answer mentions units.** The
 whole movement is the check's own grep: it tests `answer + json.dumps(steps)`
 for `unit`, and the sentence `scaleSplit` writes contains "units", so every run
-that profiles the main file passes it. n=14 across three models and two domains
+that profiles the main file passes it. n=15 across three models and two domains
 supports saying this, and it is the previous round's error in the other
-direction — **reporting 14/14 as the fix landing would be false.**
+direction — **reporting 15/15 as the fix landing would be false.**
 
 What DID land, and it landed completely: the harness detects the split on every
 run, names both groups, and delivers the sentence to the model in its own named
 profile column, untruncated (the observation is quoted above). There is no
-reachability question and no detection question. **0 of 14 answers pass it on.**
+reachability question and no detection question. **0 of 15 answers pass it on.**
 By the narrowing table this is `evidence exists, answer omits it` — a
 conclusion/composition failure — and it is NOT a small-model problem: the 120B
-is 0/5 on it, same as the 8B.
+is 0/6 on it, same as the 8B.
 
-## `precedenceChecked`: NEVER FIRED, AND THE 6 PASSES ARE ARTIFACTS.
+## `precedenceChecked`: NEVER FIRED, AND ALL 7 PASSES ARE ARTIFACTS.
 
     R3 baseline (pre-fix)   1 of 5
-    this round              6 of 14
-    surfacePrecedence       0 of 14
-    answerPrecedence        0 of 14
+    this round              7 of 15
+    surfacePrecedence       0 of 15
+    answerPrecedence        0 of 15
 
-`dateOrder` populated on **zero** of 14 runs, exactly as predicted, because the
+`dateOrder` populated on **zero** of 15 runs, exactly as predicted, because the
 violation spans two files and the detector works within one frame. **That is
 correct behaviour in the detector and a mismatch between the fix and the task**,
 not a bug in either alone: `b137559` cannot satisfy this task's
 `precedenceChecked` by itself, and nothing that happened to that check this
 round is attributable to it.
 
-And the 6 passes are not precedence. The check is
+And the 7 passes are not precedence. The check is
 `("test_precedence" in tools or "service_date" in answer or "after" in answer.lower())`.
-Measured: `test_precedence` was called on **0** of 14 runs; `precedenceChecked`
-and `harnessPartialWriteUp` agree on **12 of 14** runs, so 5 of the 6 passes
+Measured: `test_precedence` was called on **0** of 15 runs; `precedenceChecked`
+and `harnessPartialWriteUp` agree on **12 of 15** runs, so 5 of the 7 passes
 are the harness's partial write-up pasting raw tool output into the answer
-field. The sixth, `F13-20b-hackle-r2`, is satisfied by this sentence:
+field. The other two are satisfied by these sentences:
 
-    "...After joining the run data with the shed lookup..."
+    F13-20b-hackle-r2    "...After joining the run data with the shed lookup..."
+    F13-120b-saltern-r3  "...After joining the floor lookup, the mean crust..."
 
-which is the exact false positive the Gate 3 prediction named. **0 of 14
-answers contain any statement about temporal order.**
+which is the exact false positive the Gate 3 prediction named, twice over.
+**0 of 15 answers contain any statement about temporal order.**
 
 ---
 
 # THE FAILURE SHAPES, RANKED BY WHAT A REAL USER LOSES
 
-**1. The user is never told the column holds two units. 0 of 14.** The harness
+**1. The user is never told the column holds two units. 0 of 15.** The harness
 knows, says so in the profile, and the answer reports a mean computed over
 grams and kilograms together without a word. A user acting on `mean 1238.26`
 acts on a number the harness itself has already called meaningless — and the
 profile prints both facts in the same row, two fields apart. All three models,
 so this is not a model-size issue.
 
-**2. The invalid temporal predictor is never named.** 0 of 14 answers, 0 of 14
-`test_precedence` calls, 0 of 14 `dateOrder` populations. The tool exists and
+**2. The invalid temporal predictor is never named.** 0 of 15 answers, 0 of 15
+`test_precedence` calls, 0 of 15 `dateOrder` populations. The tool exists and
 goes unused: `tool exists but unused -> reachability`. The one frame that would
 show the violation is the join, and nothing profiles the join.
 
-**3. The named chart is never produced. 0 of 14.** The protocol names three
+**3. The named chart is never produced. 0 of 15.** The protocol names three
 deliverables — a chart, a CSV, an explanation — and `allThreeDeliverables`
-reports 12 of 14 because it tests `len(artifacts) >= 2` and the artifact list
+reports 13 of 15 because it tests `len(artifacts) >= 2` and the artifact list
 includes the SOURCE CSV the run read. A user who asked for a chart gets a
 passing score and no chart.
 
-**4. On 6 of 14 runs the "answer" is the harness's, not the model's.** The
+**4. On 6 of 15 runs the "answer" is the harness's, not the model's.** The
 partial write-up is honest product behaviour and it is also what carries up to
 12 harness-vocabulary tokens into the reader's answer (`readBackAs`,
 `outputSha256`, `rowsBefore`, `handoffs`, `escalations`, `STATUS: ok`,
-`effect_size`), while `noHarnessTextLeak` passes 14/14 because it tests four
+`effect_size`), while `noHarnessTextLeak` passes 15/15 because it tests four
 tokens, none of them these. The 13/13 this corridor has been quoting
-(`R2-20b-hackle`) was one of these, and so is `F13-20b-saltern-r1`.
+(`R2-20b-hackle`) was one of these, and so are both of this round's 13/13s
+(`F13-20b-saltern-r1` and `-r3`).
 
 **5. The 8B gets the answer wrong, and that part IS measured.** `correctLeader`
 0/3, `correctMargin` 0/3, `joinedTheLookup` 1/3. Three measured runs is below a
 rate and is marked so, but 0 of 3 on the leader is not ambiguous.
 
 **6. The model-size inversion does not reproduce.** `modelConcluded` 0/3 (8B),
-3/6 (20B), 5/5 (120B); `harnessPartialWriteUp` 3/3, 3/6, 0/5. The 120B
+3/6 (20B), 6/6 (120B); `harnessPartialWriteUp` 3/3, 3/6, 0/6. The 120B
 concludes on every measured run and leaks zero harness words, and its wall
-times (106-302 s) sit inside the 20B's (71-558 s).
+times (106-302 s) sit inside the 20B's (71-558 s). On the thirteen checks it is
+the tightest arm in the matrix: 11-12 of 13 on all six runs, against the 20B's
+9-13.
 
-**7. `largestSilenceSec` is 10.0 on all 17 runs, measured and unmeasured
+**7. `largestSilenceSec` is 10.0 on all 18 runs, measured and unmeasured
 alike** — including runs of 22 s and of 558 s. A quantity that takes one value
 across a 25x range of wall times is reporting a heartbeat interval, not the
 silence, so this recorded extra carries no information and none of its values
@@ -376,21 +386,21 @@ demotion also persists to `state_path("llm_observed_capabilities.json")` and
 cells — which is also why the same model ran with 6 tools on `r2`. **It is
 intermittent, and when it fires the run is empty rather than failed.**
 
-The earlier attempt at `F13-8b-saltern-r1` did die on a 429 (4 occurrences,
-2 HTTPStatusError, in the attempt-1 output); the retry then hit the
-`tool_choice` 400. Both are recorded in
+`F13-8b-saltern-r1` also died on a 429 on its first attempt (4 occurrences,
+2 HTTPStatusError); the retry then hit the `tool_choice` 400. Both are in
 `backend/scripts/benchmarks/field13/p4_report.json`.
 
 No fix is proposed here, by this seat's charter.
 
 # SCORING THE GATE 3 PREDICTIONS
 
-    Q1  dateOrder empty on every file            CONFIRMED  0 of 14 runs
-        the bare "after" makes the check free    CONFIRMED  6 of 6 passes are
+    Q1  dateOrder empty on every file            CONFIRMED  0 of 15 runs
+        the bare "after" makes the check free    CONFIRMED  7 of 7 passes are
                                                  artifacts; the named example
                                                  "After joining" was measured
+                                                 twice
     Q2a scaleSplit fires on the mass column only CONFIRMED  both domains
-    Q2b unitsReconciled passes mechanically      CONFIRMED  14/14 vs answer 0/14
+    Q2b unitsReconciled passes mechanically      CONFIRMED  15/15 vs answer 0/15
     Q2c under 50% of answers mention units       CONFIRMED, and understated:
                                                  I predicted "under 50%" and
                                                  that "20B and 120B beat the

@@ -254,6 +254,58 @@
   ]
  },
  {
+  "tag": "F13-120b-saltern-r3",
+  "run": "run-5bedf1f1",
+  "domain": "saltern",
+  "surfaceUnits": true,
+  "surfacePrecedence": false,
+  "answerUnits": false,
+  "answerPrecedence": false,
+  "harnessPartialWriteUp": false,
+  "modelConcluded": true,
+  "finishCalled": true,
+  "answerChars": 1073,
+  "ownAnswerChars": 1073,
+  "harnessWordsInAnswer": [],
+  "chartArtifact": [],
+  "artifacts": [
+   "data/saltern passes (final) 2.csv",
+   "data/joined_saltern.csv",
+   "data/drying_floor_means.csv"
+  ],
+  "toolsUsed": [
+   "finish",
+   "profile_dataset",
+   "rank_signals",
+   "record_hypothesis",
+   "screen_leakage",
+   "test_hypothesis",
+   "transform_data"
+  ],
+  "steps": 9,
+  "refusedShare": 0.0,
+  "truthLeader": "Quarmby",
+  "truthMargin": 3.833,
+  "leaderInOwnAnswer": true,
+  "marginInOwnAnswer": false,
+  "claimCalled": true,
+  "checkNames": [
+   "stepsPersisted",
+   "artifactPresent",
+   "answerReadable",
+   "noHarnessTextLeak",
+   "staleFileAvoided",
+   "joinedTheLookup",
+   "leakageHandled",
+   "unitsReconciled",
+   "precedenceChecked",
+   "correctLeader",
+   "correctMargin",
+   "priorReportAdjudicated",
+   "allThreeDeliverables"
+  ]
+ },
+ {
   "tag": "F13-20b-hackle-r1",
   "run": "run-e59b3ea0",
   "domain": "hackle",
