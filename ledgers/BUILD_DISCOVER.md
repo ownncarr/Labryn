@@ -501,3 +501,56 @@ as ungrounded. That is the gate working, and it costs a turn. `profile_dataset`
 remains the only citable source for a shape, and the annotation is labelled a
 hint rather than a measurement. Worth watching on the next live pass; not worth
 withholding the one fact that separates a table from a stub.
+
+---
+
+# THE REGRESSION SWEEP, AND TWO REDS ATTRIBUTED
+
+Everything this seat wrote is green, and every test that imports `clarify`,
+`understanding` or `workspace_tools`, or asserts on the prompt, was re-run.
+
+    tests/test_a_badly_formed_question_is_repaired_not_discarded.py   14 passed
+    tests/test_the_listing_says_what_is_in_each_file.py                9 passed
+    tests/test_clarify.py                                             41 passed
+    tests/test_clarify_replaces_the_prose_question.py                 23 passed
+    tests/test_clarify_resumes_the_task_it_asked_about.py                green
+    tests/test_a_clarify_question_survives_the_turn_that_asked_it.py      green
+    tests/test_the_route_reaches_the_clarify_engine.py                    green
+    tests/test_degraded_understanding.py                                 green
+    tests/test_no_benchmark_vocabulary_reaches_the_model.py        GATE 1 green
+    test_a_figure_is_one_measurement.py::..._costs_no_preamble  EQUALITY 9,244
+
+The eight files that assert on the TREE or the PROMPT -- the only place a
+listing change could break something at a distance:
+
+    test_affordances · test_the_prompt_is_compiled_not_written ·
+    test_the_prompt_has_a_budget_and_a_minimum ·
+    test_the_contract_in_the_prompt_is_not_a_template ·
+    test_a_workspace_full_of_documents_is_not_described_as_empty ·
+    test_budget_headroom · test_prompt_compression ·
+    test_the_window_holds_what_the_answer_needs
+    -> 160 passed, 2 failed
+
+**Both reds attributed, neither mine.**
+
+* `test_budget_headroom.py::test_a_finished_run_does_not_save_a_pipeline_by_itself`
+  -- `assert result.stopped_reason == "finished"` gets `"unanswerable"`. Run in
+  a detached worktree at my own commit `0e57966`: **RED.** Run in a detached
+  worktree at the START commit `5bcb0b3`, before anything in this seat existed:
+  **ALSO RED.** It is a pre-existing failure of the finish door's
+  classification -- the test's scripted answer is literally "I could not
+  determine this from the available data.", which something now classifies as
+  `unanswerable`, and FIELD_08 quotes the harness saying "ABSTAINING IS NOT ONE
+  OF THE EXITS". It belongs to whoever owns `conclude` / the finish door and is
+  recorded here rather than touched.
+* `test_prompt_compression.py::test_the_measurement_state_is_the_one_the_loop_puts_it_in`
+  -- **passes in isolation, in both worktrees.** It failed only in the batch
+  that ran while a second pytest process was live, which is my own measurement
+  fault and not a finding: a concurrency artifact of running the targeted sweep
+  beside the full one. Recorded because its first appearance read as a
+  regression.
+
+**The live corpus did not move**, re-counted read-only after every run:
+`projects 275 · runs 292 · steps 430 · messages 557 · run_nodes 4017 ·
+plans 34 · gate_results 134 · complete 219 / partial 38 / failed 35` --
+identical to FIELD_09's baseline including the status split.
