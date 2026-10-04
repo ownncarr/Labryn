@@ -1,0 +1,70 @@
+{
+ "case": "read",
+ "tag": "R3-20b-hackle",
+ "runs": [
+  {
+   "run": "run-e2c72e42",
+   "project": "f10-hackle-b117b8a6",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "transform_data"
+   ],
+   "toolBreadth": 3,
+   "ofWanted": 15,
+   "answerChars": 231,
+   "answer": "Brackmoor has the highest mean yarn_twist of 61.4 turns/m, which is 3.8 turns/m higher than the next highest shed, Oxhey. Cadgwith is lower at 54.8 turns/m. The prior report claiming Cadgwith leads by 18.0 turns/m does not hold up.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": false,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

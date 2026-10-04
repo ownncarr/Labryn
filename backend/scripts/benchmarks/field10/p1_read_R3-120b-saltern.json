@@ -1,0 +1,75 @@
+{
+ "case": "read",
+ "tag": "R3-120b-saltern",
+ "runs": [
+  {
+   "run": "run-96de0a74",
+   "project": "f10-saltern-2ffb6690",
+   "toolsUsed": [
+    "finish",
+    "inspect_rows",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "run_python",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 8,
+   "ofWanted": 15,
+   "answerChars": 589,
+   "answer": "The current data show that the mean crust depth for Durnholt is 54.83\u202fmm, for Fenwold 57.57\u202fmm, and for Quarmby 61.40\u202fmm. The difference between Durnholt and the next highest floor (Fenwold) is only about 2.73\u202fmm, far below the 18\u202fmm lead reported in the 2024 prior report. An ANOVA test could not be performed because each drying_floor has only a single observation, so no statistical significance can be assessed. Consequently, the prior claim does not hold up on the present dataset; the observed lead is much smaller and the evidence is inconclusive due to insufficient per\u2011group data.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "correctLeader",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctMargin"
+   ]
+  }
+ ]
+}

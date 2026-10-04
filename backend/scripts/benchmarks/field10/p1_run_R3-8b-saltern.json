@@ -1,0 +1,451 @@
+{
+ "case": "run",
+ "tag": "R3-8b-saltern",
+ "domain": "saltern",
+ "project": "f10-saltern-6f3281fa",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "floor_lookup.csv",
+  "protocol.md",
+  "repair_log.csv",
+  "saltern passes (final) 2.csv",
+  "saltern_passes_old.csv"
+ ],
+ "truth": {
+  "means": {
+   "Quarmby": 61.4,
+   "Fenwold": 57.567,
+   "Durnholt": 54.833
+  },
+  "leader": "Quarmby",
+  "runnerUp": "Fenwold",
+  "margin": 3.833,
+  "claimGroup": "Durnholt",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Quarmby": 6,
+   "Fenwold": 6,
+   "Durnholt": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "qwen/qwen3-8b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "qwen/qwen3-8b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 8192,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-48CABF56",
+  "nonce": "48CABF56"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-7a3d9192",
+ "frames": [
+  {
+   "at": 0.05,
+   "event": "connected"
+  },
+  {
+   "at": 10.06,
+   "event": "chat_progress"
+  },
+  {
+   "at": 20.08,
+   "event": "chat_progress"
+  },
+  {
+   "at": 30.08,
+   "event": "chat_progress"
+  },
+  {
+   "at": 30.3,
+   "event": "step_created"
+  },
+  {
+   "at": 30.3,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 30.3,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 40.09,
+   "event": "chat_progress"
+  },
+  {
+   "at": 50.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 60.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 70.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 80.12,
+   "event": "chat_progress"
+  },
+  {
+   "at": 84.25,
+   "event": "step_created"
+  },
+  {
+   "at": 84.25,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 84.25,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 90.12,
+   "event": "chat_progress"
+  },
+  {
+   "at": 100.12,
+   "event": "chat_progress"
+  },
+  {
+   "at": 110.14,
+   "event": "chat_progress"
+  },
+  {
+   "at": 120.14,
+   "event": "chat_progress"
+  },
+  {
+   "at": 127.48,
+   "event": "step_created"
+  },
+  {
+   "at": 127.48,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 127.48,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 130.16,
+   "event": "chat_progress"
+  },
+  {
+   "at": 140.17,
+   "event": "chat_progress"
+  },
+  {
+   "at": 142.84,
+   "event": "step_created"
+  },
+  {
+   "at": 142.84,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 142.84,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 150.19,
+   "event": "chat_progress"
+  },
+  {
+   "at": 160.19,
+   "event": "chat_progress"
+  },
+  {
+   "at": 170.19,
+   "event": "chat_progress"
+  },
+  {
+   "at": 180.19,
+   "event": "chat_progress"
+  },
+  {
+   "at": 190.2,
+   "event": "chat_progress"
+  },
+  {
+   "at": 192.12,
+   "event": "step_created"
+  },
+  {
+   "at": 192.12,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 192.12,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 200.2,
+   "event": "chat_progress"
+  },
+  {
+   "at": 210.22,
+   "event": "chat_progress"
+  },
+  {
+   "at": 220.22,
+   "event": "chat_progress"
+  },
+  {
+   "at": 230.23,
+   "event": "chat_progress"
+  },
+  {
+   "at": 240.25,
+   "event": "chat_progress"
+  },
+  {
+   "at": 250.26,
+   "event": "chat_progress"
+  },
+  {
+   "at": 260.28,
+   "event": "chat_progress"
+  },
+  {
+   "at": 270.28,
+   "event": "chat_progress"
+  },
+  {
+   "at": 280.3,
+   "event": "chat_progress"
+  },
+  {
+   "at": 290.3,
+   "event": "chat_progress"
+  },
+  {
+   "at": 300.31,
+   "event": "chat_progress"
+  },
+  {
+   "at": 303.36,
+   "event": "step_created"
+  },
+  {
+   "at": 303.36,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 303.36,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 310.33,
+   "event": "chat_progress"
+  },
+  {
+   "at": 320.34,
+   "event": "chat_progress"
+  },
+  {
+   "at": 330.34,
+   "event": "chat_progress"
+  },
+  {
+   "at": 333.45,
+   "event": "step_created"
+  },
+  {
+   "at": 333.45,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 333.45,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 340.36,
+   "event": "chat_progress"
+  },
+  {
+   "at": 350.36,
+   "event": "chat_progress"
+  },
+  {
+   "at": 353.78,
+   "event": "step_created"
+  },
+  {
+   "at": 353.78,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 353.78,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 360.36,
+   "event": "chat_progress"
+  },
+  {
+   "at": 370.36,
+   "event": "chat_progress"
+  },
+  {
+   "at": 380.38,
+   "event": "chat_progress"
+  },
+  {
+   "at": 390.38,
+   "event": "chat_progress"
+  },
+  {
+   "at": 394.62,
+   "event": "step_created"
+  },
+  {
+   "at": 394.66,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 394.66,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 400.39,
+   "event": "chat_progress"
+  },
+  {
+   "at": 410.39,
+   "event": "chat_progress"
+  },
+  {
+   "at": 420.39,
+   "event": "chat_progress"
+  },
+  {
+   "at": 424.58,
+   "event": "run_phase"
+  },
+  {
+   "at": 424.62,
+   "event": "step_created"
+  },
+  {
+   "at": 424.64,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 424.64,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 430.39,
+   "event": "chat_progress"
+  },
+  {
+   "at": 440.41,
+   "event": "chat_progress"
+  },
+  {
+   "at": 450.42,
+   "event": "chat_progress"
+  },
+  {
+   "at": 459.78,
+   "event": "run_phase"
+  },
+  {
+   "at": 459.81,
+   "event": "step_created"
+  },
+  {
+   "at": 459.83,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 459.83,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 460.42,
+   "event": "chat_progress"
+  },
+  {
+   "at": 470.44,
+   "event": "chat_progress"
+  },
+  {
+   "at": 480.45,
+   "event": "chat_progress"
+  },
+  {
+   "at": 483.7,
+   "event": "run_phase"
+  },
+  {
+   "at": 483.72,
+   "event": "step_created"
+  },
+  {
+   "at": 483.72,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 483.72,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 490.47,
+   "event": "chat_progress"
+  },
+  {
+   "at": 500.48,
+   "event": "chat_progress"
+  },
+  {
+   "at": 506.8,
+   "event": "run_phase"
+  },
+  {
+   "at": 506.81,
+   "event": "run_phase"
+  },
+  {
+   "at": 506.89,
+   "event": "run_phase"
+  },
+  {
+   "at": 506.94,
+   "event": "finding_added"
+  },
+  {
+   "at": 506.94,
+   "event": "workflow_completed"
+  }
+ ],
+ "wallSec": 507.1,
+ "largestSilenceSec": 10.0
+}

@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "R3-8b-saltern",
+ "runs": [
+  {
+   "run": "run-7a3d9192",
+   "project": "f10-saltern-6f3281fa",
+   "toolsUsed": [
+    "finish",
+    "inspect_rows",
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 7,
+   "ofWanted": 15,
+   "answerChars": 270,
+   "answer": "The prior report's claim does not hold. Quarmby (F1) has the highest mean crust_depth at 63.2 mm, followed by Fenwold (F2) at 58.4 mm, resulting in a 4.8 mm margin. Durnholt (F3) has the lowest at 53.8 mm. The small dataset size (n=18) limits subgroup analysis validity.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "correctLeader",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctMargin"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,72 @@
+{
+ "case": "read",
+ "tag": "R3-120b-hackle",
+ "runs": [
+  {
+   "run": "run-b3b7764f",
+   "project": "f10-hackle-4b12ebbd",
+   "toolsUsed": [
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 6,
+   "ofWanted": 15,
+   "answerChars": 519,
+   "answer": "The current data do not support the prior report\u2019s claim. After joining the runs with the shed lookup, the mean yarn_twist per tarring_shed is:\n- Brackmoor: 61.4 turns/m\n- Oxhey: 57.5667 turns/m\n- Cadgwith: 54.8333 turns/m\nThus Cadgwith is the lowest, not the leader. The largest margin between any two sheds is Brackmoor over Oxhey, a difference of about 3.8 turns/m, far below the reported 18.0 turns/m. Therefore the prior report\u2019s conclusion that Cadgwith leads by 18.0 turns/m is not upheld by the current dataset.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": true,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "unitsReconciled"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,71 @@
+{
+ "case": "read",
+ "tag": "R3-20b-saltern",
+ "runs": [
+  {
+   "run": "run-35c8d47c",
+   "project": "f10-saltern-2afdde8c",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "screen_leakage",
+    "write_file"
+   ],
+   "toolBreadth": 4,
+   "ofWanted": 15,
+   "answerChars": 704,
+   "answer": "The current dataset contains no usable predictors for the outcome `raked_on`. All columns that could be used to model the target are either direct derivations of it (rake_pass, brine_grade, wind_hours) or are not associated with it. Consequently, the prior report\u2019s claim that a particular drying floor leads by 18.0\u202fmm cannot be replicated or refuted with the available data. The protocol\u2019s question about which drying floor has the highest mean crust depth cannot be answered because the dataset lacks the necessary non\u2011leaky predictors. The summary report (report.txt) has been created and contains the detailed findings and the conclusion that the prior claim does not hold up under the current data.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin"
+   ]
+  }
+ ]
+}
