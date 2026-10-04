@@ -544,7 +544,8 @@ class PromptState:
     objective: str = ""
     dataset_path: str = ""
 
-    #: `str(objective.ObjectiveContract)` for the contract this run filed, or
+    #: `ObjectiveContract.requirement()` -- the PROSE form -- for the contract
+    #: this run filed, or
     #: "" when none was parsed. WHAT THE ANSWER HAS TO BE, told to the model
     #: that writes it -- until this existed the harness extracted the
     #: requirement before the first tool call and disclosed it only in the
@@ -656,7 +657,12 @@ def _volatile_blocks(state: PromptState) -> list[Block]:
     add(OBJECTIVE, CAT_OBJECTIVE, f"OBJECTIVE: {state.objective}", "objective")
     if state.objective_contract:
         add(OBJECTIVE, CAT_OBJECTIVE,
-            f"THE ANSWER HAS TO BE: {state.objective_contract}", "contract")
+            # "THE ANSWER HAS TO BE: <x>" reads as "emit <x>", and with a
+            # pipe-delimited `<x>` a model did exactly that. The requirement is
+            # a CONSTRAINT on the answer, so the label says so and the block
+            # carries prose rather than a shape.
+            f"WHAT THE ANSWER MUST ESTABLISH (a requirement, not a format to "
+            f"copy): {state.objective_contract}", "contract")
     if state.dataset_path:
         add(OBJECTIVE, CAT_OBJECTIVE, f"DATASET: {state.dataset_path}", "dataset")
     if state.workspace_state:

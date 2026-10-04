@@ -12396,8 +12396,18 @@ class AgentLoop:
                 # "objective NOT PARSED: ..." for an unparsed contract, and
                 # putting that in a prompt tells the model the harness is
                 # broken instead of telling it nothing.
+                # `requirement()`, NOT `str()`. The log form is pipe-delimited
+                # (`answer: account | about x | as a mean | per y`) and the
+                # model that was told "THE ANSWER HAS TO BE:" that returned
+                # exactly it, figures and all gone -- measured on the user's
+                # own near-miss review run. The prompt had asked for a syntax
+                # the harness did not mean. `requirement()` says what the
+                # answer must ESTABLISH, in prose, with no delimiter to copy.
+                # It returns "" when nothing parsed, which is why the `parsed`
+                # guard is now redundant and kept anyway: two readers of one
+                # fact, agreeing cheaply.
                 objective_contract=(
-                    str(self._objective_contract)
+                    self._objective_contract.requirement()
                     if self._objective_contract is not None
                     and getattr(self._objective_contract, "parsed", False)
                     else ""),

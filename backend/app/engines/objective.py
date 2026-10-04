@@ -448,6 +448,58 @@ class ObjectiveContract:
             notes=_strings(d.get("notes")),
         )
 
+    def requirement(self) -> str:
+        """The contract as a REQUIREMENT a model can act on, in plain words.
+
+        `__str__` is a pipe-delimited LOG form -- `answer: <type> | about
+        <subject> | as a <aggregation> | per <group>` -- and it is right for a
+        verdict line, a ledger and `api/runs.py`. It is wrong for a prompt, and
+        shipping it to one cost a real answer:
+
+        MEASURED on a review run. `b303f24` put `str(self)` in the prompt under
+        "THE ANSWER HAS TO BE:", and the model returned that pipe-delimited
+        string verbatim as its ANSWER -- the figures it had correctly computed
+        gone, the template echoed. That is not the model misreading: told the
+        answer "has to be" a pipe-delimited string, returning one is the
+        obedient reading. **The prompt asked for a syntax the harness did not
+        mean.**
+
+        So this says what the answer must ESTABLISH, as prose, with no
+        delimiter to copy and no colon-keyed fields to fill in. It names the
+        measure, the grouping, the unit and the restrictions, because those are
+        the slots `check()` scores -- one vocabulary, two renderings, and
+        neither is a second opinion about what was asked.
+
+        `""` when nothing was parsed, so the caller's `parsed` guard and this
+        agree rather than the caller having to know about "NOT PARSED".
+        """
+        if not self.parsed:
+            return ""
+        parts: list[str] = []
+        what = ", ".join(self.subjects) if self.subjects else "the figure asked for"
+        if self.aggregation != "none":
+            parts.append(f"report the {self.aggregation} of {what}")
+        else:
+            parts.append(f"report {what}")
+        if self.grouping:
+            # The same precedence `__str__` and `check()` apply: a question
+            # that singles out one row groups on the WAY to one answer, and
+            # saying "for each" there would ask for a breakdown it does not owe.
+            if self.select not in (UNRECORDED, "none"):
+                parts.append(
+                    f"computed per {', '.join(self.grouping)} and then reduced to "
+                    f"the {self.select}")
+            else:
+                parts.append(f"for each {', '.join(self.grouping)}")
+        if self.unit:
+            parts.append(f"expressed in {self.unit}")
+        for c in self.constraints:
+            text = str(c).strip()
+            if text:
+                parts.append(f"restricted to {text}")
+        sentence = ", ".join(parts) + "."
+        return sentence[0].upper() + sentence[1:]
+
     def __str__(self) -> str:
         if not self.parsed:
             return f"objective NOT PARSED: {self.question[:80]}"
