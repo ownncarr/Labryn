@@ -1876,8 +1876,15 @@ def fetch_source(url: str, project_id: str) -> dict[str, Any]:
             "columnCount": None, "provenance": None, "citation": "", "error": reason}
 
 
-def open_page(url: str, project_id: Optional[str] = None) -> dict[str, Any]:
+def open_page(url: str, project_id: Optional[str] = None,
+              render: bool = False) -> dict[str, Any]:
     """Open a page and report what data is on it, WITHOUT downloading anything.
+
+    `render=True` asks for Chromium instead of the cheap fetch. This is how the
+    rendered level becomes REQUESTABLE rather than guessed at — see
+    `links_on_page`. A page whose data arrives by XHR serves real text and no
+    heuristic over that text can tell; the caller who just read "found no
+    downloadable data files on it" can.
 
     Returns {ok, url, note, candidates: [{url, title, why, reachable, sizeBytes,
     contentType, verified, error}]}. `note` says how the page was read or why it
@@ -1901,7 +1908,7 @@ def open_page(url: str, project_id: Optional[str] = None) -> dict[str, Any]:
     Empty for a candidate that failed verification: `_discard` has already
     deleted that file, and naming a path nothing is at is worse than naming none.
     """
-    found, note = links_on_page(url, project_id)
+    found, note = links_on_page(url, project_id, render=render)
     return {
         "ok": bool([c for c in found if not c.error]),
         "url": url,
@@ -2072,8 +2079,17 @@ def _sha256_file(path: str) -> str:
     return digest.hexdigest()
 
 
-def _after_scrolling(url: str, page: Any, found: list) -> tuple[Any, list]:
+def _after_scrolling(url: str, page: Any, found: list) -> tuple[Any, list, str]:
     """Re-read `url` in a warm browser that SCROLLS, when one read found nothing.
+
+    Returns `(page, links, what it did)`. The third value is the finding: the
+    note this feeds named the FIRST read's `method`, so a page that HAD been
+    rendered in Chromium and scrolled reported "(httpx)" — and "this page has no
+    data" became byte-identical to "this page's data arrives by XHR". Measured
+    on a portal whose entire purpose is listing datasets: 0 links, 0 tables,
+    ok=true, and a note from which a careful reader would infer no browser ran
+    when one had. What a browser DID is the only thing that separates those two
+    facts, so it is returned rather than inferred.
 
     `BrowserSession.scroll` returns how many scrolls actually moved the page —
     its own docstring calls that "the difference between an infinite list and a
@@ -2097,17 +2113,35 @@ def _after_scrolling(url: str, page: Any, found: list) -> tuple[Any, list]:
     try:
         with browser.BrowserSession() as session:
             fresh = session.goto(url)
-            if not fresh.ok or not session.scroll():
-                return page, found
+            if not fresh.ok:
+                return page, found, (
+                    "re-read it in Chromium, which could not load it "
+                    f"({fresh.gated or fresh.error or 'no reason given'})"
+                )
+            if not session.scroll():
+                return page, found, (
+                    "re-read it in Chromium and scrolled; the page did not grow, "
+                    "so it is a fixed list and not a lazily loaded one"
+                )
             grown = session.snapshot(url=url)
-            return grown, browser.extract_data_links(grown)
+            return grown, browser.extract_data_links(grown), (
+                "re-read it in Chromium and scrolled it to the bottom")
     except Exception as e:
         logger.info("Could not re-read %s with scrolling: %s", url, e)
-        return page, found
+        return page, found, f"tried to re-read it in Chromium and could not ({e})"
 
 
-def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Candidate], str]:
+def links_on_page(url: str, project_id: Optional[str] = None,
+                  render: bool = False) -> tuple[list[Candidate], str]:
     """Render a page and return the data files it links to.
+
+    `render` ASKS FOR THE BROWSER, skipping the cheap fetch entirely.
+    `browser.fetch_page(force_browser=True)` was written, documented and had no
+    caller anywhere in the product, so the rendered level could not be requested
+    — only guessed at by a text-length heuristic that fired 0 of 3 on real
+    server-rendered dashboards (they serve plenty of text; the DATA arrives by
+    XHR, which no text-shaped test can see). It is off by default because the
+    cheap path is right for most pages and a browser launch is not free.
 
     The gap this fills: most published data sits BEHIND a page, not at a URL
     ending in `.csv`. Probing such a link failed with "that link is a web page,
@@ -2121,7 +2155,7 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
     from app.engines import browser
 
     try:
-        page = browser.fetch_page(url)
+        page = browser.fetch_page(url, force_browser=render)
     except Exception as e:  # pragma: no cover - defensive
         logger.warning("Browser failed on %s: %s", url, e)
         return [], f"Could not open that page: {e}"
@@ -2145,8 +2179,22 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
     except Exception as e:  # pragma: no cover
         return [], f"Read the page but could not scan it for data links: {e}"
 
+    escalated = ""
     if not found:
-        page, found = _after_scrolling(url, page, found)
+        page, found, escalated = _after_scrolling(url, page, found)
+
+    def _note(text: str) -> str:
+        """Every note about this page, with the redirect warning if there is one.
+
+        THE REDIRECT TRAVELS WITH THE SUCCESS PATH, not only the empty one. The
+        measured failure is a catalog search that 301'd to the site root and
+        came back with twenty-two real data links off the HOMEPAGE: `ok=true`,
+        `status=200`, plausible, and not an answer to anything that was asked.
+        A warning attached only to "found nothing" would miss that case
+        entirely, which is the case.
+        """
+        extra = getattr(page, "redirect", "")
+        return f"{text} {extra}".strip() if extra else text
 
     # The table on the page is considered BEFORE anything is called a failure:
     # for a statistical agency the table IS the dataset, and there is often no
@@ -2156,7 +2204,18 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
     ) else None
 
     if not found:
-        return [], f"Read that page ({page.method}) but found no downloadable data files on it."
+        # NAME WHAT WAS TRIED. "found no downloadable data files on it" is a
+        # claim about the page; "and a browser rendered and scrolled it" is what
+        # makes that claim worth anything, and its absence is what made this
+        # sentence indistinguishable from "its data arrives by XHR".
+        return [], _note(
+            f"Read that page ({page.method})"
+            + (f", {escalated}" if escalated else "")
+            + ", and found no downloadable data files on it."
+            + ("" if escalated else
+               " Nothing rendered it: whatever it loads with JavaScript is not in what "
+               "was read, so this is not evidence the page has no data.")
+        )
 
     # Name the formats that ARE there when none of them are readable. "Found 1
     # data link" reads as success and tells the user nothing; "the only download
@@ -2178,22 +2237,23 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
     ]
     if not linked or len(unreadable) == len(linked):
         if table is not None and not table.error:
-            return [table], (
+            return [table], _note(
                 f"Read that page with {page.method}: none of its {len(found)} "
                 f"download link(s) are a format I read, but the page itself "
                 f"carries a table — {table.why}."
             )
         if not linked:
-            return [], (
-                f"Read that page ({page.method}) but found no downloadable data "
-                "files on it."
+            return [], _note(
+                f"Read that page ({page.method})"
+                + (f", {escalated}" if escalated else "")
+                + ", and found no downloadable data files on it."
             )
         exts = sorted({e for e in (_named_format(l) for l in linked) if e})
         listed = (
             f"are {', '.join(exts)}" if exts
             else "do not say what format they are, and I could not tell from their URLs"
         )
-        return [], (
+        return [], _note(
             f"Read that page ({page.method}); the {len(linked)} download(s) on it "
             f"{listed} — I read CSV, TSV, JSON, JSONL, Parquet and zipped CSV."
         )
@@ -2219,7 +2279,8 @@ def links_on_page(url: str, project_id: Optional[str] = None) -> tuple[list[Cand
         # export, and the branch above already returns it alone when nothing
         # linked here is readable.
         out.append(table)
-    return out, f"Read that page with {page.method} and found {len(found)} data link(s)."
+    return out, _note(
+        f"Read that page with {page.method} and found {len(found)} data link(s).")
 
 
 # ---------------------------------------------------------------------------
@@ -2453,9 +2514,15 @@ def _read_page_result(url: str) -> dict[str, Any]:
         "doi": "",
         "arxivId": "",
         "truncated": False,
+        # Non-empty when the redirect chain DROPPED a query parameter the
+        # request asked with — so the text below answers a DIFFERENT address
+        # than the one requested. `finalUrl` recorded the hop all along and
+        # nothing compared the two. See `browser._dropped_query`.
+        "redirect": "",
         # What is wrong with this read: why there is no text when there is
-        # none, and — with `ok` True — that the text was TRUNCATED. Empty means
-        # the read is whole and this field has nothing to say.
+        # none, and — with `ok` True — that the text was TRUNCATED, or that the
+        # address that answered is not the address asked for. Empty means the
+        # read is whole and this field has nothing to say.
         "problem": "",
         "remediation": "",
         "provenance": None,
@@ -2559,6 +2626,15 @@ def read_page(url: str) -> dict[str, Any]:
     out["provenance"] = prov.to_dict()
     out["citation"] = prov.cite()
 
+    # A SITE THAT DROPS THE QUERY ANSWERS A DIFFERENT QUESTION, and answers it
+    # with a healthy 200. Recorded before anything is read off the body, and
+    # carried into `problem` as well as its own key, because `problem` is the
+    # field a caller reads and a key nobody looks at is the state this whole
+    # finding was already in.
+    out["redirect"] = browser._dropped_query(url, final_url)
+    if out["redirect"]:
+        out["problem"] = out["redirect"]
+
     if status >= 400:
         # A refusal must say what to do, and the four common statuses want four
         # different things done.
@@ -2604,7 +2680,14 @@ def read_page(url: str) -> dict[str, Any]:
     # empty root div. `browser` already knows how to tell and already knows how
     # to render it, so escalate there rather than reporting an empty article.
     if browser._looks_like_shell(html, len(text)):
-        page = browser.fetch_page(url)
+        # `force_browser=True` SKIPS THE CHEAP PATH, which is the point: the
+        # bytes are already in `body` above, and `fetch_page` without this
+        # argument fetches the same URL a second time before deciding to
+        # render it. MEASURED: every escalation cost two full HTTP requests —
+        # 21.8s on a 10-second endpoint — and the argument that removes the
+        # second one was written, documented and had no caller anywhere in the
+        # product. One call site closes both findings.
+        page = browser.fetch_page(url, force_browser=True)
         if page.gated:
             # FIRST, and without looking at `text`. A Cloudflare interstitial is
             # a healthy 200 carrying the words "Just a moment... Checking your
@@ -2646,13 +2729,13 @@ def read_page(url: str) -> dict[str, Any]:
             # did not happen, and throw the escalation away. What is here is the
             # UNRENDERED shell's text: real, and not the page.
             out["how"] = "html (NOT rendered)"
-            out["problem"] = (
+            _also(out, (
                 (page.escalation or page.error
                  or "This page needed a browser and did not get one.")
                 + " — so this text is the page's UNRENDERED shell. Whatever it loads with "
                 "JavaScript is NOT here, and the absence of a figure in this text is not "
                 "evidence the page lacks it."
-            )
+            ))
     out["how"] = out["how"] or "html"
     out["title"] = title
     out.update(identifiers_in(url, final_url, text[:4000]))
@@ -2703,15 +2786,26 @@ def _charset_of(headers: Any) -> str:
     return ""
 
 
+def _also(out: dict[str, Any], message: str) -> None:
+    """Add a sentence to `problem` without losing the one already there.
+
+    Two things can be wrong with one read — the address that answered is not
+    the address asked for, AND the text was cut — and a plain assignment makes
+    the second silently replace the first.
+    """
+    existing = (out.get("problem") or "").strip()
+    out["problem"] = f"{existing} {message}".strip() if existing else message
+
+
 def _kept_text(out: dict[str, Any], text: str) -> dict[str, Any]:
     """Attach the text, saying so when it was cut. Truncation is a fact, not a detail."""
     if len(text) > MAX_PAGE_TEXT_CHARS:
         out["truncated"] = True
-        out["problem"] = (
+        _also(out, (
             f"Read {len(text)} characters and kept the first {MAX_PAGE_TEXT_CHARS}. "
             "The rest was not read by anything — do not treat the end of this text as "
             "the end of the document."
-        )
+        ))
         text = text[:MAX_PAGE_TEXT_CHARS]
     out["text"] = text
     out["charCount"] = len(text)
