@@ -430,3 +430,117 @@ total. The harness's cost structure is therefore not neutral with respect to
 model quality -- it is regressive in it.
 
 ---
+
+---
+
+# THE CLOCK: WHAT EXISTS, WHAT DOES NOT, AND THE FLAG THAT SWALLOWS THE FIX
+
+    Failure:  at the measured commit the harness discloses its budget on the
+              TOKEN ceiling only. The STEP ceiling arrives in total silence --
+              and the two doors share one flag, so disclosing either one
+              silences the other for the rest of the run.
+    Layer:    agent loop (the disclosure) / prompt compiler (no slot for it)
+
+## What reaches the model, at `8132f3a`, checked on the bytes
+
+A prompt built through the product's own compiler on a fully populated state,
+all three profiles (`p2_clock.py bytes` -> `p2_bytes.json`):
+
+    prompt chars                        20,075   (stable 19,500 / volatile 573)
+    occurrences of "budget"                  2   -- both qualitative, no number
+    occurrences of "how many steps"          0
+    budget-needle hits (16 phrasings)        1   -- "last step", a FALSE
+                                                   POSITIVE: the bytes are
+                                                   `summarise(answer)` described
+                                                   as "the name the plan uses
+                                                   for its last step"
+
+The needle list is deliberately wide, including bare `ceiling`, because a false
+positive weakens my own claim and that is the right way round for a claim of
+absence.
+
+And the preamble asks the model to ration the thing it is not shown.
+`agent_loop.py:2643-2644`, verbatim:
+
+    "BE DELIBERATELY LAZY. Every step spends budget the CONCLUSION needs, and a run that "
+    "measures well and never gets to write an answer has produced nothing.",
+
+and at `:2657`:
+
+    "These three are gated and the gate will refuse you, so an unasked-for attempt costs a step and returns nothing."
+
+**It is a type-level absence, not a wording one.** `PromptState`
+(`prompt_compiler.py:543-599`) has **20 fields** and none of them could carry a
+step index or a ceiling:
+
+    affordances attempt_ledger citable dataset_path handing_off handoff
+    history_kept history_len objective objective_contract plan_approach
+    plan_progress plan_steps reachable read_ledger recall standing untested
+    workspace_state workspace_tree
+
+The only name that matches the search is `plan_steps`, a `bool` guard on
+whether the plan block renders. The nearest thing to a clock that DOES reach
+the model is `plan_progress` -- `"2 of 6 done"` -- and it counts PLAN steps.
+The plan has six; the loop has eighteen. A model reading it is told it is a
+third of the way through a different budget.
+
+## The one disclosure that does exist, and the door it is not on
+
+`agent_loop.py:6028` at `8132f3a`:
+
+                if remaining < 2 * reserve and not self._told_last_step:
+                    ...
+                    self._told_last_step = True
+                    history.append(self._last_step_notice(remaining, reserve))
+
+`_last_step_notice` (`:7789` at `8132f3a`) is good prose and says the right
+thing -- *"THIS IS YOUR LAST STEP. About N tokens remain and a finish turn
+costs about R ... A partial answer that says what is settled and what is not is
+a correct answer"*. **It is gated on `remaining`, which is TOKENS.** There is
+no equivalent on the step ceiling at this commit: `_settle_at_ceiling` is the
+first thing the run does about step 18, and by then nothing can be said to the
+model because there is no turn left to say it in.
+
+That is the asymmetry. Of the six pre-fix runs, the two that died on tokens
+(`gpt-oss-20b`, both domains) had a door that announces itself; the two that
+died on steps (`gpt-oss-120b`, both domains) did not.
+
+## CREDIT, AND THE LIMIT MY MEASUREMENT CAN SPEAK TO
+
+While this ran, the seat holding `agent_loop.py` added `_final_step_notice`
+(working tree `:7933`, called at `:6145`) -- the step-ceiling twin, whose
+docstring quotes the same grep this file ran:
+
+    WHY IT IS A FACT AND NOT ADVICE. The harness has always known this
+    number and never said it. `grep "steps remaining|steps left|max_steps"`
+    over `prompt_compiler.py` returns nothing ... Telling it is the harness
+    disclosing its own clock, which is the opposite of telling the model to
+    try harder: the thing that changes is what the model KNOWS, not how hard
+    it is being asked to work.
+
+That is the right diagnosis and I am not re-litigating it. Three limits my
+numbers do speak to, offered as measurements rather than as review:
+
+**1. `_told_last_step` IS ONE FLAG FOR TWO FACTS.** Both doors read
+`if not self._told_last_step` and both set it True; the only reset
+(working tree `:7361`) is on a ceiling WIDENING. So a run whose token notice
+fires at step 5 can never be told "this is step 18 of the 18 this run has",
+and a run told the step fact is never told the token fact. The shared
+`_LAST_STEP_INSTRUCTION` at `:1310` is commented "One copy, because there are
+TWO ways to arrive at one ... Two copies of it would drift" -- correct about
+the INSTRUCTION, and the FLAG is shared too, where sharing is not safe.
+
+**2. IT FIRES ONE STEP FROM THE END, AND THE DAMAGE IS DONE BY THEN.** The
+120b had spent 8 and 11 of its 18 turns on refused calls BEFORE step 18. A
+notice on the last step cannot undo a course that needed changing at step 6.
+The arm below tests the other shape -- the count on EVERY turn -- for exactly
+this reason.
+
+**3. "IT MUST BE finish(answer)" IS AN INSTRUCTION THE FINISH DOOR CAN
+REFUSE.** Fifteen refusal gates stand in front of `finish`, and a finish
+refused on the last step leaves the run with no turn to try again -- so the
+notice converts "I ran out of steps" into "I was refused on my last step" and
+the user still gets the partial dump. MEASURED on the clocked 120b run below,
+which called `finish` at step 5 and took `RefusedBeforeExecution`.
+
+---

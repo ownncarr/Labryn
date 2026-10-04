@@ -68,6 +68,22 @@ def one(tag: str) -> dict:
                k for p in meta.get("prompts") or []
                for k in (p.get("loopNeedleHits") or {})}),
            }
+    # POST-HOC, off the FULL volatile text each turn saved. The product's own
+    # budget disclosures go into `history`, which is rendered into the volatile
+    # HISTORY block -- so whether one reached the model is a grep on the bytes
+    # that were sent, not an inspection of the branch that appends them.
+    #
+    # At 8132f3a there is exactly ONE such disclosure and it is gated on the
+    # TOKEN ceiling (`remaining < 2 * reserve`, agent_loop.py:6028); the STEP
+    # ceiling arrives silent. Counted separately from the clock injection so
+    # the arms stay distinguishable.
+    vols = [str(p.get("volatile") or "") for p in meta.get("prompts") or []]
+    out["turnsCarryingTheProductsOwnLastStepNotice"] = sum(
+        1 for v in vols if "THIS IS YOUR LAST STEP" in v)
+    out["turnsCarryingTheFutilityRedirect"] = sum(
+        1 for v in vols if "the run is not exhausted" in v)
+    out["turnsCarryingADeadlockNote"] = sum(
+        1 for v in vols if "OUT OF ROAD" in v or "conventional path" in v)
     projects = [p["id"] for p in store.list_projects()
                 if str(p["id"]).startswith("f10-")]
     if not projects:
