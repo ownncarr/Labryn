@@ -343,3 +343,90 @@ The two sibling ceilings at `:1304` and `:5626` were not given the same
 treatment, and they are the ones that decide how big the run is.
 
 ---
+
+---
+
+# THE SLOWEST MODEL IS NOT SLOW. IT IS GIVEN MORE STEPS.
+
+    Failure:  the user's wall-clock observation and the user's quality
+              observation are ONE mechanism, not two. Per model call the
+              biggest model is no slower than the middle one, and the SMALLEST
+              model is by far the slowest.
+    Layer:    the same one -- step count
+
+Wall-clock decomposed on the pre-fix stores, from the step rows' own
+timestamps and `durationSec` (tool execution time), against the wall-clock the
+driving process measured:
+
+| run | steps | wall s | **s / step** | model s | tool s |
+|---|---|---|---|---|---|
+| qwen3-8b hackle | 6 | 206.0 | **34.3** | 205.8 | 0.21 |
+| qwen3-8b saltern | 5 | 178.6 | **35.7** | 178.4 | 0.19 |
+| gpt-oss-20b hackle | 11 | 136.8 | **12.4** | 136.6 | 0.25 |
+| gpt-oss-20b saltern | 11 | 184.1 | **16.7** | 183.8 | 0.31 |
+| gpt-oss-120b hackle | 18 | 239.2 | **13.3** | 236.1 | 3.06 |
+| gpt-oss-120b saltern | 18 | 302.1 | **16.8** | 299.3 | 2.78 |
+
+**Per step the 120b and the 20b are indistinguishable (13.3/16.8 against
+12.4/16.7) and the 8b is 2.1-2.9x slower than either.** Tool execution is
+0.2-3.1 seconds of a 136-302 second run: over 98% of every run is model calls.
+
+So "the biggest model was the slowest" is a STEP-COUNT statement. 302 seconds
+is 18 x 16.8; 137 seconds is 11 x 12.4. Nothing about the 120b's latency
+inverts the user's expectation -- the harness simply let it spend three times
+as many turns as the 8b and charged the difference to the clock.
+
+**This collapses two apparent problems into one.** Whatever governs how many
+steps a model takes before concluding governs BOTH axes the user named. The 8b
+is the fastest end to end and the slowest per call, which is the same fact read
+twice.
+
+### Real-user equivalent
+
+A user who concludes "the big model is slow" would reach for a faster provider
+and get a worse answer for the same wait. The lever is where the run stops, not
+which model answers.
+
+---
+
+---
+
+# THE SINGLE NUMBER: THE BIGGER THE MODEL, THE MORE OF ITS BUDGET THE HARNESS SPENDS ON NOTHING
+
+    Failure:  the share of a run's turns that execute no tool rises
+              monotonically with model size, and every one of them is charged
+              against the conclusion while the refusal text says it was free.
+    Layer:    recovery engine / finish door, priced by the agent loop
+
+Per run, read cold off the step rows. `notRun` counts
+`RefusedAsFutile` + `RefusedBeforeExecution` -- turns where the harness
+declined to execute anything at all. `failed` counts turns that ran and
+errored.
+
+| run | steps | notRun | failed | charged, nothing delivered |
+|---|---|---|---|---|
+| qwen3-8b hackle | 6 | 1 | 1 | 33% |
+| qwen3-8b saltern | 5 | 0 | 1 | 20% |
+| gpt-oss-20b hackle | 11 | 4 | 2 | 55% |
+| gpt-oss-20b saltern | 11 | 3 | 0 | 27% |
+| gpt-oss-120b hackle | 18 | 8 | 2 | **56%** |
+| gpt-oss-120b saltern | 18 | 11 | 2 | **72%** |
+
+**Across its two domains the 120b paid for 19 of 36 turns on which the harness
+executed nothing.** The 8b paid for 1 of 11.
+
+The mechanism is not that the big model is worse at calling tools. Its calls
+are better: it is the only model in the set that read the protocol, chose the
+join the question requires, and -- when the join was blocked -- wrote correct
+pandas that computed the answer. Each of those decisions walked it into a
+different guard, and every guard charges a turn and tells it the turn was free.
+
+### Why this matters
+
+This is the user's question answered at the level of a number. Capability
+converts into DEEPER CORRECT ATTEMPTS, deeper attempts meet more guards, each
+guard costs a turn, and nothing in the prompt lets the model see the running
+total. The harness's cost structure is therefore not neutral with respect to
+model quality -- it is regressive in it.
+
+---
