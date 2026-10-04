@@ -106,8 +106,12 @@ measures the edit, not the arm. Everything in the matrix below was re-run from
 `p2_run_K-*.json`, taken off the shared checkout while another seat was editing
 `agent_loop.py`. One of them died on `AttributeError: 'AgentLoop' object has no
 attribute '_measured_step_cost'` -- a half-applied edit, not a product defect --
-and I cannot say for any of the others which bytes of the product it ran. They
-are kept on disk rather than deleted and no figure in this file comes from them.
+and I cannot say for any of the others which bytes of the product it ran. No figure in this
+file comes from them. Their captures were REMOVED from the working tree at
+write-up rather than committed, because an untracked run JSON in a shared
+checkout that nobody can say which product bytes it ran is an invitation to
+misuse; the two facts this file takes from the series are quoted in full below,
+and everything else in it was re-measured on the pinned tree.
 
 ONE IS QUOTED, AS ORIENTATION ONLY, because it is what first showed that the
 join fix changes the 120b's behaviour. `K-120b-truckle-c1`, 6 steps,
