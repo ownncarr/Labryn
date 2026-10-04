@@ -494,3 +494,15 @@ Both are `scripts/benchmarks/field08/`, committed at `0091ecf`, which
 Pre-existing, FIELD_08's corridor, left alone. Recorded here rather than
 fixed, because a seat quietly repairing another seat's measurement corridor is
 how a corridor stops meaning anything.
+
+**AND THE FULL `backend/tests` RUN IS NOT REPORTED, WITH A REASON.** It was
+started and abandoned. Two other seats were editing `acquire.py`,
+`browser.py` and `capabilities.py` in this shared checkout while it ran, so
+any number it produced would be a measurement of three rounds at once and
+attributable to none of them. What IS reported above is attributable: my own
+42 tests, the 93 in the objective/preamble/contract neighbourhood, all ten
+repo-wide source-scanning tests, and both inert-engine ratchets -- each run
+with `__pycache__` cleared, and the mutation run in a worktree of its own.
+A number nobody can attribute is worse than an absent one, and this project's
+record already holds a round where a fix landed mid-run and the report claimed
+it.
