@@ -268,6 +268,24 @@ class DataEngine:
         # ONE LIST, BOTH ANSWERS. `columns` here holds ColumnProfile objects,
         # not strings, and deriving the names twice is how the pick and its
         # provenance come to disagree about which columns they looked at.
+        for column, raw in zip(profile.columns, streamed.get("columns") or ()):
+            if column.type == "numeric":
+                column.scaleSplit = cls._scale_split_from_decades(
+                    (raw or {}).get("decades") or {})
+
+        # SAID, NOT LEFT EMPTY. The ordering test needs every pair of dates on
+        # every row, which a one-pass streaming profile does not hold, so it
+        # genuinely did not run here. Leaving "" would make "not computed"
+        # identical to "computed and found nothing" -- three states collapsed
+        # into two, which is the defect this codebase keeps paying for.
+        profile.dateOrder = (
+            "not computed: this file was profiled in one streaming pass, which "
+            "does not hold the rows needed to compare two date columns. "
+            "Nothing here says the dates are consistent."
+            if sum(1 for c in profile.columns if c.type == "datetime") > 1
+            else ""
+        )
+
         names = [c.name for c in profile.columns]
         profile.targetCandidateRule = cls._target_rule(names)
         target_cand = cls._detect_target_candidate(names)
@@ -384,6 +402,56 @@ class DataEngine:
     #: which is two columns that merely overlap. What is being claimed is a
     #: SYSTEMATIC order, so the exceptions are counted and stated beside it.
     _ORDER_SHARE = 0.9
+
+    @classmethod
+    def _scale_split_from_decades(cls, decades: dict) -> str:
+        """The same two-scale test, from a magnitude histogram.
+
+        THE STREAMING PATH HAD NEITHER DETECTOR, and that is worse than it
+        sounds: above the in-memory ceiling both fields went empty, and an
+        empty field is indistinguishable from one where the test ran and found
+        nothing. A column entered in two units is MORE likely in a large export
+        than a small one, so the silence fell exactly where the risk was.
+
+        `_scale_split` needs the values; this needs only how many fall in each
+        power-of-ten bucket, which a streaming pass can keep in constant
+        memory. The decision is the same one -- an empty run of buckets wide
+        enough to be two scales, populated on both sides -- so the two paths
+        cannot disagree about a file.
+
+        The bucket is a floor, so the reported bounds are the DECADES the
+        values occupy rather than the values themselves. That is a real loss of
+        precision against the in-memory sentence and it is stated in the words:
+        "about", and a decade range rather than a min and a max.
+        """
+        counts = {int(k): int(v) for k, v in (decades or {}).items() if int(v) > 0}
+        total = sum(counts.values())
+        if total < 4 or len(counts) < 2:
+            return ""
+
+        occupied = sorted(counts)
+        gap, at = 0, 0
+        for i in range(1, len(occupied)):
+            step = occupied[i] - occupied[i - 1]
+            if step > gap:
+                gap, at = step, i
+        if gap < cls._SCALE_GAP_DECADES:
+            return ""
+
+        low = occupied[:at]
+        high = occupied[at:]
+        low_n = sum(counts[d] for d in low)
+        high_n = sum(counts[d] for d in high)
+        if min(low_n, high_n) / total < cls._SCALE_MIN_SIDE:
+            return ""
+
+        return (
+            f"two value scales about {gap} orders of magnitude apart: "
+            f"{low_n} value(s) in the 1e{low[0]}-1e{low[-1]} range and "
+            f"{high_n} in 1e{high[0]}-1e{high[-1]}. If one quantity was "
+            f"entered in two different units, a mean over the column is "
+            f"meaningless until they are reconciled."
+        )
 
     @classmethod
     def _date_order(cls, frame: Any) -> str:

@@ -95,6 +95,17 @@ class _ColumnAccumulator:
         self.max: Optional[float] = None
         self._sum = 0.0
         self._numeric_present = 0
+        #: How many finite non-zero values fall in each power-of-ten bucket.
+        #:
+        #: EXACT AND BOUNDED, which is why it can live on a streaming path: a
+        #: float has about 600 reachable decades, so this dict never grows past
+        #: a few dozen entries whatever the file's size, and it is the only
+        #: thing `_scale_split` needs. Holding the values themselves would
+        #: defeat the whole point of streaming; holding their magnitudes costs
+        #: nothing and answers the same question, because the signature of a
+        #: column entered in two units is an EMPTY RUN OF BUCKETS and not a
+        #: wide range.
+        self.decades: dict[int, int] = {}
         #: Whether every non-null value seen so far parses as a number. A
         #: column that is numeric for eight chunks and holds "N/A" in the ninth
         #: is NOT numeric, and a per-chunk verdict would have said it was.
@@ -147,6 +158,11 @@ class _ColumnAccumulator:
                 self.max = chunk_max if self.max is None else max(self.max, chunk_max)
                 self._sum += float(finite.sum())
                 self._numeric_present += len(finite)
+                for value in finite:
+                    v = float(value)
+                    if v:
+                        bucket = int(math.floor(math.log10(abs(v))))
+                        self.decades[bucket] = self.decades.get(bucket, 0) + 1
 
         if self.all_datetime:
             # `format="mixed"` is deliberately NOT used: it lets one column be
@@ -288,6 +304,11 @@ def stream_profile(path: Path) -> dict[str, Any]:
             "min": acc.min,
             "max": acc.max,
             "mean": acc.mean,
+            # The magnitude histogram, so the assembler can run the same
+            # two-scale test the in-memory path runs. Carried as counts rather
+            # than as values: a streaming profile that shipped the values back
+            # would not be streaming.
+            "decades": dict(acc.decades),
         })
 
     return {
