@@ -2549,10 +2549,16 @@ def read_page(url: str) -> dict[str, Any]:
 
     Returns the seam dict — {ok, url, finalUrl, title, firstLine, fetchedAt,
     sha256, text, contentType, statusCode, robots} plus `how`, `confidence`,
-    `doi`, `arxivId`, `truncated`, `charCount`, `provenance`, `citation` and a
-    `problem`/`remediation` pair. It NEVER returns a verdict, a claim, or an
-    assessment of whether the page is trustworthy: that is not this half of the
-    system.
+    `doi`, `arxivId`, `truncated`, `charCount`, `provenance`, `citation`,
+    `redirect` and a `problem`/`remediation` pair. It NEVER returns a verdict,
+    a claim, or an assessment of whether the page is trustworthy: that is not
+    this half of the system.
+
+    `redirect` IS LOAD-BEARING and it is new. A site that drops the query
+    answers a different question with a healthy 200 — a catalog search 301'd to
+    its own homepage and came back `ok=true` with a page full of plausible
+    dataset links, and the word searched for was not in the returned HTML at
+    all. `finalUrl` recorded the hop honestly and nothing compared the two.
 
     A page that cannot be read SAYS SO. An image with no OCR available, a login
     wall, a challenge screen, a 404 and an empty body are five different facts,

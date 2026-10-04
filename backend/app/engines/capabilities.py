@@ -3965,7 +3965,11 @@ def register_builtins(registry: CapabilityRegistry) -> CapabilityRegistry:
             "nothing'. A JS page a browser rendered says so in `how`; one that needed a "
             "browser and did not get one says 'html (NOT rendered)' and `problem` says the "
             "text is the unrendered shell, with a `remediation` naming what to do about "
-            "it. It returns what the page SAYS; whether that is true is not answered here."
+            "it. `redirect` is non-empty when the site's own redirect DROPPED a query "
+            "parameter the request asked with — the text is then a real page and not an "
+            "answer to the address requested, which is how a search that landed on a "
+            "homepage reads as a successful one. It returns what the page SAYS; whether "
+            "that is true is not answered here."
         ),
         input_schema=schema_of(_web_read_page, {
             "url": "The exact https URL of the page or PDF to read.",
