@@ -289,6 +289,18 @@ def _field(step: Any):
 #: Error classes the harness stamps on a turn it refused BEFORE the tool ran.
 #:
 #: MEASURED, FIELD_01 F8 defect 3: step 7 of `f01-dove-r1` turn 2 opened
+#: EVERY REFUSAL BELOW COSTS THE RUN A STEP, and until FIELD_10 three of them
+#: said the opposite. `agent_loop._refused_turn` says so in capitals in its own
+#: docstring -- the door `continue`s back into a `for i in range(max_steps)` --
+#: so "no step was spent on it" was false in the one place the model could act
+#: on it.
+#:
+#: MEASURED, and the share rises with the model: refused-before-execution turns
+#: were 9.1% of an 8b run, 31.8% of a 20b run and 52.8% of a 120b run (19 of 36
+#: steps), every one announced as free. A model told a dead end is cheap keeps
+#: paying for it, and the most persistent model pays most -- which is a harness
+#: that penalises capability. See ledgers/BUILD_TERMINATE.md.
+#:
 #: "What failed last time: NOT RUN. transform_data has failed 2 DIFFERENT ways
 #: this run ... What failed last time: InvalidArguments: column(s) ..." -- step
 #: 6's whole refusal nested inside step 7's, and a third refusal would nest a
@@ -420,7 +432,7 @@ def _assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
                 f"({', '.join(classes)}; steps {', '.join(str(s) for s in steps)}), each "
                 "time with different arguments. The arguments are not the problem — two "
                 "corrections that both failed is what rules them out — so a third shape "
-                f"will fail too and no step was spent on it.\nWhat failed last time: "
+                f"will fail too AND IT STILL COSTS YOU A STEP.\nWhat failed last time: "
                 f"{circling[-1].detail.strip()}\n"
                 "Either another tool has to answer this question, or the question needs "
                 "restating. Say which."
@@ -502,7 +514,7 @@ def _assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
                     f"(steps {', '.join(str(s) for s in steps)}) with an error whose retry "
                     f"semantics are not classified — and {MAX_TRANSIENT_ATTEMPTS} identical "
                     "attempts is the allowance even for a failure believed transient. "
-                    f"No step was spent on it.\nWhat failed last time: "
+                    f"IT STILL COST YOU A STEP.\nWhat failed last time: "
                     f"{identical[-1].detail.strip()}\n"
                     "Change the arguments, use a different tool, or state that this cannot "
                     "be done."
@@ -552,7 +564,7 @@ def _refusal_note(tool: str, kind: ErrorClass, steps: tuple, last: Attempt) -> s
     tail = last.detail.strip()
     return (
         f"NOT RUN — this is byte-for-byte the {tool} call that already failed at step {where}, "
-        f"and {reason}. No step was spent on it.\n"
+        f"and {reason}. IT STILL COST YOU A STEP.\n"
         f"What failed last time: {tail}\n"
         "Change the arguments, use a different tool, or state that this cannot be done."
     )

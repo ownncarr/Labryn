@@ -472,11 +472,22 @@ def test_a_refused_turn_costs_a_step_and_nothing_says_otherwise(
     # AND THE SENTENCE CANNOT COME BACK. Comments stripped, because the record of
     # the old claim lives in this file's own comments and a guard answered by
     # deleting the record is the seventh time that would have happened here.
-    src = code_text(pathlib.Path(
-        __import__("app.engines.agent_loop", fromlist=["x"]).__file__
-    ).read_text(encoding="utf-8")).lower()
-    for claim in ("no step was spent", "costs no step", "refusal costs no step"):
-        assert claim not in src, f"{claim!r} is back in a live string"
+    #
+    # BOTH FILES. This guard read `agent_loop.py` alone, and the seat that
+    # wrote it said so: the three copies in `recovery.py` were left to that
+    # file's owner and "this patch is not pinned by anything and will not be
+    # noticed if it is skipped". Those three are the ones that actually fired
+    # 19 times on the 120b run. A guard that watches the file where the claim
+    # was corrected and not the file where it was MEASURED is a guard aimed at
+    # the wrong half.
+    for module in ("app.engines.agent_loop", "app.engines.recovery"):
+        src = code_text(pathlib.Path(
+            __import__(module, fromlist=["x"]).__file__
+        ).read_text(encoding="utf-8")).lower()
+        for claim in ("no step was spent", "costs no step",
+                      "refusal costs no step"):
+            assert claim not in src, (
+                f"{claim!r} is back in a live string in {module}")
 
 
 def agent_loop_GROUND_BY() -> int:
