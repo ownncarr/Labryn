@@ -999,25 +999,102 @@ _HARNESS_TO_MODEL = (
 )
 
 
-def _without_harness_feedback(answer: str) -> str:
+#: Whitespace, for comparing a line the model wrote against the line the
+#: harness wrote. A model re-indents and re-wraps what it quotes; nothing else
+#: about the comparison is fuzzy.
+_WS_RE = re.compile(r"\s+")
+
+#: How much of a line has to match before it counts as an echo of harness text.
+#:
+#: The short lines a bounce contains are the ones an ANSWER also contains --
+#: "", "---", "Or:", a bare figure -- and keying on those would let the
+#: harness's own punctuation delete the model's. 24 characters is longer than
+#: every such line in the refusals this file composes and shorter than every
+#: sentence in them.
+_ECHO_MIN_CHARS = 24
+
+
+def _harness_echoes(said: Iterable[str]) -> frozenset[str]:
+    """Every line the HARNESS itself wrote to the model, normalised for compare.
+
+    THE SOURCE OF TRUTH IS WHAT WAS WRITTEN, NOT A LIST OF WHAT TO LOOK FOR.
+    `_HARNESS_TO_MODEL` is a deny-list of four marker strings, and this
+    codebase has already paid for that shape once: `api/workflows.py:54`
+    records `redact_step` dropping one field by name, so every field added
+    after it shipped by default. MEASURED here, statically, at `6930b4b`: of
+    the sixteen refusal bodies the finish door composes, **one** carries a
+    marker. The other fifteen are strippable only by coincidence, and any
+    refusal added next is too.
+
+    So the caller hands in the text the harness actually produced this run and
+    an answer line is removed when it IS one of those lines. A refusal written
+    tomorrow is covered on the day it is written, with no list to remember.
+    """
+    out: set[str] = set()
+    for text in said:
+        for line in str(text or "").splitlines():
+            norm = _WS_RE.sub(" ", line).strip().casefold()
+            if len(norm) >= _ECHO_MIN_CHARS:
+                out.add(norm)
+    return frozenset(out)
+
+
+def _without_harness_feedback(answer: str, said: Iterable[str] = ()) -> str:
     """Take the harness's own bounce messages back out of a final answer.
 
-    Whole PARAGRAPHS, not lines: a bounce is a headline followed by bullets and
-    a closing instruction, and dropping only the headline leaves the bullets
-    orphaned under nothing — which reads worse than leaving it whole.
+    TWO PASSES, AND THE ORDER IS THE POINT.
+
+    1. LINE BY LINE against `said` -- what the harness provably wrote this run.
+       Exact, so nothing the model composed itself is touched, and complete, so
+       a bounce with no marker in it is still removed.
+    2. WHOLE PARAGRAPHS against `_HARNESS_TO_MODEL`, unchanged. This is the only
+       thing that can clean an answer whose harness text was never recorded --
+       a replay, or a caller that passes no `said` -- and the live corpus holds
+       exactly one such answer (`run-98a16e08`, 2026-09-20: 1,274 characters
+       carrying "ADJUDICATION (the harness, not you)" with its bullet and its
+       closing instruction). Pass 1 runs FIRST so that on a real run the
+       recorded lines are gone before this blunter pass can take a measured
+       result out with them.
+
+    WHY PASS 2 IS NOT ENOUGH ON ITS OWN, measured against the live function at
+    `6930b4b`: a bounce headline on its own line INSIDE a content paragraph
+    took the whole paragraph, turning a 446-character measured result into
+    "Recommend no change." -- 20 characters. Paragraphs were chosen to avoid
+    orphaning a bounce's bullets under a deleted headline; pass 1 drops those
+    bullets individually, because they are harness lines too.
+
+    AND AN ANSWER THAT WAS NOTHING BUT THE BOUNCE NOW RETURNS EMPTY. It used to
+    return the bounce verbatim (`return out or answer`), which fired the strip
+    and then undid it -- MEASURED: a single-paragraph answer containing a
+    marker came back unchanged, marker included. Empty is the honest value and
+    it is not a dead end: the caller asks `_finish_with_no_answer` with THIS
+    string on the next line, so a finish that was only an echo is bounced for a
+    real answer rather than shipped.
     """
-    if not answer or not any(m in answer for m in _HARNESS_TO_MODEL):
+    if not answer:
         return answer
-    para = chr(10) * 2
-    kept: list[str] = []
-    for block in answer.split(para):
-        if any(marker in block for marker in _HARNESS_TO_MODEL):
-            continue
-        kept.append(block)
-    out = para.join(kept).strip()
-    # An answer that was NOTHING BUT the bounce is not improved by becoming
-    # empty. Better to hand back what was said than to erase the turn.
-    return out or answer
+    echoes = _harness_echoes(said)
+    lines = answer.splitlines()
+    kept_lines = [
+        ln for ln in lines
+        if _WS_RE.sub(" ", ln).strip().casefold() not in echoes
+    ]
+    dropped = len(kept_lines) != len(lines)
+    if dropped:
+        answer = "\n".join(kept_lines)
+    if any(m in answer for m in _HARNESS_TO_MODEL):
+        dropped = True
+        para = chr(10) * 2
+        answer = para.join(
+            block for block in answer.split(para)
+            if not any(marker in block for marker in _HARNESS_TO_MODEL)
+        )
+    # TOUCHED ONLY WHEN SOMETHING WAS REMOVED. An answer this function had
+    # nothing to do with comes back byte-identical, including its own blank
+    # lines -- reflowing prose nobody complained about is not this function's
+    # business, and the caller's `_without_figure_placement` already owns that
+    # normalisation on the one path that wants it.
+    return re.sub(r"\n{3,}", "\n\n", answer).strip() if dropped else answer
 
 
 def _without_figure_placement(answer: str) -> str:
@@ -6018,8 +6095,18 @@ class AgentLoop:
 
             if tool == "finish":
                 raw_answer = str(action.get("answer") or "")
+                # WHAT THE HARNESS WROTE THIS RUN, read off the record rather
+                # than kept in a second place. `_refused_turn` files every
+                # refusal it composes as a `Step` whose `error_class` is in
+                # `recovery.NOT_RUN` -- the one existing name for "this call
+                # never ran" -- and its `observation` IS the text the model was
+                # shown. So the strip is keyed on provenance: no new field, no
+                # list of markers to keep up to date, and a refusal added to
+                # the door next round is covered the day it is written.
                 answer = _without_harness_feedback(
-                    _without_figure_placement(raw_answer)
+                    _without_figure_placement(raw_answer),
+                    said=[s.observation for s in result.steps
+                          if s.error_class in _recovery.NOT_RUN and s.observation],
                 )
                 # A pre-registered hypothesis that was REFUTED, or answered by a
                 # test that cannot evaluate it, may not be reported as a result.

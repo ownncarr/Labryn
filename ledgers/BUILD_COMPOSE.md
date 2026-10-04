@@ -48,3 +48,290 @@ for every one of the eight tokens.** No token is shared between the two.
 
 `tests/test_no_benchmark_vocabulary_reaches_the_model.py` green, and no domain
 word of mine in production code or in its comments.
+
+---
+
+# WHAT WAS MEASURED, BEFORE ANY CODE
+
+Interpreter `backend/.venv/Scripts/python.exe`. Live store read `mode=ro` at
+`%LOCALAPPDATA%/Labrynn/state/labrynn.db`, 20.8 MB, 291 runs / 557 messages /
+426 steps / 4,004 run_nodes. `__pycache__` cleared repo-wide first.
+
+## 1. DOES HARNESS TEXT REACH THE USER? ONE RUN IN 291, AND IT IS CLOSED
+
+Ten needles, scanned over every string in every `runs.state` blob (recursive
+walk, path recorded) and over all 278 non-empty assistant `messages`:
+
+| needle | assistant messages | run answers |
+|---|---|---|
+| `ADJUDICATION (the harness, not you)` | 0 / 278 | **1 / 291** |
+| `REPRODUCTION (the harness, not you)` | 0 | 0 |
+| `FINISH REFUSED by the evidence gate` | 0 | 0 |
+| `GROUNDING (the harness, not you)` | 0 | 0 |
+| `REFUSED. ` | 0 | 0 |
+| `PLAN STEPS THIS RUN OFFERED AND NEVER CALLED` | 0 | 0 |
+| `NOT RUN. ` | 0 | 0 |
+| `ungrounded: no tool that grounds returned anything` | 0 | 0 |
+| `the harness, not you` | 0 | **1 / 291** |
+| `Measured across` | 0 | 0 |
+
+The one hit is `run-98a16e08`, `.answer`, `2026-09-20 05:05:54`, status
+`complete`, 1,274 characters. Its second paragraph, verbatim:
+
+```
+---
+ADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.
+  - REFUTED: cycle -> loss - REFUTED by the pre-registered falsifier(s): p_value > 0.05. Measured pearson_r = 0.0256, p = 0.8629, n = 48.
+IT CAN STILL BE REPORTED, and should be. A refuted hypothesis is a RESULT: "no effect", with its statistic, its n and its p-value, is an answer to the question and is accepted as one. [...]
+ABSTAINING IS NOT ONE OF THE EXITS. [...]
+```
+
+**That shape is already closed.** Run through today's
+`_without_harness_feedback`: 1,274 -> 446 characters, marker gone. So the
+answer to "does it leak" is: it did once, and the strip that landed catches
+that one.
+
+## 2. SO THE REAL QUESTION WAS COVERAGE, AND THE ANSWER WAS NO
+
+`_HARNESS_TO_MODEL` is a deny-list of four marker strings. AST scan of
+`agent_loop.py` at `6930b4b` over every refusal body the finish door composes:
+**1 of 16 carries a marker.** `_unadjudicated_reproduction` is the one.
+The fifteen bare ones:
+
+```
+_finish_with_no_answer  _abstained_against_the_profile  _abstained_on_a_measurement
+_nothing_matched_a_rules_table  _selected_from_a_rules_table  _invented_formula
+_unmet_obligations  _invented_model_family  _answer_contradicts_objective_ranking
+_answer_quotes_a_superseded_figure  _mislabelled_option  _reported_as_confirmed
+_adjudication_refusal*  _ground_refusal  _unresolved_notes
+```
+
+(`_adjudication_refusal` composes its lines in a list rather than a return
+literal; its headline IS a marker, which is why the corpus hit is that one and
+the AST scan reads it as bare.)
+
+Three holes, each reproduced by EXECUTION against the live function:
+
+| | input | at `6930b4b` |
+|---|---|---|
+| **B** | a one-paragraph answer carrying a marker | returned **UNCHANGED, marker included** - `return out or answer` fired the strip and then undid it |
+| **C** | a marker on its own line inside a content paragraph | a 446-character measured result became `"Recommend no change."` - **20 characters** |
+| **D/E/F** | any of the fifteen bare bodies echoed | **not touched at all** |
+
+`api/workflows.py:54` already records this exact shape costing a leak:
+`redact_step` named the fields to drop, so every field added afterwards shipped
+by default. A deny-list was the wrong key.
+
+## 3. THE OTHER DIRECTION - INTO THE MODEL'S OWN CONTEXT. CONFIRMED
+
+At `6930b4b`, loading `app/engines/retriever.py` directly and asking it about a
+refusal row in the shape `store.agent_step_record` files:
+
+```
+source = 'measured'
+body   = 'FINISH REFUSED by the evidence gate (the harness, not you). '
+```
+
+So a refusal's harness prose is indexed as a MEASUREMENT and comes back through
+`recall` under `[measured output]` into a LATER run's prompt. **Already owned
+and already handed over**: `tests/test_a_refusal_the_harness_made_is_on_the_record.py`
+holds the `xfail(strict=True)` and `ledgers/BUILD_GROUND.md` holds the verbatim
+patch. `retriever.py` is not this seat's file and I did not touch it. (As this
+was written, another seat's uncommitted working-tree change replaces
+`bool(stdout)` with `store.is_admissible_step` - the patch landing.)
+
+## 4. THE COMPOSITION HALF - 4 OF 278
+
+Four deterministic slot scans over the 278 non-empty assistant messages (a
+figure or a named file/field = EVIDENCE, a limitation connective = CAVEAT, a
+recommendation connective = NEXT STEP; first-match positions compared for
+order):
+
+```
+evidence slot                           56 / 278   20%
+caveat slot                             21 / 278    8%
+next-step slot                          29 / 278   10%
+all three after the answer               6 / 278    2%
+...and in the asked ORDER                4 / 278  1.4%
+bare answer, none of the other three   206 / 278   74%
+```
+
+**And the composer for it already exists.** `partial_report.build` writes the
+other three slots IN THE ASKED ORDER with no model call - WHAT WAS ESTABLISHED,
+WHAT REMAINS OPEN, WHY IT STOPPED, NEXT ACTION - `agent_loop` calls it on every
+door (not only partial ones), and `narrative` is in `to_dict()["partial"]`,
+which `api/workflows.py:1093` spreads. Two things are missing and **neither is
+in this seat's files**:
+
+* the **ANSWER** slot - slot one - which `_narrative` does not hold; and
+* a **READER**. Across `frontend/{app,components,lib,types}`: `partial` appears
+  twice, both the run STATUS string; `narrative` appears three times, every one
+  English prose in a comment.
+
+# WHAT I BUILT
+
+`app/engines/agent_loop.py`, one function and one call site.
+
+* `_harness_echoes(said)` - the normalised LINES the harness provably wrote to
+  the model this run. Whitespace-collapsed and case-folded, because a model
+  re-indents what it quotes; nothing else is fuzzy. `_ECHO_MIN_CHARS = 24` so
+  the harness's own `---` / `Or:` / bare figures cannot delete the model's.
+* `_without_harness_feedback(answer, said=())` - pass 1 removes those lines;
+  pass 2 is the old paragraph-level marker strip, UNCHANGED, kept because it is
+  the only thing that can clean an answer whose harness text was never recorded
+  (the `run-98a16e08` shape). Order matters: pass 1 first, so on a real run the
+  recorded lines are gone before the blunt pass can take a result with them.
+  An answer that was nothing but the bounce now returns **empty**, and the
+  caller asks `_finish_with_no_answer` with that string on the next line, so it
+  is bounced for a real answer rather than shipped.
+* The call site passes `said=[s.observation for s in result.steps if
+  s.error_class in _recovery.NOT_RUN and s.observation]`. **No new state and no
+  new list to maintain**: `_refused_turn` already files every refusal it
+  composes as a `Step` under that existing predicate, so the key is PROVENANCE
+  and a refusal written next round is covered the day it is written.
+
+Token cost: **zero**. No schema property, no tool, no prompt text. Nothing in
+`SYSTEM_RULES` or `ACTION_SCHEMA` changed.
+
+## KNOWN CEILING, stated rather than hidden
+
+A marker inlined **mid-sentence on a line that also carries the result** takes
+that line. Today's code returned it verbatim instead, which is the leak; empty
+is recoverable (`_finish_with_no_answer` bounces it) and a leak is not. Upgrade
+path if it is ever measured: cut from the marker to end-of-line instead of
+dropping the line. It is 0 of 291 in the corpus, so it is not built.
+
+# TESTS
+
+`tests/test_the_harness_never_quotes_itself_to_the_reader.py` - 14 cases, both
+domains. The end-to-end ones drive a real `AgentLoop` with a scripted model
+that finishes badly, then finishes again **quoting the refusal verbatim**; the
+echo is the refused step's own `observation`, and
+`assert_was_shown_to_the_model` proves that string reached the prompt, so a
+paraphrase cannot pass for the real thing. One targets a bounce with NO marker
+(`_finish_with_no_answer`) and asserts the deny-list never named it.
+
+`tests/test_a_deliverable_is_ordered_and_reaches_a_reader.py` - 5 green, 3
+strict xfails. Green: the existing composer's four sections are in the asked
+ORDER (asserted as positions, not presence, so a reorder fails), an empty
+section says so rather than disappearing, and `narrative` is serialised - so
+the refusal below cannot be read as "nothing is wired".
+
+## MUTATION RESULTS - every guard and every probe
+
+| mutant | effect |
+|---|---|
+| M1 the whole pre-build function restored | **6 red** - interleaved-paragraph, end-to-end-bare-bounce, nothing-but-the-bounce, both domains each |
+| M2 `said=()` at the call site | **2 red** - the end-to-end bare-bounce pair |
+| M3 `_ECHO_MIN_CHARS = 0` | **5 red** - the short-line pair, the echo-set unit, and the end-to-end pair |
+| M4 normalise unconditionally | **2 red** - the byte-identical pair |
+| HANDOVER 1 patch applied | **2 XPASS -> RED** - `..._opens_with_the_answer`, both domains |
+| HANDOVER 2 patch applied | **1 XPASS -> RED** - `..._reaches_a_reader` |
+
+Every mutation restored byte-identically, sha256 verified
+(`agent_loop.py f866d05c...`), including the two files outside this seat that
+the handover patches touch.
+
+M1 does NOT kill
+`test_a_bounce_that_does_carry_a_marker_also_does_not_reach_the_answer`, and
+that is correct and documented in the test: the deny-list already handled that
+door. Provenance is a superset, not a different line.
+
+# WHAT I REFUSED
+
+**A new composer.** `_partial_answer`, `conclude._say`, `handoff.build`,
+`run_ledger` and `partial_report._narrative` already compose harness-authored
+prose from a run's facts. A sixth in `conclude.py` would be this project's most
+repeated defect committed knowingly, and `conclude.py` is untouched this round.
+The gap is one slot and one renderer, not a composer.
+
+**A scrubber keyed on a bigger deny-list.** Adding the fifteen bare headlines
+to `_HARNESS_TO_MODEL` would have passed every test in this file and reopened
+on the sixteenth refusal. Named here because it is the obvious cheap fix.
+
+# HANDOVERS - verbatim, both proven by execution
+
+Each was applied to a copy, the corresponding strict xfail went RED (XPASS),
+and the file was restored byte-identically. Run
+`C:/Users/Admin/AppData/Local/Temp/handover_patch.py` to repeat it.
+
+## HANDOVER 1 - the ANSWER slot. `app/engines/partial_report.py` + one line of `agent_loop.py`
+
+In `_narrative`, after the signature line:
+
+```python
+    answer = str(report_parts.get("answer") or "").strip()
+```
+
+Immediately BEFORE `parts += _section("WHAT WAS ESTABLISHED", ...)`:
+
+```python
+    # SLOT ONE, AND IT IS NOT THE HARNESS'S PROSE. `admits` is this
+    # module's rule for lines the HARNESS authors; the answer is the
+    # agent's and was already judged by the same gate, whose verdict the
+    # loop stores beside it. So it is quoted verbatim under a heading
+    # that names its author, and nothing here re-judges it.
+    parts += ["THE ANSWER THIS RUN GAVE (the agent's words, not the "
+              "harness's)"]
+    parts += [f"  - {answer}" if answer else
+              "  - This run produced no answer. Everything below is what the "
+              "harness measured without one."]
+    parts += [""]
+```
+
+`build` grows one keyword, `answer: str = ""`, and both `_narrative` call sites
+inside it gain `"answer": answer` in the parts mapping.
+
+Then in `agent_loop.py` (this seat's file, so this half lands the moment the
+other does):
+
+```python
+            result.partial = _build_partial(
+                self.project_id, self.run_id,
+                answer=str(result.answer or ""),
+                conclusions=conclusions).to_dict()
+```
+
+Acceptance: `test_the_composed_report_opens_with_the_answer` XPASSES. Delete
+its `xfail` marker.
+
+## HANDOVER 2 - a reader. `frontend/`
+
+Any component under `frontend/{app,components,lib,types}` that reads
+`run.partial.narrative` and renders it as preformatted text, plus
+`narrative?: string` on the partial-report type in `types/labryn.ts`. The
+report is already in the API payload; nothing on the backend has to move.
+
+Acceptance: `test_the_composed_report_reaches_a_reader` XPASSES. Delete its
+`xfail` marker.
+
+# GATE 3 - SCORED
+
+**Q1 - 0 of 16 refusal bodies survive an echo. PREDICTION HELD.** Measured 1
+of 16 carrying a marker before; the key is now provenance, so coverage is not a
+count any more - proven end to end on a bare body (`_finish_with_no_answer`) on
+both domains, and at the unit level for any recorded line.
+
+**Q2 - the result survives an interleaved bounce. PREDICTION HELD, and the
+numbers were close.** I predicted ~450 -> ~20 characters; measured 446 -> 20,
+and `return out or answer` did hand the bounce back verbatim.
+
+**Q3 - the composition half needs files I do not own. PREDICTION HELD on the
+conclusion, WRONG on one of its measurements.** The composer is reached and
+serialised and has no renderer, as predicted. But my first spelling of the
+reader probe - `\bnarrative\b` over `frontend/` - **XPASSED on an English
+sentence in a comment** (`that is a narrative, not a prediction`), three files
+away from anything that renders a report. A probe whose name describes a render
+it never found is the defect one level out, which this round's brief names
+explicitly, and I shipped it for one test run. The probe now matches a property
+access or a declared type and nothing else.
+
+# RED BASELINE
+
+Detached worktree at `6930b4b` in `%TEMP%/compose_base`, `__pycache__` cleared
+first, full `backend/tests` with `-q -rf`. The one red inside my radius,
+`test_budget_headroom.py::test_a_finished_run_does_not_save_a_pipeline_by_itself`
+(`assert 'unanswerable' == 'finished'`), reproduces identically in that
+worktree at my start commit and is **not mine**. The worktree has no
+`frontend/node_modules`, so the node-shelling files skip there - it attributes
+a red, it does not count one.
