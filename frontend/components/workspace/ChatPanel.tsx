@@ -1293,6 +1293,23 @@ const SourceOffer: React.FC<{
  * structure whether or not the prose does. `answerSlots` in `lib/run.ts` fills
  * each slot from a field the harness filed, and an absent slot says so.
  */
+/** One slot of the run card: a label in the gutter, the fact beside it. */
+const Slot: React.FC<{ label: string; tone?: 'caution'; children: React.ReactNode }> = ({
+  label,
+  tone,
+  children,
+}) => (
+  <div className="grid grid-cols-[7ch_minmax(0,1fr)] gap-2">
+    <span className="t-2xs pt-1 font-mono uppercase tracking-wide text-[var(--text-faint)]">{label}</span>
+    <div
+      className="t-sm min-w-0"
+      style={{ color: tone === 'caution' ? 'var(--caution)' : 'var(--text-secondary)' }}
+    >
+      {children}
+    </div>
+  </div>
+);
+
 const RunCard: React.FC<{ state: RunState; onOpenReport: () => void }> = ({
   state,
   onOpenReport,
@@ -1311,18 +1328,6 @@ const RunCard: React.FC<{ state: RunState; onOpenReport: () => void }> = ({
         : words.tone === 'withheld'
           ? 'tag tag-withheld'
           : 'tag';
-  const Slot: React.FC<{ label: string; tone?: 'caution'; children: React.ReactNode }> = ({
-    label,
-    tone: t,
-    children,
-  }) => (
-    <div className="grid grid-cols-[7ch_minmax(0,1fr)] gap-2">
-      <span className="t-2xs pt-1 font-mono uppercase tracking-wide text-[var(--text-faint)]">{label}</span>
-      <div className="t-sm min-w-0" style={{ color: t === 'caution' ? 'var(--caution)' : 'var(--text-secondary)' }}>
-        {children}
-      </div>
-    </div>
-  );
   return (
     <div className="pane space-y-3 p-3">
       <div className="flex flex-wrap items-center gap-2">

@@ -363,7 +363,9 @@ export const TopBar: React.FC = () => {
         {/* Right: sandbox HUD. Reference information, not a control — so it is
             set at the lowest contrast on the bar and is not a pressable-looking
             raised object. Labels recede, values read. */}
-        <div className="t-mono flex items-center gap-3 px-1 text-[var(--text-faint)]">
+        {/* Hidden below md: at phone width these four readings wrapped over
+            the switcher. They are live on /settings, where there is room. */}
+        <div className="t-mono hidden items-center gap-3 px-1 text-[var(--text-faint)] md:flex">
           {/* Honesty about the model, permanently on screen — keyed to the
               LAST TURN, which is the only one of these three facts that
               describes the answers actually on screen.

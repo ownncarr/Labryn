@@ -254,3 +254,142 @@ still uses was carried over.
 `.file-tabs`, `.graph-port`, `.file-row` and premium-skin rules with it; the Chat |
 Report strip rendered unstyled in the first shot of the Report tab. Restored from
 the previous commit and re-cut on verified line boundaries before committing.
+
+### 17:20 — wording, phone header, the phase listener, READMEs
+
+- `/inspect`: the run list and the answer card say `stopped early` / `answered` /
+  `did not answer` (`outcomeWords`); the codes are on the tooltip.
+- `TopBar`: the four host readings are hidden below `md` — at 390px they wrapped
+  over the switcher (`34-kilnless-phone.png` before, `37-kilnless-phone-after.png`
+  after). They are live on `/settings`.
+- `connectWorkflowSSE` now dispatches a `run_phase` event to `onPhase`; the store
+  keeps `runPhase` (cleared on every step and at the end); `lib/mood.ts` prefers it
+  over the step type. **Inert until the backend emits it** — patch B below. I wired
+  the client half because it is mine and the patch names it; the mark reads the
+  step type until then.
+- `components/README.md`, `lib/README.md`, `README.md`, `app/README.md` updated:
+  `Mark`, `RunReport`, `DataTable`, `run.ts`, `mood.ts`, the two new checks, the
+  route map. The old `AgentActivity` section described `narrate(step)`, which no
+  longer exists.
+- `ChatPanel`'s run-card `Slot` hoisted to module scope (lint:
+  `react-hooks/static-components`). `MindScreen.tsx` left the tree in another
+  seat's commit — I had `git rm`'d it, the other seat's commit swept the index;
+  the end state is the intended one but it is why my commit's pathspec for it
+  failed. Lesson re-learned: stage nothing you are not committing in the same
+  command.
+
+## 6. Backend patches I need landed (verbatim; not applied by me)
+
+Line numbers are as of `acabdd1`. Both are small, both are model-free, neither
+changes what a run computes.
+
+### A. `/state` builds the report for runs that predate it
+
+`backend/app/api/workflows.py`, `get_workflow_state`, the persisted branch (around
+line 1462):
+
+```python
+    persisted = store.latest_run(project_id)
+    if persisted and persisted.get("state"):
+        state = persisted["state"]
+        # THE REPORT, FOR THE 292 RUNS THAT PREDATE IT. `partial` is written by
+        # the loop on every door since LoopResult.to_dict grew the key; every
+        # run stored before that has none, and the Report tab says so instead
+        # of rendering four empty sections. `build` reads the run graph, calls
+        # no model, writes nothing, and never raises past its own guard -- so
+        # it can be done on read. Not persisted: a read must not write.
+        if isinstance(state, dict) and "partial" not in state and persisted.get("id"):
+            try:
+                from app.engines.partial_report import build as _build_partial
+
+                state = {**state,
+                         "partial": _build_partial(project_id, persisted["id"]).to_dict()}
+            except Exception:  # pragma: no cover - a report must never fail a read
+                logger.debug("could not build the partial report for %s",
+                             persisted.get("id"), exc_info=True)
+        return client_state(state)
+```
+
+(replacing the two lines `if persisted and persisted.get("state"): return
+client_state(persisted["state"])`). Measured offline with `build()` on the live
+store: 1,277–3,144 characters of narrative per historical run, 0–15 open items.
+
+### B. The harness names its phase between steps (`run_phase`)
+
+The two finishing turns of a run take 44 s with no frame on the wire. The client
+side is landed (`onPhase` → `runPhase` → `lib/mood.ts`): the mark will show
+`checking` during the gate and `writing` while the conclusion and report are
+composed, instead of holding the last step's expression.
+
+`backend/app/engines/agent_loop.py`:
+
+1. `AgentLoop.__init__` (line 5432 has `on_step: Optional[Callable[[Step], None]] = None,`):
+   add beside it
+   ```python
+        on_phase: Optional[Callable[[str], None]] = None,
+   ```
+   and beside `self.on_step = on_step` (line 5490):
+   ```python
+        self.on_phase = on_phase
+   ```
+2. Next to `_emit_step` (line 13082), the same shape and the same guard:
+   ```python
+    def _emit_phase(self, name: str) -> None:
+        """Tell the caller which finishing turn the run is in.
+
+        The loop emits nothing between its last tool step and `workflow_completed`
+        -- measured at 44 s on an 11-step run -- and a screen cannot tell a
+        thinking harness from a hung one. `name` is one of
+        planning | tool | grounding | gate | composing | concluding | report.
+        OPTIONAL and NEVER FATAL, exactly like `_emit_step`.
+        """
+        callback = getattr(self, "on_phase", None)
+        if callback is None:
+            return
+        try:
+            callback(name)
+        except Exception:  # pragma: no cover - a callback must not kill a run
+            logger.debug("on_phase callback failed", exc_info=True)
+   ```
+3. Call sites, each ONE line before the call it names:
+   - line 6315 `gate = AntiHallucinationEngine.check(answer, self.ledger)` →
+     `self._emit_phase("gate")`
+   - line 7322 `conclusions = [` → `self._emit_phase("concluding")`
+   - line 7487 `result.partial = _build_partial(` → `self._emit_phase("report")`
+   - line 8119 (inside `_finish_partial`) `result.gate = AntiHallucinationEngine.check(` →
+     `self._emit_phase("gate")`
+
+`backend/app/api/workflows.py`, beside `def on_step(step) -> None:` (line 1001),
+the same bridge onto the event loop that `on_step` uses:
+
+```python
+    def on_phase(name: str) -> None:
+        asyncio.run_coroutine_threadsafe(
+            emit(project_id, "run_phase", {"phase": name}), loop
+        )
+```
+
+and in the `AgentLoop(` constructor call (line 1032) add `on_phase=on_phase,` after
+`on_step=on_step,`.
+
+The client drops a `run_phase` frame with no string `phase`, like every other
+malformed frame.
+
+## 7. Deliberately left alone (final)
+
+- The Brief rail: still the synthesis view. For agent-loop runs it shows the
+  finding-title form of the answer; the Report tab is where that run now reads as
+  a document, so I did not rework the Brief's sections.
+- The home page: the composer is fine; the account card taking the fold is a
+  judgement call I did not spend the user's priority on.
+- Light mode: the product is dark-only (`colorScheme: dark`); the light shot is
+  identical by design and I did not add a theme.
+- `/bench`, `/design`, `/signals`, `/reproduction`: untouched.
+- Pre-existing lint warnings in `app/page.tsx`, `app/bench/page.tsx`,
+  `ReproductionPanel`, `SignalsPanel`, and the `subscribe` dependency warning in
+  the store: not mine, not touched.
+- Nothing here was tested against a LIVE run — the other seats serialise provider
+  work. The live-only paths (`onFrame` clock, `quiet for Ns`, the `running` /
+  `working` / `checking` states driven by SSE, the Report tab opening itself on
+  `workflow_completed`) are exercised by `lib/mood.check.ts` and by swapping the
+  state class on the live element for the screenshots, not by a run.

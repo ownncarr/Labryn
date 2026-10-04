@@ -175,6 +175,9 @@ interface LabrynnContextType {
    *  frame the harness sends; `runStartedAt` is when this tab attached. */
   lastFrameAt: number | null;
   runStartedAt: number | null;
+  /** The phase the harness last named on the live stream (`run_phase`), or
+   *  null. Cleared on every step and at the end of the run. */
+  runPhase: string | null;
   openFile: (file: OpenFile) => void;
   closeFile: (path: string) => void;
   showTranscript: () => void;
@@ -286,6 +289,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [runStateLoading, setRunStateLoading] = useState(false);
   const [lastFrameAt, setLastFrameAt] = useState<number | null>(null);
   const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  const [runPhase, setRunPhase] = useState<string | null>(null);
   const runStateSeq = useRef(0);
 
   /** Open a file, or focus it if it is already open. Editors do not open the
@@ -975,7 +979,9 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
 
     sseDisposer.current = connectWorkflowSSE(target, {
       onFrame: () => ifOpen(() => setLastFrameAt(Date.now())),
+      onPhase: (phase) => ifOpen(() => setRunPhase(phase)),
       onStep: (step) => {
+        ifOpen(() => setRunPhase(null));
         patch((p) => ({ ...p, steps: [...p.steps.filter((x) => x.id !== step.id), step] }));
       },
       onFinding: (finding) => {
@@ -1000,6 +1006,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         setLastOutcome(outcome);
         ifOpen(() => {
           setStreamStatus({ state: 'idle' });
+          setRunPhase(null);
           // THE DELIVERABLE, where the eye is. The store used to switch the
           // 21rem rail to Brief; the run's report is document-scale and has a
           // tab in the centre pane now, so that is what opens. The Brief is
@@ -2010,6 +2017,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         reloadRunState,
         lastFrameAt,
         runStartedAt,
+        runPhase,
         offeredSources,
         approveSources,
         dismissOffered,

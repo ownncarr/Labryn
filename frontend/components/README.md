@@ -143,23 +143,47 @@ Also rendered here: the **plan card** (`activePlan`, Run / Dismiss) and the
 are decisions, and both survive a reload — the plan from `GET /plans`, the
 candidates from `localStorage`, because the backend persists them nowhere.
 
-### `AgentActivity.tsx`
+### `AgentActivity.tsx` and `Mark.tsx`
 
-What the agent is doing right now, and the step timeline.
+The agent, and nothing else. The panel renders `Mark` — the Labrynn logo
+(`public/logo.png`, used as a CSS mask, never redrawn) with light moving inside
+it and a ring of instrumentation around it — and no text. The state is chosen
+by `lib/mood.ts` from what the harness reported (transport, a pending
+question, the live step's type, a chat turn, how the last run ended) and from
+nothing else: there is no timer-driven mood. Ten states, each one class on the
+root (`.mark--working`), with hue and motion owned by `globals.css` and a
+distinct resting geometry under `prefers-reduced-motion`. The caption and the
+detail ("Running a step — ran transform_data · 12s since the harness last
+spoke") are on `aria-label` and `title`, not printed.
 
-`narrate(step)` turns a step into a sentence. The panel used to print the
-machine's own state — `HYPOTHESISING`, `EXECUTING`, `CONCLUDING` — beside a raw
-title and a duration, which reads as a log being tailed rather than a colleague
-working. **Nothing here invents a fact**: the subject of every sentence is
-taken from the step's own title, and the verdict is echoed from the harness,
-never decided here.
+What ran is not lost by this: the step list is in the Report tab, and the chat
+header carries the live step count and the clock while a run is in flight.
 
-The subject is kept. Throwing it away made five different tests render as five
-identical lines reading "Writing the analysis" — a narrated verb with no object
-is a log line pretending to be a sentence.
+### `RunReport.tsx`
 
-Gate rows use the same rule as `ChatPanel`: `certifiable` decides the icon and
-the tone; `gateWording` supplies the words.
+The latest run as a document, in the centre pane beside Chat. Reads
+`GET /api/workflows/{id}/state` through `lib/run.ts`: outcome in reader words,
+the objective, the answer with its trust line and the gate's refusal count,
+then WHAT WAS ESTABLISHED / WHAT REMAINS OPEN / WHY IT STOPPED / NEXT ACTION
+from `PartialReport.to_dict` (`state.partial`), the steps, and the narrative
+as the harness wrote it. A run that predates `partial` says so and still shows
+what it has; a workspace that never ran says that. Opens itself when a run
+ends. Every line is a filed field; a section with nothing in it says so.
+
+The same reader feeds the **run card** in `ChatPanel` — answer → evidence →
+caveat → next — because a run writes no row into the transcript, and without
+the card a workspace with fourteen steps on record opened on "Ask the first
+question".
+
+### `DataTable.tsx`
+
+A `.csv`/`.tsv` opened from the rail, as a table: RFC 4180 parse with a
+sniffed delimiter, sticky header, sticky row gutter and sticky first column
+when it is a key, both axes scrolling in the full pane, no cell truncated or
+wrapped. Cells are the file's own bytes — no formatting, no coercion; the
+right-alignment of a numeric-looking column is a reading aid, and the Source
+panel's profile is where types are measured. A file that is not a rectangle
+falls back to the bytes rather than a table with holes.
 
 ### `Brief.tsx`
 

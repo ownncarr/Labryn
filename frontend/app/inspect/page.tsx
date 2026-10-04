@@ -556,7 +556,7 @@ export default function InspectPage() {
                     }
                     title={r.objective}
                   >
-                    {r.status} · {r.stepCount} steps · {r.startedAt ?? r.id}
+                    {outcomeWords(r.status).label} · {r.stepCount} steps · {r.startedAt ?? r.id}
                   </button>
                 </li>
               ))}

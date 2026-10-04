@@ -409,10 +409,23 @@ Live `verdict` values, counted across every gate in `GET /api/projects`:
 
 ---
 
+## `run.ts` and `mood.ts`
+
+`run.ts` is the one reader of `GET /api/workflows/{id}/state` — the latest
+run's answer, outcome, gate, steps and the model-free report
+(`PartialReport.to_dict`, key for key). `outcomeWords` turns `runs.status` into
+a reader's phrase (`partial` → "stopped early"); the reason is always the
+harness's own `stoppedExplanation`, never a sentence invented per door.
+`sourceWords` turns a report line's engine name into "the figure check" / "the
+plan ledger". `answerSlots` fills answer → evidence → caveat → next from filed
+fields, and an absent slot says so. `mood.ts` chooses the mark's state from
+what the harness reported, in a fixed precedence (transport, pending question,
+run, chat turn, last outcome, idle). Both have a `.check.ts`.
+
 ## The `.check.ts` convention
 
-Four files: `redact.check.ts`, `verdict.check.ts`, `pipeline.check.ts`,
-`sse.check.ts`.
+Six files: `redact.check.ts`, `verdict.check.ts`, `pipeline.check.ts`,
+`sse.check.ts`, `run.check.ts`, `mood.check.ts`.
 
 **They are not a test framework.** There is no runner, no describe/it, no
 fixtures, no config, no dependency. Each one is a plain script of `node:assert`
@@ -424,6 +437,8 @@ node lib/redact.check.ts
 node lib/verdict.check.ts
 node lib/pipeline.check.ts
 node lib/sse.check.ts        # ~10s; the backoff ladder is real time
+node lib/run.check.ts
+node lib/mood.check.ts
 ```
 
 Node 22 or later strips the TypeScript types itself, which is the whole reason

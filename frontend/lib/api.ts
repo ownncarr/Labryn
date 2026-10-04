@@ -272,6 +272,12 @@ export function connectWorkflowSSE(
      *  as `context_usage_updated` — frames the client used to drop, because the
      *  handler chain never mentioned the event. */
     onContextUsage?: (usage: ContextUsage) => void;
+    /** The harness naming the phase it is in between steps — `run_phase`,
+     *  with `data.phase` one of planning | tool | grounding | gate |
+     *  composing | concluding | report. NOT EMITTED BY THE BACKEND YET; the
+     *  emitter is written out in `ledgers/BUILD_UI.md` §6. Until it lands the
+     *  mark reads the phase off the last step's type instead. */
+    onPhase?: (phase: string) => void;
     /** The run ENDED, and how. The outcome is passed because dropping it made
      *  a failed run look like a finished one: this handler set the workspace to
      *  `ready` whatever had happened, so `ungrounded`, `uncertified` and
@@ -377,6 +383,9 @@ export function connectWorkflowSSE(
           // panel that currently holds a real reading.
           if (obj(data.contextUsage)) callbacks.onContextUsage(data.contextUsage as ContextUsage);
           else drop('no contextUsage object');
+        } else if (eventType === 'run_phase' && callbacks.onPhase) {
+          if (typeof data.phase === 'string' && data.phase) callbacks.onPhase(data.phase);
+          else drop('no phase');
         } else if (eventType === 'research_state_updated' && callbacks.onResearchState) {
           if (obj(data.researchProgramState))
             callbacks.onResearchState(data.researchProgramState as ResearchProgramState);

@@ -32,6 +32,7 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
     pendingClarify = null,
     lastFrameAt = null,
     runStartedAt = null,
+    runPhase = null,
   } = useLabryn();
 
   const steps = activeProject?.steps ?? [];
@@ -67,7 +68,7 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
     lastOutcome: activeProject?.lastOutcome?.runStatus ?? null,
     pendingQuestion: !!pendingClarify,
     sinceFrameSec: sinceFrame,
-    phase: null,
+    phase: runPhase,
   });
 
   return (
