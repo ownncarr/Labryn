@@ -201,9 +201,11 @@ against a mock.
     both took it from the prose, and the two that do not depend on the prose
     both fail to state it.
 
-Four live `gpt-oss-120b` runs, pinned `8132f3a`, two fresh domains, both arms,
-provider verified per process by a `PONG-<nonce>` echo. **All four computed the
-correct group means and the correct refutation of the prior report.** Each has
+THE WORKED EXAMPLE: the first four `gpt-oss-120b` runs of the matrix, pinned
+`8132f3a`, two fresh domains, both arms, provider verified per process by a
+`PONG-<nonce>` echo. (All thirteen are in the matrix section below.) **All four
+computed the correct group means and the correct refutation of the prior
+report.** Each has
 exactly ONE `flowReview` block inside a `transform_data` observation, and that
 block is a subagent's summary. What each summary says about the margin, and
 what the gate then did to the answer:
