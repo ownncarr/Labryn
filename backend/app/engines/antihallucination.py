@@ -4109,8 +4109,39 @@ class AntiHallucinationEngine:
             # detector caught but this pair of patterns did not would refuse
             # true sentences, and refusing true sentences is the failure this
             # module's own docstring exists to prevent.
-            wanted = (bottom if wants_low else top) if (wants_low or wants_high) else top + bottom
+            #
+            # THAT REASONING IS RIGHT AND ITS CONSEQUENCE WAS UNSTATED. With
+            # neither direction known `wanted` is BOTH ends, so naming the
+            # group at the WRONG end satisfied it and the claim CERTIFIED --
+            # at confidence 1.0, with the disproof sitting in the ledger.
+            # MEASURED (`scripts/benchmarks/field07`, phrasing `foremost`,
+            # both domains, 2 of 2): a sentence calling a group "the foremost"
+            # certified TRUE on a ranking that puts that group at the MINIMUM,
+            # reasoned as "the recorded ranking puts it at that end of it".
+            # A user reads that as the best one.
+            #
+            # SO IT IS `withdrawn`, WHICH IS THE THIRD OPTION THIS FIELD
+            # EXISTS FOR, not a default to `top`. Defaulting would refuse
+            # every true sentence about a minimum, which is the cost the
+            # paragraph above correctly defends. `withdrawn` keeps the text
+            # SAFE -- nothing is refused, no blocking verdict -- and only
+            # declines to let THIS claim be the figure that certifies, which
+            # is what its own docstring says it is for: "This one only
+            # declines to BE the traced figure." A limitation stated beside
+            # three traced figures still certifies on those.
+            unknown_direction = not (wants_low or wants_high)
+            wanted = (bottom if wants_low else top) if not unknown_direction else top + bottom
             if any(n in wanted for n in named):
+                if unknown_direction:
+                    return ClaimVerdict(
+                        claim, Verdict.GROUNDED,
+                        "the recorded ranking puts " + ", ".join(named)
+                        + " at an end of it, but this superlative does not say WHICH "
+                          "end, so the order cannot tell the sentence from its "
+                          "opposite; recorded, and it certifies nothing",
+                        supporting_ref=ledger.ref_for(e),
+                        withdrawn=True,
+                    )
                 return ClaimVerdict(
                     claim, Verdict.GROUNDED,
                     "the recorded ranking puts " + ", ".join(named) + " at that end of it",

@@ -943,10 +943,47 @@ const AgentMessage: React.FC<{
               unverified answer is the worst lie this product can tell, so the
               two states are now separate objects, and the confidence the gate
               measured is printed beside the count rather than implied. */}
+          {/* WHAT THIS TICK MEANS, AND WHAT IT DOES NOT. `certifiable` is a
+              LEDGER-CONSISTENCY check -- "is every figure in this sentence one
+              we recorded" -- and nothing more. MEASURED on a deterministic
+              arm of n=216 (`scripts/benchmarks/field07`, re-runnable byte for
+              byte): P(correct | certified) = 0.500, P(correct | uncertified)
+              = 0.200. Pooled over ledger states the flag carries ZERO
+              information about whether the answer is RIGHT, because whether
+              ledger-consistency tracks correctness is decided entirely by
+              whether the run measured the subset the question asked about.
+              When it did not, the same gate certifies the wrong answer 18
+              times out of 18 and refuses the right one 18 out of 18.
+
+              `gateWording` was already honest -- it says "grounded", never
+              "verified". The TICK was doing the overclaiming, and "grounded"
+              is jargon a reader converts into "checked, so correct". So the
+              scope is now stated in the badge itself and in its title, which
+              is the cheapest honest thing: the engine is right, and what was
+              wrong is what the reader was allowed to conclude.
+
+              It IS sound in one direction and that is why the tick survives at
+              all: a FABRICATED figure was refused 0 for 54, in every
+              condition. "Every figure here was measured" is worth showing. It
+              is just not "this answer is correct", and the one question it
+              cannot answer -- does this answer the question that was asked --
+              is `objective.check`, which today reaches only
+              `/api/runs/inspect` and never this surface. */}
           {!withheld && gate && gate.certifiable && (
-            <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
+            <span
+              className="flex items-center gap-1 t-2xs text-[var(--text-muted)]"
+              title={
+                'Every figure in this answer was traced to something this ' +
+                'workspace measured. That is all this check establishes — it ' +
+                'does not test whether the answer addresses your question, ' +
+                'or whether the right rows were measured.' +
+                (gate.summary ? `
+
+${gate.summary}` : '')
+              }
+            >
               <ShieldCheck className="h-2.5 w-2.5" />
-              {gateWording(gate)}
+              figures traced — {gateWording(gate)}
             </span>
           )}
           {/* THE 94.8%. Both branches above need a gate that RAISED A CLAIM,
