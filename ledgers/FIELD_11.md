@@ -1400,6 +1400,74 @@ charge that falls on the runs that get furthest.
 
 ---
 
+# THE HARNESS'S OWN WRITE-UP FAILS THE HARNESS'S OWN GATE
+
+    Failure:  the partial-door answer is authored by the harness out of its own
+              tool observations, and the answer gate then extracts 54 and 122
+              claims from it and blocks on the harness's own vocabulary.
+    Layer:    partial answer composer <-> answer gate
+
+Two live runs that left by the partial door, scored cold:
+
+    P-20b-bavin-k1   budget_partial               5,239 chars
+                     gate: 5 blocking of 54 claims checked
+                     blocked: 3.833, every, determines, determines, determines
+    P-8b-truckle-c1  provider_unreachable_partial 3,699 chars
+                     gate: 3 blocking of 122 claims checked
+                     blocked: determines, determines, determines
+
+`determines` is `screen_leakage`'s own sentence, quoted verbatim into the
+write-up by `_partial_answer`: *"sarking_mass determines bound_on in 100.0% of
+its 6 multi-row groups"*. The harness measured it, the harness wrote it into
+the answer, and the harness's gate rules it an unsupported claim.
+
+`every` is from the same block's *"every column"*. `3.833` is the margin again,
+at full precision this time -- so neither `3.83` nor `3.833` grounds without a
+reviewer's prose.
+
+**122 claims from 3,699 characters is what quoting raw observations costs.** A
+2-step run that measured almost nothing hands the gate more claims to check
+than any model-written answer in this round, and three of them block.
+
+### Why this matters
+
+It is the same defect as the headline seen from the other side: the gate's
+claim extractor cannot tell a measurement from a sentence about a measurement,
+so text that IS the evidence is judged as if it were an assertion about
+evidence. The partial door is the one path that fires when everything else has
+failed, and its output is not certifiable either.
+
+### Not-allowed fixes
+
+* Do NOT exempt the partial answer from the gate. A write-up nobody checks is
+  how `<<<LABRYNN_RESULT>>>` blocks from refused steps reached users once
+  already (FIELD_09, `store.is_admissible_step`, `43330f8`).
+
+---
+
+# NO 8b FIGURES AT THE PINNED COMMIT, AND WHY
+
+Both `qwen/qwen3-8b` arms were lost to an upstream rate limit, not to the
+product:
+
+    httpx.HTTPStatusError: Client error '429 Too Many Requests'
+    RuntimeError: 429 {"error":{"message":"Provider returned error", ...
+      "raw":"qwen/qwen3-8b is temporarily rate-limited upstream. ...",
+      "provider_name":"Alibaba", "limit_source":"upstream_provider_shared_pool"
+
+`P-8b-truckle-c1` got 2 steps in and filed `provider_unreachable_partial`;
+`P-8b-bavin-k1` never started a step. **So every cross-model comparison in this
+file uses the PREVIOUS round's 8b runs, which are pre-fix, and that is labelled
+wherever it appears.** The 8b's behaviour at `8132f3a` is unmeasured.
+
+It is possible the orphaned matrix contributed to the limit by doubling the
+request rate for thirty-five minutes. I cannot separate that from an upstream
+pool I do not control, and I am not claiming it either way.
+
+---
+
+---
+
 # WHAT I COULD NOT REPRODUCE, AND WHAT I REFUSED
 
 * **NOT REPRODUCED: "the 120b never calls `finish`."** That was true of both
