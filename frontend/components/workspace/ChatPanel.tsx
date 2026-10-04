@@ -20,7 +20,7 @@ import { Markdown } from '@/components/workspace/Markdown';
 import { BarChart } from '@/components/workspace/BarChart';
 import { ResultTable } from '@/components/workspace/ResultTable';
 import { useLabryn } from '@/lib/store';
-import { gateWording, isNotSupported } from '@/lib/verdict';
+import { isNotSupported, trustLine } from '@/lib/verdict';
 import { splitFigures } from '@/lib/api';
 import type {
   Artefact,
@@ -78,6 +78,34 @@ const Body: React.FC<{ text: string; items: Artefact[]; className?: string }> = 
 const legacyWorkspaceArtefacts = (items: Artefact[]) =>
   items.filter((item) => !('sourceStepId' in item) || !item.sourceStepId);
 
+/**
+ * May this turn be offered as a re-runnable pipeline?
+ *
+ * WHAT IT RESTS ON, AND THE AXIS THAT IS MISSING. Every condition here is
+ * AXIS 2 — does every figure trace to something measured — and FIELD_07
+ * established on a deterministic arm of n=216 that `certifiable` is a
+ * LEDGER-CONSISTENCY check carrying ZERO information about correctness pooled
+ * over ledger states (P(correct | certified) = 0.500). A run that measured the
+ * WRONG row subset certifies 18 times out of 18. So "certifiable" is not "the
+ * user got what they came for", and this predicate has no way to ask whether
+ * the run DELIVERED, which is AXIS 1 (`runs.status`, `stopped_reason`).
+ *
+ * MEASURED ON THE LIVE CORPUS (291 runs, 156 projects with agent messages,
+ * `mode=ro`): the CTA would appear on exactly 2 projects and BOTH ran to
+ * `complete`. **0 of the 73 failed/partial runs would show it.** So it is not
+ * misfiring today — but it holds by coincidence of the corpus and not by
+ * construction: `max_steps_partial` beside `certifiable: true` is a reachable
+ * state, proved deterministically on two unrelated registers in
+ * `tests/test_the_trust_vocabularies_are_three_axes.py`.
+ *
+ * THE AXIS-1 CHECK IS NOT ADDABLE HERE YET and the reason is a dropped field,
+ * not a missing idea: `RunOutcome.runStatus` arrives on `workflow_completed`,
+ * `lib/store.tsx` reads it to push one sentence into the transcript, and then
+ * discards it — so no component can see it. The patch is written out verbatim
+ * in `test_the_pipeline_cta_waits_for_a_run_that_delivered`, which XPASSES the
+ * day it lands. Adding a parameter for a field nothing supplies would be the
+ * inert-route failure, so it is not added.
+ */
 const isPipelineWorthy = (step: InvestigationStep | null, stepCount: number): boolean => {
   if (stepCount < 2 || !step) return false;
   const gate = step.gate;
@@ -884,6 +912,9 @@ const AgentMessage: React.FC<{
   const gate = step.gate;
   const withheld = !!gate && !gate.safe;
   const firstBlocking = gate?.verdicts?.find((v) => v.blocks);
+  // WHICH AXIS SPEAKS, and the words for it. See `lib/verdict.ts::trustLine`
+  // for the three axes and the measured reason there is no single ladder.
+  const line = trustLine(gate, conclusion);
 
   return (
     // The answer is the page, not a message in a chat window: prose runs at a
@@ -934,93 +965,51 @@ const AgentMessage: React.FC<{
               withheld
             </span>
           )}
-          {/* Render what the gate MEASURED.
-              This branched on `blocking_count === 0`, which is true of an answer
-              in which every claim came back UNVERIFIABLE — nothing blocked
-              because nothing could be judged. So an answer the gate had stamped
-              `certifiable: false, confidence: 0.0` carried a verified tick and
-              the sentence "1 claim verified". A verification badge on an
-              unverified answer is the worst lie this product can tell, so the
-              two states are now separate objects, and the confidence the gate
-              measured is printed beside the count rather than implied. */}
-          {/* WHAT THIS TICK MEANS, AND WHAT IT DOES NOT. `certifiable` is a
-              LEDGER-CONSISTENCY check -- "is every figure in this sentence one
-              we recorded" -- and nothing more. MEASURED on a deterministic
-              arm of n=216 (`scripts/benchmarks/field07`, re-runnable byte for
-              byte): P(correct | certified) = 0.500, P(correct | uncertified)
-              = 0.200. Pooled over ledger states the flag carries ZERO
-              information about whether the answer is RIGHT, because whether
-              ledger-consistency tracks correctness is decided entirely by
-              whether the run measured the subset the question asked about.
-              When it did not, the same gate certifies the wrong answer 18
-              times out of 18 and refuses the right one 18 out of 18.
+          {/* ONE LINE, AND IT SAYS WHICH QUESTION IT IS ANSWERING.
+              `lib/verdict.ts::trustLine` holds the whole rule and its
+              measurement; this is the reader. Four branches lived here and two
+              of them were wrong in the same way the tick was wrong before
+              `6930b4b` -- not in the engine, in what a reader was allowed to
+              conclude from the words.
 
-              `gateWording` was already honest -- it says "grounded", never
-              "verified". The TICK was doing the overclaiming, and "grounded"
-              is jargon a reader converts into "checked, so correct". So the
-              scope is now stated in the badge itself and in its title, which
-              is the cheapest honest thing: the engine is right, and what was
-              wrong is what the reader was allowed to conclude.
+              WHAT THEY DID (measured at `d767ce9`, BUILD_LADDER):
+              "not verified" was rendered for a gate that EXAMINED claims of
+              which some did not hold, and also for NO GATE AT ALL -- the same
+              four words for an examination that came back against the answer
+              and for an examination that never happened. And the state the
+              server computes for the dominant population (a gate that ran and
+              raised zero checkable claims; 94.8% of runs resolve no evidence
+              ref) rendered NOTHING, because the only branch that could carry it
+              required `!gate` and a gate was present.
 
-              It IS sound in one direction and that is why the tick survives at
-              all: a FABRICATED figure was refused 0 for 54, in every
-              condition. "Every figure here was measured" is worth showing. It
-              is just not "this answer is correct", and the one question it
-              cannot answer -- does this answer the question that was asked --
-              is `objective.check`, which today reaches only
-              `/api/runs/inspect` and never this surface. */}
-          {!withheld && gate && gate.certifiable && (
+              The axes are the reason the fix is a function and not a fifth
+              branch: `runs.status`/`stopped_reason` answer "did the run
+              deliver", `certifiable`/`ClaimVerdict` answer "do the figures
+              trace", and `objective.check` -- which never reaches this surface
+              -- answers "does this address the ask". They are not rungs of one
+              ladder: a `complete` run can trace nothing and a `partial` run can
+              trace everything, both deterministically. So the line names its
+              axis instead of implying a rank. */}
+          {!withheld && line && (
             <span
-              className="flex items-center gap-1 t-2xs text-[var(--text-muted)]"
-              title={
-                'Every figure in this answer was traced to something this ' +
-                'workspace measured. That is all this check establishes — it ' +
-                'does not test whether the answer addresses your question, ' +
-                'or whether the right rows were measured.' +
-                (gate.summary ? `
-
-${gate.summary}` : '')
+              className={
+                line.tone === 'caution'
+                  ? 'flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1 t-2xs'
+                  : 'flex items-center gap-1 t-2xs text-[var(--text-muted)]'
               }
+              style={
+                line.tone === 'caution'
+                  ? { color: 'var(--caution)', background: 'var(--caution-dim)' }
+                  : undefined
+              }
+              title={line.title}
             >
-              <ShieldCheck className="h-2.5 w-2.5" />
-              figures traced — {gateWording(gate)}
-            </span>
-          )}
-          {/* THE 94.8%. Both branches above need a gate that RAISED A CLAIM,
-              and measured over the live corpus 94.8% of runs resolve no
-              evidence ref at all — so on almost every turn this row was empty,
-              and an empty row is indistinguishable from a verified one. The
-              engine had the fact the whole time: the server decides it from
-              what the RUN recorded and ships it as a typed part kind, which
-              no component read. This is the reader, not a new channel.
-
-              Ordered after the gate branches on purpose: where the gate ran it
-              is the authority, and this speaks where it said nothing. */}
-          {!withheld && !gate && conclusion === 'unverified' && (
-            <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
-              <ShieldAlert className="h-2.5 w-2.5" />
-              not verified
-            </span>
-          )}
-          {!withheld && conclusion === 'not_attempted' && (
-            <span className="flex items-center gap-1 t-2xs text-[var(--text-muted)]">
-              <ShieldAlert className="h-2.5 w-2.5" />
-              not attempted
-            </span>
-          )}
-          {!withheld && gate && !gate.certifiable && gate.claims_checked > 0 && (
-            <span
-              className="flex items-center gap-1 rounded-[var(--radius-sm)] px-1 py-1 t-2xs"
-              style={{ color: 'var(--caution)', background: 'var(--caution-dim)' }}
-              title={gate.summary}
-            >
-              <ShieldAlert className="h-2.5 w-2.5" />
-              {/* `claims_checked` is claims EXAMINED, and most of them usually
-                  held: live gate `find-run-a6d0220c-agent` has 72 examined, 64
-                  of them grounded, and this line read "72 claims could not be
-                  checked". `gateWording` reads the `verdicts[]` breakdown the
-                  gate already sent. */}
-              not verified — {gateWording(gate)}
+              {line.icon === 'check' ? (
+                <ShieldCheck className="h-2.5 w-2.5" />
+              ) : (
+                <ShieldAlert className="h-2.5 w-2.5" />
+              )}
+              {line.words}
             </span>
           )}
         </div>

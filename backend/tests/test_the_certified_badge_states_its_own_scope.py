@@ -53,16 +53,36 @@ def panel() -> str:
     return io.open(PANEL, encoding="utf-8", errors="replace").read()
 
 
-def _certified_badge(panel: str) -> str:
-    """The branch that renders when `certifiable` is true.
+def _certified_badge(_panel: str) -> str:
+    """The certified state's words, with `${SCOPE}` RESOLVED, wherever it lives.
 
-    Anchored on the condition rather than on a line number, and bounded so a
-    later unrelated badge cannot satisfy these assertions by accident.
+    RE-AIMED, and the invariant did not change. This read `ChatPanel.tsx`, where
+    the certified branch composed its own title inline. BUILD_LADDER moved all
+    five trust states into one function in `lib/verdict.ts` because two of them
+    were sharing one phrase ("not verified" for both "examined and did not hold"
+    and "never examined"), and the panel is now a reader that picks an icon and a
+    tone off `trustLine`. So the words are here, and this guard follows the
+    words.
+
+    THE SCOPE SENTENCE IS SUBSTITUTED IN, not merely found in the file. The first
+    version of this re-aim took a fixed 900-character window and prepended the
+    `SCOPE` constant, and a MUTANT that deleted `${SCOPE}` from the certified
+    title SURVIVED it twice over: the window reached into the next branch, which
+    also interpolates `SCOPE`, and the prepended constant satisfied the wording
+    assertion by itself. Bounded to this branch and resolved like the browser
+    resolves it, that mutant goes red.
     """
-    marker = "gate.certifiable && ("
-    assert marker in panel, "the certified branch was renamed; re-aim this guard"
-    start = panel.index(marker)
-    return panel[start:start + 1400]
+    src = io.open(VERDICT, encoding="utf-8", errors="replace").read()
+    marker = "gate && gate.certifiable"
+    assert marker in src, "the certified branch was renamed; re-aim this guard"
+    start = src.index(marker)
+    # Bounded by the NEXT branch, so a sibling's scope sentence cannot stand in
+    # for this one's.
+    end = src.index("\n  if (", start + len(marker))
+    branch = src[start:end]
+    scope = src[src.index("const SCOPE"):]
+    scope = scope[:scope.index(";")]
+    return branch.replace("${SCOPE}", scope)
 
 
 def test_the_certified_badge_disclaims_correctness(panel):
@@ -70,9 +90,15 @@ def test_the_certified_badge_disclaims_correctness(panel):
     is right" is correct 50% of the time, which is a coin flip dressed as a
     verification signal."""
     badge = _certified_badge(panel)
-    assert "title=" in badge, (
-        "the certified badge carries no title, so its scope is stated nowhere "
+    assert "title:" in badge, (
+        "the certified line carries no title, so its scope is stated nowhere "
         "a reader can reach"
+    )
+    # AND THE PANEL ACTUALLY RENDERS IT. The scope sentence being composed is
+    # worth nothing if no `title` attribute carries it to a reader -- which is
+    # the route-with-no-caller failure, applied to a sentence.
+    assert "title={line.title}" in panel, (
+        "the panel composes a title it never renders"
     )
     lowered = badge.lower()
     assert "does not test whether the answer addresses" in lowered, (
@@ -113,11 +139,10 @@ def test_the_honest_wording_in_verdict_ts_did_not_regress():
     )
 
 
-def test_the_measurement_behind_this_guard_is_named_in_the_source(panel):
+def test_the_measurement_behind_this_guard_is_named_in_the_source(panel):  # noqa: ARG001
     """A guard whose reason lives only in a test is a guard the next reader
     deletes. The badge's own comment has to carry the number."""
-    badge_region = panel[panel.index("gate.certifiable && (") - 2000:
-                         panel.index("gate.certifiable && (") + 400]
+    badge_region = io.open(VERDICT, encoding="utf-8", errors="replace").read()
     assert "216" in badge_region or "0.500" in badge_region, (
         "the badge does not name the measurement that justifies its wording, "
         "so the next person to tidy it has no reason not to"

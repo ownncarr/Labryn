@@ -438,22 +438,86 @@ def test_the_rule_names_no_domain_word():
             assert noun.lower() not in src, f"{noun!r} leaked into {rel}"
 
 
-def test_the_gate_engine_is_unchanged_by_this_build():
-    """A ZERO-LINE DIFF, so no verdict this build could move can have moved.
+def test_the_conclusion_reads_the_gate_and_judges_nothing():
+    """THE READER INVARIANT. `conclusion` may consult the gate's PUBLISHED
+    result; it may not re-derive any part of a verdict.
 
-    `antihallucination.py` is in this seat's charter and was deliberately not
-    edited: every state this build distinguishes is computable from what the
-    gate ALREADY returns, and a verdict change carries its own evidence round.
+    THIS GUARD'S PREMISE EXPIRED AND WAS NOT VIOLATED, and the distinction is
+    the whole point. It used to assert `git diff 671defa -- antihallucination.py`
+    was EMPTY, scoped by its own docstring to one build that deliberately did not
+    edit that file. `6930b4b` then edited it with its own evidence (FIELD_07's
+    FAILURE 3: an unknown-direction superlative was certifying the group at the
+    WRONG end of a recorded ranking, now `withdrawn`; 17 cases, two fresh
+    domains, mutation-tested) and this guard fired -- correctly, against a
+    premise it had frozen into a permanent ban on every future gate fix.
+
+    What the freeze was really protecting is that this build was a READER:
+    every state is computed from what the gate already returns plus one fact the
+    route had and discarded, so no `certifiable`, `safe`, `vacuous`,
+    `blocking_count`, `confidence` or `ClaimVerdict` could move. THAT survives
+    a gate fix and is what is asserted here -- by AST, over the function's real
+    body, so a byte-freeze against a commit is replaced by the invariant the
+    freeze was standing in for.
     """
-    import subprocess
+    import ast
+    import inspect
 
-    out = subprocess.run(
-        ["git", "diff", "671defa", "--stat", "--", "backend/app/engines/antihallucination.py"],
-        cwd=REPO, capture_output=True, text=True,
+    tree = ast.parse(inspect.getsource(converse.conclusion))
+    fn = tree.body[0]
+
+    # Every key this function reads off the gate dict. A verdict it DERIVED
+    # would have to arrive some other way, and there is no other way in.
+    read = {
+        node.args[0].value
+        for node in ast.walk(fn)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+    }
+    assert read == {"certifiable", "claims_checked"}, read
+
+    # And it computes no verdict of its own: no import, no call out to the
+    # engine, no arithmetic on a confidence. The only calls in the body are the
+    # dict reads above.
+    calls = [
+        n for n in ast.walk(fn)
+        if isinstance(n, ast.Call)
+        and not (isinstance(n.func, ast.Attribute) and n.func.attr == "get")
+    ]
+    assert not calls, [ast.dump(c) for c in calls]
+    assert not [n for n in ast.walk(fn) if isinstance(n, (ast.Import, ast.ImportFrom))]
+    assert not [n for n in ast.walk(fn) if isinstance(n, ast.BinOp)], (
+        "the conclusion is doing arithmetic, which is judging"
     )
-    if out.returncode != 0:  # a worktree that cannot see the base commit
-        pytest.skip("base commit not reachable from here")
-    assert out.stdout.strip() == "", out.stdout
+    # The ONE comparison it is allowed is `gate is not None` -- "did the gate
+    # run". A THRESHOLD against a confidence or a count would be this module
+    # issuing a verdict of its own, which is the thing the expired freeze was
+    # standing in for.
+    for cmp in [n for n in ast.walk(fn) if isinstance(n, ast.Compare)]:
+        assert all(isinstance(op, (ast.Is, ast.IsNot)) for op in cmp.ops), ast.dump(cmp)
+        assert all(
+            isinstance(c, ast.Constant) and c.value is None for c in cmp.comparators
+        ), ast.dump(cmp)
+
+
+def test_the_gate_engine_is_still_only_read_by_this_module():
+    """THE OTHER HALF OF THE FREEZE, kept because it is the half that holds.
+
+    The ban that still earns its keep is on `converse` reaching INTO the gate
+    engine. It imports nothing from it -- the gate arrives as a plain dict the
+    route already has -- so there is no path by which a change to the engine's
+    internals can change what a conclusion says beyond the two published keys
+    above.
+    """
+    src = io.open(
+        REPO / "backend" / "app" / "engines" / "converse.py", encoding="utf-8"
+    ).read()
+    assert "antihallucination" not in src.replace("`antihallucination.py`", ""), (
+        "converse now reaches into the gate engine; the conclusion must read "
+        "only the published result"
+    )
 
 
 def test_this_build_costs_the_alpha_preamble_nothing(alpha_reachable):

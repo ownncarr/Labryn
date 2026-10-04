@@ -11,6 +11,40 @@ reporting tool people stop running.
 `app` has no `__init__.py`, so importing this costs the standard library and
 nothing else.
 
+THE THREE AXES, AND WHY THEY ARE NOT ONE LADDER. This module's `assess` has
+said since Round 2 that its first three facts are "INDEPENDENT on purpose", and
+that is the claim the repository's five trust vocabularies have to be read
+against:
+
+    `runs.status`        complete | partial | failed
+    `stopped_reason`     25 doors (see `agent_loop.STOP_REASONS`)
+    `GateResult`         safe | certifiable | vacuous | claims_checked | ...
+    conclusion part kind measured | unverified | not_attempted
+    `ClaimVerdict`       grounded | ungrounded | withdrawn | unresolved
+
+They collapse onto THREE axes and no total order exists over them:
+
+  AXIS 1  DELIVERY      did the run reach an answer under its own power?
+                        `runs.status`, `stopped_reason`, `run_health` here, and
+                        the `not_attempted` conclusion kind.
+  AXIS 2  TRACEABILITY  does every figure in the answer trace to something
+                        measured? `certifiable`, `answer_certified` here,
+                        `ClaimVerdict`, and `measured`/`unverified`.
+  AXIS 3  RELEVANCE     does the answer address the question that was asked?
+                        `objective.check` alone, and nothing in this module can
+                        see it.
+
+MEASURED REFUSAL OF THE LADDER, deterministic and on two unrelated registers
+(`ledgers/BUILD_LADDER.md`): a run through the `finished` door that traced no
+figure is axis-1 HIGHEST and axis-2 LOWEST; a run cut off at `max_steps_partial`
+whose answer traced every figure is axis-1 LOWER and axis-2 HIGHEST. Ranking the
+five would have to order those against each other, and the ordering would be
+arbitrary -- which is why `assess` returns three facts rather than one grade, and
+why no caller should reduce them to one. Axis 2 in particular carries ZERO
+information about correctness pooled over ledger states (P(correct | certified)
+= 0.500, deterministic n=216), so a ladder that put it on top would rank a coin
+flip above a fact.
+
 WHY NOT A COPY IN EACH. `grade.py`'s own header says it: a grader that cannot
 tell a failure from a success "does not merely lose information, it
 manufactures the belief that the system works". It had already given up a
@@ -77,9 +111,33 @@ ABSTENTIONS = ("not applicable", "n/a", "no answer",
 #: What the user can DO about each door. A stop reason names what happened; on
 #: its own it leaves them to work out whether to raise a ceiling, fix a key, or
 #: read the answer anyway.
+#: KEYED ON THE DOOR `assess` COMPUTES, which is the stop reason with any
+#: `_partial` suffix removed -- so the door for `budget_partial` is `budget`,
+#: NOT `budget_exhausted`. It was spelled `budget_exhausted` and `budget_partial`
+#: is the door the loop actually leaves by when a run runs out of room
+#: mid-argument (`agent_loop` returns it from `budget_exhausted` for exactly that
+#: case), so the one piece of advice that fitted it was unreachable from it and
+#: every such run got the generic "read `stopped_detail`" instead. Same failure
+#: shape as `blocking` vs `blocking_count` above: a stringly-typed key that no
+#: producer emits does not raise, it FAILS QUIET.
+#:
+#: And the advice itself was on the wrong door. `STOP_REASONS["budget_exhausted"]`
+#: reads "refused before the first step", so "the measurements taken so far
+#: stand" was false of every run that reached it -- that sentence is true of the
+#: PARTIAL door and is now on it.
+#:
+#: `test_a_run_reports_its_own_health` pins the general rule: every door in
+#: `STOP_REASONS` either carries advice here or is a HEALTHY_STOP, whose default
+#: ("read the answer") is the right advice.
 NEXT_ACTION = {
-    "budget_exhausted": "Raise the token ceiling or narrow the question; the "
-                        "measurements taken so far stand.",
+    "budget": "The run ran out of room before it wrote a conclusion. Raise the "
+              "token ceiling or narrow the question; the measurements taken so "
+              "far stand.",
+    "budget_exhausted": "The budget was refused before the first step, so "
+                        "nothing was measured. Raise it and start a new run.",
+    "futile_loop": "The agent kept repeating a call the harness had already "
+                   "proved futile. The measurements already taken stand; "
+                   "rerunning as-is will not add evidence.",
     "max_steps": "Raise max_steps; the work so far stands, the conclusion does not.",
     "uncertified": "The answer asserts something the run did not measure. Read "
                    "`gate.verdicts` for which claim.",

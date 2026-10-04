@@ -142,6 +142,32 @@ DISCUSS_BRIEF = (
 #: three that already exist (`parts`, `gate`, `understanding`) plus the one fact
 #: the route computes and threw away — whether anything was recorded that COULD
 #: have checked the answer.
+#:
+#: WHICH AXIS EACH KIND BELONGS TO, and this field COLLAPSES TWO OF THEM. The
+#: repository holds five trust vocabularies and they reduce to three independent
+#: axes, not to one ladder (`ledgers/BUILD_LADDER.md`, `frontend/lib/verdict.ts`):
+#:
+#:   AXIS 1  DELIVERY      `not_attempted`. Also `runs.status`,
+#:                         `stopped_reason`, `run_health.assess`'s `run_health`.
+#:   AXIS 2  TRACEABILITY  `measured` and `unverified`. Also `certifiable`,
+#:                         `ClaimVerdict`, `safe`, `claims_checked`.
+#:   AXIS 3  RELEVANCE     nothing here. `objective.check` alone, and it reaches
+#:                         only `/api/runs/inspect`.
+#:
+#: So this one enum carries an axis-1 value beside two axis-2 values, and a
+#: reader cannot un-collapse it from the kind alone -- it needs `gate` as well,
+#: which the DTO already ships beside it. `trustLine` is that reader and it is
+#: where the un-collapsing happens; stated here so the next seat does not read
+#: these three as a RANK. They are not ordered: `not_attempted` is not "worse
+#: than" `unverified`, it is an answer to a different question.
+#:
+#: MEASURED REFUSAL OF THE LADDER, deterministic, two unrelated registers: a run
+#: through the `finished` door that traced no figure is axis-1 HIGHEST and
+#: axis-2 LOWEST; a run cut off mid-argument whose answer traced every figure is
+#: axis-1 LOWER and axis-2 HIGHEST. Any total order would have to rank those
+#: against each other arbitrarily. What this function returns is a PRECEDENCE OF
+#: DISCLOSURE -- which axis speaks when one line is available -- and axis 1 wins
+#: only because a verdict cannot certify an answer that was never composed.
 CONCLUSION_MEASURED = "measured"
 CONCLUSION_UNVERIFIED = "unverified"
 CONCLUSION_NOT_ATTEMPTED = "not_attempted"
