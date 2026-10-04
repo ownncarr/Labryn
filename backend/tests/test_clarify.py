@@ -4,6 +4,17 @@ This replaces the Socratic framing modal, which fired on every run and — when
 generation failed — fabricated four questions with invented thresholds
 (">15% divergence (p < 0.001)", "ROC-AUC > 0.85") rendered identically to real
 ones. So the tests here are mostly about what the mechanism REFUSES.
+
+AND ABOUT WHAT IT NOW REPAIRS, which is the larger half. Every rule here was
+once a `raise`, and the one caller has one handler that discarded the whole
+question -- so a style objection to one field cost the question, its header,
+its blocker and all of its other options. Measured in the live store: 0
+clickable questions ever recorded against 20 agent replies ending on a
+question mark. The rules are unchanged; what changed is that a repairable one
+costs the FIELD. The two that still refuse are the two where no question
+survives -- nothing asked, or fewer than two usable options -- and they are
+tested here as refusals, deliberately, because a validator just widened has
+its refusal case untested by construction.
 """
 
 import pytest
@@ -68,18 +79,20 @@ def test_it_round_trips():
 
 
 # ---------------------------------------------------------------------------
-# What it refuses — the reason this exists
+# What it repairs, and what it still refuses — the reason this exists
 # ---------------------------------------------------------------------------
-def test_a_question_with_no_stated_blocker_is_refused():
-    """The guard against asking as a conversational tic.
+def test_a_question_with_no_stated_blocker_is_asked_and_the_omission_recorded():
+    """The guard against asking as a conversational tic, re-aimed.
 
-    If the agent cannot say what it could not determine, the user has no way to
-    tell whether answering will change anything.
+    It used to discard the question. The options are the DIRECT test of
+    "would answering change anything" -- two to four, distinct, column-checked
+    -- and `because` is a proxy for it, so the proxy failing now costs the
+    proxy. The omission is still recorded.
     """
-    with pytest.raises(ClarifyError) as e:
-        build([_q(because="")])
-    assert "could not be determined" in str(e.value)
-    assert "tic" in str(e.value)
+    q = build([_q(because="")])[0]
+    assert q.because == ""
+    assert [o.label for o in q.options] == ["churned", "revenue"]
+    assert any("could not be determined" in r for r in q.repairs)
 
 
 def test_one_option_is_not_a_question():
@@ -88,17 +101,31 @@ def test_one_option_is_not_a_question():
     assert "One option is a statement" in str(e.value)
 
 
-def test_five_options_is_a_form():
+def test_five_options_keep_four_rather_than_none():
     opts = [{"label": f"col_{i}"} for i in range(MAX_OPTIONS + 1)]
-    with pytest.raises(ClarifyError) as e:
-        build([_q(options=opts)])
-    assert "form" in str(e.value)
+    q = build([_q(options=opts)])[0]
+    assert len(q.options) == MAX_OPTIONS
+    assert any("form" in r for r in q.repairs)
 
 
 def test_two_identical_labels_are_not_a_choice():
+    """Deduped -- and here that leaves one option, so it is STILL refused.
+
+    Both halves in one test on purpose: the dedupe happens, and the refusal
+    that follows names it, so the reason is not a bare "2-4 options" on a
+    question that offered two.
+    """
     with pytest.raises(ClarifyError) as e:
         build([_q(options=[{"label": "churned"}, {"label": "Churned"}])])
     assert "same label" in str(e.value)
+    assert "One option is a statement" in str(e.value)
+
+
+def test_a_duplicate_beside_two_real_choices_costs_only_the_duplicate():
+    q = build([_q(options=[{"label": "churned"}, {"label": "Churned"},
+                           {"label": "revenue"}])])[0]
+    assert [o.label for o in q.options] == ["churned", "revenue"]
+    assert any("same label" in r for r in q.repairs)
 
 
 def test_more_than_one_question_per_turn_is_refused():
@@ -109,15 +136,17 @@ def test_more_than_one_question_per_turn_is_refused():
     assert "answered BY it" in str(e.value), "say why the rest can wait"
 
 
-def test_a_statement_dressed_as_a_question_is_refused():
-    with pytest.raises(ClarifyError) as e:
-        build([_q(question="Tell me the target column")])
-    assert "not phrased as a question" in str(e.value)
+def test_a_statement_dressed_as_a_question_is_punctuated_not_discarded():
+    q = build([_q(question="Tell me the target column")])[0]
+    assert q.question == "Tell me the target column?"
+    assert any("phrased" in r for r in q.repairs)
 
 
-def test_a_header_too_long_for_a_chip_is_refused():
-    with pytest.raises(ClarifyError):
-        build([_q(header="Which target column should we use")])
+def test_a_header_too_long_for_a_chip_is_clipped_not_discarded():
+    q = build([_q(header="Which target column should we use")])[0]
+    assert len(q.header) <= 16
+    assert q.header.startswith("Which target")
+    assert any("clipped" in r for r in q.repairs)
 
 
 def test_an_empty_option_label_is_refused():
@@ -231,12 +260,25 @@ def test_every_question_tells_the_client_to_offer_free_text():
     "Other", "other", "Something else", "None of these", "Custom", "Other…",
     "not listed", "Write my own",
 ])
-def test_an_agent_authored_other_option_is_refused(label):
-    """It would spend one of 2-4 slots restating what the UI already provides."""
+def test_an_agent_authored_other_option_is_dropped(label):
+    """It would spend one of 2-4 slots restating what the UI already provides.
+
+    With two real options beside it the question survives; with one it does
+    not, and `test_an_authored_other_beside_one_choice_is_still_refused`
+    pins that direction.
+    """
+    q = build([_q(options=[{"label": "churned"}, {"label": "revenue"},
+                           {"label": label}])])[0]
+    assert [o.label for o in q.options] == ["churned", "revenue"]
+    assert any("always offered" in r for r in q.repairs)
+    assert q.as_dict()["allowsOther"] is True, "the rule's own fact is still true"
+
+
+def test_an_authored_other_beside_one_choice_is_still_refused():
     with pytest.raises(ClarifyError) as e:
-        build([_q(options=[{"label": "churned"}, {"label": label}])])
+        build([_q(options=[{"label": "churned"}, {"label": "Other"}])])
     assert "always offered" in str(e.value)
-    assert "real alternative" in str(e.value), "say what to do with the freed slot"
+    assert "One option is a statement" in str(e.value)
 
 
 def test_the_prompt_tells_the_user_they_can_type_their_own():

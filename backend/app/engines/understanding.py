@@ -589,7 +589,25 @@ def _prose_form(d: dict[str, Any], structured: Optional[dict[str, Any]]) -> Opti
         labels = " / ".join(o["label"] for o in structured.get("options") or [])
         return f"{structured['question']} ({labels})" if labels else structured["question"]
     raw = d.get("clarifying_question")
-    return str(raw).strip() or None if raw else None
+    if raw and str(raw).strip():
+        return str(raw).strip()
+    # THE FLOOR, and it reads the field that is actually populated in the case
+    # it exists for. A structured question that `clarify` REFUSED is not in
+    # `structured` (that is what refused means) and was never in
+    # `clarifying_question` (a different field, which a model that filled the
+    # structure has no reason to fill as well). It is in the raw payload, which
+    # is right here. Taking the question text and whatever option labels it
+    # offered turns a discarded turn into a question the user can at least
+    # answer in their own words.
+    refused = d.get("clarify")
+    if isinstance(refused, dict):
+        text = str(refused.get("question") or "").strip()
+        labels = [str((o or {}).get("label") or "").strip()
+                  for o in (refused.get("options") or []) if isinstance(o, dict)]
+        labels = [label for label in labels if label]
+        if text:
+            return f"{text} ({' / '.join(labels)})" if labels else text
+    return None
 
 
 def _structured_clarification(
@@ -602,11 +620,29 @@ def _structured_clarification(
     one enumeration of what a good question is, which is the property this
     codebase has spent the whole day relearning.
 
-    A refusal is NOT an error. The prose `clarifying_question` still carries the
-    turn, so a model that fails this contract degrades to the previous
-    behaviour rather than losing the question — and the reason is recorded so
-    "the model keeps refusing to give options" is observable instead of
-    invisible.
+    A refusal is NOT an error, AND THE DEGRADATION PATH IS NOW REAL. This
+    docstring used to promise that "the prose `clarifying_question` still
+    carries the turn", and it was measured FALSE: `_prose_form` fell back to
+    `d.get("clarifying_question")`, a DIFFERENT model field, and a model that
+    filled the structured `clarify` has no reason to fill the prose one too. On
+    the turn that was audited it did not, so the structured question was
+    refused, the prose field was empty, and the user was asked nothing at all.
+    `_prose_form` now falls back to the REFUSED STRUCTURE itself, which is the
+    only thing in the payload that is guaranteed to be there in exactly this
+    case.
+
+    THAT IS THE FLOOR, NOT THE FIX. A prose question cannot be clicked and
+    `clarify.resume` will not bind an answer to one -- by its own four
+    refusals, and correctly, since an arbitrary sentence is indistinguishable
+    from a new ask. So the prose form recovers item 1 (the user is asked) and
+    not item 11 (the answer resumes the task). The repair that recovers both
+    lives in `clarify.Question.validate`, which now fixes a malformed question
+    instead of discarding it; this path is what remains for the two things
+    repair still refuses, and those are the two where there is genuinely no
+    question to ask.
+
+    The reason is recorded either way, so "the model keeps refusing to give
+    options" stays observable instead of invisible.
     """
     if not isinstance(raw, dict) or not raw:
         return None, None
@@ -633,6 +669,13 @@ def _structured_clarification(
     except clarify.ClarifyError as e:
         logger.info("structured clarification refused: %s", e)
         return None, str(e)
+    if questions[0].repairs:
+        # The one reader of `repairs`. A question that had to be repaired is
+        # still ASKED, so this cannot be a refusal notice; it is the record
+        # that keeps a model which never names its blocker observable, which
+        # was the only thing the total refusal bought.
+        logger.info("structured clarification repaired: %s",
+                    "; ".join(questions[0].repairs))
     return questions[0].as_dict(), None
 
 

@@ -53,6 +53,10 @@ MIN_OPTIONS = 2
 MAX_OPTIONS = 4
 #: The chip label. Short because it is rendered as a tag beside the question.
 MAX_HEADER_CHARS = 16
+#: Used when the model gave no header at all. The chip is decoration beside a
+#: question that is rendered in full, so an absent tag is not worth the
+#: question it used to cost -- see `Question.validate`.
+FALLBACK_HEADER = "Which one?"
 
 #: Every question ALWAYS carries a free-text escape hatch, supplied by the
 #: runtime rather than authored by the agent. Two reasons it is not optional:
@@ -102,65 +106,153 @@ class Question:
     #: several. Single-choice is the default because most decisions are one.
     multi_select: bool = False
     id: str = field(default_factory=lambda: f"q-{uuid.uuid4().hex[:8]}")
+    #: What `validate` had to FIX to keep this question, one sentence each.
+    #: Empty on a clean question. It is the record that keeps "the model keeps
+    #: omitting the blocker" observable now that omitting it no longer costs
+    #: the whole question -- see `validate`.
+    repairs: list[str] = field(default_factory=list)
 
     def validate(self, *, known_columns: Optional[Iterable[str]] = None) -> None:
-        if not str(self.question or "").strip():
+        """REPAIR what can be repaired; refuse only what cannot be asked.
+
+        WHY THIS IS NOT A LIST OF REFUSALS ANY MORE. Every rule below was once
+        a `raise`, and each was defensible on its own: a question with no
+        stated blocker is a conversational tic, an authored "Other" spends a
+        slot the UI already provides, an option naming a column that does not
+        exist is the fabrication the deleted framing modal shipped. The
+        COMPOSITION is what was catastrophic. The caller
+        (`understanding._structured_clarification`) has one handler for
+        `ClarifyError` and it drops the question, its header, its `because` and
+        every one of its other options -- so the fallback for "this question is
+        badly formed" was "ask nothing", which a user cannot tell apart from
+        "nothing needed clarifying".
+
+        MEASURED, and the number is what settled this rather than a preference.
+        In the whole live store -- 275 projects, 557 messages, 278 agent
+        replies -- the `clarify_pending` journal holds **0 rows**: not one
+        structured, clickable question has ever been recorded. Over the same
+        traffic **20** agent replies end on a question mark and **24** pair a
+        question with an enumerated list, i.e. two dozen questions the user was
+        asked in prose and could not click, and which `resume` therefore cannot
+        bind an answer to. Both field audits caught this at a different line --
+        at the "Other" rule, and at the blank `because` on the milestone's own
+        request -- which is one defect twice, not two defects.
+
+        So the strictness is KEPT and its blast radius is cut to the field that
+        failed. Of the checks here, eight drop or clip one field and two still
+        refuse, because after them there is no question left to ask:
+
+        * nothing was asked at all -- there is no repair for an empty question;
+        * fewer than MIN_OPTIONS survive -- one option is a statement, and a
+          question the user cannot choose within is not what this produces.
+
+        `because` IS STILL A RULE AND IT NO LONGER COSTS THE QUESTION, which is
+        the one judgement call here, so the argument is written down. The field
+        exists to stop a question "whose answers all lead to the same
+        behaviour". But the OPTIONS are the direct test of that -- two to four,
+        distinct, each describing what picking it does, every column-naming one
+        checked against the real schema -- and `because` is a proxy for a
+        property this method already measures three other ways. A proxy whose
+        false positive costs 100% of the feature, and whose true positive costs
+        a slightly thinner question, is the wrong way round. The omission is
+        recorded on `repairs` instead, so it stays observable.
+        """
+        self.repairs = []
+        question = str(self.question or "").strip()
+        if not question:
             raise ClarifyError("a question needs to actually ask something")
-        if not self.question.strip().endswith("?"):
-            raise ClarifyError(
-                f"{self.question!r} is not phrased as a question. The user is being "
-                "asked to choose, so say what is being chosen."
+        if not question.endswith("?"):
+            question = question.rstrip(".!: ") + "?"
+            self.repairs.append(
+                "the question was not phrased as one; a question mark was added"
             )
+        self.question = question
+
         header = str(self.header or "").strip()
-        if not header:
-            raise ClarifyError("a question needs a short header for its chip")
         if len(header) > MAX_HEADER_CHARS:
-            raise ClarifyError(
-                f"header {header!r} is {len(header)} characters; keep it under "
-                f"{MAX_HEADER_CHARS} — it is a tag, not a sentence"
+            self.repairs.append(
+                f"header {header!r} was {len(header)} characters and was clipped to "
+                f"{MAX_HEADER_CHARS} - it is a tag, not a sentence"
             )
-        if not str(self.because or "").strip():
-            raise ClarifyError(
-                "refusing to ask without saying what could not be determined. A "
-                "question with no stated blocker is a conversational tic, and the "
-                "user cannot tell whether answering it will change anything."
+            header = header[:MAX_HEADER_CHARS].rstrip()
+        if not header:
+            # The chip needs a word. A fixed one rather than a slice of the
+            # question: a chip reading "Which of the fo" is worse than a
+            # generic one, and the question itself is rendered beside it.
+            header = FALLBACK_HEADER
+            self.repairs.append(
+                f"no header was given for the chip; {FALLBACK_HEADER!r} was used"
             )
-        if not (MIN_OPTIONS <= len(self.options) <= MAX_OPTIONS):
-            raise ClarifyError(
-                f"a question needs {MIN_OPTIONS}-{MAX_OPTIONS} options, got "
-                f"{len(self.options)}. One option is a statement; five is a form."
+        self.header = header
+
+        because = str(self.because or "").strip()
+        if not because:
+            self.repairs.append(
+                "asked without saying what could not be determined. The user cannot "
+                "tell from this whether answering changes anything; the options are "
+                "all they have to go on."
             )
-        labels = [str(o.label or "").strip() for o in self.options]
-        if any(not label for label in labels):
-            raise ClarifyError("every option needs a label — it is what the user clicks")
-        lowered = [label.lower() for label in labels]
-        authored_other = sorted(
-            {label for label in labels if label.strip().lower().rstrip(".…") in
-             {o.rstrip(".…") for o in OTHER_LABELS}}
-        )
-        if authored_other:
-            raise ClarifyError(
-                f"remove {authored_other} — a free-text option is always offered "
-                "automatically, so writing one spends a slot restating what the user "
-                "already has. Use the room for a real alternative."
-            )
-        if len(set(lowered)) != len(lowered):
-            raise ClarifyError(
-                f"two options carry the same label ({labels}). Identical choices are "
-                "not a choice."
-            )
-        # The fabrication guard. An option that names a column must name one
-        # that exists: offering "split by region" for a dataset with no region
-        # column is the plausible-sounding invention that made the old framing
-        # modal untrustworthy.
-        if known_columns is not None:
-            unknown = _columns_not_in(labels, known_columns)
-            if unknown:
-                raise ClarifyError(
-                    f"option(s) name column(s) this data does not have: {unknown}. "
-                    f"Columns available: {sorted(known_columns)}. Offer a choice the "
-                    "harness can actually carry out."
+        self.because = because
+
+        kept: list[Option] = []
+        seen: set[str] = set()
+        for option in self.options:
+            label = str(option.label or "").strip()
+            if not label:
+                self.repairs.append(
+                    "dropped an option with no label - it is what the user clicks"
                 )
+                continue
+            if label.lower() in seen:
+                self.repairs.append(
+                    f"dropped a second option carrying the same label as {label!r}. "
+                    "Identical choices are not a choice."
+                )
+                continue
+            if label.lower().rstrip(".…") in {o.rstrip(".…") for o in OTHER_LABELS}:
+                self.repairs.append(
+                    f"dropped {label!r} - a free-text option is always offered "
+                    "automatically, so writing one spends a slot restating what the "
+                    "user already has."
+                )
+                continue
+            # The fabrication guard. An option that names a COLUMN must name one
+            # that exists: offering "split by region" for a dataset with no
+            # region column is the plausible-sounding invention that made the
+            # old framing modal untrustworthy.
+            #
+            # IT DROPS THE OPTION RATHER THAN THE QUESTION, and that is STRICTLY
+            # safer than the refusal it replaces, not a relaxation of it: the
+            # invented choice is gone either way, and the honest ones beside it
+            # survive. The refusal deleted the fabrication and the real
+            # alternatives together, so a model that offered three good options
+            # and one invented column was treated exactly like a model that
+            # invented all four.
+            if known_columns is not None:
+                unknown = _columns_not_in([label], known_columns)
+                if unknown:
+                    self.repairs.append(
+                        f"dropped {label!r} - it names column(s) this data does not "
+                        f"have: {unknown}. Columns available: {sorted(known_columns)}."
+                    )
+                    continue
+            seen.add(label.lower())
+            kept.append(option)
+
+        if len(kept) > MAX_OPTIONS:
+            self.repairs.append(
+                f"{len(kept)} options were offered; kept the first {MAX_OPTIONS}. "
+                "More than that is a form, not a question."
+            )
+            kept = kept[:MAX_OPTIONS]
+        if len(kept) < MIN_OPTIONS:
+            raise ClarifyError(
+                f"a question needs {MIN_OPTIONS}-{MAX_OPTIONS} options and "
+                f"{len(kept)} survived. One option is a statement; five is a form."
+                + (" Repaired before refusing: " + "; ".join(self.repairs)
+                   if self.repairs else "")
+            )
+        self.options = kept
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -246,7 +338,12 @@ def describe(questions: list[Question]) -> str:
         kind = ("pick any that apply, or type your own" if q.multi_select
                 else "pick one, or type your own")
         lines.append(f"  [{q.header}] {q.question} ({kind})")
-        lines.append(f"    could not determine: {q.because}")
+        # OMITTED WHEN BLANK rather than printed empty. `validate` now repairs a
+        # missing blocker instead of discarding the question, so "could not
+        # determine:" with nothing after it is a reachable line, and a dangling
+        # label in the transcript reads as a truncated record.
+        if q.because:
+            lines.append(f"    could not determine: {q.because}")
         for o in q.options:
             suffix = f" — {o.description}" if o.description else ""
             lines.append(f"    - {o.label}{suffix}")

@@ -12,6 +12,13 @@ What is tested HERE is the wiring: that a model-proposed choice is validated
 against those rules AND against the real column names, that a refusal degrades
 to the prose question rather than losing it, and that the prose form is derived
 from the structured one so the two cannot disagree.
+
+AND THE DEGRADATION IS NOW TESTED AGAINST THE FIELD THAT IS ACTUALLY EMPTY.
+`test_a_refusal_keeps_the_prose_question` passed for a year while the behaviour
+it names was false in production: it supplied `clarifying_question`, and a
+model that filled the structured `clarify` has no reason to fill the prose one
+too. On the audited live turn it did not, so the question reached nobody. The
+replacement below supplies an EMPTY prose field, which is the live shape.
 """
 
 import pytest
@@ -95,23 +102,35 @@ def test_an_option_naming_a_missing_column_is_refused_with_the_real_columns():
     assert "plan_tier" in refusal, "list what IS there so the model can correct itself"
 
 
-def test_a_refusal_keeps_the_prose_question():
-    """A failed upgrade must not cost the user the question entirely."""
-    payload, refusal = _structured_clarification(dict(GOOD, because=""))
+def test_a_refusal_keeps_the_prose_question_with_the_prose_field_empty():
+    """The live shape, and the one the old version of this test did not use.
+
+    A refusal must leave a question the user can read even when
+    `clarifying_question` is empty -- which is the case on every turn where the
+    model filled the structure instead.
+    """
+    raw = dict(GOOD, options=[{"label": "churned"}, {"label": "Other"}])
+    payload, refusal = _structured_clarification(raw)
     assert payload is None and refusal
-    assert _prose_form({"clarifying_question": "Which target?"}, payload) == "Which target?"
+    prose = _prose_form({"clarify": raw, "clarifying_question": ""}, payload)
+    assert prose and prose.startswith(GOOD["question"])
+    assert "churned" in prose
 
 
-def test_a_question_with_no_stated_blocker_is_refused():
-    _, refusal = _structured_clarification(dict(GOOD, because=""))
-    assert "could not be determined" in refusal
+def test_a_question_with_no_stated_blocker_is_asked_with_the_omission_recorded():
+    payload, refusal = _structured_clarification(dict(GOOD, because=""))
+    assert refusal is None
+    assert payload["because"] == ""
+    assert [o["label"] for o in payload["options"]] == ["churned", "revenue"]
 
 
-def test_an_agent_written_other_is_refused():
-    _, refusal = _structured_clarification(
+def test_an_agent_written_other_is_dropped_and_the_question_survives():
+    payload, refusal = _structured_clarification(
         dict(GOOD, options=GOOD["options"] + [{"label": "Other"}])
     )
-    assert "always offered" in refusal
+    assert refusal is None
+    assert [o["label"] for o in payload["options"]] == ["churned", "revenue"]
+    assert payload["allowsOther"] is True
 
 
 def test_one_option_is_refused():
@@ -206,13 +225,18 @@ def test_an_object_the_model_filled_with_blanks_is_not_a_refusal(blank):
     assert refusal is None, f"a blank object was reported as refused: {refusal}"
 
 
-def test_a_genuine_attempt_that_breaks_a_rule_IS_a_refusal():
-    """The distinction has to cut both ways or it is just suppression."""
+def test_a_genuine_attempt_THAT_CANNOT_BE_REPAIRED_is_a_refusal():
+    """The distinction has to cut both ways or it is just suppression.
+
+    The case moved: a missing blocker is now repaired, so the thing that must
+    still refuse is a question with no usable choice left in it. If this ever
+    starts passing, the widening has gone one rule too far.
+    """
     _, refusal = _structured_clarification(
-        {"question": "Which target?", "header": "Target", "because": "",
-         "options": [{"label": "churned"}, {"label": "revenue"}]}
+        {"question": "Which target?", "header": "Target", "because": "it is unclear",
+         "options": [{"label": "churned"}, {"label": "None of the above"}]}
     )
-    assert refusal, "an attempted question with no stated blocker must be refused"
+    assert refusal, "a question with one usable option must be refused"
 
 
 def test_an_attempt_is_a_question_OR_a_labelled_option():

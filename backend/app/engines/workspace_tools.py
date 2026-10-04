@@ -800,10 +800,23 @@ _FIELDS_SHOWN = 8
 #: Bytes read to discover them. A header line or the first object, never the
 #: file -- this runs on every turn and `payments.csv` is 24MB.
 _FIELD_PEEK_BYTES = 8192
+#: How much of a NOTE is quoted. A note is prose, so there are no field names
+#: to list and the first line is often a title ("Handover note") rather than
+#: the content -- measured on the acceptance workspace, where the question the
+#: run was supposed to answer sat on the SECOND line. Whitespace is collapsed
+#: so one clipped span covers the opening of the note whatever its layout.
+_NOTE_PEEK_CHARS = 140
+#: The suffixes a note can have. Deliberately NOT every text suffix: a `.py` or
+#: a `.log` opens with a shebang, an import or a timestamp, none of which say
+#: what the file is for, and quoting them would spend the tree's budget on
+#: noise. `.csv`/`.json` are annotated with their fields instead.
+_NOTE_SUFFIXES = (".txt", ".md", ".rst")
 
 
-def _fields_of(path: Path) -> str:
-    """The field names in a structured file, from a bounded peek. "" if unknown.
+def _peek_of(path: Path) -> str:
+    """One bounded line about what is INSIDE a file. "" when nothing is known.
+
+    Fields and a row count for a table, the opening of the prose for a note.
 
     WHY THE TREE NEEDS THIS. It listed names and sizes, which tells a model
     what EXISTS and nothing about what is IN any of it. On an unfamiliar
@@ -820,15 +833,60 @@ def _fields_of(path: Path) -> str:
     retrieval: the model stops searching for the data and starts computing over
     it. Bounded on purpose -- one header line or one object, never a load, so
     annotating a 24MB file costs the same as annotating a small one.
+
+    AND FIELDS ALONE ARE NOT ENOUGH TO CHOOSE BETWEEN FILES, which is the half
+    this now covers. MEASURED on the acceptance workspace -- a main table, a
+    stale partial extract of it, a note, and a small file from another subject:
+    the stale extract and the real table annotated IDENTICALLY, same six field
+    names, separated in the listing by nothing but a byte count. And the note,
+    which stated in plain English which file to use and what question to
+    answer, annotated as "" -- a name and a byte count -- because every branch
+    here was tabular. Three runs took the first entry and opened nothing else.
+
+    So a table also reports HOW MANY ROWS it has, which is what distinguishes
+    a 12-row table from a 3-row stub, and a note reports its opening words,
+    which is the one case where the content IS the index. Neither costs a
+    second read: the row count falls out of the peek that was already being
+    taken for the header.
+
+    THE ROW COUNT IS A HINT, NOT A MEASUREMENT, and it is labelled so. `12
+    rows` is exact because the whole file fit inside the peek; `80+ rows` is a
+    floor over a file that did not. `profile_dataset` remains the only thing
+    that can be cited for a shape -- this is here to pick a file, not to
+    report one.
     """
     try:
         suffix = path.suffix.lower()
         if suffix in (".csv", ".tsv"):
             with path.open("r", encoding="utf-8", errors="replace") as fh:
-                header = fh.readline(_FIELD_PEEK_BYTES)
+                peek = fh.read(_FIELD_PEEK_BYTES)
+            # Whether the peek is the WHOLE file decides whether the row count
+            # is a count or a floor. `<` and not `<=`: a file exactly the size
+            # of the peek is indistinguishable from a larger one from here.
+            whole = len(peek) < _FIELD_PEEK_BYTES
+            lines = [ln for ln in peek.splitlines() if ln.strip()]
+            if not whole and len(lines) > 1:
+                # The last line of a truncated peek is cut mid-row. Dropping it
+                # keeps the floor honest in the direction that cannot mislead.
+                lines = lines[:-1]
             sep = "\t" if suffix == ".tsv" else ","
-            names = [c.strip().strip('"') for c in header.split(sep) if c.strip()]
-        elif suffix in (".json", ".jsonl", ".ndjson"):
+            names = [c.strip().strip('"') for c in (lines[0] if lines else "").split(sep)
+                     if c.strip()]
+            # ponytail: newline count, not a CSV parse. A quoted field
+            # containing a newline over-counts. Upgrade path is the csv module,
+            # which `profile_dataset` already uses -- and which is the thing
+            # that may be cited, so the ceiling costs a hint and not a claim.
+            body = max(len(lines) - 1, 0)
+            rows = f"{body} rows" if whole else f"{body}+ rows"
+            return f"  {rows}  fields: {_shown(names)}" if names else f"  {rows}"
+        if suffix in _NOTE_SUFFIXES:
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                opening = " ".join(fh.read(_FIELD_PEEK_BYTES).split())
+            if not opening:
+                return ""
+            clipped = opening[:_NOTE_PEEK_CHARS]
+            return "  opens: " + clipped + ("…" if len(opening) > len(clipped) else "")
+        if suffix in (".json", ".jsonl", ".ndjson"):
             with path.open("r", encoding="utf-8", errors="replace") as fh:
                 head = fh.read(_FIELD_PEEK_BYTES)
             # The first object in the file, whether it is a bare object, the
@@ -860,15 +918,29 @@ def _fields_of(path: Path) -> str:
             return ""
     except Exception:  # pragma: no cover - a tree annotation must never raise
         return ""
-    if not names:
-        return ""
+    return f"  fields: {_shown(names)}" if names else ""
+
+
+def _shown(names: list[str]) -> str:
+    """The field names, capped, with the overflow counted rather than dropped."""
     shown = ", ".join(str(n)[:28] for n in names[:_FIELDS_SHOWN])
     more = f" +{len(names) - _FIELDS_SHOWN} more" if len(names) > _FIELDS_SHOWN else ""
-    return f"  fields: {shown}{more}"
+    return f"{shown}{more}"
 
 
 def workspace_tree(project_id: str, max_entries: int = 60) -> str:
-    """A compact text view of the workspace, for putting in a prompt."""
+    """A compact text view of the workspace, for putting in a prompt.
+
+    WHAT IT SKIPPED IS NAMED, and that is not politeness. `list_files` orders
+    NEWEST FIRST, so the entries this cuts are the OLDEST files -- and the
+    commonest document of all, a data dictionary or a handover note uploaded
+    before any work started, is exactly the oldest file. `... and 47 more`
+    reads as "47 files that do not matter"; it means the opposite often enough
+    that `affordances._documents` already says so in its own truncation branch.
+    The ordering is stated with it, because a reader who does not know the list
+    is ordered by modification time has no way to know that the top entry is
+    the newest file and not the most relevant one.
+    """
     listing = list_files(project_id)
     files = listing["files"][:max_entries]
     if not files:
@@ -877,9 +949,14 @@ def workspace_tree(project_id: str, max_entries: int = 60) -> str:
     lines = [
         f"  {f['path']}  ({f['size_bytes']:,} bytes)"
         + ("" if f["readable_as_text"] else "  [binary/data]")
-        + _fields_of(root / f["path"])
+        + _peek_of(root / f["path"])
         for f in files
     ]
     if listing["count"] > len(files):
-        lines.append(f"  ... and {listing['count'] - len(files)} more")
+        lines.append(
+            f"  ... and {listing['count'] - len(files)} more files NOT listed here. This "
+            "list is ordered by modification time, newest first, so the ones left out are "
+            "the OLDEST — which is where a data dictionary or a handover note usually is. "
+            "search_files(pattern) or list_files(pattern) reaches them."
+        )
     return "\n".join(lines)
