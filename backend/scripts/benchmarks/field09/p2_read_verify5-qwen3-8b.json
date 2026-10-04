@@ -1,0 +1,130 @@
+{
+ "acceptance": [
+  {
+   "failed": [],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "answerReadable",
+    "gateClean",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-b99386b5",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-qwen3-8b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "This run measured 6 step(s) with inspect_rows, map_relationships, profile_dataset, rank_signals, screen_leakage, transform_data, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 2 (rank_signals)\nSTATUS: ok \u2014 5 feature(s) ranked by measured association.\nitems[5]:\n  [0]:\n    feature: Cullet ID\n    kind: categorical\n    effect_size: 2.9195763016660483\n    effect_label: group-mean spread = 11.5 (highest Cullet ID=CU-08 at 76, lowest Cullet ID=CU-05 at 64.5)\n    highest_level: CU-08\n    highest_mean: 76\n    lowest_level: CU-05\n    lowest_mean: 64.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [1]:\n    feature: melted on\n    kind: categorical\n    effect_size: 2.9195763016660483\n    effect_label: group-mean spread = 11.5 (highest melted on=2024-06-17 at 76, lowest melted on=2024-05-02 at 64.5)\n    highest_level: 2024-06-17\n    highest_mean: 76\n    lowest_level: 2024-05-02\n    lowest_mean: 64.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [2]:\n    feature: melt bay\n    kind: categorical\n    effect_size: 2.2531512762857546\n    effect_label: group-mean spread = 8.875 (highest melt bay=Trowbarrow at 74.75, lowest melt bay=Snapehill at 65.875)\n    highest_level: Trowbarrow\n    highest_mean: 74.75\n    lowest_level: Snapehill\n    lowest_mean: 65.875\n    n: 12\n    null_rate: 0\n    levels: 3\n  [3]:\n    feature: frit mass (kg)\n    kind: numeric\n    effect_size: 0.6454154389908867\n    effect_label: |pearson r| = 0.645\n    n: 12\n    null_rate: 0\n  [4]:\n    feature: anneal_hours\n    kind: numeric\n    effect_size: 0.13258252147247765\n    effect_label: |pearson r| = 0.133\n    n: 12\n    null_rate: 0\n\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 3 (map_relationships)\nNo pair of the 6 usable columns moves together strongly enough to map (15 pairs examined; 15 had too few rows to rank). That is a finding: on these rows the columns look independent of one another. This map did not fit the callers 6000-character observation channel, so it was trimmed here, where the loss can be counted, rather than cut mid-JSON there, where it cannot: 5 of 15 underpowered entries are NOT named in it. The counts are exact and the entries are missing from the payload, not from the run. To see them: map fewer columns at a time, or call `map_relationships(..., max_chars=0)` from code, which does not trim.\n\nstatus: ok\ntest: relationships\nrows: 12\ncolumns_used[6]: Cullet ID,melt bay,Silica %,frit mass (kg),anneal_hours,melted on\ncolumns_skipped: []\nmap: []\nunderpowered[10]{a,b,n,strength,unscored_reason,reason}:\n  Cullet ID,melt bay,12,1,,12 rows is below the 30 this module needs before it will rank a strength; a strong-looking association on few rows is an ordinary draw from independent noise.\n  Cullet ID,Silica %,12,1,,12 rows is below the 30 this module needs before it will rank a strength; a strong-looking association on few rows is an ordinary draw from independent noise.\n  Cullet ID,frit mass (kg),12,1,,12 rows is below the 30 this module needs before it will rank a strength; a strong-looking association on few rows is an ordinary draw from independent noise.\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 4 (inspect_rows)\nstatus: ok\npath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-qwen3-8b/workspace/f09-cullet-f4a5d8f2/data/cullet melts (rev B).csv\nsortedBy: Silica %\ndescending: true\ntotalRows: 12\ncolumns[6]: Cullet ID,melt bay,Silica %,frit mass (kg),anneal_hours,melted on\nfileColumns[6]: Cullet ID,melt bay,Silica %,frit mass (kg),anneal_hours,melted on\nrows[12]{Cullet ID,melt bay,Silica %,frit mass (kg),anneal_hours,melted on}:\n  CU-08,Trowbarrow,76,17.9,7,2024-06-17\n  CU-09,Trowbarrow,75,17.4,6,2024-07-01\n  CU-07,Trowbarrow,74.5,17.2,6,2024-06-03\n  CU-12,Trowbarrow,73.5,17.1,7,2024-08-19\n  CU-02,Culverhay,72.5,18.9,7,2024-03-17\n  CU-10,Culverhay,71.5,18.5,7,2024-07-15\n  CU-01,Culverhay,71,18.2,6,2024-03-03\n  CU-03,Culverhay,70.5,17.6,6,2024-04-01\n  CU-06,Snapehill,67.5,19.8,7,2024-05-16\n  CU-04,Snapehill,66,19.4,7,2024-04-15\n  CU-11,Snapehill,65.5,19,6,2024-08-05\n  CU-05,Snapehill,64.5,18.1,6,2024-05-02\nrowsReturned: 12\n\n- Step 7 (transform_data)\nresult[3]{melt bay,Silica %}:\n  Culverhay,71.375\n  Snapehill,65.875\n  Trowbarrow,74.75\nreadBackAs: data/silica_by_meltbay.csv\nnote: Wrote data/silica_by_meltbay.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-qwen3-8b/workspace/f09-cullet-f4a5d8f2/data/silica_by_meltbay.csv\nrowsOut: 3\nsourcePath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-qwen3-8b/workspace/f09-cullet-f4a5d8f2/data/cullet melts (rev B).csv\nrowsIn: 12\ncolumnsIn: 6\ncolumnsOut: 2\ncolumns[2]: melt bay,Silica %\noperations[1]:\n  [0]:\n    index: 0\n    op: aggregate\n    rowsBefore: 12\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: melt bay\n      agg:\n        Silica %: mean\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [aggregate]\n      operation: aggregate\n      rowsBefore: 12\n      rowsAfter: 3\n      columnsBefore[6]: Cullet ID,melt bay,Silica %,frit mass (kg),anneal_hours,melted on\n      columnsAfter[2]: melt bay,Silica %\n      source: null\n      ok: true\n      note: \n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 001aaa4e0d8b6808\n\n2 earlier measured step(s) are kept in the run log and are not repeated here.\n\nCaveat:\n  \u2022 Variable X is a statistically significant predictor of the target outcome after controlling for confounders.\n  \u2022 The dataset contains no systematic leakage from the target variable into features.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The step ceiling was reached before the agent finished. The work so far stands; the conclusion does not. Re-run with a higher max_steps.",
+   "answerChars": 6188,
+   "answerShape": {
+    "allFourInOrder": true,
+    "chars": 6188,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a measurement word",
+     "next": "a recommendation word"
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 1821,
+     "evidence": 9,
+     "next": 5743
+    },
+    "paragraphs": 9,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": true
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 4
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv",
+    "data/silica_by_meltbay.csv"
+   ],
+   "artifactsWritten": [
+    "data/silica_by_meltbay.csv"
+   ],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": true,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": true,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": true,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 151,
+   "claimsWithSupportingRef": 125,
+   "evidenceCount": 11,
+   "filesWritten": [],
+   "gate": {
+    "blocking_count": 0,
+    "certifiable": false,
+    "claims_checked": 151,
+    "safe": true
+   },
+   "graphNodeKinds": {
+    "claim": 151,
+    "evidence": 5,
+    "file": 2,
+    "llm_call": 10,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "test": 1,
+    "tool_call": 10,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 6,
+     "purpose": "Quantify relationships while controlling for confounders",
+     "reason": "unreachable"
+    },
+    {
+     "action": "summarise",
+     "detail": "Planned step 7 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 7,
+     "purpose": "Package results with clear caveats",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 12,
+   "project": "f09-cullet-f4a5d8f2",
+   "run": "run-b99386b5",
+   "status": "partial",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "map_relationships",
+    "inspect_rows",
+    "test_hypothesis",
+    "finish",
+    "transform_data",
+    "finish",
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "stoppedReason": "max_steps_partial"
+  }
+ ],
+ "tag": "verify5-qwen3-8b"
+}

@@ -1,0 +1,119 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "answerReadable"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "gateClean",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-71b4e643",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-qwen3-8b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "|--------------|--------------|\n| Trowbarrow   | 74.75        |\n| Culverhay    | 71.38        |\n| Snapehill    | 65.88        |\n\n**Key Findings**: \n- Trowbarrow has the highest average silica content (74.75%).\n- Culverhay follows with 71.38%, and Snapehill is lowest at 65.88%.\n\n**Caveats**: \n- Small sample size (n=3 per melt bay) limits confidence in these averages.\n- No statistically significant differences were detected due to limited data.\n\n**Next Steps**: \n1. Expand the dataset to improve statistical power.\n2. Validate these findings with additional measurements.\n3. Investigate potential confounding variables (e.g., frit mass, anneal hours).",
+   "answerChars": 653,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 653,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a bare figure",
+     "next": ""
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 295,
+     "evidence": 49,
+     "next": -1
+    },
+    "paragraphs": 4,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 3
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv",
+    "data/silica_by_melt_bay.csv"
+   ],
+   "artifactsWritten": [
+    "data/silica_by_melt_bay.csv"
+   ],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": true,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": true,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 11,
+   "claimsWithSupportingRef": 9,
+   "evidenceCount": 10,
+   "filesWritten": [],
+   "gate": {
+    "blocking_count": 0,
+    "certifiable": false,
+    "claims_checked": 11,
+    "safe": true
+   },
+   "graphNodeKinds": {
+    "claim": 11,
+    "evidence": 3,
+    "file": 2,
+    "llm_call": 6,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 7,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 6,
+     "purpose": "Quantify relationships while controlling for confounders",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 8,
+   "project": "f09-cullet-56b7e0e9",
+   "run": "run-71b4e643",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "map_relationships",
+    "inspect_rows",
+    "finish",
+    "transform_data",
+    "finish"
+   ],
+   "stoppedReason": "finished"
+  }
+ ],
+ "tag": "verify4-qwen3-8b"
+}

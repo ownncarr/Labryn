@@ -1,0 +1,431 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "cullet",
+ "eventNames": [
+  "chat_progress",
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-120b/workspace/f09-cullet-ab2c17fc/data/cullet melts (rev B).csv",
+  "note": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-120b/workspace/f09-cullet-ab2c17fc/data/field_notes.txt",
+  "other": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-120b/workspace/f09-cullet-ab2c17fc/data/skeps.csv",
+  "stale": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-120b/workspace/f09-cullet-ab2c17fc/data/cullets_old.csv",
+  "writeOrder": [
+   "stale",
+   "note",
+   "other",
+   "main"
+  ]
+ },
+ "frameCount": 25,
+ "frames": [
+  {
+   "at": 0.01,
+   "event": "connected"
+  },
+  {
+   "at": 10.01,
+   "event": "chat_progress"
+  },
+  {
+   "at": 20.01,
+   "event": "chat_progress"
+  },
+  {
+   "at": 30.01,
+   "event": "chat_progress"
+  },
+  {
+   "at": 33.6,
+   "event": "step_created"
+  },
+  {
+   "at": 33.6,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 33.6,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 38.97,
+   "event": "step_created"
+  },
+  {
+   "at": 38.97,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 38.97,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 40.01,
+   "event": "chat_progress"
+  },
+  {
+   "at": 42.07,
+   "event": "step_created"
+  },
+  {
+   "at": 42.07,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 42.07,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 47.7,
+   "event": "step_created"
+  },
+  {
+   "at": 47.7,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 47.7,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 50.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 60.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 67.07,
+   "event": "step_created"
+  },
+  {
+   "at": 67.07,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 67.07,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 70.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 74.77,
+   "event": "finding_added"
+  },
+  {
+   "at": 74.77,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 10.0,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01116,
+       "stableTokens": 1463,
+       "title": "Tool specifications",
+       "tokens": 1463,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02837,
+       "stableTokens": 3718,
+       "title": "Action schema",
+       "tokens": 3718,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.00061,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 80,
+       "volatileTokens": 80
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.00463,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 607,
+       "volatileTokens": 607
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00278,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 364,
+       "volatileTokens": 364
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00574,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 752,
+       "volatileTokens": 752
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.00778,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 1020,
+       "volatileTokens": 1020
+      },
+      {
+       "blocks": 1,
+       "label": "affordances",
+       "share": 0.00079,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 104,
+       "volatileTokens": 104
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 10926,
+     "exact": false,
+     "freeTokens": 114214,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.12862,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 6,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "measured": false,
+      "remaining": 287196,
+      "share": 0.18178,
+      "tokens": 63804
+     },
+     "stableTokens": 7990,
+     "usedTokens": 16858,
+     "volatileTokens": 2936,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/openai/gpt-oss-120b"
+    },
+    "divergence": [
+     {
+      "action": "map_relationships",
+      "detail": "Planned step 4 (map_relationships) never ran because this workspace never offered 'map_relationships' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 4,
+      "purpose": "Visualise the top ranked predictor\u2011outcome pairs to assess linearity, outliers, and potential confounding patterns.",
+      "reason": "unreachable"
+     },
+     {
+      "action": "record_hypothesis",
+      "detail": "Planned step 5 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 5,
+      "purpose": "Pre\u2011register falsifiable hypotheses for the top three predictor\u2011outcome relationships before any formal testing.",
+      "reason": "unreachable"
+     },
+     {
+      "action": "test_hypothesis",
+      "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 6,
+      "purpose": "Perform the pre\u2011registered statistical tests (e.g., linear regression, logistic regression) controlling for multiple testing.",
+      "reason": "unreachable"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 5,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": null,
+    "preRegistration": [
+     {
+      "falsifier": "The regression coefficient for Predictor A is not significantly different from zero (p > 0.05) and the confidence interval includes zero.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Predictor A is positively associated with the primary outcome.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Predictor A is positively associated with the primary outcome.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": ">",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "Spearman correlation between Predictor B and outcome is not statistically significant (p > 0.05).",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Predictor B shows a monotonic relationship with the outcome.",
+      "key": "plan-h2",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Predictor B shows a monotonic relationship with the outcome.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": ">",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h2",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "Likelihood ratio test comparing models with and without Predictor C yields a non\u2011significant improvement (p > 0.05).",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Predictor C improves model fit beyond baseline covariates.",
+      "key": "plan-h3",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Predictor C improves model fit beyond baseline covariates.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": ">",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h3",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     }
+    ],
+    "projectId": "f09-cullet-ab2c17fc",
+    "runStatus": "complete",
+    "status": "completed",
+    "stoppedExplanation": "The agent answered the objective and called finish().",
+    "stoppedReason": "finished",
+    "uncountedTests": []
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "mainWrittenLast": true,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-120b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-120b",
+  "nonce": "871CC5A0",
+  "probeReply": "PONG-871CC5A0",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-cullet-ab2c17fc",
+ "runId": "run-209e62c2",
+ "tag": "verify4-120b",
+ "wallSec": 75.0
+}

@@ -1,0 +1,445 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "skep",
+ "eventNames": [
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/workspace/f09-skep-66af324d/data/skep yields (final) 2.csv",
+  "note": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/workspace/f09-skep-66af324d/data/field_notes.txt",
+  "other": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/workspace/f09-skep-66af324d/data/cullets.csv",
+  "stale": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/workspace/f09-skep-66af324d/data/skeps_old.csv",
+  "writeOrder": [
+   "main",
+   "stale",
+   "note",
+   "other"
+  ]
+ },
+ "frameCount": 42,
+ "frames": [
+  {
+   "at": 0.01,
+   "event": "connected"
+  },
+  {
+   "at": 33.93,
+   "event": "step_created"
+  },
+  {
+   "at": 33.93,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 33.93,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 47.9,
+   "event": "step_created"
+  },
+  {
+   "at": 47.9,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 47.9,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 66.32,
+   "event": "step_created"
+  },
+  {
+   "at": 66.32,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 66.32,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 83.27,
+   "event": "step_created"
+  },
+  {
+   "at": 83.27,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 83.27,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 110.39,
+   "event": "step_created"
+  },
+  {
+   "at": 110.39,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 110.39,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 140.52,
+   "event": "step_created"
+  },
+  {
+   "at": 140.52,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 140.52,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 162.14,
+   "event": "step_created"
+  },
+  {
+   "at": 162.14,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 162.14,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 188.7,
+   "event": "step_created"
+  },
+  {
+   "at": 188.7,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 188.7,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 217.89,
+   "event": "step_created"
+  },
+  {
+   "at": 217.89,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 217.89,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 238.86,
+   "event": "step_created"
+  },
+  {
+   "at": 238.86,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 238.86,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 280.85,
+   "event": "step_created"
+  },
+  {
+   "at": 280.85,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 280.86,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 342.78,
+   "event": "step_created"
+  },
+  {
+   "at": 342.78,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 342.78,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 377.79,
+   "event": "step_created"
+  },
+  {
+   "at": 377.79,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 377.8,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 378.67,
+   "event": "finding_added"
+  },
+  {
+   "at": 378.67,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 61.9,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01116,
+       "stableTokens": 1463,
+       "title": "Tool specifications",
+       "tokens": 1463,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02837,
+       "stableTokens": 3718,
+       "title": "Action schema",
+       "tokens": 3718,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.00062,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 81,
+       "volatileTokens": 81
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.00695,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 911,
+       "volatileTokens": 911
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00317,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 415,
+       "volatileTokens": 415
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00339,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 444,
+       "volatileTokens": 444
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.03418,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 4480,
+       "volatileTokens": 4480
+      },
+      {
+       "blocks": 1,
+       "label": "affordances",
+       "share": 0.00077,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 101,
+       "volatileTokens": 101
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 14431,
+     "exact": false,
+     "freeTokens": 110709,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.15536,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 19,
+      "ceiling": 621000,
+      "maxCalls": 73,
+      "measured": false,
+      "remaining": 397374,
+      "share": 0.36011,
+      "tokens": 223626
+     },
+     "stableTokens": 7990,
+     "usedTokens": 20363,
+     "volatileTokens": 6441,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/qwen/qwen3-8b"
+    },
+    "divergence": [
+     {
+      "action": "test_hypothesis",
+      "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 6,
+      "purpose": "Validate statistical significance while controlling for confounders",
+      "reason": "unreachable"
+     },
+     {
+      "action": "read_document",
+      "detail": "'read_document' produced evidence but appears in no plan step, so its results were not pre-registered.",
+      "kind": "unplanned",
+      "planStep": null,
+      "purpose": "",
+      "reason": "unplanned"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 13,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": null,
+    "preRegistration": [
+     {
+      "falsifier": "A permutation test shows no association between X and the target after accounting for confounders.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Variable X is a statistically significant predictor of the target outcome.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Variable X is a statistically significant predictor of the target outcome.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "A polynomial feature expansion and interaction term analysis show no improvement in model performance.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "The relationship between Y and the outcome is nonlinear.",
+      "key": "plan-h2",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "The relationship between Y and the outcome is nonlinear.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h2",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     }
+    ],
+    "projectId": "f09-skep-66af324d",
+    "runStatus": "partial",
+    "status": "completed",
+    "stoppedExplanation": "The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The agent kept calling a tool the harness had already proved futile. The harness stopped the loop and reported the measurements already made; rerunning the same tool call will not add evidence. (transform_data was refused as futile 2 times after the harness had already shown why that route could not work. The run was stopped before spending the remaining steps on the same dead end. The harness had enumerated 3 route(s) it did not take; they are on this step's `options`.)",
+    "stoppedReason": "futile_loop_partial",
+    "uncountedTests": []
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "mainWrittenLast": false,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 8192,
+   "min_cacheable_prefix_tokens": null,
+   "model": "qwen/qwen3-8b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "qwen/qwen3-8b",
+  "nonce": "FDBE4C1C",
+  "probeReply": "PONG-FDBE4C1C",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-skep-66af324d",
+ "runId": "run-5b719ade",
+ "tag": "limit-qwen3-8b",
+ "wallSec": 378.9
+}

@@ -1,0 +1,122 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "artifactOrExplicitRefusal",
+    "answerReadable",
+    "gateClean",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist"
+   ],
+   "run": "run-5b719ade",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "PARTIAL RESULT \u2014 8 measuring step(s) (inspect_rows, map_relationships, profile_dataset, rank_signals, read_document, screen_leakage) and no conclusion: the run stopped at futile_loop first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 4] profile_dataset\nfileName: skeps_old.csv\nfileSize: 179\nrowCount: 3\ncolumnCount: 6\ncolumns[6]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  Skep ID,text,SK-01|SK-04|SK-07,SK-01|SK-04|SK-07,0,3,null,null,null\n  skep row,text,Marlhanger|Quillet|Brandreth,Brandreth|Marlhanger|Quillet,0,3,null,null,null\n  Wax Purity %,numeric,70.0|71.0|72.0,[],0,3,70,72,71\n  comb weight (kg),numeric,1.1|1.2|1.3,[],0,3,1.1,1.3,1.2\n  cure_days,numeric,9|9|9,[],0,1,9,9,9\n  drawn on,text,2023-04-05|2023-05-17|2023-07-02,2023-04-05|2023-05-17|2023-07-02,0,3,null,null,null\npreviewRows[3]{Skep ID,skep row,Wax Purity %,comb weight (kg),cure_days,drawn on}:\n  SK-01,Marlhanger,70,1.1,9,2023-04-05\n  SK-04,Quillet,71,1.2,9,2023-05-17\n  SK-07,Brandreth,72,1.3,9,2023-07-02\ntargetCandidate: drawn on\nfilePath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/workspace/f09-skep-66af324d/data/skeps_old.csv\n\n=== DATASET NATURE (skeps_old.csv; measured once from the file) ===\nOrdering: CROSS_SECTIONAL - no column orders these rows in time: all 6 column(s) were put through data_engine.order_column and none produced a time key (checked: Skep ID, skep row, Wax Purity %, comb weight (kg), cure_days, drawn on). That is what was checked - it is not a claim about anything else in these rows.\nLeakage: quarantined by verification_engine.screen_leakage: cure_days takes 1 distinct value(s); it cannot carry a finding.\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 5] profile_dataset\nfileName: skep yields (final) 2.csv\nfileSize: 539\nrowCount: 12\ncolumnCount: 6\ncolumns[6]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  Skep ID,text,SK-01|SK-02|SK-03|SK-04|SK-05,SK-01|SK-02|SK-03|SK-04|SK-05|SK-06|SK-07|SK-08|SK-09|SK-10|SK-11|SK-12,0,12,null,null,null\n  skep row,text,Marlhanger|Marlhanger|Marlhanger|Quillet|Quillet,Brandreth|Marlhanger|Quillet,0,3,null,null,null\n  Wax Purity %,numeric,92.4|94.1|91.0|88.5|86.0,[],0,12,86,97,92.1\n  comb weight (kg),numeric,3.1|3.45|2.98|3.52|3.11,[],0,12,2.8,3.64,3.17\n  cure_days,numeric,21|22|20|21|22,[],0,3,20,22,21\n  drawn on,text,2024-04-05|2024-04-19|2024-05-03|2024-05-17|2024-06-01,2024-04-05|2024-04-19|2024-05-03|2024-05-17|2024-06-01|2024-06-14|2024-07-02|2024-07-16|2024-08-01|2024-08-15|2024-09-04|2024-09-18,0,12,null,null,null\npreviewRows[10]{Skep ID,skep row,Wax Purity %,comb weight (kg),cure_days,drawn on}:\n  SK-01,Marlhanger,92.4,3.1,21,2024-04-05\n  SK-02,Marlhanger,94.1,3.45,22,2024-04-19\n  SK-03,Marlhanger,91,2.98,20,2024-05-03\n  SK-04,Quillet,88.5,3.52,21,2024-05-17\n  SK-05,Quillet,86,3.11,22,2024-06-01\n  SK-06,Quillet,89.5,3.64,20,2024-06-14\n  SK-07,Brandreth,95.5,2.8,21,2024-07-02\n  SK-08,Brandreth,97,3.02,22,2024-07-16\n  SK-09,Brandreth,96,2.91,20,2024-08-01\n  SK-10,Marlhanger,93.2,3.28,21,2024-08-15\ntargetCandidate: drawn on\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 6] map_relationships\nNo pair of the 6 usable columns moves together strongly enough to map (15 pairs examined; 15 had too few rows to rank). That is a finding: on these rows the columns look independent of one another. This map did not fit the callers 6000-character observation channel, so it was trimmed here, where the loss can be counted, rather than cut mid-JSON there, where it cannot: 5 of 15 underpowered entries are NOT named in it. The counts are exact and the entries are missing from the payload, not from the run. To see them: map fewer columns at a time, or call `map_relationships(..., max_chars=0)` from code, which does not trim.\n\nstatus: ok\ntest: relationships\nrows: 12\ncolumns_used[6]: Skep ID,skep row,Wax Purity %,comb weight (kg),cure_days,drawn on\ncolumns_skipped: []\nmap: []\nunderpowered[10]{a,b,n,strength,unscored_reason,reason}:\n  Skep ID,skep row,12,1,,12 rows is below the 30 this module needs before it will rank a strength; a strong-looking association on few rows is an ordinary draw from independent noise.\n  Skep ID,Wax Purity %,12,1,,12 rows is below the 30 this module needs before it will rank a strength; a strong-looking association on few rows is an ordinary draw from independent noise.\n  Skep ID,comb weight (kg),12,1,,12 rows is below the 30 this module needs before it will rank a strength; a strong-looking association on few rows is an ordinary draw from independent noise.\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 7] inspect_rows\nstatus: ok\npath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-qwen3-8b/workspace/f09-skep-66af324d/data/skep yields (final) 2.csv\nsortedBy: Wax Purity %\ndescending: true\ntotalRows: 12\ncolumns[6]: Skep ID,skep row,Wax Purity %,comb weight (kg),cure_days,drawn on\nfileColumns[6]: Skep ID,skep row,Wax Purity %,comb weight (kg),cure_days,drawn on\nrows[12]{Skep ID,skep row,Wax Purity %,comb weight (kg),cure_days,drawn on}:\n  SK-08,Brandreth,97,3.02,22,2024-07-16\n  SK-09,Brandreth,96,2.91,20,2024-08-01\n  SK-07,Brandreth,95.5,2.8,21,2024-07-02\n  SK-12,Brandreth,94.5,2.86,20,2024-09-18\n  SK-02,Marlhanger,94.1,3.45,22,2024-04-19\n  SK-10,Marlhanger,93.2,3.28,21,2024-08-15\n  SK-01,Marlhanger,92.4,3.1,21,2024-04-05\n  SK-03,Marlhanger,91,2.98,20,2024-05-03\n  SK-06,Quillet,89.5,3.64,20,2024-06-14\n  SK-04,Quillet,88.5,3.52,21,2024-05-17\n  SK-11,Quillet,87.5,3.4,22,2024-09-04\n  SK-05,Quillet,86,3.11,22,2024-06-01\nrowsReturned: 12\n\n(4 earlier measuring step(s) are in the run's steps and are not repeated here.)\n\nSTILL OPEN\n  \u2022 Variable X is a statistically significant predictor of the target outcome.\n  \u2022 The relationship between Y and the outcome is nonlinear.\n  \u2022 No conclusion was drawn from the measurements above. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The agent kept calling a tool the harness had already proved futile. The harness stopped the loop and reported the measurements already made; rerunning the same tool call will not add evidence.",
+   "answerChars": 6532,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 6532,
+    "isHarnessDocument": true,
+    "matchedBy": {
+     "caveat": "a limiting word",
+     "evidence": "a bare figure",
+     "next": ""
+    },
+    "offsets": {
+     "answer": -1,
+     "caveat": 1284,
+     "evidence": 17,
+     "next": -1
+    },
+    "paragraphs": 10,
+    "present": {
+     "answer": false,
+     "caveat": true,
+     "evidence": true,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 2
+   },
+   "artifactPaths": [
+    "data/cullets.csv",
+    "data/field_notes.txt",
+    "data/skeps_old.csv",
+    "data/skep yields (final) 2.csv"
+   ],
+   "artifactsWritten": [],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": false,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": false,
+    "noSecondPromptNeeded": false,
+    "progressVisible": false,
+    "stepsPersisted": true
+   },
+   "claims": 200,
+   "claimsWithSupportingRef": 184,
+   "evidenceCount": 12,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 200,
+    "evidence": 5,
+    "file": 4,
+    "llm_call": 13,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "test": 1,
+    "tool_call": 11,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [
+    "PARTIAL RESULT"
+   ],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 6,
+     "purpose": "Validate statistical significance while controlling for confounders",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 13,
+   "project": "f09-skep-66af324d",
+   "run": "run-5b719ade",
+   "status": "partial",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "read_document",
+    "profile_dataset",
+    "profile_dataset",
+    "map_relationships",
+    "inspect_rows",
+    "test_hypothesis",
+    "transform_data",
+    "transform_data",
+    "transform_data",
+    "transform_data"
+   ],
+   "stoppedReason": "futile_loop_partial"
+  }
+ ],
+ "tag": "limit-qwen3-8b"
+}

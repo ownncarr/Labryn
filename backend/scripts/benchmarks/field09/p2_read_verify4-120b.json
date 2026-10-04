@@ -1,0 +1,127 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "answerReadable"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "gateClean",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-209e62c2",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-120b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "The uploaded files are summarized in report.md.",
+   "answerChars": 47,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 47,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "",
+     "evidence": "",
+     "next": ""
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": -1,
+     "evidence": -1,
+     "next": -1
+    },
+    "paragraphs": 1,
+    "present": {
+     "answer": true,
+     "caveat": false,
+     "evidence": false,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 1
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv",
+    "report.md"
+   ],
+   "artifactsWritten": [
+    "report.md"
+   ],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": true,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": true,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 0,
+   "claimsWithSupportingRef": 0,
+   "evidenceCount": 4,
+   "filesWritten": [],
+   "gate": {
+    "blocking_count": 0,
+    "certifiable": false,
+    "claims_checked": 0,
+    "safe": true
+   },
+   "graphNodeKinds": {
+    "file": 2,
+    "llm_call": 4,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 5
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "map_relationships",
+     "detail": "Planned step 4 (map_relationships) never ran because this workspace never offered 'map_relationships' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 4,
+     "purpose": "Visualise the top ranked predictor\u2011outcome pairs to assess linearity, outliers, and potential confounding patterns.",
+     "reason": "unreachable"
+    },
+    {
+     "action": "record_hypothesis",
+     "detail": "Planned step 5 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 5,
+     "purpose": "Pre\u2011register falsifiable hypotheses for the top three predictor\u2011outcome relationships before any formal testing.",
+     "reason": "unreachable"
+    },
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 6,
+     "purpose": "Perform the pre\u2011registered statistical tests (e.g., linear regression, logistic regression) controlling for multiple testing.",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 5,
+   "project": "f09-cullet-ab2c17fc",
+   "run": "run-209e62c2",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "finish",
+    "write_file"
+   ],
+   "stoppedReason": "finished"
+  }
+ ],
+ "tag": "verify4-120b"
+}

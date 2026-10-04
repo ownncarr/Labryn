@@ -1,0 +1,128 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "answerReadable"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "gateClean",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-0a352c05",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify4-20b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "The aggregated silica percentages per melt bay are:\n- Trowbarrow: 74.75\u202f%\n- Culverhay: 71.38\u202f%\n- Snapehill: 65.88\u202f%\n\nThese values are derived from the main dataset by aggregating the silica percentages for each bay. The data do not provide a reliable way to compute the lead margin between the richest bay and the next one, so that metric cannot be reported from the current files.",
+   "answerChars": 381,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 381,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a percentage",
+     "next": ""
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 339,
+     "evidence": 66,
+     "next": -1
+    },
+    "paragraphs": 2,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 3
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv",
+    "data/cullet_silica_by_bay.csv",
+    "data/field_notes.txt"
+   ],
+   "artifactsWritten": [
+    "data/cullet_silica_by_bay.csv"
+   ],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": true,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": true,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 6,
+   "claimsWithSupportingRef": 3,
+   "evidenceCount": 8,
+   "filesWritten": [],
+   "gate": {
+    "blocking_count": 0,
+    "certifiable": false,
+    "claims_checked": 6,
+    "safe": true
+   },
+   "graphNodeKinds": {
+    "claim": 6,
+    "evidence": 1,
+    "file": 3,
+    "llm_call": 7,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 8,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "map_relationships",
+     "detail": "Planned step 4 (map_relationships) never ran because this workspace never offered 'map_relationships' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 4,
+     "purpose": "Visualize the nature of each association.",
+     "reason": "unreachable"
+    },
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 5 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 5,
+     "purpose": "Statistically confirm the pre\u2011registered hypotheses.",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 9,
+   "project": "f09-cullet-140677c9",
+   "run": "run-0a352c05",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "transform_data",
+    "transform_data",
+    "finish",
+    "read_file",
+    "finish",
+    "transform_data"
+   ],
+   "stoppedReason": "finished"
+  }
+ ],
+ "tag": "verify4-20b"
+}

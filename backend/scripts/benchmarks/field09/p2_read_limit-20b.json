@@ -1,0 +1,152 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "answerReadable",
+    "gateClean",
+    "noHarnessTextLeak",
+    "progressVisible"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-3f5c9e63",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-20b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, rank_signals, screen_leakage, transform_data) and no conclusion: the run stopped at futile_loop first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: cullets.csv\nfileSize: 184\nrowCount: 3\ncolumnCount: 6\ncolumns[6]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  cullet_id,text,CU-01|CU-02|CU-03,CU-01|CU-02|CU-03,0,3,null,null,null\n  melt_bay,text,Culverhay|Snapehill|Trowbarrow,Culverhay|Snapehill|Trowbarrow,0,3,null,null,null\n  silica_pct,numeric,71.0|69.5|72.5,[],0,3,69.5,72.5,71\n  frit_mass_kg,numeric,18.2|19.1|17.8,[],0,3,17.8,19.1,18.37\n  anneal_hours,numeric,6|7|6,[],0,2,6,7,6.33\n  melted_on,text,2024-03-03|2024-03-17|2024-04-01,2024-03-03|2024-03-17|2024-04-01,0,3,null,null,null\npreviewRows[3]{cullet_id,melt_bay,silica_pct,frit_mass_kg,anneal_hours,melted_on}:\n  CU-01,Culverhay,71,18.2,6,2024-03-03\n  CU-02,Snapehill,69.5,19.1,7,2024-03-17\n  CU-03,Trowbarrow,72.5,17.8,6,2024-04-01\ntargetCandidate: melted_on\nfilePath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-20b/workspace/f09-skep-452791fb/data/cullets.csv\n\n=== DATASET NATURE (cullets.csv; measured once from the file) ===\nOrdering: CROSS_SECTIONAL - no column orders these rows in time: all 6 column(s) were put through data_engine.order_column and none produced a time key (checked: cullet_id, melt_bay, silica_pct, frit_mass_kg, anneal_hours, melted_on). That is what was checked - it is not a claim about anything else in these rows.\nLeakage: verification_engine.screen_leakage quarantined nothing against target melted_on; 1 advisory flag(s)\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 1] screen_leakage\nbasis: measured_from_rows\nflags[1]:\n  [0]:\n    column: cullet_id\n    check: name_hint\n    severity: advisory\n    detail: The NAME cullet_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\nquarantined_columns: []\nadvisories[1]:\n  [0]:\n    column: cullet_id\n    check: name_hint\n    severity: advisory\n    detail: The NAME cullet_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n[step 2] rank_signals\nSTATUS: no_association \u2014 Measured every other column against melted_on and none reached the reporting threshold. This is a real result, not a failure to look.\n[]\n\n[step 8] transform_data\nresult[12]{skep_id,skep_row,wax_purity,comb_weight,cure_days,drawn_on}:\n  SK-01,Marlhanger,92.4,3.1,21,2024-04-05\n  SK-02,Marlhanger,94.1,3.45,22,2024-04-19\n  SK-03,Marlhanger,91,2.98,20,2024-05-03\n  SK-04,Quillet,88.5,3.52,21,2024-05-17\n  SK-05,Quillet,86,3.11,22,2024-06-01\n  SK-06,Quillet,89.5,3.64,20,2024-06-14\n  SK-07,Brandreth,95.5,2.8,21,2024-07-02\n  SK-08,Brandreth,97,3.02,22,2024-07-16\n  SK-09,Brandreth,96,2.91,20,2024-08-01\n  SK-10,Marlhanger,93.2,3.28,21,2024-08-15\n  SK-11,Quillet,87.5,3.4,22,2024-09-04\n  SK-12,Brandreth,94.5,2.86,20,2024-09-18\nreadBackAs: data/skep_yields_final_2.csv\nnote: Wrote data/skep_yields_final_2.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-20b/workspace/f09-skep-452791fb/data/skep_yields_final_2.csv\nrowsOut: 12\nsourcePath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-20b/workspace/f09-skep-452791fb/data/skep yields (final) 2.csv\nrowsIn: 12\ncolumnsIn: 6\ncolumnsOut: 6\ncolumns[6]: skep_id,skep_row,wax_purity,comb_weight,cure_days,drawn_on\noperations[1]:\n  [0]:\n    index: 0\n    op: rename\n    rowsBefore: 12\n    rowsAfter: 12\n    columnsAfter: 6\n    detail: renamed {Skep ID: skep_id, skep row: skep_row, Wax Purity %: wax_purity, comb weight (kg): comb_weight, cure_days: cure_days, drawn on: drawn_on}\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n  \u2026 (truncated; the full observation is on this run's step)\n\nSTILL OPEN\n  \u2022 No pre-registered hypothesis was left untested.\n  \u2022 No conclusion was drawn from the measurements above. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The agent kept calling a tool the harness had already proved futile. The harness stopped the loop and reported the measurements already made; rerunning the same tool call will not add evidence.",
+   "answerChars": 4804,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 4804,
+    "isHarnessDocument": true,
+    "matchedBy": {
+     "caveat": "a limiting word",
+     "evidence": "a bare figure",
+     "next": ""
+    },
+    "offsets": {
+     "answer": -1,
+     "caveat": 1278,
+     "evidence": 17,
+     "next": -1
+    },
+    "paragraphs": 8,
+    "present": {
+     "answer": false,
+     "caveat": true,
+     "evidence": true,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 2
+   },
+   "artifactPaths": [
+    "data/cullets.csv",
+    "data/skeps_old.csv",
+    "output/max_wax.csv",
+    "data/skep yields (final) 2.csv",
+    "data/skep_yields_final_2.csv",
+    "data/field_notes.txt"
+   ],
+   "artifactsWritten": [
+    "data/skep_yields_final_2.csv",
+    "output/max_wax.csv"
+   ],
+   "blockedBy": [
+    {
+     "blocks": true,
+     "kind": "universal",
+     "provenance": null,
+     "reason": "'every' quantifies over the whole population, but the evidence is a sample. Scope it to what was measured: write 'every ... measured here' rather than 'every', and say how many groups that was.",
+     "span": [
+      2575,
+      2580
+     ],
+     "supporting_ref": null,
+     "text": "every",
+     "unresolved": false,
+     "verdict": "ungrounded"
+    }
+   ],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": false,
+    "noSecondPromptNeeded": true,
+    "progressVisible": false,
+    "stepsPersisted": true
+   },
+   "claims": 129,
+   "claimsWithSupportingRef": 112,
+   "evidenceCount": 10,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 129,
+    "evidence": 3,
+    "file": 6,
+    "llm_call": 14,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 16,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [
+    "PARTIAL RESULT"
+   ],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 4 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 4,
+     "purpose": "Provide statistically rigorous evidence for each hypothesis.",
+     "reason": "unreachable"
+    },
+    {
+     "action": "summarise",
+     "detail": "Planned step 5 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 5,
+     "purpose": "Deliver the requested visual and tabular output with clear interpretation.",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 17,
+   "project": "f09-skep-452791fb",
+   "run": "run-3f5c9e63",
+   "status": "partial",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "list_files",
+    "list_files",
+    "read_file",
+    "run_python",
+    "run_python",
+    "transform_data",
+    "transform_data",
+    "finish",
+    "read_file",
+    "finish",
+    "transform_data",
+    "transform_data",
+    "finish",
+    "transform_data"
+   ],
+   "stoppedReason": "futile_loop_partial"
+  }
+ ],
+ "tag": "limit-20b"
+}

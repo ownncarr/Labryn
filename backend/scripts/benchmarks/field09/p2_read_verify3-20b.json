@@ -1,0 +1,135 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "gateClean"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-d199f25d",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify3-20b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "This run measured 5 step(s) with profile_dataset, rank_signals, screen_leakage, test_hypothesis, transform_data, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 1 (rank_signals)\nSTATUS: ok \u2014 5 feature(s) ranked by measured association.\nitems[5]:\n  [0]:\n    feature: Cullet ID\n    kind: categorical\n    effect_size: 2.9195763016660483\n    effect_label: group-mean spread = 11.5 (highest Cullet ID=CU-08 at 76, lowest Cullet ID=CU-05 at 64.5)\n    highest_level: CU-08\n    highest_mean: 76\n    lowest_level: CU-05\n    lowest_mean: 64.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [1]:\n    feature: melted on\n    kind: categorical\n    effect_size: 2.9195763016660483\n    effect_label: group-mean spread = 11.5 (highest melted on=2024-06-17 at 76, lowest melted on=2024-05-02 at 64.5)\n    highest_level: 2024-06-17\n    highest_mean: 76\n    lowest_level: 2024-05-02\n    lowest_mean: 64.5\n    n: 12\n    null_rate: 0\n    levels: 12\n  [2]:\n    feature: melt bay\n    kind: categorical\n    effect_size: 2.2531512762857546\n    effect_label: group-mean spread = 8.875 (highest melt bay=Trowbarrow at 74.75, lowest melt bay=Snapehill at 65.875)\n    highest_level: Trowbarrow\n    highest_mean: 74.75\n    lowest_level: Snapehill\n    lowest_mean: 65.875\n    n: 12\n    null_rate: 0\n    levels: 3\n  [3]:\n    feature: frit mass (kg)\n    kind: numeric\n    effect_size: 0.6454154389908867\n    effect_label: |pearson r| = 0.645\n    n: 12\n    null_rate: 0\n  [4]:\n    feature: anneal_hours\n    kind: numeric\n    effect_size: 0.13258252147247765\n    effect_label: |pearson r| = 0.133\n    n: 12\n    null_rate: 0\n\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 2 (test_hypothesis)\nTEST: pearson  feature=frit mass (kg)  target=Silica %  n=12\ntest: pearson\nn: 12\nviolations[1]:\n  [0]:\n    check: sample_size\n    severity: blocking\n    detail: n=12 usable rows. Below 20 the correlation and its p-value are not reportable.\nreportable: false\n\nADJUSTED READING: none \u2014 the adjusted model did not fit: The adjusted model could not be fitted, so no estimate holding [melt bay, anneal_hours] fixed exists: 12 complete rows for 5 parameters is not enough to estimate this model (need at least 25). Drop controls or supply more rows. The crude (UNADJUSTED) estimate is in `crude`; it answers a different question and must not be reported as though the controls were applied.. Nothing is held fixed above and nothing could be, so as far as these rows can tell this association is bivariate.\n\nMULTIPLICITY: 3 p-value(s) in the correction denominator (1 from test_hypothesis, 0 from strata, 2 derived from rank_signals).\n  Benjamini-Hochberg: {alpha: 0.05, n_tests: 2, rejected: [true, false, false], adjusted_p: [0.046821493680907066, 0.6812498545684336, null], n_rejected: 1, guarantee: FDR <= alpha ASSUMING independence or positive dependence (not verified here)}\n  UNCOUNTED: at least 3 further test(s)/comparison(s) were run outside this denominator (see the NOTE on those steps). No p-value from them is machine-readable, so the false-discovery rate above is UNDERSTATED \u2014 treat the adjusted p-values as a floor on the correction owed.\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 3 (screen_leakage)\nbasis: measured_from_rows\nflags: []\nquarantined_columns: []\nadvisories: []\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n- Step 4 (transform_data)\nresult[3]{melt bay,Silica %}:\n  Culverhay,71.375\n  Snapehill,65.875\n  Trowbarrow,74.75\nreadBackAs: data/mean_silica_by_bay.csv\nnote: Wrote data/mean_silica_by_bay.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify3-20b/workspace/f09-cullet-46e99d93/data/mean_silica_by_bay.csv\nrowsOut: 3\nsourcePath: /private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify3-20b/workspace/f09-cullet-46e99d93/data/cullet melts (rev B).csv\nrowsIn: 12\ncolumnsIn: 6\ncolumnsOut: 2\ncolumns[2]: melt bay,Silica %\noperations[1]:\n  [0]:\n    index: 0\n    op: aggregate\n    rowsBefore: 12\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: melt bay\n      agg:\n        Silica %: mean\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [aggregate]\n      operation: aggregate\n      rowsBefore: 12\n      rowsAfter: 3\n      columnsBefore[6]: Cullet ID,melt bay,Silica %,frit mass (kg),anneal_hours,melted on\n      columnsAfter[2]: melt bay,Silica %\n      source: null\n      ok: true\n      note: \n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 001aaa4e0d8b6808\n\n1 earlier measured step(s) are kept in the run log and are not repeated here.\n\nCaveat:\n  \u2022 Feature A is positively associated with the target variable.\n  \u2022 Feature B is not associated with the target variable.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The token budget ran out before the agent wrote its conclusion, so the harness reported what had actually been measured, and what is still open. Those measurements stand; the conclusion is NOT the agent's and was never reached. To finish the argument, re-run with a higher maxTokens to let the agent take these measurements to an answer.",
+   "answerChars": 5272,
+   "answerShape": {
+    "allFourInOrder": true,
+    "chars": 5272,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a measurement word",
+     "next": "a recommendation word"
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 2041,
+     "evidence": 9,
+     "next": 4856
+    },
+    "paragraphs": 10,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": true
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 4
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv",
+    "data/mean_silica_by_bay.csv",
+    "fig_mean_silica_by_bay.png",
+    "table_mean_silica_by_bay.csv"
+   ],
+   "artifactsWritten": [
+    "data/mean_silica_by_bay.csv",
+    "fig_mean_silica_by_bay.png",
+    "table_mean_silica_by_bay.csv"
+   ],
+   "blockedBy": [
+    {
+     "blocks": true,
+     "kind": "superlative",
+     "provenance": null,
+     "reason": "'least' ranks something this run never ranked; the recorded ordering covers Cullet ID, anneal_hours, frit mass (kg), melt bay, melted on, and a ranking over one set of candidates says nothing about another",
+     "span": [
+      2897,
+      2902
+     ],
+     "supporting_ref": null,
+     "text": "least",
+     "unresolved": false,
+     "verdict": "ungrounded"
+    }
+   ],
+   "checks": {
+    "answerReadable": true,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": true,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 92,
+   "claimsWithSupportingRef": 72,
+   "evidenceCount": 10,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 92,
+    "evidence": 4,
+    "file": 4,
+    "llm_call": 6,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "test": 1,
+    "tool_call": 7,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "summarise",
+     "detail": "Planned step 6 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 6,
+     "purpose": "Deliver actionable insights and documentation.",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 9,
+   "project": "f09-cullet-46e99d93",
+   "run": "run-d199f25d",
+   "status": "partial",
+   "stepTools": [
+    "profile_dataset",
+    "rank_signals",
+    "test_hypothesis",
+    "screen_leakage",
+    "transform_data",
+    "run_python",
+    "finish",
+    "finish",
+    "finish"
+   ],
+   "stoppedReason": "budget_partial"
+  }
+ ],
+ "tag": "verify3-20b"
+}

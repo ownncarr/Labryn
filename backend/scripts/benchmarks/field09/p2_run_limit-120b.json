@@ -1,0 +1,312 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "skep",
+ "eventNames": [
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-120b/workspace/f09-skep-ecadf913/data/skep yields (final) 2.csv",
+  "note": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-120b/workspace/f09-skep-ecadf913/data/field_notes.txt",
+  "other": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-120b/workspace/f09-skep-ecadf913/data/cullets.csv",
+  "stale": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-limit-120b/workspace/f09-skep-ecadf913/data/skeps_old.csv",
+  "writeOrder": [
+   "main",
+   "stale",
+   "note",
+   "other"
+  ]
+ },
+ "frameCount": 12,
+ "frames": [
+  {
+   "at": 0.01,
+   "event": "connected"
+  },
+  {
+   "at": 43.12,
+   "event": "step_created"
+  },
+  {
+   "at": 43.12,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 43.12,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 47.17,
+   "event": "step_created"
+  },
+  {
+   "at": 47.17,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 47.17,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 52.24,
+   "event": "step_created"
+  },
+  {
+   "at": 52.24,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 52.24,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 70.77,
+   "event": "finding_added"
+  },
+  {
+   "at": 70.77,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 43.1,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01116,
+       "stableTokens": 1463,
+       "title": "Tool specifications",
+       "tokens": 1463,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02837,
+       "stableTokens": 3718,
+       "title": "Action schema",
+       "tokens": 3718,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.00063,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 83,
+       "volatileTokens": 83
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.00401,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 525,
+       "volatileTokens": 525
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00172,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 225,
+       "volatileTokens": 225
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00418,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 548,
+       "volatileTokens": 548
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.00527,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 691,
+       "volatileTokens": 691
+      },
+      {
+       "blocks": 1,
+       "label": "affordances",
+       "share": 0.00077,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 101,
+       "volatileTokens": 101
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 10172,
+     "exact": false,
+     "freeTokens": 114968,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.12286,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 3,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "measured": false,
+      "remaining": 321725,
+      "share": 0.0834,
+      "tokens": 29275
+     },
+     "stableTokens": 7990,
+     "usedTokens": 16104,
+     "volatileTokens": 2182,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/openai/gpt-oss-120b"
+    },
+    "divergence": [
+     {
+      "action": "record_hypothesis",
+      "detail": "Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 4,
+      "purpose": "Pre\u2011register a falsifiable hypothesis about the main relationship of interest before testing.",
+      "reason": "unreachable"
+     },
+     {
+      "action": "rank_signals",
+      "detail": "Planned step 5 (rank_signals) never ran because this workspace never offered 'rank_signals' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 5,
+      "purpose": "Compute univariate association metrics between each candidate predictor and the primary outcome to prioritize variables.",
+      "reason": "unreachable"
+     },
+     {
+      "action": "test_hypothesis",
+      "detail": "Planned step 6 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 6,
+      "purpose": "Perform the pre\u2011registered statistical test (e.g., linear regression) on the top predictor(s) controlling for confounders.",
+      "reason": "unreachable"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 3,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": "I couldn't read this turn well enough to tell whether you wanted a pipeline kept, so I haven't created one -- the 3 re-runnable step(s) of this run are here in the conversation. Say the word and I'll create the pipeline.",
+    "preRegistration": [
+     {
+      "falsifier": "The 95% confidence interval for the regression slope includes zero (p > 0.05).",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Variable X is positively associated with outcome Y.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Variable X is positively associated with outcome Y.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": ">",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     }
+    ],
+    "projectId": "f09-skep-ecadf913",
+    "runStatus": "complete",
+    "status": "completed",
+    "stoppedExplanation": "The agent answered the objective and called finish().",
+    "stoppedReason": "finished",
+    "uncountedTests": []
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "mainWrittenLast": false,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-120b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-120b",
+  "nonce": "03B9AE4C",
+  "probeReply": "PONG-03B9AE4C",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-skep-ecadf913",
+ "runId": "run-8b6250f6",
+ "tag": "limit-120b",
+ "wallSec": 71.0
+}

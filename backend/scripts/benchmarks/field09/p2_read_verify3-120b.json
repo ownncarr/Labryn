@@ -1,0 +1,118 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "gateClean"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "artifactOrExplicitRefusal",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "run": "run-b4a98eb5",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify3-120b/.labrynn/labrynn.db",
+ "runs": [
+  {
+   "answer": "The aggregated data (output/silica_by_melt_bay.csv) shows the average silica percentage for each melt bay:\n\n- **Trowbarrow**: 74.75\u202f% (highest)\n- **Culverhay**: 71.38\u202f%\n- **Snapehill**: 65.88\u202f%\n\nThese averages are based on 12 melt observations (4 per bay). The small sample size limits statistical confidence; additional measurements would improve reliability. The next step is to collect more melt data across bays and, if needed, test whether the differences are statistically significant (e.g., ANOVA). The CSV file with these results is available for further analysis.",
+   "answerChars": 572,
+   "answerShape": {
+    "allFourInOrder": true,
+    "chars": 572,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a file name",
+     "next": "a recommendation word"
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 261,
+     "evidence": 28,
+     "next": 365
+    },
+    "paragraphs": 3,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": true
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 4
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv",
+    "output/silica_by_melt_bay.csv"
+   ],
+   "artifactsWritten": [
+    "output/silica_by_melt_bay.csv"
+   ],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": true,
+    "artifactOrExplicitRefusal": true,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": true,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 7,
+   "claimsWithSupportingRef": 6,
+   "evidenceCount": 7,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 7,
+    "evidence": 3,
+    "file": 2,
+    "llm_call": 4,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 4,
+    "transform": 1
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "record_hypothesis",
+     "detail": "Planned step 4 (record_hypothesis) never ran because this workspace never offered 'record_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 4,
+     "purpose": "Pre\u2011register up to three falsifiable hypotheses about the top predictors.",
+     "reason": "unreachable"
+    },
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 5 (test_hypothesis) never ran because this workspace never offered 'test_hypothesis' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+     "planStep": 5,
+     "purpose": "Fit a multivariate model (e.g., linear regression, logistic regression) using the top predictors and evaluate significance.",
+     "reason": "unreachable"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 5,
+   "project": "f09-cullet-9bef8967",
+   "run": "run-b4a98eb5",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "finish",
+    "transform_data"
+   ],
+   "stoppedReason": "finished"
+  }
+ ],
+ "tag": "verify3-120b"
+}

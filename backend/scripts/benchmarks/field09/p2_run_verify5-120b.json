@@ -1,0 +1,640 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "cullet",
+ "eventNames": [
+  "chat_progress",
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-120b/workspace/f09-cullet-0734e862/data/cullet melts (rev B).csv",
+  "note": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-120b/workspace/f09-cullet-0734e862/data/field_notes.txt",
+  "other": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-120b/workspace/f09-cullet-0734e862/data/skeps.csv",
+  "stale": "/private/var/folders/kr/vdf4_67s0x536m1jm54_69vw0000gn/T/labrynn-field06-field09-verify5-120b/workspace/f09-cullet-0734e862/data/cullets_old.csv",
+  "writeOrder": [
+   "stale",
+   "note",
+   "other",
+   "main"
+  ]
+ },
+ "frameCount": 62,
+ "frames": [
+  {
+   "at": 0.01,
+   "event": "connected"
+  },
+  {
+   "at": 10.01,
+   "event": "chat_progress"
+  },
+  {
+   "at": 20.01,
+   "event": "chat_progress"
+  },
+  {
+   "at": 30.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 40.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 50.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 53.81,
+   "event": "step_created"
+  },
+  {
+   "at": 53.81,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 53.81,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 60.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 61.36,
+   "event": "step_created"
+  },
+  {
+   "at": 61.36,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 61.36,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 66.04,
+   "event": "step_created"
+  },
+  {
+   "at": 66.04,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 66.04,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 70.02,
+   "event": "chat_progress"
+  },
+  {
+   "at": 80.03,
+   "event": "chat_progress"
+  },
+  {
+   "at": 87.07,
+   "event": "step_created"
+  },
+  {
+   "at": 87.07,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 87.07,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 90.03,
+   "event": "chat_progress"
+  },
+  {
+   "at": 98.3,
+   "event": "step_created"
+  },
+  {
+   "at": 98.3,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 98.3,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 100.03,
+   "event": "chat_progress"
+  },
+  {
+   "at": 110.03,
+   "event": "chat_progress"
+  },
+  {
+   "at": 113.13,
+   "event": "step_created"
+  },
+  {
+   "at": 113.13,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 113.13,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 120.04,
+   "event": "chat_progress"
+  },
+  {
+   "at": 122.9,
+   "event": "step_created"
+  },
+  {
+   "at": 122.9,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 122.9,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 130.04,
+   "event": "chat_progress"
+  },
+  {
+   "at": 139.67,
+   "event": "step_created"
+  },
+  {
+   "at": 139.67,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 139.67,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 140.04,
+   "event": "chat_progress"
+  },
+  {
+   "at": 146.33,
+   "event": "step_created"
+  },
+  {
+   "at": 146.33,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 146.33,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 150.04,
+   "event": "chat_progress"
+  },
+  {
+   "at": 160.04,
+   "event": "chat_progress"
+  },
+  {
+   "at": 170.04,
+   "event": "chat_progress"
+  },
+  {
+   "at": 173.28,
+   "event": "step_created"
+  },
+  {
+   "at": 173.28,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 173.28,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 180.05,
+   "event": "chat_progress"
+  },
+  {
+   "at": 190.05,
+   "event": "chat_progress"
+  },
+  {
+   "at": 191.6,
+   "event": "step_created"
+  },
+  {
+   "at": 191.6,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 191.6,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 200.05,
+   "event": "chat_progress"
+  },
+  {
+   "at": 210.05,
+   "event": "chat_progress"
+  },
+  {
+   "at": 220.05,
+   "event": "chat_progress"
+  },
+  {
+   "at": 230.05,
+   "event": "chat_progress"
+  },
+  {
+   "at": 230.53,
+   "event": "step_created"
+  },
+  {
+   "at": 230.53,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 230.53,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 230.55,
+   "event": "finding_added"
+  },
+  {
+   "at": 230.55,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 10.0,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01116,
+       "stableTokens": 1463,
+       "title": "Tool specifications",
+       "tokens": 1463,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02837,
+       "stableTokens": 3718,
+       "title": "Action schema",
+       "tokens": 3718,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.00063,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 83,
+       "volatileTokens": 83
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.00677,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 888,
+       "volatileTokens": 888
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00321,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 421,
+       "volatileTokens": 421
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00478,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 627,
+       "volatileTokens": 627
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.02554,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 3348,
+       "volatileTokens": 3348
+      },
+      {
+       "blocks": 2,
+       "label": "affordances",
+       "share": 0.00159,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 208,
+       "volatileTokens": 208
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 13574,
+     "exact": false,
+     "freeTokens": 111566,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.14882,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 11,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "measured": false,
+      "remaining": 223375,
+      "share": 0.3636,
+      "tokens": 127625
+     },
+     "stableTokens": 7990,
+     "usedTokens": 19506,
+     "volatileTokens": 5584,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/openai/gpt-oss-120b"
+    },
+    "divergence": [
+     {
+      "action": "summarise",
+      "detail": "Planned step 6 (summarise) never ran because this workspace never offered 'summarise' on any turn. The plan proposed a route the harness could not open, so this is a limitation of the run's inputs and not something the run skipped.",
+      "kind": "abandoned",
+      "planStep": 6,
+      "purpose": "Produce final tables, charts, and a concise narrative interpreting the results, noting limitations and next steps.",
+      "reason": "unreachable"
+     },
+     {
+      "action": "transform_data",
+      "detail": "'transform_data' produced evidence but appears in no plan step, so its results were not pre-registered.",
+      "kind": "unplanned",
+      "planStep": null,
+      "purpose": "",
+      "reason": "unplanned"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 12,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": null,
+    "preRegistration": [
+     {
+      "falsifier": "A non\u2011significant or negative effect size for Feature A after adjusting for covariates.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Feature A is positively associated with the primary outcome.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Feature A is positively associated with the primary outcome.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "Feature B shows no statistically significant association after multiple\u2011testing correction.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Feature B predicts higher outcome values than expected by chance.",
+      "key": "plan-h2",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Feature B predicts higher outcome values than expected by chance.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": ">=",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h2",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "p-value > 0.05 after correction for multiple tests",
+      "feature": "melt bay",
+      "firstTestedAtStep": 6,
+      "hypothesis": "Mean Silica% differs across melt bays",
+      "key": "melt bay",
+      "matchedBy": null,
+      "preRegistered": true,
+      "registeredAtStep": 5,
+      "source": "model",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Mean Silica% differs across melt bays",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "group_difference",
+       "falsifiers": [
+        {
+         "comparator": ">",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "melt bay",
+       "history": [
+        {
+         "attempt": 1,
+         "blocks": false,
+         "controls": [],
+         "n": 12,
+         "p_value": 0.000171574763246624,
+         "reason": "The measured welch_f = 53.55 is positive as claimed, significant at alpha = 0.05 (p = 0.0001716, n = 12), and no registered falsifier fired.",
+         "statistic": "welch_f",
+         "value": 53.54666868517487,
+         "verdict": "supported"
+        }
+       ],
+       "id": "melt bay",
+       "registered_at_step": 5,
+       "stratify_by": null,
+       "target": "Silica %"
+      },
+      "tested": true,
+      "verdict": {
+       "attempt": 1,
+       "blocks": false,
+       "fired_falsifiers": [],
+       "hypothesis": {
+        "alpha": 0.05,
+        "claim": "Mean Silica% differs across melt bays",
+        "controls": [],
+        "direction": "nonzero",
+        "effect_measure": "group_difference",
+        "falsifiers": [
+         {
+          "comparator": ">",
+          "statistic": "p_value",
+          "threshold": 0.05
+         }
+        ],
+        "feature": "melt bay",
+        "history": [
+         {
+          "attempt": 1,
+          "blocks": false,
+          "controls": [],
+          "n": 12,
+          "p_value": 0.000171574763246624,
+          "reason": "The measured welch_f = 53.55 is positive as claimed, significant at alpha = 0.05 (p = 0.0001716, n = 12), and no registered falsifier fired.",
+          "statistic": "welch_f",
+          "value": 53.54666868517487,
+          "verdict": "supported"
+         }
+        ],
+        "id": "melt bay",
+        "registered_at_step": 5,
+        "stratify_by": null,
+        "target": "Silica %"
+       },
+       "mismatch_kind": "",
+       "observed": {
+        "available": true,
+        "ci": null,
+        "controls": [],
+        "effect_measure": "group_difference",
+        "identification": "",
+        "n": 12,
+        "p_value": 0.000171574763246624,
+        "reason": "",
+        "statistic_name": "welch_f",
+        "test": "anova",
+        "value": 53.54666868517487
+       },
+       "reason": "The measured welch_f = 53.55 is positive as claimed, significant at alpha = 0.05 (p = 0.0001716, n = 12), and no registered falsifier fired.",
+       "standing_verdict": "supported",
+       "supersedes": [],
+       "unevaluable_falsifiers": [],
+       "verdict": "supported"
+      }
+     }
+    ],
+    "projectId": "f09-cullet-0734e862",
+    "runStatus": "partial",
+    "status": "completed",
+    "stoppedExplanation": "The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The step ceiling was reached before the agent finished. The work so far stands; the conclusion does not. Re-run with a higher max_steps. (the step ceiling of 12 was reached before the agent wrote a conclusion)",
+    "stoppedReason": "max_steps_partial",
+    "uncountedTests": [
+     {
+      "counted_in_denominator": false,
+      "detail": "3 categorical signal(s) were scored by group-mean spread, which has no null distribution here, so no p-value exists to correct.",
+      "detected_call_sites": 3,
+      "source": "rank_signals",
+      "step": 2
+     }
+    ]
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "mainWrittenLast": true,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-120b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-120b",
+  "nonce": "39038839",
+  "probeReply": "PONG-39038839",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-cullet-0734e862",
+ "runId": "run-a00c331d",
+ "tag": "verify5-120b",
+ "wallSec": 230.8
+}
