@@ -261,6 +261,18 @@ prevent, word for word:
     # `_detached_evidence` exists to prevent: a summary
     # grounding the claim it was written to support.
 
+**AND THE CHANNEL IS COST-GATED, WHICH MAKES IT WORSE, NOT BETTER.** The
+review runs only when the deterministic flow checks escalated something --
+`_escalate = _flow_report.get("escalations") or []` at `:15280`, with a comment
+calling the gate "DELIBERATELY NARROW, because a subagent costs real tokens"
+and reserving it for "the data was reshaped in a way the checks could not judge".
+So the only channel through which the margin can be grounded is a paragraph
+that exists to express DOUBT, is written only sometimes, and whose own verdict
+on all four of my runs was `suspect`. On this task shape it fired on 4 of 4,
+because a join plus an aggregate always escalates; on a task that does not
+reshape the data it would not fire at all, and the margin would be
+ungroundable on every run.
+
 **The detachment covers the subagent's TOOL CALLS and not its PROSE.** The
 prose goes into `out`, `out` becomes the step's observation, the observation is
 the grounding text the ledger is built from, and `_is_grounded_number` searches
