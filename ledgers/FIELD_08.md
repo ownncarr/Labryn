@@ -51,7 +51,7 @@ in the probe process only and recorded in the output of every run that used it.
 |---|---|---|
 | 1 | wrong/missing file recovery | **MET** absent file · **MET-WITH-LIMIT** near miss |
 | 2 | every run persists steps after restart | **MET**, cross-process, incl. refusals |
-| 5 | no internal gate/adjudication text in the answer | **NOT MET** — reproduced 2/2 domains at post-fix HEAD |
+| 5 | no internal gate/adjudication text in the answer | **MET at `cbf0e2b`**, re-measured · path 2 below still open |
 | 6 | answer → evidence → caveat → next step | **NOT MET** — 1 of 133 live answers |
 | 7 | visible progress every tool/model step | **NOT MET** — 9 events for 11 steps |
 | 8 | clarification resumes the original task | **NOT MET as driven** — a style rule discarded the question |
@@ -208,10 +208,43 @@ should travel. What travels is the instruction, not the fact.
 The COMPOSE seat landed a fix for this criterion at `18fee25` / `ba83ff0`
 **while I was measuring**, and it cites my own `run-98a16e08` by id and
 character count. It hardens the strip of the model's ECHO — two passes, keyed
-on what the harness provably said. It does not touch line 6427, and the
-reproduction above was re-run at `0ad3761` and is byte-identical. The strip
-and the append are on the same field in the same function and were never
+on what the harness provably said. It did NOT touch the append, and the
+reproduction above was re-run at `0ad3761` and came back byte-identical. The
+strip and the append are on the same field in the same function and were never
 connected; the one that runs second wins, as it did for the six live rows.
+
+### CLOSED at `cbf0e2b`, after this trace, and RE-MEASURED
+
+COMPOSE then replaced the appended text at the append site itself. Re-run,
+same probe, same domain, this HEAD:
+
+    marker in final answer: FALSE      the user holds 956 chars (was 1,235)
+
+and what is appended now is addressed to the reader:
+
+    WHAT THE HARNESS ADJUDICATED, and what it means for this answer:
+      - ASSUMPTION VIOLATED: feature -> target - The unit-root test could not
+        be run on ['soak_days', 'liquor_degrees']: 12 ordered rows is too few
+        ... 
+    A pre-registered hypothesis in this state is not reported as a
+    CONFIRMATION. The measurement above stands as measured and is a result in
+    its own right ...
+
+**Criterion 5, path 1, is MET as of `cbf0e2b`** and my verdict above is the
+state at my start commit, kept because it is the trace. Two residues, both
+visible in those bytes and both smaller than what was fixed:
+
+* `feature -> target` is still the parameter names where a reader expects
+  `soak_days -> liquor_degrees`.
+* the prose still argues about *"a refuted hypothesis, with its statistic, its
+  n and its p-value"* on a verdict that is ASSUMPTION VIOLATED, where the test
+  produced `statistic = None, p = None, n = 0`. The sentence describes a
+  verdict the run did not get.
+
+`p2_adjudication_leak.json` as committed is the PRE-fix record and is dated as
+such; `p2_adjudication_leak.py --demo` still passes, because the composer and
+the stripper are still on opposite sides of the same line — only the text
+crossing it changed.
 
 ### CLOSED while I measured, and said so
 
@@ -806,7 +839,9 @@ reporting it as a failure.**
    and the comment above the import asserts the opposite of what the code does.
 2. **1,690 characters of harness-to-model instruction in the answer**
    (criterion 5, path 1). 4.5% of persisted answers; 82% of the answer on the
-   runs it fires on.
+   runs it fires on. **FIXED at `cbf0e2b` while I measured, and re-measured
+   closed.** Kept at number 2 because it is what the trace found, and because
+   the two residues named beside it are not fixed.
 3. **A correct answer nobody can read** (criterion 5, path 2 / criterion 1
    near miss). `answer: set | about ... | as a mean | per ...` — the prompt
    asked for the answer in the harness's debug notation and got it.
