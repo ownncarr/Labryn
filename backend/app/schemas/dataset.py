@@ -40,6 +40,32 @@ class ColumnProfile(BaseModel):
     levels: list[str] = Field(default_factory=list)
     nullCount: int = 0
     distinctCount: int = 0
+    #: Two populated value scales in one numeric column, orders of magnitude
+    #: apart -- the signature of two crews entering the same quantity in
+    #: different units. EMPTY means no split was found, which is the ordinary
+    #: case; it never means "the units are consistent", because this reads
+    #: magnitudes and not units.
+    #:
+    #: Why a profile and not a check: a mean over a column holding both grams
+    #: and kilograms is arithmetically perfect and physically meaningless, and
+    #: nothing downstream can notice once the mean exists. The split has to be
+    #: visible at the moment the column is first described. Measured: five
+    #: consecutive live runs computed a mean over such a column and no answer
+    #: mentioned units at all.
+    scaleSplit: str = ""
+    #: Two populated value scales in one numeric column, orders of magnitude
+    #: apart -- the signature of two crews entering the same quantity in
+    #: different units. EMPTY means no split was found, which is the ordinary
+    #: case; it never means "the units are consistent", because this reads
+    #: magnitudes and not units.
+    #:
+    #: Why a profile and not a check: a mean over a column holding both grams
+    #: and kilograms is arithmetically perfect and physically meaningless, and
+    #: nothing downstream can notice once the mean exists. The split has to be
+    #: visible at the moment the column is first described. Measured: five
+    #: consecutive live runs computed a mean over such a column and no answer
+    #: mentioned units at all.
+    scaleSplit: str = ""
     min: float | None = None
     max: float | None = None
     mean: float | None = None

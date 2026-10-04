@@ -183,6 +183,8 @@ class DataEngine:
                     levels=levels,
                     nullCount=null_count,
                     distinctCount=distinct_count,
+                    scaleSplit=cls._scale_split(col_series)
+                    if col_type == "numeric" else "",
                     min=min_val,
                     max=max_val,
                     mean=round(mean_val, 2) if mean_val is not None else None,
@@ -304,6 +306,75 @@ class DataEngine:
         if series.nunique() < 25 and len(series) > 50:
             return "categorical"
         return "text"
+
+    #: How far apart two groups of magnitudes must sit before they are read as
+    #: two scales rather than one spread.
+    #:
+    #: Two decades -- a hundredfold gap. Chosen because the unit pairs people
+    #: actually mix are 10^3 (g/kg, m/km, B/KB) or 10^2 (m/cm, currency major
+    #: and minor units), and because ordinary wide data is CONTINUOUS across
+    #: its range: populations and incomes fill the decades between their
+    #: extremes, so they have no gap to find. It is the EMPTINESS between the
+    #: groups that distinguishes a unit mix from a long tail, never the width.
+    _SCALE_GAP_DECADES = 2.0
+
+    #: How much of the column each side must hold. A single mistyped cell three
+    #: decades out is an outlier and belongs to the outlier check; two crews
+    #: entering a column in different units leaves two POPULATED groups.
+    _SCALE_MIN_SIDE = 0.15
+
+    @classmethod
+    def _scale_split(cls, series: Any) -> str:
+        """Does this numeric column hold two populated scales, decades apart?
+
+        THE SIGNATURE OF A MIXED UNIT IS A GAP, NOT A RANGE. Sorting the
+        magnitudes and looking for the widest empty stretch separates a column
+        entered in two units from one that is merely wide: a population column
+        spans six decades and fills every one of them, while a mass column
+        holding grams and kilograms has nothing between.
+
+        Returns a sentence naming both groups, or "" when there is no split.
+        Reading magnitudes, "" can never mean "the units agree" -- only that
+        no split was visible here, which is why the field's own comment says so.
+
+        NO UNIT IS NAMED OR GUESSED. There is no table of unit words here and
+        there must not be: the column could be mass, distance, currency or
+        bytes, and a harness that guessed would be wrong in a new domain. The
+        reader is told what the numbers do; naming the units is their job.
+        """
+        import math
+
+        try:
+            values = [float(v) for v in series.dropna().tolist()]
+        except (TypeError, ValueError):
+            return ""
+        magnitudes = sorted(math.log10(abs(v)) for v in values if v)
+        if len(magnitudes) < 4:
+            return ""
+
+        # The widest empty stretch, and where it sits.
+        gap, at = 0.0, 0
+        for i in range(1, len(magnitudes)):
+            step = magnitudes[i] - magnitudes[i - 1]
+            if step > gap:
+                gap, at = step, i
+        if gap < cls._SCALE_GAP_DECADES:
+            return ""
+
+        low, high = magnitudes[:at], magnitudes[at:]
+        share = min(len(low), len(high)) / len(magnitudes)
+        if share < cls._SCALE_MIN_SIDE:
+            return ""
+
+        lo_lo, lo_hi = 10 ** low[0], 10 ** low[-1]
+        hi_lo, hi_hi = 10 ** high[0], 10 ** high[-1]
+        return (
+            f"two value scales about {round(gap)} orders of magnitude apart: "
+            f"{len(low)} value(s) from {lo_lo:g} to {lo_hi:g} and "
+            f"{len(high)} from {hi_lo:g} to {hi_hi:g}. If one quantity was "
+            f"entered in two different units, a mean over the column is "
+            f"meaningless until they are reconciled."
+        )
 
     @classmethod
     def _detect_target_candidate(cls, columns: list[str]) -> Optional[str]:
