@@ -1665,9 +1665,17 @@ fix. I had the right mechanism and the wrong subject.
 **Q2 -- does a per-turn step clock make the 120b conclude?**
 
 **REFUTED, and the refutation is the most useful thing in this file.** It
-already concludes. The clock changed the step count a little and the OUTCOME
-not at all: `truckle` failed on both arms, `bavin` certified on both arms. The
-split is by DOMAIN -- by what a review paragraph happened to say -- not by arm.
+already concludes. At the full n the clock does not move certification:
+
+    clock    certifiable on 2 of 4   (truckle-k2, bavin-k1)
+    control  certifiable on 1 of 4   (bavin-c1)
+    wide     certifiable on 0 of 2
+
+At four per cell those are indistinguishable and I am not claiming a
+difference. What IS clear is that the clock does not fix the thing that
+decides the outcome, because the outcome is decided by whether the stated
+margin's digits are groundable -- a property of the review paragraph and of
+`rank_signals`, not of the budget.
 
 My "riskier half" was that the clock would REDUCE tool breadth and buy an
 answer by buying less investigation. **Also wrong in the direction that
@@ -1732,11 +1740,16 @@ in this file: the answer is penalised for carrying more of what the run found.
   indistinguishable from the 20b (13.3/16.8 s against 12.4/16.7) and the 8b is
   2.1-2.9x slower than either. The total was a step-count statement.
 * **REFUTED, my own Gate-3 prediction Q2: "a per-turn step clock makes the
-  120b conclude."** It already concludes once the join works, and the clock
-  did not change the outcome: both arms produced the correct answer and both
-  were filed `failed`/`uncertified` on the margin. The clock moved the failure,
-  it did not remove it -- so the budget signal is necessary and demonstrably
-  not sufficient.
+  120b conclude."** It already concludes once the join works -- `finish` on 8
+  of 10 pinned 120b runs -- and at four runs per arm the clock certified 2 and
+  the control 1, which is not a difference at that n. The clock moved WHERE the
+  failure happens, not whether it happens: the budget signal is necessary for
+  a persistent model and demonstrably not sufficient.
+  **MY FIRST WRITE-UP OF THIS SAID "both arms produced the correct answer and
+  both were filed failed", on n=2.** That was true of the two truckle runs and
+  false as a general statement -- the bavin arms certified. Corrected here
+  rather than above, because the n=2 claim is the one I would otherwise have
+  reported.
 * **CORRECTED, my own first reading of the 120b's refusals.** I read the
   run-level `error` summary as the verdict and wrote that `'highest'` and the
   prior claim were the blockers. The per-claim verdicts say otherwise: the
