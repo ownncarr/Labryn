@@ -1864,6 +1864,73 @@ def _artifacts_for(project_id: str) -> list[dict]:
         return []
 
 
+def _refused_measurements(project_id: str) -> int:
+    """Result blocks this workspace printed and the harness REFUSED to ground.
+
+    THE DEFECT, MEASURED ON THE LIVE STORE (274 projects / 426 steps, read
+    through a `mode=ro` URI). Spans between the result markers were parsed and
+    required to `json.loads`, because the markers also appear in the harness's
+    own instructional prose and counting a mention instead of a block
+    overstated the first reading of this by 38%:
+
+        runs holding at least one parseable result block        161
+          runs whose blocks `from_steps` renders                148
+          runs whose blocks it renders nothing from              13
+        those 13 runs' block-carrying steps                      33
+          provenance field ABSENT (persisted before it existed)   0
+          provenance field PRESENT and empty -- i.e. REFUSED     33
+        result blocks inside them                               173
+
+    Every one of those 33 is the admissibility guard doing its job: the
+    re-derivation could not reproduce the figure from the raw file, so it
+    granted no provenance, and `from_steps` must go on rendering nothing from
+    them -- a refused measurement arriving as a table stamped `measured` is
+    the defect its own docstring records fixing once.
+
+    What was missing is a SENTENCE. The user saw an empty panel on a workspace
+    that had executed code, printed 173 figures and had every one of them
+    correctly refused, and nothing anywhere said so. Persisted, cited, replayed
+    -- and never EXPLAINED.
+
+    ONLY THE REFUSED ONES. `is_admissible_step` tells a MISSING provenance
+    field (history older than the field) apart from one present and empty (the
+    guard refusing a figure), and so does this: a legacy step is a different
+    fact and a count that pooled them would report the age of a project as a
+    refusal. The live corpus holds 0 of the first and 33 of the second.
+
+    ONE PREDICATE, NOT TWO. This also called `store.is_admissible_step` and a
+    MUTATION TEST showed that call could be deleted with every test still
+    green -- because "the field is present and empty" already implies
+    inadmissible, and no step can be admissible with an empty field or
+    inadmissible with a full one. A guard no test can fail is a guard that
+    will be rewritten until it passes, so it is gone, and
+    `test_the_refusal_count_agrees_with_the_admissibility_rule` asserts the
+    agreement over all three step shapes instead of asserting it by calling it.
+
+    Counts, never raises, and renders nothing: the figure itself stays
+    unreadable, which is the whole point of having refused it.
+    """
+    # `artifacts._blocks_in` is the ONE spelling of "what is a result block" in
+    # this codebase, and a second one here is how the two start to disagree --
+    # the habit this file has paid for repeatedly. Imported by name, private or
+    # not, exactly as `api/runs.py` reads `objective._DISTINCTIVE_CHARS`.
+    from app.engines.artifacts import _blocks_in
+
+    found = 0
+    try:
+        for step in store.project_steps(project_id):
+            if not isinstance(step, dict):
+                continue
+            if "groundingKind" not in step or step.get("groundingKind"):
+                continue
+            found += len(_blocks_in(step.get("stdout")))
+    except Exception:
+        logger.warning("could not count refused measurements for %s",
+                       project_id, exc_info=True)
+        return 0
+    return found
+
+
 # THE CHART VOCABULARY HAS ONE OWNER, `engines/visualization`, and it is not
 # this file. It was decided in four uncoordinated places, and the fourth —
 # `artifacts._grouped_bar_chart` — drew an unsupported form as a bar chart in
@@ -2199,11 +2266,25 @@ def _direct_chart_step(
     # prior turn keeps its meaning, which is what redraws the previous chart
     # instead of inventing a new one.
     # A year inside a range this route APPLIES is not an abandoned literal.
+    #
+    # AND "APPLIES" IS SETTLED LATER THAN THIS LINE CAN SEE. This predicate asks
+    # whether the DATASET holds a time column anywhere; the filter below runs
+    # only when the CHOSEN x IS that column. So a question that restricted a
+    # year and grouped by something else had its year dropped AND its
+    # disclosure suppressed -- the figure measured over every row, offered as
+    # the answer to a restricted question, in silence. That is the one shape a
+    # ledger-consistency check certifies every time: every figure in the
+    # sentence was genuinely measured, over rows nobody asked about.
+    # `applied_restriction` below records what a branch ACTUALLY consumed, and
+    # anything suppressed here and not consumed there is put back.
     consumable = (
         _NUMBER.findall(message or "")
         if any(_YEARISH.search(c) for c in names)
         else []
     )
+    #: Set by whichever branch narrows the rows to the years the turn named.
+    #: Written once per branch, read once, at the disclosure.
+    applied_restriction = False
     literals = visualization.literals_in(message, levels, ignore=consumable)
     constrained = visualization.constrained_mentions(message, names, literals)
     x_col, y_col = _choose_chart_axes(
@@ -2296,6 +2377,7 @@ def _direct_chart_step(
         if years:
             lo, hi = min(years), max(years)
             working = working[working["__year"].between(lo, hi, inclusive="both")]
+            applied_restriction = True
         if working.empty:
             return None
         rows = []
@@ -2490,6 +2572,7 @@ def _direct_chart_step(
                 lo, hi = min(years), max(years)
                 df = df[x_num.between(lo, hi, inclusive="both")]
                 x_num = pd.to_numeric(df[x_col], errors="coerce")
+                applied_restriction = True
         y_num = pd.to_numeric(df[y_col], errors="coerce")
         working = df.assign(__chart_x=df[x_col], __chart_y=y_num).dropna(subset=["__chart_x", "__chart_y"])
         if working.empty:
@@ -2570,8 +2653,19 @@ def _direct_chart_step(
     # floor and it is the whole of the relaxation.
     notes: list[str] = []
     seen: set[str] = set()
+    # SUPPRESSED IS NOT CONSUMED. `consumable` took the turn's years out of
+    # `literals` before the axes were chosen; if no branch then narrowed the
+    # rows, they are exactly as undone as any other literal and belong in this
+    # list. Measured on two invented domains before this line existed: "average
+    # <metric> for each <group> in 2024" over a file holding a `year` column
+    # returned the means over EVERY row with `notes == []`, while the same
+    # question grouped BY the time column filtered correctly and said nothing,
+    # which is right. One predicate, two cases, and only one of them was true.
+    declared = [lit for lit, _at in literals]
+    if not applied_restriction:
+        declared += list(consumable)
     unapplied = [
-        lit for lit, _at in literals
+        lit for lit in declared
         if lit not in applied and not (lit in seen or seen.add(lit))
     ]
     if unapplied:
@@ -2990,15 +3084,27 @@ async def chat(project_id: str, req: ChatDto):
     # reaching the sentence that talks about them. A turn naming a number this
     # file holds gets that number measured and handed to the writer, whatever
     # noun the user used for the shape they want it in.
-    measured_block = _measured_block(
-        _direct_chart_step(
-            project_id,
-            message,
-            row,
-            prior_text=_prior_user_turns(transcript),
-            deliver="measure",
-        )
+    _measured = _direct_chart_step(
+        project_id,
+        message,
+        row,
+        prior_text=_prior_user_turns(transcript),
+        deliver="measure",
     )
+    measured_block = _measured_block(_measured)
+    #: WHAT THE HARNESS'S OWN MEASUREMENT DID NOT DO, kept for the reader and
+    #: not only for the writer. `_measured_block` puts these notes in the
+    #: PROMPT of the model that writes the answer, which is advice -- and this
+    #: project has measured at least six times that telling a model what to say
+    #: is not a mechanism. The chart path has always put its notes in the reply
+    #: itself (see the early return above); the measure path, which is the one
+    #: a plain question takes, told the writer and hoped.
+    #:
+    #: The note that matters most here is "I did not apply <restriction>": the
+    #: figure is real, every digit of it would ground, and it is the mean over
+    #: rows the question excluded. A reader who is not told that cannot tell it
+    #: from the answer they asked for.
+    measured_caveats = list((_measured or {}).get("notes") or [])
 
     # The appended blocks plus the turn itself, charged on top of the consumer's
     # fixed system prompt. `understand` adds `USER MESSAGE:\n` to the message and
@@ -3457,6 +3563,46 @@ async def chat(project_id: str, req: ChatDto):
         # is a turn the user has to be told about, whatever else is in the reply.
         parts.append(Part("status", u.degraded_note))
 
+    # SAID BY THE HARNESS, NOT DELEGATED TO THE WRITER. Same carrier as the
+    # refusal below and the degraded note above: a status part, joined into
+    # `reply`, persisted with the message. Guarded on `small_talk` only --
+    # unlike the refusal, this is about THIS turn's own measurement, so there
+    # is nothing to repeat on a later one and no tail to bound.
+    for _caveat in measured_caveats:
+        parts.append(Part("status", _caveat))
+
+    # AN EMPTY PANEL IS NOT AN EMPTY WORKSPACE, AND IT USED TO READ LIKE ONE.
+    # `shown` is derived ONCE and used twice -- here and in the response -- so
+    # the sentence and the panel can never describe different derivations.
+    #
+    # The bar: every result block becomes a durable artifact OR an explicit
+    # refusal. The first half holds (148 of 148 renderable runs render); the
+    # second half was SILENCE. See `_refused_measurements` for the counts and
+    # for why a refused figure must stay unrendered.
+    #
+    # THREE CONDITIONS, AND THE THIRD IS WHAT STOPS THIS BEING A LIFETIME TAIL.
+    # It speaks only where the reader is actually looking at an emptiness this
+    # explains: the turn is about the work, the panel has nothing in it, and
+    # something was refused. A workspace that has one renderable table has a
+    # non-empty panel and this stays quiet -- the criterion is met there by the
+    # artifact. Repeating a running total on every turn forever is its own
+    # defect and this product has shipped it once already.
+    # ponytail: a count, not a list. If a reader ever needs to know WHICH
+    # figure was refused, the steps already carry it and that is a read path,
+    # not another sentence here.
+    shown = _artifacts_for(project_id)
+    if not shown and not small_talk:
+        _refused = _refused_measurements(project_id)
+        if _refused:
+            parts.append(Part("status", (
+                f"{_refused} measurement{'' if _refused == 1 else 's'} in this "
+                f"workspace printed a result and could not be re-derived from "
+                f"the file it claimed to read, so {'it was' if _refused == 1 else 'they were'} "
+                f"refused as evidence and {'is' if _refused == 1 else 'are'} not "
+                f"shown. Nothing was lost — the figures are still in the step "
+                f"output — but nothing here will cite them."
+            )))
+
     # WHAT THIS TURN CONCLUDED — measured, unverified, or never attempted.
     #
     # ONE READER of three carriers that already exist, not a fourth carrier.
@@ -3598,7 +3744,12 @@ async def chat(project_id: str, req: ChatDto):
         #: client must render nothing rather than an empty table: a research
         #: tool that shows a table shape whenever asked has taught its reader
         #: that the shape means nothing.
-        "artifacts": _artifacts_for(project_id),
+        #:
+        #: DERIVED ONCE, above, where the refusal sentence reads the same list.
+        #: This was a second call to `_artifacts_for` on every turn, and two
+        #: derivations of one fact are how a panel and the sentence beside it
+        #: start to disagree.
+        "artifacts": shown,
         "clarify": u.clarify_question if not small_talk else None,
         #: Set when the model offered a choice and it was REFUSED — a column
         #: that does not exist, no stated blocker, an "Other" it wrote itself.
