@@ -1,0 +1,112 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "artifactOrExplicitRefusal",
+    "gateClean",
+    "noSecondPromptNeeded"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "progressVisible"
+   ],
+   "run": "run-01369313",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a2\\.labrynn\\labrynn.db",
+ "runs": [
+  {
+   "answer": "The skep yields (final) 2.csv file contains 12 rows and 6 columns, with no missing values (profile_dataset). The target column is *drawn on*, a date field, not a churn indicator, so the pre\u2011registered churn hypotheses cannot be tested on this data.\n\nRank_signals found no statistically significant association between any of the predictors (Skep ID, skep row, Wax Purity\u202f%, comb weight\u202f(kg), cure_days) and the target *drawn on* in this sample.\n\nA useful descriptive summary is the mean Wax Purity\u202f% by skep row:\n\n**Next steps**\n1. Acquire a larger dataset that includes a churn or failure outcome.\n2. Ensure the target variable is a binary or time\u2011to\u2011event outcome suitable for association or predictive modeling.\n3. Re\u2011run the profiling, leakage screening, and ranking steps on the expanded data to identify potential predictors.\n4. If the goal is to forecast churn, consider adding temporal features and using test_precedence to assess lead\u2011lag relationships.\n\nThese recommendations are grounded in the current data and the results of the performed analyses.",
+   "answerChars": 1061,
+   "answerShape": {
+    "allFourInOrder": true,
+    "chars": 1061,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a file name",
+     "next": "a recommendation word"
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 218,
+     "evidence": 24,
+     "next": 970
+    },
+    "paragraphs": 5,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": true
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 4
+   },
+   "artifactPaths": [
+    "data/skep yields (final) 2.csv"
+   ],
+   "artifactsWritten": [],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": true,
+    "artifactOrExplicitRefusal": false,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": false,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 5,
+   "claimsWithSupportingRef": 2,
+   "evidenceCount": 10,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 5,
+    "evidence": 1,
+    "file": 1,
+    "llm_call": 6,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 10
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 6 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose screen_leakage instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+     "planStep": 6,
+     "purpose": "Statistically test pre\u2011registered hypotheses.",
+     "reason": "declined"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 10,
+   "project": "f09-skep-7d5468df",
+   "run": "run-01369313",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "inspect_rows",
+    "map_relationships",
+    "finish",
+    "finish",
+    "finish",
+    "transform_data",
+    "finish"
+   ],
+   "stoppedReason": "finished"
+  }
+ ],
+ "tag": "a2"
+}

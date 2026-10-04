@@ -1,0 +1,349 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "skep",
+ "eventNames": [
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a1\\workspace\\f09-skep-7eb0201a\\data\\skep yields (final) 2.csv",
+  "note": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a1\\workspace\\f09-skep-7eb0201a\\data\\field_notes.txt",
+  "other": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a1\\workspace\\f09-skep-7eb0201a\\data\\cullets.csv",
+  "stale": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a1\\workspace\\f09-skep-7eb0201a\\data\\skeps_old.csv"
+ },
+ "frameCount": 15,
+ "frames": [
+  {
+   "at": 0.08,
+   "event": "connected"
+  },
+  {
+   "at": 14.75,
+   "event": "step_created"
+  },
+  {
+   "at": 14.81,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 14.81,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 21.41,
+   "event": "step_created"
+  },
+  {
+   "at": 21.44,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 21.44,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 31.19,
+   "event": "step_created"
+  },
+  {
+   "at": 31.27,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 31.27,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 36.5,
+   "event": "step_created"
+  },
+  {
+   "at": 36.58,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 36.58,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 45.16,
+   "event": "finding_added"
+  },
+  {
+   "at": 45.16,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 14.7,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01281,
+       "stableTokens": 1679,
+       "title": "Tool specifications",
+       "tokens": 1679,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02922,
+       "stableTokens": 3830,
+       "title": "Action schema",
+       "tokens": 3830,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.0006,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 79,
+       "volatileTokens": 79
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.00382,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 501,
+       "volatileTokens": 501
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00172,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 226,
+       "volatileTokens": 226
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00401,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 526,
+       "volatileTokens": 526
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.01103,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 1446,
+       "volatileTokens": 1446
+      },
+      {
+       "blocks": 1,
+       "label": "affordances",
+       "share": 0.00166,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 218,
+       "volatileTokens": 218
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 11323,
+     "exact": false,
+     "freeTokens": 113817,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.13165,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 13,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "measured": false,
+      "remaining": 217671,
+      "share": 0.37985,
+      "tokens": 133329
+     },
+     "stableTokens": 8318,
+     "usedTokens": 17255,
+     "volatileTokens": 3005,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/openai/gpt-oss-20b"
+    },
+    "divergence": [
+     {
+      "action": "test_hypothesis",
+      "detail": "Planned step 5 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose screen_leakage instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+      "kind": "abandoned",
+      "planStep": 5,
+      "purpose": "Statistically evaluate each claim and identify falsifiers",
+      "reason": "declined"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 4,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": "I couldn't read this turn well enough to tell whether you wanted a pipeline kept, so I haven't created one -- the 4 re-runnable step(s) of this run are here in the conversation. Say the word and I'll create the pipeline.",
+    "preRegistration": [
+     {
+      "falsifier": "If high monthly usage is associated with higher churn rates.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Customers with high monthly usage are less likely to churn.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Customers with high monthly usage are less likely to churn.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "If tenure shows no association or a positive association with churn.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Customers with a longer tenure are less likely to churn.",
+      "key": "plan-h2",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Customers with a longer tenure are less likely to churn.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h2",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "If customers who received a promo have the same or higher churn rate than those who did not.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Receiving a promotional offer reduces churn probability.",
+      "key": "plan-h3",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Receiving a promotional offer reduces churn probability.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h3",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     }
+    ],
+    "projectId": "f09-skep-7eb0201a",
+    "runStatus": "complete",
+    "status": "completed",
+    "stoppedExplanation": "The question cannot be answered from the data available. This is a FINDING, not a failure: the run established what is missing and says so, rather than assembling an answer the evidence does not support.",
+    "stoppedReason": "unanswerable",
+    "uncountedTests": []
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "nonce": "CBAFD5C1",
+  "probeReply": "PONG-CBAFD5C1",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-skep-7eb0201a",
+ "runId": "run-6fde7b37",
+ "tag": "a1",
+ "wallSec": 45.4
+}

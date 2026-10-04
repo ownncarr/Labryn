@@ -1,0 +1,4869 @@
+{
+ "byStatus": {
+  "complete": {
+   "n": 71,
+   "recordedButUnsaid": {
+    "caveat": 39,
+    "evidence": 29,
+    "next": 36
+   },
+   "reportHasNextAction": 36,
+   "reportNarrativeChars": [
+    887,
+    889,
+    965,
+    965,
+    965,
+    965,
+    973,
+    981,
+    986,
+    988,
+    990,
+    1006,
+    1038,
+    1039,
+    1048,
+    1054,
+    1064,
+    1080,
+    1080,
+    1088,
+    1089,
+    1090,
+    1090,
+    1116,
+    1143,
+    1166,
+    1167,
+    1189,
+    1195,
+    1208,
+    1213,
+    1217,
+    1220,
+    1239,
+    1239,
+    1270,
+    1284,
+    1302,
+    1324,
+    1371,
+    1381,
+    1391,
+    1400,
+    1432,
+    1471,
+    1490,
+    1512,
+    1620,
+    1622,
+    1627,
+    1710,
+    1753,
+    1828,
+    1971,
+    2059,
+    2254,
+    2291,
+    2343,
+    2362,
+    2380,
+    2573,
+    2582,
+    2583,
+    2754,
+    2788,
+    2991,
+    3431,
+    3458,
+    3760,
+    3911,
+    4801
+   ],
+   "slotPresent": {
+    "answer": 71,
+    "caveat": 26,
+    "evidence": 42,
+    "next": 1
+   }
+  },
+  "failed": {
+   "n": 25,
+   "recordedButUnsaid": {
+    "caveat": 14,
+    "evidence": 0,
+    "next": 10
+   },
+   "reportHasNextAction": 10,
+   "reportNarrativeChars": [
+    1530,
+    1590,
+    1590,
+    1638,
+    1663,
+    1725,
+    1740,
+    1824,
+    1961,
+    1966,
+    1977,
+    2089,
+    2121,
+    2158,
+    2231,
+    2449,
+    2562,
+    2577,
+    2637,
+    2730,
+    2912,
+    3187,
+    3193,
+    3334,
+    4003
+   ],
+   "slotPresent": {
+    "answer": 25,
+    "caveat": 11,
+    "evidence": 20,
+    "next": 0
+   }
+  },
+  "partial": {
+   "n": 38,
+   "recordedButUnsaid": {
+    "caveat": 24,
+    "evidence": 0,
+    "next": 5
+   },
+   "reportHasNextAction": 8,
+   "reportNarrativeChars": [
+    1439,
+    1464,
+    1617,
+    1680,
+    1890,
+    1912,
+    1948,
+    1998,
+    2052,
+    2100,
+    2116,
+    2180,
+    2184,
+    2201,
+    2233,
+    2240,
+    2251,
+    2278,
+    2288,
+    2295,
+    2317,
+    2350,
+    2513,
+    2702,
+    2765,
+    2783,
+    2791,
+    2813,
+    2874,
+    2948,
+    3036,
+    3159,
+    3243,
+    3382,
+    3453,
+    3527,
+    3560,
+    4623
+   ],
+   "slotPresent": {
+    "answer": 0,
+    "caveat": 14,
+    "evidence": 38,
+    "next": 14
+   }
+  }
+ },
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field09-0c9ed39b\\.labrynn\\labrynn.db",
+ "harnessDocuments": 38,
+ "n": 134,
+ "partialPersisted": 0,
+ "producerHadMaterial": {
+  "caveat": 124,
+  "evidence": 116,
+  "next": 54
+ },
+ "producers": {
+  "caveat": "the gate's own blocking verdicts and the loop's obligations",
+  "evidence": "step rows + grounded claims' supporting_ref",
+  "next": "partial_report.next_action, off a filed plan step"
+ },
+ "proseSubset": {
+  "n": 23,
+  "recordedButUnsaid": {
+   "caveat": 6,
+   "evidence": 1,
+   "next": 3
+  },
+  "slotPresent": {
+   "answer": 23,
+   "caveat": 16,
+   "evidence": 22,
+   "next": 1
+  }
+ },
+ "recordedButUnsaid": {
+  "caveat": 77,
+  "evidence": 29,
+  "next": 51
+ },
+ "rows": [
+  {
+   "answerChars": 12,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "loomworks",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 887,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected test_hypothesis and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "run-older",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 12,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "loomworks",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 889,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected map_relationships and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "run-newer",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-smoke1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 965,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-fe2d5bdc00",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 6472,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-count-launderette-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2052,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-f6517ad64b",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 127,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1620,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-a8846e9cec",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 6981,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-choir-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 3159,
+    "nextAction": null,
+    "open": 15,
+    "stop": true
+   },
+   "run": "loop-f75647d3ef",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1038,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-1ec4747046",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 223,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1710,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-1a41568a6e",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 4747,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "kilnless-yard",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 3527,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected inspect_rows and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 17,
+    "stop": true
+   },
+   "run": "run-a63e5ebf",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 3894,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1464,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-6d3fcf82bf",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 37,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-count-choir-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1006,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-99422c9c04",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 71,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "harness-count-launderette-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1977,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-b11ab72256",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 95,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-count-launderette-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1064,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-98572ae58d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1274,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "kilnless-yard",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2573,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "run-98a16e08",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 10,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-launderette-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 990,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-744f9af4c0",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 120,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-count-choir-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1089,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-729ac2885d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 7104,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-count-choir-cf381078-llama-3.1-8b-instr-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2184,
+    "nextAction": null,
+    "open": 7,
+    "stop": true
+   },
+   "run": "loop-006848ef42",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 61,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-launderette-cf381078-llama-3.1-8b-instr-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1208,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-703dbab7e2",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 10,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-choir-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1220,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected rank_signals and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-295ec29f06",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 5885,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "kilnless-yard",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 3453,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 15,
+    "stop": true
+   },
+   "run": "run-690494af",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 3243,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-choir-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2317,
+    "nextAction": null,
+    "open": 8,
+    "stop": true
+   },
+   "run": "loop-9db1bc3c2e",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 6807,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-choir-cf381078-llama-3.1-8b-instr-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1912,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-047cf75088",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 12,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "probe-yard",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 981,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "run-b397e956",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 5613,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-count-launderette-cf381078-llama-3.1-8b-instr-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1617,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-df01217d07",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "budget_partial"
+  },
+  {
+   "answerChars": 1739,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-recover-choir-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2791,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 11,
+    "stop": true
+   },
+   "run": "loop-28c39b58b9",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 6292,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-launderette-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1439,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-c7d5c37827",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "budget_partial"
+  },
+  {
+   "answerChars": 2327,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-launderette-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2295,
+    "nextAction": null,
+    "open": 9,
+    "stop": true
+   },
+   "run": "loop-95e42273eb",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 5302,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-launderette-cf381078-llama-3.1-8b-instr-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2288,
+    "nextAction": null,
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-313dc3e955",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 5595,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-choir-cf381078-llama-3.1-8b-instr-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2180,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-3c30198149",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 41,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-choir-cf381078-llama-3.1-8b-instr-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1381,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-ca361a4251",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 106,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-choir-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2291,
+    "nextAction": null,
+    "open": 12,
+    "stop": true
+   },
+   "run": "loop-c8de7cf5a5",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1217,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-f6014bc989",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-choir-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 965,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-da4a78765c",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1090,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-d3c37ed64e",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-choir-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1167,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-fbb9e2805e",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 7068,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-launderette-cf381078-llama-3.1-8b-instr-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1948,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-8f180837ee",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-choir-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 973,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-e7b1c57bb9",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2388,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-choir-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2350,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 8,
+    "stop": true
+   },
+   "run": "loop-c218b5118a",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 2,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-launderette-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1284,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-525a364a5c",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 4,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-choir-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1166,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-61e3bb431f",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 127,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-launderette-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 1627,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-931e73cb3f",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 4998,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-launderette-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1998,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-8239a3df2c",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 14,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-launderette-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1966,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-5efc7726eb",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 30,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-launderette-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1725,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-b5affd534d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 62,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-launderette-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1638,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-63954e5e4d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 14,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-choir-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1590,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-e0029e4941",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 54,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-recover-choir-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1143,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-1cea753439",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2319,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-choir-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1890,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-5a2e5c49aa",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 152,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-launderette-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1116,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-279a4819da",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 102,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-launderette-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1189,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-eacea41e30",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 14,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-choir-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1590,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-7e30c49705",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 144,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-20b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2089,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-fa36287c49",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 152,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-launderette-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1239,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-d33eddef7c",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 174,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-20b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1740,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-21bf5678d7",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 127,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-20b-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1490,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-dc36c357dd",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 965,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-807fd28fa7",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-choir-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1080,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-117c5b4490",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-120b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1195,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-3f77e86a1d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-launderette-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1088,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-16d398da00",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-choir-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1080,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-457fb74e2f",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-count-choir-cf381078-gpt-oss-120b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 965,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-f7cc74c6f9",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-launderette-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1039,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-3f1d7fc5ee",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-launderette-cf381078-gpt-oss-120b-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 1054,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-b74ca0e612",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-launderette-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 986,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-22387ec24a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 4,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-choir-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 988,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-339697c77e",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 97,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-launderette-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1663,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-70e9dec283",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 147,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-derive-choir-cf381078-gpt-oss-120b-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 1432,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected profile_dataset and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-61da92c702",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 4,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-derive-choir-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 1048,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-e76bc6a05d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 74,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "project": "harness-recover-launderette-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1530,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-49f54a5e75",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 135,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-choir-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1961,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected inspect_rows and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-452d81564c",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 152,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-launderette-cf381078-gpt-oss-120b-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1270,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-bf0e035ee6",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 123,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-launderette-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1471,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-8e8568dc4c",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 117,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "project": "harness-recover-choir-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1824,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-014c74905d",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 163,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-launderette-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1400,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected inspect_rows and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-2aaf0e4092",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 126,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-120b-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1090,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected run_python and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-4fe835da20",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 104,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-120b-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 1324,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected rank_signals and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-acb6d6eda9",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 264,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "harness-refuse-choir-cf381078-gpt-oss-120b-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 1213,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-203cdf3b5a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 9,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-2697",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 6,
+    "narrativeChars": 1622,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-0971b94a24",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2031,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "blade-panda_nuts",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 12,
+    "narrativeChars": 4801,
+    "nextAction": null,
+    "open": 9,
+    "stop": true
+   },
+   "run": "loop-edc600e2f1",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 14,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-1681",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 11,
+    "narrativeChars": 1828,
+    "nextAction": null,
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-42a5e2c8ba",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 4933,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "blade-boxes",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 4623,
+    "nextAction": null,
+    "open": 20,
+    "stop": true
+   },
+   "run": "loop-fd5da5ecd1",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t5",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 1391,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-626cd8852a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 418,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 6,
+    "narrativeChars": 3193,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-9f7a076b88",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 86,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "field-t4",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2730,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-7dd401b1c0",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 509,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2059,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-7dd504dd8a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 292,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 1971,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-bef6d91e60",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1949,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 3431,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-4a92e303fb",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 190,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "field-t4-d1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 3334,
+    "nextAction": null,
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-a7ebe87398",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 236,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "field-t4-d1r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2121,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-e1c08c7b80",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 191,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "field-t4-d1r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2912,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-962bc24aad",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 1330,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t1h",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2788,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-c68c68f3a4",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 3102,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t1h",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 2240,
+    "nextAction": null,
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-1f14e12bb6",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "max_steps_partial"
+  },
+  {
+   "answerChars": 1758,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t1h",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 3458,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-0840a4e198",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 1483,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t3h",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2991,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-b7e071af2d",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 208,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t4h",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 2380,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-fd22a05584",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 1,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "field-t5h",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 1302,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-1131c89377",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2317,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-1753",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2765,
+    "nextAction": null,
+    "open": 8,
+    "stop": true
+   },
+   "run": "loop-4c2d8de7e4",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "budget_partial"
+  },
+  {
+   "answerChars": 2835,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-2697",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 4,
+    "narrativeChars": 2513,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-ade409c515",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 2642,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-2697",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2948,
+    "nextAction": null,
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-c2b5277e8b",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 57,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 1512,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-cb322f1f9f",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 2363,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 7,
+    "narrativeChars": 3911,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-4e2c38c9fc",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 6,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-kayak-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 1371,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-c49b8ec48b",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 2317,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-1871",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 3560,
+    "nextAction": null,
+    "open": 9,
+    "stop": true
+   },
+   "run": "loop-5edc9a953b",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "budget_partial"
+  },
+  {
+   "answerChars": 2338,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 2702,
+    "nextAction": null,
+    "open": 8,
+    "stop": true
+   },
+   "run": "loop-912d137425",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 4257,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-70",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2813,
+    "nextAction": null,
+    "open": 7,
+    "stop": true
+   },
+   "run": "loop-eb8e44c06b",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "budget_partial"
+  },
+  {
+   "answerChars": 2329,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "dabstep-5",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 2278,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-eaab25443a",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 1229,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2583,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-8e00d13e2c",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 3326,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-kayak-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 2251,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-4aaf0fc658",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 64,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-dove-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 1239,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-e87562f54d",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 163,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-solo",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 2754,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-08fba3c116",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 5408,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2874,
+    "nextAction": null,
+    "open": 10,
+    "stop": true
+   },
+   "run": "loop-01264f3ac6",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 371,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-curl-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2582,
+    "nextAction": null,
+    "open": 2,
+    "stop": true
+   },
+   "run": "loop-594b8da401",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "unanswerable"
+  },
+  {
+   "answerChars": 3857,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f01-dove-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 3382,
+    "nextAction": null,
+    "open": 10,
+    "stop": true
+   },
+   "run": "loop-cde76491d9",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "futile_loop_partial"
+  },
+  {
+   "answerChars": 166,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f02-curl-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 2449,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-0698c1b55a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 444,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f02-curl-r1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 4,
+    "narrativeChars": 2562,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-a63eb0ee83",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 2404,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f02-curl-r2",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 3760,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-7e65582cb3",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 4,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 136,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f02-curl-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2231,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-a9fc47ab8e",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 154,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "f02-curl-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2637,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-98ab8653f6",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "ungrounded"
+  },
+  {
+   "answerChars": 2356,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f03-lp-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 2201,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-399e9183f1",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 283,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f03-lp-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 4,
+    "narrativeChars": 3187,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-87c64471db",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 5225,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-70",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 3243,
+    "nextAction": null,
+    "open": 10,
+    "stop": true
+   },
+   "run": "loop-b5cd11fb6f",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "partial",
+   "stoppedReason": "schema_failure_partial"
+  },
+  {
+   "answerChars": 19,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "dabstep-1871",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 7,
+    "narrativeChars": 2343,
+    "nextAction": null,
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-63ce07203a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 318,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "project": "f03-ho-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 2158,
+    "nextAction": null,
+    "open": 12,
+    "stop": true
+   },
+   "run": "loop-b14b49c0e7",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "model_unavailable"
+  },
+  {
+   "answerChars": 5276,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f03-ho-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 5,
+    "narrativeChars": 2116,
+    "nextAction": null,
+    "open": 7,
+    "stop": true
+   },
+   "run": "loop-6acf46e935",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 270,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f03-ho-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 4,
+    "narrativeChars": 4003,
+    "nextAction": null,
+    "open": 9,
+    "stop": true
+   },
+   "run": "loop-f81fdc329a",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 2356,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f03-lp-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 2233,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-b0a320bb0d",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 3887,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-tg-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 2783,
+    "nextAction": null,
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-e6c784e3b9",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 34,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-bw-r3",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 1753,
+    "nextAction": null,
+    "open": 3,
+    "stop": true
+   },
+   "run": "loop-90e23ee160",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 237,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-tg-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2577,
+    "nextAction": null,
+    "open": 10,
+    "stop": true
+   },
+   "run": "loop-419b37dff4",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "failed",
+   "stoppedReason": "uncertified"
+  },
+  {
+   "answerChars": 5450,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-tg-r4",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 3036,
+    "nextAction": null,
+    "open": 7,
+    "stop": true
+   },
+   "run": "loop-0653e64d55",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 5379,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-tg-r3",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2100,
+    "nextAction": null,
+    "open": 6,
+    "stop": true
+   },
+   "run": "loop-08b6685cad",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 2365,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-bw-r1",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 1,
+    "narrativeChars": 1680,
+    "nextAction": null,
+    "open": 1,
+    "stop": true
+   },
+   "run": "loop-e4f3c7cba7",
+   "slots": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 1,
+   "status": "partial",
+   "stoppedReason": "model_unavailable_partial"
+  },
+  {
+   "answerChars": 194,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "upt-bw-r2",
+   "recordedButUnsaid": {
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 3,
+    "narrativeChars": 2254,
+    "nextAction": null,
+    "open": 5,
+    "stop": true
+   },
+   "run": "loop-6963bf42c8",
+   "slots": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 2,
+   "status": "complete",
+   "stoppedReason": "finished"
+  },
+  {
+   "answerChars": 956,
+   "isHarnessDocument": false,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "project": "f08-tanyard-ead60c0e",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": true
+   },
+   "reportSections": {
+    "established": 2,
+    "narrativeChars": 2362,
+    "nextAction": {
+     "refs": [],
+     "source": "run_graph.obligations: the filed plan's own action field, where agent_loop._abandonment_reason returned unexplained",
+     "text": "A planned step selected screen_leakage and nothing in this run called it. Re-run and take that step."
+    },
+    "open": 4,
+    "stop": true
+   },
+   "run": "loop-4530e01e8c",
+   "slots": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "slotsPresent": 3,
+   "status": "complete",
+   "stoppedReason": "finished"
+  }
+ ],
+ "slotPresent": {
+  "answer": 96,
+  "caveat": 51,
+  "evidence": 100,
+  "next": 15
+ },
+ "sourceDb": "C:\\Users\\Admin\\AppData\\Local\\Labrynn\\state\\labrynn.db"
+}

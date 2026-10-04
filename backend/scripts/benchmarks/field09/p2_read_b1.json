@@ -1,0 +1,108 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "artifactOrExplicitRefusal",
+    "answerReadable",
+    "gateClean",
+    "progressVisible",
+    "noSecondPromptNeeded"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "noHarnessTextLeak"
+   ],
+   "run": "run-15f1976f",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-b1\\.labrynn\\labrynn.db",
+ "runs": [
+  {
+   "answer": "I could not determine the main question from the available data.",
+   "answerChars": 64,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 64,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "",
+     "next": ""
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 2,
+     "evidence": -1,
+     "next": -1
+    },
+    "paragraphs": 1,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": false,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 2
+   },
+   "artifactPaths": [
+    "data/cullet melts (rev B).csv"
+   ],
+   "artifactsWritten": [],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": false,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": false,
+    "progressVisible": false,
+    "stepsPersisted": true
+   },
+   "claims": 1,
+   "claimsWithSupportingRef": 0,
+   "evidenceCount": 4,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 1,
+    "file": 1,
+    "llm_call": 4,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 7
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 4 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose screen_leakage instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+     "planStep": 4,
+     "purpose": "Test the top three ranked variables for association after adjusting for key confounders.",
+     "reason": "declined"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 7,
+   "project": "f09-cullet-71ef87ad",
+   "run": "run-15f1976f",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "finish",
+    "read_file",
+    "finish",
+    "finish"
+   ],
+   "stoppedReason": "unanswerable"
+  }
+ ],
+ "tag": "b1"
+}

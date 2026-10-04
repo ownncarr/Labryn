@@ -1,12 +1,12 @@
 {
  "adapterRepair": {
   "after": "list",
-  "applied": true,
-  "before": "FieldInfo",
+  "applied": false,
+  "before": "list",
   "field": "tool_defs",
-  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
  },
- "answer": "answer: set | about liquor_degrees, tanyard bay | as a mean | per tanyard bay: Linthwaite: 41.625, Shalbourne: 43, Wrayholt: 41.5",
+ "answer": "The mean liquor degrees per tanyard bay are:\n- Linthwaite: 41.625\n- Shalbourne: 43.0\n- Wrayholt: 41.5",
  "ask": "Using data/tanpit.csv, what is the mean liquor_degrees per tanyard bay? Say what you measured.",
  "case": "nearmiss",
  "model": {
@@ -34,10 +34,9 @@
   "provider": "openrouter",
   "reason": "direct_openai_compatible"
  },
- "project": "f08-tanyard-3e215254",
+ "project": "f08-tanyard-a91e13d6",
  "runStatus": "complete",
  "stepInputs": [
-  null,
   null,
   null
  ],
@@ -45,7 +44,6 @@
  "stoppedReason": "finished",
  "tools": [
   "profile_dataset",
-  "inspect_rows",
   "transform_data"
  ]
 }

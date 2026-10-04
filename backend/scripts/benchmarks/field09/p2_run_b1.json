@@ -1,0 +1,392 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "cullet",
+ "eventNames": [
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-b1\\workspace\\f09-cullet-71ef87ad\\data\\cullet melts (rev B).csv",
+  "note": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-b1\\workspace\\f09-cullet-71ef87ad\\data\\field_notes.txt",
+  "other": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-b1\\workspace\\f09-cullet-71ef87ad\\data\\skeps.csv",
+  "stale": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-b1\\workspace\\f09-cullet-71ef87ad\\data\\cullets_old.csv",
+  "writeOrder": [
+   "stale",
+   "note",
+   "other",
+   "main"
+  ]
+ },
+ "frameCount": 24,
+ "frames": [
+  {
+   "at": 0.09,
+   "event": "connected"
+  },
+  {
+   "at": 49.66,
+   "event": "step_created"
+  },
+  {
+   "at": 49.73,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 49.73,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 55.66,
+   "event": "step_created"
+  },
+  {
+   "at": 55.72,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 55.72,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 61.72,
+   "event": "step_created"
+  },
+  {
+   "at": 61.77,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 61.77,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 70.88,
+   "event": "step_created"
+  },
+  {
+   "at": 70.92,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 70.92,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 84.64,
+   "event": "step_created"
+  },
+  {
+   "at": 84.72,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 84.72,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 93.45,
+   "event": "step_created"
+  },
+  {
+   "at": 93.47,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 93.47,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 138.47,
+   "event": "step_created"
+  },
+  {
+   "at": 138.48,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 138.48,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 156.11,
+   "event": "finding_added"
+  },
+  {
+   "at": 156.11,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 49.6,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01281,
+       "stableTokens": 1679,
+       "title": "Tool specifications",
+       "tokens": 1679,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02922,
+       "stableTokens": 3830,
+       "title": "Action schema",
+       "tokens": 3830,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.00061,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 80,
+       "volatileTokens": 80
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.004,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 524,
+       "volatileTokens": 524
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00275,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 361,
+       "volatileTokens": 361
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00429,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 562,
+       "volatileTokens": 562
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.02074,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 2718,
+       "volatileTokens": 2718
+      },
+      {
+       "blocks": 1,
+       "label": "affordances",
+       "share": 0.00166,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 218,
+       "volatileTokens": 218
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 12790,
+     "exact": false,
+     "freeTokens": 112350,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.14284,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 20,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "measured": false,
+      "remaining": 132523,
+      "share": 0.62244,
+      "tokens": 218477
+     },
+     "stableTokens": 8318,
+     "usedTokens": 18722,
+     "volatileTokens": 4472,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/openai/gpt-oss-20b"
+    },
+    "divergence": [
+     {
+      "action": "test_hypothesis",
+      "detail": "Planned step 4 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose screen_leakage instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+      "kind": "abandoned",
+      "planStep": 4,
+      "purpose": "Test the top three ranked variables for association after adjusting for key confounders.",
+      "reason": "declined"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 7,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": "I couldn't read this turn well enough to tell whether you wanted a pipeline kept, so I haven't created one -- the 3 re-runnable step(s) of this run are here in the conversation. Say the word and I'll create the pipeline.",
+    "preRegistration": [
+     {
+      "falsifier": "The adjusted logistic regression yields a p\u2011value > 0.05 or an odds ratio crossing 1.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Variable X has a statistically significant positive association with the target outcome.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Variable X has a statistically significant positive association with the target outcome.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "The adjusted model shows a significant p\u2011value (<0.05) or a non\u2011null odds ratio.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Variable Y is not associated with the target outcome after controlling for confounders.",
+      "key": "plan-h2",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Variable Y is not associated with the target outcome after controlling for confounders.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h2",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "The pseudo\u2011R\u00b2 of the best single\u2011predictor model exceeds 0.10.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "No single variable explains more than 10% of the variance in the target outcome.",
+      "key": "plan-h3",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "No single variable explains more than 10% of the variance in the target outcome.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [],
+       "feature": "",
+       "history": [],
+       "id": "plan-h3",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     }
+    ],
+    "projectId": "f09-cullet-71ef87ad",
+    "runStatus": "complete",
+    "status": "completed",
+    "stoppedExplanation": "The question cannot be answered from the data available. This is a FINDING, not a failure: the run established what is missing and says so, rather than assembling an answer the evidence does not support.",
+    "stoppedReason": "unanswerable",
+    "uncountedTests": []
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "mainWrittenLast": true,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "nonce": "25B6D050",
+  "probeReply": "PONG-25B6D050",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-cullet-71ef87ad",
+ "runId": "run-15f1976f",
+ "tag": "b1",
+ "wallSec": 156.3
+}

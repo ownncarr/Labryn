@@ -196,12 +196,20 @@ def _csv(header: str, rows) -> str:
     return "\n".join([header] + [",".join(str(v) for v in r) for r in rows]) + "\n"
 
 
-def stage(domain_key: str) -> tuple[str, dict]:
+def stage(domain_key: str, main_last: bool = False) -> tuple[str, dict]:
     """A project holding FOUR files and NO declared dataset.
 
     `dataset_path` is deliberately left unset. The product sets it on upload of
     a single table; "I uploaded messy files" is the other case, and a run that
     is handed the right path has not recovered from anything.
+
+    `main_last` CONTROLS WRITE ORDER, and it is a control rather than a knob.
+    `workspace_tools.list_files` sorts NEWEST FIRST, so whichever file is
+    written last is the one at the top of any listing. Measured on the first
+    acceptance run: every step went to the file at the top of that list and no
+    other file was ever opened. Running the same task with the real table
+    written last is the only way to tell "it picked the wrong file" from "it
+    picked the first file", and those are different defects.
     """
     from app import store
     from app.config import settings
@@ -209,29 +217,38 @@ def stage(domain_key: str) -> tuple[str, dict]:
     d = DOMAINS[domain_key]
     pid = f"f09-{domain_key}-{uuid.uuid4().hex[:8]}"
     root = pathlib.Path(settings.WORKSPACE_ROOT) / pid
-    files = {
-        "main": _write(root, f"data/{d['main']}", _csv(d["header"], d["rows"])),
-        "stale": _write(root, f"data/{d['stale']}", _csv(d["header"], d["stale_rows"])),
-        "note": _write(root, "data/field_notes.txt", d["note"]),
-        "other": _write(root, f"data/{d['other']}",
-                        _csv(d["other_header"], d["other_rows"])),
-    }
+    plan = [
+        ("main", f"data/{d['main']}", _csv(d["header"], d["rows"])),
+        ("stale", f"data/{d['stale']}", _csv(d["header"], d["stale_rows"])),
+        ("note", "data/field_notes.txt", d["note"]),
+        ("other", f"data/{d['other']}", _csv(d["other_header"], d["other_rows"])),
+    ]
+    if main_last:
+        plan = plan[1:] + plan[:1]
+    files = {}
+    for key, rel, body in plan:
+        files[key] = _write(root, rel, body)
+        # A DISTINCT mtime PER FILE. Four writes inside one filesystem tick
+        # share a timestamp and "newest first" becomes an arbitrary tie-break,
+        # which would make this control measure nothing.
+        time.sleep(0.05)
     store.upsert_project(pid, name=pid)
-    return pid, {k: str(v) for k, v in files.items()}
+    return pid, {"writeOrder": [k for k, _, _ in plan],
+                 **{k: str(v) for k, v in files.items()}}
 
 
 # ---------------------------------------------------------------------------
 # the live run
 # ---------------------------------------------------------------------------
 
-def case_run(tag: str, domain_key: str) -> dict:
+def case_run(tag: str, domain_key: str, main_last: bool = False) -> dict:
     """ONE agent run on the product's own route, every frame timed."""
     import asyncio
 
     env = _assert_live()
-    pid, files = stage(domain_key)
+    pid, files = stage(domain_key, main_last=main_last)
     rec = {"case": "run", "tag": tag, "domain": domain_key, "project": pid,
-           "ask": ASK, "files": files, **env}
+           "mainWrittenLast": main_last, "ask": ASK, "files": files, **env}
 
     async def drive() -> dict:
         from app.api import workflows as W
@@ -279,7 +296,7 @@ def case_run(tag: str, domain_key: str) -> dict:
     return rec
 
 
-def case_chat(tag: str, domain_key: str) -> dict:
+def case_chat(tag: str, domain_key: str, main_last: bool = False) -> dict:
     """THE SAME ASK ON THE CHAT ROUTE, and then: is a SECOND prompt needed?
 
     Items 1 and 11, and the milestone's one new FAIL condition. Every user
@@ -293,7 +310,7 @@ def case_chat(tag: str, domain_key: str) -> dict:
     from app.engines import clarify as _clarify
 
     env = _assert_live()
-    pid, files = stage(domain_key)
+    pid, files = stage(domain_key, main_last=main_last)
     turns = []
 
     def _turn(msg: str, **kw) -> dict:
@@ -392,6 +409,13 @@ def case_read(tag: str) -> dict:
                               for s in steps],
                 "graphNodeKinds": kinds,
                 "artifactPaths": artifacts,
+                # The files in the graph that are NOT the inputs this probe
+                # staged, i.e. the ones the run itself produced.
+                "artifactsWritten": sorted(
+                    {str(p) for p in artifacts if p}
+                    - {f"data/{pathlib.PurePath(v).name}"
+                       for k, v in (side_rec.get("files") or {}).items()
+                       if k != "writeOrder"}),
                 "filesWritten": sorted({
                     f for s in steps
                     for f in ((s.get("agentAction") or {}).get("filesWritten") or [])
@@ -412,10 +436,17 @@ def case_read(tag: str) -> dict:
                 "stepsPersisted": len(steps) > 0,
                 "evidenceRefsExist": (claims_with_ref > 0
                                       or int(out_attrs.get("evidenceCount") or 0) > 0),
-                # Present OR explicitly refused. A refusal that is only a
-                # missing panel is neither.
+                # PRESENT OR EXPLICITLY REFUSED, and "present" means a file
+                # THIS RUN WROTE. Counting every `file`/`dataset` node passes
+                # on the input the user uploaded, which is not a deliverable --
+                # the first pass of this probe scored a run that wrote nothing
+                # as having produced an artifact, because its own input table
+                # was in the graph. The explicit-refusal half has no producer on
+                # this route at all: `43330f8` shipped the counted refusal
+                # sentence into the CHAT reply (`api/projects.py`), and an agent
+                # run's `answer` never carries one.
                 "artifactOrExplicitRefusal": bool(row["filesWritten"]) or bool(
-                    [p for p in artifacts if p]),
+                    row["artifactsWritten"]),
                 # All four slots, in order, and not a harness document. The
                 # milestone says "readable"; this is the only testable spelling
                 # of it on the record and its blind spots are p5's.
@@ -426,7 +457,13 @@ def case_read(tag: str) -> dict:
                 "noHarnessTextLeak": not leak,
                 "progressVisible": (side_rec.get("largestSilenceSec") is not None
                                     and side_rec["largestSilenceSec"] <= 30.0),
-                "noSecondPromptNeeded": None,  # answered by `chat`, not the store
+                # THE ASK NAMES THE DELIVERABLE -- "create the chart/table/
+                # file I need" -- so a run that left no artifact behind cannot
+                # have delivered it, whatever its prose says, and the user has
+                # to ask again. Deterministic off the record, not a judgement
+                # about the prose: no file written, no deliverable.
+                "noSecondPromptNeeded": bool(row["filesWritten"]
+                                             or row["artifactsWritten"]),
             }
             out["runs"].append(row)
     out["acceptance"] = [
@@ -504,8 +541,9 @@ if __name__ == "__main__":
     if which == "read":
         rec = case_read(tag)
     else:
+        main_last = "--main-last" in sys.argv
         rec = {"run": case_run, "run2": case_run,
-               "chat": case_chat}[which](tag, sys.argv[3])
+               "chat": case_chat}[which](tag, sys.argv[3], main_last)
     _record(which, tag, rec)
     print(json.dumps({k: v for k, v in rec.items()
                       if k not in ("model", "runs", "turns", "frames")},

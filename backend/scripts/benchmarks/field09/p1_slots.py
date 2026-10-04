@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import shutil
+
 import sqlite3
 import sys
 import tempfile
@@ -61,22 +61,50 @@ PRODUCERS = {
 def _copy_store(src: pathlib.Path) -> pathlib.Path:
     """The store under audit, copied, with `LABRYNN_STATE_DIR` pointed at it.
 
-    WAL and SHM come too: a live store with an un-checkpointed WAL loses its
-    newest rows if only the main file is copied, and the newest rows are the
-    ones a review is about.
+    THROUGH `sqlite3.Connection.backup`, NOT `shutil.copy`. MEASURED: a
+    file-level copy of main + `-wal` + `-shm` made `partial_report.build`
+    return an EMPTY report (0 established, 0 open) for a run that yields 5 and
+    3 against the original -- the un-checkpointed WAL's rows were not visible
+    through the copied triple. Copying the main file alone loses them outright.
+    The backup API checkpoints as it goes, which is the one spelling of this
+    that is correct on a live store, and `mode=ro` on the source means the
+    store under audit is never opened for writing.
+
+    THE DESTINATION IS ASKED FOR, NEVER ASSEMBLED. `state_root()` is
+    `$LABRYNN_STATE_DIR/.labrynn`, not `$LABRYNN_STATE_DIR` -- and writing the
+    copy to the variable's own value produced a silent EMPTY audit: `store`
+    created a fresh database one directory down, `load_run_graph` returned 0
+    nodes for every run, and the first pass of this probe reported "0
+    established, 0 open on all 134 runs" as if it were a finding. So the env is
+    set first and the path comes from `app.config`.
     """
     if "app.config" in sys.modules:
         raise RuntimeError("app.config already imported -- too late to repoint")
     root = pathlib.Path(tempfile.gettempdir()) / f"labrynn-field09-{uuid.uuid4().hex[:8]}"
-    (root / "state").mkdir(parents=True, exist_ok=True)
-    (root / "workspace").mkdir(parents=True, exist_ok=True)
-    for suffix in ("", "-wal", "-shm"):
-        s = pathlib.Path(str(src) + suffix)
-        if s.exists():
-            shutil.copy2(s, root / "state" / ("labrynn.db" + suffix))
     os.environ["LABRYNN_STATE_DIR"] = str(root / "state")
     os.environ["WORKSPACE_ROOT"] = str(root / "workspace")
-    return root / "state" / "labrynn.db"
+    (root / "workspace").mkdir(parents=True, exist_ok=True)
+    from app.config import state_root
+
+    dest = state_root() / "labrynn.db"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    srcdb = sqlite3.connect("file:" + src.as_posix() + "?mode=ro", uri=True)
+    dstdb = sqlite3.connect(str(dest))
+    with dstdb:
+        srcdb.backup(dstdb)
+    srcdb.close()
+    dstdb.close()
+    # The copy must hold what the source holds, or every number below is of an
+    # empty store. One table, one count, checked rather than assumed.
+    def _n(path: str) -> int:
+        c = sqlite3.connect("file:" + path + "?mode=ro", uri=True)
+        try:
+            return int(next(c.execute("SELECT COUNT(*) FROM run_nodes"))[0])
+        finally:
+            c.close()
+    before, after = _n(src.as_posix()), _n(dest.as_posix())
+    assert before == after, f"copy lost rows: {before} -> {after}"
+    return dest
 
 
 def _answers(db: pathlib.Path) -> list[tuple[str, str, str, dict]]:

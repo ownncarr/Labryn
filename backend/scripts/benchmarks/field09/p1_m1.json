@@ -1,0 +1,97 @@
+{
+ "byStatus": {
+  "partial": {
+   "n": 1,
+   "recordedButUnsaid": {
+    "caveat": 0,
+    "evidence": 0,
+    "next": 0
+   },
+   "reportHasNextAction": 0,
+   "reportNarrativeChars": [
+    808
+   ],
+   "slotPresent": {
+    "answer": 0,
+    "caveat": 1,
+    "evidence": 1,
+    "next": 1
+   }
+  }
+ },
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field09-8f65b694\\state\\labrynn.db",
+ "harnessDocuments": 1,
+ "n": 1,
+ "partialPersisted": 0,
+ "producerHadMaterial": {
+  "caveat": 1,
+  "evidence": 1,
+  "next": 0
+ },
+ "producers": {
+  "caveat": "the gate's own blocking verdicts and the loop's obligations",
+  "evidence": "step rows + grounded claims' supporting_ref",
+  "next": "partial_report.next_action, off a filed plan step"
+ },
+ "proseSubset": {
+  "n": 0,
+  "recordedButUnsaid": {
+   "caveat": 0,
+   "evidence": 0,
+   "next": 0
+  },
+  "slotPresent": {
+   "answer": 0,
+   "caveat": 0,
+   "evidence": 0,
+   "next": 0
+  }
+ },
+ "recordedButUnsaid": {
+  "caveat": 0,
+  "evidence": 0,
+  "next": 0
+ },
+ "rows": [
+  {
+   "answerChars": 6055,
+   "isHarnessDocument": true,
+   "partialPersisted": false,
+   "producerHadMaterial": {
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "project": "f08-tanyard-c8b43ca1",
+   "recordedButUnsaid": {
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "reportSections": {
+    "established": 0,
+    "narrativeChars": 808,
+    "nextAction": null,
+    "open": 0,
+    "stop": true
+   },
+   "run": "loop-b86e7beb9c",
+   "slots": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "slotsPresent": 3,
+   "status": "partial",
+   "stoppedReason": "budget_partial"
+  }
+ ],
+ "slotPresent": {
+  "answer": 0,
+  "caveat": 1,
+  "evidence": 1,
+  "next": 1
+ },
+ "sourceDb": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field08-m1\\.labrynn\\labrynn.db"
+}

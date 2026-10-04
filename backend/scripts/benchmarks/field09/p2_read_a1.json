@@ -1,0 +1,105 @@
+{
+ "acceptance": [
+  {
+   "failed": [
+    "artifactOrExplicitRefusal",
+    "answerReadable",
+    "gateClean",
+    "noSecondPromptNeeded"
+   ],
+   "passed": [
+    "stepsPersisted",
+    "evidenceRefsExist",
+    "noHarnessTextLeak",
+    "progressVisible"
+   ],
+   "run": "run-6fde7b37",
+   "unanswered": []
+  }
+ ],
+ "case": "read",
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a1\\.labrynn\\labrynn.db",
+ "runs": [
+  {
+   "answer": "The available cullets dataset contains only three observations, which is far too small to support any statistically valid analysis of churn predictors or to generate reliable charts or tables. Consequently, the question cannot be answered with the current data. To proceed, you would need a larger, more complete dataset that includes the relevant variables (e.g., monthly usage, tenure, promotional offers, churn outcome) and sufficient sample size to perform hypothesis testing and produce meaningful visualizations.",
+   "answerChars": 518,
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 518,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "an insufficiency word",
+     "evidence": "a measurement word",
+     "next": "a modal next-step phrase"
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": 39,
+     "evidence": 438,
+     "next": 278
+    },
+    "paragraphs": 1,
+    "present": {
+     "answer": true,
+     "caveat": true,
+     "evidence": true,
+     "next": true
+    },
+    "presentSlotsInOrder": false,
+    "slotsPresent": 4
+   },
+   "artifactPaths": [
+    "data/cullets.csv"
+   ],
+   "artifactsWritten": [],
+   "blockedBy": [],
+   "checks": {
+    "answerReadable": false,
+    "artifactOrExplicitRefusal": false,
+    "evidenceRefsExist": true,
+    "gateClean": false,
+    "noHarnessTextLeak": true,
+    "noSecondPromptNeeded": false,
+    "progressVisible": true,
+    "stepsPersisted": true
+   },
+   "claims": 2,
+   "claimsWithSupportingRef": 0,
+   "evidenceCount": 5,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 2,
+    "file": 1,
+    "llm_call": 4,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "tool_call": 4
+   },
+   "harnessMarkersInAnswer": [],
+   "obligations": [
+    {
+     "action": "test_hypothesis",
+     "detail": "Planned step 5 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose screen_leakage instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+     "planStep": 5,
+     "purpose": "Statistically evaluate each claim and identify falsifiers",
+     "reason": "declined"
+    }
+   ],
+   "partialPersisted": false,
+   "persistedSteps": 4,
+   "project": "f09-skep-7eb0201a",
+   "run": "run-6fde7b37",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "screen_leakage",
+    "rank_signals",
+    "map_relationships"
+   ],
+   "stoppedReason": "unanswerable"
+  }
+ ],
+ "tag": "a1"
+}

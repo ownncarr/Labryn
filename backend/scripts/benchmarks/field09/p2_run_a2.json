@@ -1,0 +1,421 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": false,
+  "before": "list",
+  "field": "tool_defs",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "ask": "I uploaded messy research/data files. Figure out what's useful, recover from any file/name issues, analyze the main question, create the chart/table/file I need, explain the result, caveats, and what I should do next.",
+ "case": "run",
+ "domain": "skep",
+ "eventNames": [
+  "connected",
+  "context_usage_updated",
+  "finding_added",
+  "step_created",
+  "tasks_updated",
+  "workflow_completed"
+ ],
+ "files": {
+  "main": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a2\\workspace\\f09-skep-7d5468df\\data\\skep yields (final) 2.csv",
+  "note": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a2\\workspace\\f09-skep-7d5468df\\data\\field_notes.txt",
+  "other": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a2\\workspace\\f09-skep-7d5468df\\data\\cullets.csv",
+  "stale": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field09-a2\\workspace\\f09-skep-7d5468df\\data\\skeps_old.csv",
+  "writeOrder": [
+   "stale",
+   "note",
+   "other",
+   "main"
+  ]
+ },
+ "frameCount": 33,
+ "frames": [
+  {
+   "at": 0.41,
+   "event": "connected"
+  },
+  {
+   "at": 25.39,
+   "event": "step_created"
+  },
+  {
+   "at": 25.48,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 25.48,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 32.06,
+   "event": "step_created"
+  },
+  {
+   "at": 32.09,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 32.09,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 38.51,
+   "event": "step_created"
+  },
+  {
+   "at": 38.55,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 38.55,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 44.66,
+   "event": "step_created"
+  },
+  {
+   "at": 44.69,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 44.69,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 56.39,
+   "event": "step_created"
+  },
+  {
+   "at": 56.39,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 56.39,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 73.16,
+   "event": "step_created"
+  },
+  {
+   "at": 73.19,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 73.19,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 80.95,
+   "event": "step_created"
+  },
+  {
+   "at": 80.98,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 80.98,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 88.86,
+   "event": "step_created"
+  },
+  {
+   "at": 88.86,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 88.86,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 101.88,
+   "event": "step_created"
+  },
+  {
+   "at": 101.91,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 101.91,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 110.16,
+   "event": "step_created"
+  },
+  {
+   "at": 110.16,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 110.16,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 121.7,
+   "event": "finding_added"
+  },
+  {
+   "at": 121.7,
+   "event": "workflow_completed"
+  }
+ ],
+ "largestSilenceSec": 25.0,
+ "liveState": {
+  "engine": "agent_loop",
+  "terminal_event": {
+   "data": {
+    "contextUsage": {
+     "categories": [
+      {
+       "blocks": 57,
+       "label": "system",
+       "share": 0.02143,
+       "stableTokens": 2809,
+       "title": "System prompt",
+       "tokens": 2809,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 33,
+       "label": "tools",
+       "share": 0.01281,
+       "stableTokens": 1679,
+       "title": "Tool specifications",
+       "tokens": 1679,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 1,
+       "label": "schema",
+       "share": 0.02922,
+       "stableTokens": 3830,
+       "title": "Action schema",
+       "tokens": 3830,
+       "volatileTokens": 0
+      },
+      {
+       "blocks": 2,
+       "label": "objective",
+       "share": 0.00065,
+       "stableTokens": 0,
+       "title": "Objective",
+       "tokens": 85,
+       "volatileTokens": 85
+      },
+      {
+       "blocks": 4,
+       "label": "state",
+       "share": 0.00567,
+       "stableTokens": 0,
+       "title": "Workspace state",
+       "tokens": 743,
+       "volatileTokens": 743
+      },
+      {
+       "blocks": 1,
+       "label": "recall",
+       "share": 0.00323,
+       "stableTokens": 0,
+       "title": "Recalled memory",
+       "tokens": 424,
+       "volatileTokens": 424
+      },
+      {
+       "blocks": 2,
+       "label": "plan",
+       "share": 0.00449,
+       "stableTokens": 0,
+       "title": "Plan & hypotheses",
+       "tokens": 589,
+       "volatileTokens": 589
+      },
+      {
+       "blocks": 1,
+       "label": "history",
+       "share": 0.03485,
+       "stableTokens": 0,
+       "title": "Observations",
+       "tokens": 4568,
+       "volatileTokens": 4568
+      },
+      {
+       "blocks": 1,
+       "label": "affordances",
+       "share": 0.00166,
+       "stableTokens": 0,
+       "title": "Affordances",
+       "tokens": 217,
+       "volatileTokens": 217
+      },
+      {
+       "blocks": 1,
+       "label": "instruction",
+       "share": 7e-05,
+       "stableTokens": 0,
+       "title": "Instruction",
+       "tokens": 9,
+       "volatileTokens": 9
+      }
+     ],
+     "compactionReserve": 3932,
+     "contentTokens": 14953,
+     "exact": false,
+     "freeTokens": 110187,
+     "outputReserve": 2000,
+     "overWindow": 0,
+     "share": 0.15934,
+     "spend": {
+      "cacheHitRate": 0.0,
+      "cacheReadTokens": 0,
+      "calls": 14,
+      "ceiling": 351000,
+      "maxCalls": 41,
+      "measured": false,
+      "remaining": 189550,
+      "share": 0.45997,
+      "tokens": 161450
+     },
+     "stableTokens": 8318,
+     "usedTokens": 20885,
+     "volatileTokens": 6635,
+     "window": 131072,
+     "windowSource": "observed row for openrouter/openai/gpt-oss-20b"
+    },
+    "divergence": [
+     {
+      "action": "test_hypothesis",
+      "detail": "Planned step 6 (test_hypothesis) was available and the harness routed to it on 1 turn(s); the run chose screen_leakage instead and never came back. The conclusions rest on less than the plan proposed, and the run went past this deliberately rather than never reaching it.",
+      "kind": "abandoned",
+      "planStep": 6,
+      "purpose": "Statistically test pre\u2011registered hypotheses.",
+      "reason": "declined"
+     },
+     {
+      "action": "transform_data",
+      "detail": "'transform_data' produced evidence but appears in no plan step, so its results were not pre-registered.",
+      "kind": "unplanned",
+      "planStep": null,
+      "purpose": "",
+      "reason": "unplanned"
+     }
+    ],
+    "engine": "agent_loop",
+    "finalStepsCount": 10,
+    "findingsCount": 1,
+    "pipelineId": null,
+    "pipelineNote": "I couldn't read this turn well enough to tell whether you wanted a pipeline kept, so I haven't created one -- the 6 re-runnable step(s) of this run are here in the conversation. Say the word and I'll create the pipeline.",
+    "preRegistration": [
+     {
+      "falsifier": "The association between X and churn is not statistically significant (p>0.05) after adjusting for multiple comparisons.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Feature X has a statistically significant positive association with churn.",
+      "key": "plan-h1",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Feature X has a statistically significant positive association with churn.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": ">",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h1",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     },
+     {
+      "falsifier": "Feature Y shows a significant association (p<0.05) with churn.",
+      "feature": "",
+      "firstTestedAtStep": null,
+      "hypothesis": "Feature Y is not associated with churn.",
+      "key": "plan-h2",
+      "matchedBy": null,
+      "preRegistered": null,
+      "registeredAtStep": -1,
+      "source": "plan",
+      "structured": {
+       "alpha": 0.05,
+       "claim": "Feature Y is not associated with churn.",
+       "controls": [],
+       "direction": "nonzero",
+       "effect_measure": "unspecified",
+       "falsifiers": [
+        {
+         "comparator": "<",
+         "statistic": "p_value",
+         "threshold": 0.05
+        }
+       ],
+       "feature": "",
+       "history": [],
+       "id": "plan-h2",
+       "registered_at_step": -1,
+       "stratify_by": null,
+       "target": ""
+      },
+      "tested": false,
+      "verdict": null
+     }
+    ],
+    "projectId": "f09-skep-7d5468df",
+    "runStatus": "complete",
+    "status": "completed",
+    "stoppedExplanation": "The agent answered the objective and called finish().",
+    "stoppedReason": "finished",
+    "uncountedTests": []
+   },
+   "event": "workflow_completed"
+  }
+ },
+ "mainWrittenLast": true,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "nonce": "C7372E13",
+  "probeReply": "PONG-C7372E13",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f09-skep-7d5468df",
+ "runId": "run-01369313",
+ "tag": "a2",
+ "wallSec": 121.9
+}
