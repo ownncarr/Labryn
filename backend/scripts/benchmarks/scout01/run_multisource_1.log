@@ -1,0 +1,11 @@
+Task was destroyed but it is pending!
+task: <Task cancelling name='Task-3' coro=<Connection.run.<locals>.init() running at D:\Onkar\Labryn\backend\.venv\Lib\site-packages\playwright\_impl\_connection.py:344> wait_for=<Future finished result=None>>
+Future exception was never retrieved
+future: <Future finished exception=TargetClosedError('Target page, context or browser has been closed')>
+playwright._impl._errors.TargetClosedError: Target page, context or browser has been closed
+==============================================================================
+TASK      : scout01-multisource   project=scout01-ms-1   model=default
+STAGED    : 5 files
+STATUS    : failed  stopped=schema_failure  steps=6
+ANSWER    : 
+ARTIFACT  : D:\Onkar\Labryn\backend\scripts\benchmarks\field_scout01-multisource_run.json

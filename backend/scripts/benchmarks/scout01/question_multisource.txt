@@ -1,0 +1,4 @@
+Build me a dataset of annual CO2 emissions per capita and GDP per capita for every
+country from 1990 to 2023, with one row per country-year and the fields
+country, year, co2_per_capita, gdp_per_capita. Then tell me which countries
+reduced emissions per capita while GDP per capita grew.
