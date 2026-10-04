@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Artefact, ClarifyQuestion, ResourceRef } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
+import type { RunState } from '@/lib/run';
 import type { AgentPlan, ChatMessage, SourceCandidate, SystemStatus, Understanding } from '@/lib/api';
 import {
   AutonomyMode,
@@ -11,6 +12,7 @@ import {
   InvestigationStep,
   OperationalConstraints,
   Project,
+  RunOutcome,
   SocraticFraming,
 } from '@/types/labryn';
 
@@ -158,6 +160,21 @@ interface LabrynnContextType {
   openFiles: OpenFile[];
   /** Which file tab is showing, or null for the transcript. */
   activeFile: string | null;
+  /** The Report tab — the latest run as a document. Exclusive with a file tab. */
+  reportOpen: boolean;
+  openReport: () => void;
+  /** The latest run as the harness persisted it (`GET /workflows/{id}/state`):
+   *  answer, outcome, gate and the model-free report. Null until read; the
+   *  two errors below keep "unread" apart from "never ran" (`runState.noRun`). */
+  runState: RunState | null;
+  runStateError: string | null;
+  runStateLoading: boolean;
+  reloadRunState: () => void;
+  /** Wall-clock facts about the live stream, for the clock the Activity
+   *  panel shows instead of a bare spinner. `lastFrameAt` moves on EVERY
+   *  frame the harness sends; `runStartedAt` is when this tab attached. */
+  lastFrameAt: number | null;
+  runStartedAt: number | null;
   openFile: (file: OpenFile) => void;
   closeFile: (path: string) => void;
   showTranscript: () => void;
@@ -263,6 +280,13 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [streamStatus, setStreamStatus] = useState<StreamStatus>({ state: 'idle' });
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [runState, setRunState] = useState<RunState | null>(null);
+  const [runStateError, setRunStateError] = useState<string | null>(null);
+  const [runStateLoading, setRunStateLoading] = useState(false);
+  const [lastFrameAt, setLastFrameAt] = useState<number | null>(null);
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
+  const runStateSeq = useRef(0);
 
   /** Open a file, or focus it if it is already open. Editors do not open the
    *  same file twice, and a second tab for one path would be two views that
@@ -272,6 +296,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       prior.some((f) => f.path === file.path) ? prior : [...prior, file],
     );
     setActiveFile(file.path);
+    setReportOpen(false);
   }, []);
 
   /** Close one tab. Focus falls to the NEIGHBOUR rather than to the
@@ -290,7 +315,14 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const showTranscript = useCallback(() => setActiveFile(null), []);
+  const showTranscript = useCallback(() => {
+    setActiveFile(null);
+    setReportOpen(false);
+  }, []);
+  const openReport = useCallback(() => {
+    setActiveFile(null);
+    setReportOpen(true);
+  }, []);
 
   const [offeredSources, setOfferedSources] = useState<SourceCandidate[] | null>(null);
   const [fetchingSources, setFetchingSources] = useState(false);
@@ -909,9 +941,19 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     const ifOpen = (fn: () => void) => {
       if (activeIdRef.current === target) fn();
     };
-    ifOpen(() => setStreamStatus({ state: 'live' }));
+    ifOpen(() => {
+      setStreamStatus({ state: 'live' });
+      setRunStartedAt(Date.now());
+      setLastFrameAt(null);
+    });
     const patch = (fn: (p: Project) => Project) =>
       setProjects((prev) => prev.map((p) => (p.id === target ? fn(p) : p)));
+    /** RETAINED, not read-once. The outcome used to be consumed for one
+     *  sentence and dropped, so no component could ask whether the run
+     *  delivered. It rides on the workspace row, which is what survives a
+     *  tab switch; `/state` re-hydrates it on reload. */
+    const setLastOutcome = (outcome: RunOutcome) =>
+      patch((p) => ({ ...p, lastOutcome: outcome }));
 
     /** Both failure exits land here: unlock the composer, say what happened.
      *  The old code left `status: 'analyzing'` and a breathing dot forever. */
@@ -932,6 +974,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     };
 
     sseDisposer.current = connectWorkflowSSE(target, {
+      onFrame: () => ifOpen(() => setLastFrameAt(Date.now())),
       onStep: (step) => {
         patch((p) => ({ ...p, steps: [...p.steps.filter((x) => x.id !== step.id), step] }));
       },
@@ -953,10 +996,19 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       onContextUsage: (contextUsage) => patch((p) => ({ ...p, contextUsage })),
       onComplete: (outcome) => {
         streamedProject.current = null;
-        patch((p) => ({ ...p, status: 'ready' }));
+        patch((p) => ({ ...p, status: 'ready', lastOutcome: outcome }));
+        setLastOutcome(outcome);
         ifOpen(() => {
           setStreamStatus({ state: 'idle' });
-          setActiveCanvasTab('brief');
+          // THE DELIVERABLE, where the eye is. The store used to switch the
+          // 21rem rail to Brief; the run's report is document-scale and has a
+          // tab in the centre pane now, so that is what opens. The Brief is
+          // still one click away.
+          setActiveCanvasTab('activity');
+          setActiveFile(null);
+          setReportOpen(true);
+          runStateSeq.current += 1;
+          void loadRunState(target, runStateSeq.current);
         });
         // A RUN THAT ENDED IS NOT A RUN THAT ANSWERED.
         //
@@ -1003,6 +1055,68 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       },
     });
   };
+
+  /** The latest run as persisted: answer, outcome, gate, report, steps.
+   *  Read on open and when a run ends. Guarded by sequence AND by the open
+   *  workspace, like every other async write in this file. */
+  const loadRunState = async (pid: string, seq: number) => {
+    setRunStateLoading(true);
+    setRunStateError(null);
+    try {
+      const { fetchRunStateAPI } = await import('@/lib/run');
+      const state = await fetchRunStateAPI(pid);
+      if (runStateSeq.current !== seq || activeIdRef.current !== pid) return;
+      setRunState(state);
+      // A reload has no `workflow_completed` to read; the persisted row says
+      // how the last run ended, so the row on screen can too.
+      if (state.runStatus) {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === pid && !p.lastOutcome
+              ? {
+                  ...p,
+                  lastOutcome: {
+                    runStatus: state.runStatus,
+                    stoppedReason: state.stoppedReason,
+                    stoppedExplanation: state.stoppedExplanation,
+                    stepCount: state.steps.length,
+                    findingCount: null,
+                    pipelineId: state.pipelineId,
+                    pipelineNote: state.pipelineNote,
+                  },
+                }
+              : p
+          )
+        );
+      }
+    } catch (e) {
+      if (runStateSeq.current !== seq || activeIdRef.current !== pid) return;
+      setRunStateError(e instanceof Error ? e.message : 'The run could not be read.');
+    } finally {
+      if (runStateSeq.current === seq) setRunStateLoading(false);
+    }
+  };
+  const reloadRunState = useCallback(() => {
+    if (!activeIdRef.current) return;
+    runStateSeq.current += 1;
+    void loadRunState(activeIdRef.current, runStateSeq.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // On open: the report of whatever ran last, and nothing of the workspace
+  // just left. The Report tab closes with the switch for the same reason the
+  // file tabs do — it was a view of a different run.
+  useEffect(() => {
+    setRunState(null);
+    setRunStateError(null);
+    setReportOpen(false);
+    setLastFrameAt(null);
+    setRunStartedAt(null);
+    if (!hydrated || !activeProjectId) return;
+    runStateSeq.current += 1;
+    void loadRunState(activeProjectId, runStateSeq.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProjectId, hydrated]);
 
   /** The harness has no such run. Reconcile the workspace to that fact.
    *
@@ -1888,6 +2002,14 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         openFile,
         closeFile,
         showTranscript,
+        reportOpen,
+        openReport,
+        runState,
+        runStateError,
+        runStateLoading,
+        reloadRunState,
+        lastFrameAt,
+        runStartedAt,
         offeredSources,
         approveSources,
         dismissOffered,

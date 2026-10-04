@@ -389,6 +389,10 @@ export interface Project {
    *  fact from a call that used no tokens, so it is not defaulted. */
   contextUsage?: ContextUsage;
   synthesis?: ResearchSynthesis;
+  /** How the LAST run ended, as `workflow_completed` reported it. Kept so a
+   *  screen can ask "did it deliver" after the stream closed — the handler
+   *  used to read `runStatus` for one sentence and discard it. */
+  lastOutcome?: RunOutcome | null;
 }
 
 

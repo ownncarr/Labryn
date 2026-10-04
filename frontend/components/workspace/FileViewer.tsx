@@ -22,6 +22,11 @@ import { AlertTriangle, Loader2, Lock } from 'lucide-react';
 
 import { fetchWorkspaceFileAPI, type OpenFile } from '@/lib/api';
 import { GraphPreview } from '@/components/workspace/GraphPreview';
+import { DataTable, parseTable } from '@/components/workspace/DataTable';
+
+/** Delimited data, when the file is that. The parse is tried only on files
+ *  whose name says so; a `.txt` that happens to contain commas is text. */
+const TABULAR = /\.(csv|tsv)$/i;
 
 /** A `.labrynn` envelope, when the file is one. Rendering the raw JSON of a
  *  graph is showing somebody the source of a picture. */
@@ -107,6 +112,24 @@ export const FileViewer: React.FC<{ projectId: string; file: OpenFile }> = ({
     return (
       <div className="min-h-0 flex-1 overflow-auto p-3">
         <GraphPreview kind={kind} content={text} />
+      </div>
+    );
+  }
+
+  // A CSV IS A TABLE, not a monospace block of commas. `parseTable` returns
+  // null for anything that is not a rectangle, and that falls through to the
+  // bytes below — a table with silently dropped cells is the worse failure.
+  const table = TABULAR.test(file.name) ? parseTable(text, file.name) : null;
+  if (table) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <DataTable data={table} name={file.name} />
+        {truncated && (
+          <p className="t-2xs shrink-0 border-t border-[var(--line-faint)] px-3 py-2 text-[var(--text-faint)]">
+            This is the beginning of the file — it is longer than the viewer shows, so the
+            row count above is a floor.
+          </p>
+        )}
       </div>
     );
   }

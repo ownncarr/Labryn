@@ -97,7 +97,7 @@ export default function WorkspacePage() {
   const tabIndex = RIGHT_TABS.findIndex((t) => t.id === tab);
   const rightTabs = (
     <div
-      className="tab-strip ml-auto grid w-fit shrink-0"
+      className="tab-strip grid w-fit shrink-0"
       role="tablist"
       style={
         {

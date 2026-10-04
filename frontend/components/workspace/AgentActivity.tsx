@@ -51,31 +51,32 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
       {/* State, then the tab strip. The mark itself lives in the top bar; a
           second copy of it here labelled "Labrynn" was telling the reader whose
           product they are in rather than what the run is doing. */}
+      {/* THE STRIP FIRST, THE STATE SECOND. The header used to put a status
+          word on the left and the tab strip on the right with `ml-auto`; in a
+          21rem rail the three tabs took the width and the status was crushed
+          to `1 st…`, which read as a layout fault — because it was one. The
+          tabs are the header's content; the state is a dot and a word, and
+          it is allowed to disappear before the tabs are. */}
       <div className="pane-header flex shrink-0 items-center gap-2">
+        {tabs}
         {troubled ? (
-          <span className="flex min-w-0 items-center gap-2" style={{ color: 'var(--caution)' }}>
+          <span
+            className="ml-auto flex min-w-0 shrink items-center gap-1 t-2xs"
+            style={{ color: 'var(--caution)' }}
+            title={streamStatus.state === 'reconnecting' ? 'The connection dropped and is being retried.' : 'Nothing is arriving from this run.'}
+          >
             <PlugZap className="h-3 w-3 shrink-0" />
-            <span className="truncate t-mono">
+            <span className="truncate">
               {streamStatus.state === 'reconnecting'
-                ? `retrying ${streamStatus.attempt}/${streamStatus.max}`
+                ? `retry ${streamStatus.attempt}/${streamStatus.max}`
                 : 'not receiving'}
             </span>
           </span>
         ) : running ? (
-          <span className="flex min-w-0 items-center gap-2">
+          <span className="ml-auto flex shrink-0 items-center gap-1" title="A run is in flight.">
             <span className="state-dot state-dot-projected" aria-hidden />
-            <span className="t-mono truncate" style={{ color: 'var(--projected)' }}>
-              running
-            </span>
           </span>
-        ) : (
-          steps.length > 0 && (
-            <span className="t-mono truncate text-[var(--text-faint)]">
-              {steps.length} step{steps.length === 1 ? '' : 's'}
-            </span>
-          )
-        )}
-        {tabs}
+        ) : null}
       </div>
 
       {/* THE WHOLE PANEL IS THE AGENT.

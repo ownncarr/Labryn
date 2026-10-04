@@ -18,6 +18,7 @@ import type { Listing, ProjectSource } from '@/lib/api';
 import { BACKEND } from '@/lib/api';
 import type { WorkspaceFolder } from '@/lib/api';
 import { useLabryn } from '@/lib/store';
+import type { DatasetProfile } from '@/types/labryn';
 
 type Tab = 'source' | 'upload' | 'download';
 
@@ -86,7 +87,31 @@ export const SourcesPanel: React.FC = () => {
   };
 
   const projectId = activeProject?.id;
-  const dataset = activeProject?.dataset ?? null;
+  const stored = activeProject?.dataset ?? null;
+
+  /* THE PROFILE ON THE ROW IS NOT ALWAYS A PROFILE.
+     Measured on the live store: `f04-fd967135` carries
+     `{fileName: gearsets.csv, fileSize: 0, rowCount: 0, columnCount: 0,
+     columns: []}` for a file the files listing says is 374 B with eight
+     columns, and `GET /api/datasets/profile?path=data\gearsets.csv` returns
+     all eight. The row was written before the file was read. So a stored
+     profile with no columns is treated as UNREAD, and the real one is fetched
+     off the attached source's own `path` (opaque — it carries a backslash).
+     Three states, three renders: reading, could-not-read (with the server's
+     sentence), profiled. A zero never stands in for any of them. */
+  const [live, setLive] = useState<{ path: string; profile: DatasetProfile | null; error: string | null } | null>(null);
+  const storedUnread = !!stored && !(stored.columns?.length > 0);
+  const dataset: DatasetProfile | null =
+    stored && !storedUnread ? stored : live?.profile ?? (stored ? { ...stored, columns: [] } : null);
+  const profileState: 'ok' | 'reading' | 'failed' | 'none' = !storedUnread && stored
+    ? 'ok'
+    : live?.profile
+      ? 'ok'
+      : live?.error
+        ? 'failed'
+        : stored || live
+          ? 'reading'
+          : 'none';
 
   const [listing, setListing] = useState<Listing<ProjectSource> | null>(null);
   const sources = listing?.rows ?? [];
@@ -102,7 +127,32 @@ export const SourcesPanel: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [projectId, dataset?.fileName, tab]);
+  }, [projectId, stored?.fileName, tab]);
+
+  useEffect(() => {
+    const attached = sources.find((s) => s.attached) ?? sources[0];
+    if (!projectId || !storedUnread || !attached || live?.path === attached.path) return;
+    let cancelled = false;
+    setLive({ path: attached.path, profile: null, error: null });
+    void (async () => {
+      try {
+        const { fetchDatasetProfileAPI } = await import('@/lib/api');
+        const profile = await fetchDatasetProfileAPI(projectId, attached.path);
+        if (!cancelled) setLive({ path: attached.path, profile, error: null });
+      } catch (e) {
+        if (!cancelled)
+          setLive({
+            path: attached.path,
+            profile: null,
+            error: e instanceof Error ? e.message : 'The file could not be profiled.',
+          });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, storedUnread, sources]);
 
   const loadTree = useCallback(async () => {
     if (!projectId) return;
@@ -345,16 +395,31 @@ export const SourcesPanel: React.FC = () => {
                         with none of these four fields, and `.toLocaleString()`
                         on undefined takes the whole panel down. A missing count
                         is shown as missing, never as zero. */}
+                    {/* NEVER A ZERO FOR A FIGURE THAT WAS NOT READ. This line
+                        printed `0 rows · 0 cols · 0 B` under a file the same
+                        panel listed at 374 B — a fabricated measurement
+                        standing in for an unread row. Each state has its own
+                        words now. */}
                     <div className="t-mono text-[var(--text-muted)]">
-                      {typeof dataset.rowCount === 'number'
-                        ? `${dataset.rowCount.toLocaleString()} rows`
-                        : 'row count not recorded'}
-                      {typeof dataset.columnCount === 'number'
-                        ? ` · ${dataset.columnCount} cols`
-                        : ''}
-                      {typeof dataset.fileSize === 'number'
-                        ? ` · ${formatBytes(dataset.fileSize)}`
-                        : ''}
+                      {profileState === 'reading' ? (
+                        <span className="flex items-center gap-1">
+                          <Loader2 className="h-3 w-3 animate-spin" /> reading the file into columns…
+                        </span>
+                      ) : profileState === 'failed' ? (
+                        <span style={{ color: 'var(--caution)' }}>not profiled — {live?.error}</span>
+                      ) : (
+                        <>
+                          {typeof dataset.rowCount === 'number'
+                            ? `${dataset.rowCount.toLocaleString()} rows`
+                            : 'row count not recorded'}
+                          {typeof dataset.columnCount === 'number'
+                            ? ` · ${dataset.columnCount} cols`
+                            : ''}
+                          {typeof dataset.fileSize === 'number' && dataset.fileSize > 0
+                            ? ` · ${formatBytes(dataset.fileSize)}`
+                            : ''}
+                        </>
+                      )}
                     </div>
                   </div>
                   {/* `shrink-0` ON AN UNBOUNDED STRING PUSHED THE CARD WIDE.
@@ -383,7 +448,22 @@ export const SourcesPanel: React.FC = () => {
                     empty table with no way forward. There is always a way
                     forward now: the files are listed, and Upload is one press
                     away. */}
-                {!dataset ? (
+                {profileState === 'reading' ? (
+                  <div className="empty-state empty-state--fit">
+                    <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />
+                    <p className="empty-state-body">Reading {dataset?.fileName} into columns.</p>
+                  </div>
+                ) : profileState === 'failed' ? (
+                  <div className="empty-state empty-state--fit">
+                    <span className="empty-state-glyph">
+                      <AlertTriangle className="h-4.5 w-4.5" strokeWidth={1.5} />
+                    </span>
+                    <span className="empty-state-title">Could not read the columns</span>
+                    <p className="empty-state-body">
+                      {live?.error} The file is still in the workspace — this is unread, not empty.
+                    </p>
+                  </div>
+                ) : !dataset ? (
                   <div className="empty-state">
                     <span className="empty-state-glyph">
                       <Database className="h-4.5 w-4.5" strokeWidth={1.5} />

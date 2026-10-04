@@ -115,6 +115,29 @@ export async function synthesizeDatasetAPI(
 }
 
 /**
+ * Profile a file that is ALREADY in the workspace — `GET /api/datasets/profile`.
+ *
+ * `path` is the `path` field of the sources listing, passed through opaque: the
+ * route resolves it inside the project and it is path-sensitive (`data\x.csv`
+ * answers; the display name `x.csv` 404s). On the live store the persisted
+ * profile on a workspace row can be all zeros for a file that is 374 bytes and
+ * eight columns, because the row was written before the file was read; this is
+ * how the panel reads the real figures instead of rendering the zeros.
+ */
+export async function fetchDatasetProfileAPI(
+  projectId: string,
+  path: string
+): Promise<DatasetProfile> {
+  const res = await fetch(
+    `${BACKEND}/api/datasets/profile?projectId=${encodeURIComponent(projectId)}&path=${encodeURIComponent(path)}`,
+    { signal: AbortSignal.timeout(15000) }
+  );
+  if (!res.ok) throw await failure(res, 'The file could not be profiled');
+  // Not cleanDeep: a profile is the user's own data, same as the upload path.
+  return res.json();
+}
+
+/**
  * Fetches the provenance lineage markdown report for a synthesized dataset.
  */
 export async function fetchDatasetLineageAPI(projectId: string): Promise<{ projectId: string; content: string }> {
@@ -262,6 +285,11 @@ export function connectWorkflowSSE(
     onLive?: () => void;
     /** Recovery is over and it failed. The run is no longer observable. */
     onLost?: (reason: string) => void;
+    /** EVERY parsed frame, before it is dispatched — including kinds this
+     *  client does not otherwise read. The one honest input to a clock: the
+     *  harness emits nothing during its finishing turns, so "last heard from
+     *  N s ago" is the only thing a screen can truthfully say about them. */
+    onFrame?: (eventType: string) => void;
   }
 ): () => void {
   let source: EventSource | null = null;
@@ -304,6 +332,7 @@ export function connectWorkflowSSE(
         const payload = cleanDeep(JSON.parse(event.data));
         const eventType = payload?.event;
         const data = (payload?.data ?? {}) as Record<string, unknown>;
+        callbacks.onFrame?.(String(eventType ?? ''));
 
         // A MALFORMED FRAME MUST DELIVER NOTHING.
         //
