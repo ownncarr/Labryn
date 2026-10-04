@@ -676,3 +676,87 @@ the user still gets the partial dump. MEASURED on the clocked 120b run below,
 which called `finish` at step 5 and took `RefusedBeforeExecution`.
 
 ---
+
+---
+
+# THE SUPERSEDED-FIGURE GATE REFUSES A ROUNDING, AND CITES TWO `finish` STEPS
+
+    Failure:  the model rounded one measured mean to two decimals; the gate
+              read the rounding as a figure a later measurement had replaced,
+              and the step numbers it told the model to look at are both its
+              own refused finish attempts.
+    Layer:    answer gate (superseded-reading check)
+
+`run-7ba80a46`, step 9, the refusal verbatim:
+
+    REFUSED. Your answer quotes a figure your own run superseded.
+      54.83 came from step 5 (transform_data); step 9 ran transform_data again
+      and produced 54.8333333333, 57.5666666667 instead
+    A later measurement replaced an earlier one and the answer kept the
+    earlier. Both are in the evidence, so nothing else here could catch it --
+    only the ORDER tells them apart.
+    Report the figure from the LAST r...
+
+Against the run's own step rows:
+
+    index 0  profile_dataset      index 6   inspect_rows
+    index 1  screen_leakage       index 7   finish
+    index 2  inspect_rows         index 8   transform_data   <- the ONLY aggregate
+    index 3  rank_signals         index 9   finish
+    index 4  transform_data       index 10  finish
+    index 5  finish
+
+* **`54.83` and `54.8333333333` are the same number at two precisions.** Only
+  ONE step in the run produced a group mean -- index 8 -- so nothing was
+  superseded. The earlier `transform_data` at index 4 is a JOIN whose rows the
+  harness suppressed (`resultNote: "The 18 result row(s) are too wide to
+  include here; read them back with inspect_rows"`), and it reports no mean at
+  all.
+* **The step numbers the model is told to look at are `finish` steps.** The
+  refusal names "step 5" and "step 9"; in the record the model reads, both are
+  its own refused finish attempts. The gate counts from 1 and the record counts
+  from 0, so the instruction "Report the figure from the LAST" sends the model
+  to the wrong turn.
+
+The honest edit here is one digit of precision. What the model was told is that
+a measurement had been replaced, pointing at two turns that measured nothing.
+
+### Smallest failing behaviour
+
+Aggregate once, then write one of the means to fewer decimals than recorded.
+
+### Real-user equivalent
+
+An analyst who writes 54.83 instead of 54.8333333333 -- which is what a person
+writes -- is told their run superseded its own figure.
+
+---
+
+# THE JOIN'S OWN SUCCESS PATH SUPPRESSES THE ANSWER AND COSTS TWO STEPS
+
+    Failure:  a successful `transform_data` join returns no rows when the
+              result is "too wide", so the run must spend an `inspect_rows`
+              step to see what it just computed -- and the readback is a
+              DATASET_PROFILE too, so the figures still do not become
+              admissible operands.
+    Layer:    transform_data observation policy
+
+Step 4, the join that the fix at `8132f3a` made possible, succeeded and
+reported:
+
+    resultNote: "The 18 result row(s) are too wide to include here; read them
+    back with inspect_rows, narrowing `columns` to the key you need and
+    raising `limit` when the answer is the list itself."
+
+The 120b obeyed -- `inspect_rows` at step 6 -- which is correct behaviour and
+costs a turn. Two of its eleven turns went to seeing a result it had already
+computed. On the 18-step ceiling that is affordable; it is the same tax the
+pre-fix runs paid at a worse exchange rate, and `inspect_rows` is
+`DATASET_PROFILE` (`agent_loop.py:1530`) so the readback does not make the
+figures admissible either.
+
+Recorded as a cost, not as a defect: the suppression is deliberate and the
+reason (width) is stated. It belongs in this file because it is a per-step
+charge that falls on the runs that get furthest.
+
+---
