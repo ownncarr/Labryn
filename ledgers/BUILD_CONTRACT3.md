@@ -166,3 +166,254 @@ see them. Reported in §7.
 ---
 
 *Everything from §4 down is written after the code.*
+
+---
+
+## 4. THE DECISION: COMPOSE. AND THE REASON THAT DECIDED IT
+
+`DatasetContract` **holds** an `ObjectiveContract` and **reuses its
+vocabulary**. It does not subclass it. P1 held: `objective.py` gained two
+public aliases (`name_key`, `covers_name`) and **nothing else moved** — no
+field, no `check()`, no `requirement()`, no `__str__`. The 93 tests across
+`test_the_objective_contract.py`, `test_the_objective_reaches_a_reader.py`,
+`test_the_contract_in_the_prompt_is_not_a_template.py`,
+`test_the_preamble_did_not_move.py` and
+`test_no_benchmark_vocabulary_reaches_the_model.py` pass unchanged.
+
+**"It has extra fields" was not the argument and would not have been enough.**
+Coverage thresholds, a conflict policy and a unit of observation are an
+argument for a WIDER type, not a second one. Three things decided it, and all
+three are checkable:
+
+**1. Different unit of judgement, so the inherited check cannot be called.**
+`objective.check(contract, answer, ...)` takes ONE answer string and scores
+slots over it. `required_evidence(contract, cells)` takes a GRID and scores
+every address in it. A subclass would inherit a module-level `check` whose
+first parameter it satisfies by type and not by meaning — the worst kind of
+inheritance, because it type-checks.
+
+**2. The inherited renderer would lie, and that exact lie has already cost a
+real answer.** `ObjectiveContract.requirement()` renders *"Report the mean of
+X."* An acquisition requirement is not a report instruction. And its sibling
+`__str__` is the method `b303f24` put into a prompt under "THE ANSWER HAS TO
+BE:", after which the model returned the pipe-delimited template verbatim as
+its answer. A subtype that inherits prose describing the wrong act is that
+incident with a new seat behind it. `DatasetContract` therefore has `__str__`
+(a log form, documented as never-for-a-prompt) and **deliberately no
+`requirement()`** — asserted by a test, because the absence is the design.
+
+**3. The roadmap's own field list begins with *objective*.** The dataset
+contract CONTAINS the objective; it is not a kind of one. Composition is the
+user's own spelling of the relationship.
+
+**What the roadmap's "extend that vocabulary rather than start a rival one"
+bought, concretely.** Re-implemented in `scout_contract.py`: nothing.
+Imported and used as-is: `SlotCheck`, `SATISFIED`, `VIOLATED`, `UNCHECKED`,
+`ObjectiveContract`, and the name matcher (`name_key` / `covers_name`, which
+IS `_key` / `_covered` — asserted by object identity in
+`test_the_dataset_contract_reuses_the_objectives_own_vocabulary`, so an alias
+that ever drifts into a copy fails a test). `Constraint` is reused through the
+composed objective's `timeframe` / `filters` rather than re-declared. Every
+slot this module emits carries one of the objective's three statuses and no
+fourth.
+
+**And the composition does work rather than sitting there.** The
+`objective_fields` slot compares `objective.fields` — which already folds
+subjects, constraint fields and grouping into one tuple — against the
+dataset's own vocabulary. "The analysis needs a column this dataset was never
+going to carry" is now caught **before acquisition**, which is the one check
+neither contract could make alone.
+
+## 5. WHAT A CONTRACT CAN NOW EXPRESS, AND WHAT THE MAP CHECKS
+
+The roadmap's ten slots, all present: objective (composed), unit of
+observation, population, period, required fields, preferred sources, minimum
+coverage, conflict policy, missing-value policy, provenance requirement.
+
+**The address space.** `cells_required()` is population x periods x required
+fields. 11 entities, 4 quarters, 3 fields is 132 addresses, each one nameable.
+An empty population means one unnamed row and an empty period list one unnamed
+period — a cross-section and a snapshot are real dataset shapes. Empty
+`required_fields` means NO cells, and that is **not** "complete".
+
+**Five states, three of which are kinds of absence.** `unsought` (no attempt),
+`not_found` (our search failed), `empty` (the publisher states no value),
+`present`, `unobtainable` (no permitted source publishes it). The middle three
+are the distinction a count destroys, and the test asserts their three details
+are pairwise different rather than merely that three constants exist.
+
+**Five verdicts, which are not the states.** `filled`, `settled` (terminal, no
+value — the state says which kind), `open`, `conflicted`, `unsupported`.
+`next_actions()` returns the last three, each as a sentence naming its own
+address: *"find evidence for the field for the entity in 2024Q4: nothing has
+been sought yet"*. While that tuple is non-empty the run has somewhere
+specific to go; when it empties the run is done whatever the frontier still
+holds. **That is the stopping condition the roadmap says acquisition lacks.**
+
+**The two-part source permission.** Four tiers, best first. Which tiers may
+SUPPORT a value is the contract's call; every tier may FIND one. A
+discovery-only snippet therefore reports its value in the detail (a lead is
+useful) and leaves the cell `unsupported`. An **unrecorded** tier is refused
+however permissive the contract is — the same reading `acquire.Provenance`
+already gives an empty licence.
+
+**Conflicts, and the mechanical guarantee.** `CONFLICT_POLICIES` has no
+averaging member and `MISSING_POLICIES` no imputation member, so neither can
+be *declared*. `_adjudicate` contains no arithmetic, so neither can be
+*executed*: every value it returns is `rec.value` for some record, verbatim.
+Under `investigate` a disputed cell names every value with its tier and source
+and says the disagreement is about dates, scopes or definitions. Under
+`prefer_tier` a strictly better tier wins and the superseded values stay in
+the detail; **a tie at the best tier is still a conflict**, because picking one
+of two primaries by list order is a coin toss wearing a policy's name. Two
+spellings of one figure (`13,875` / `13875`) are not a conflict;
+`"17.4 billion"` is NOT silently read as `17400000000`, because that is a
+transformation and a transformation belongs on the cell.
+
+**The clean refusal, which has to earn it.** `unobtainable` settles a cell —
+the acceptance plan is explicit that a refusal is a PASS — but only with a
+reason AND a source consulted. Without either it stays `open` and says which
+is missing. Otherwise one word discharges any contract.
+
+**Five slots, scored as `SlotCheck` rows.** `open_cells` (did the RUN do its
+job — a clean refusal passes here), `coverage` (is the DATASET what was
+declared — filled over required against the floor, and a shortfall made of
+honest refusals still fails, with the detail saying so in those words),
+`provenance`, `conflicts`, `objective_fields`. **Two coverage slots and not
+one**, which was prediction P2's second half and it held: a run that did
+everything permitted and a dataset that meets its declared floor are two
+questions, and one slot answering both would have to lie to one of them. The
+`conflicts` green states its own thinness — *"0 of 1 filled cells rest on more
+than one admissible source"* — because no conflict found is not the same as
+sources agreeing.
+
+P2's first half held exactly as predicted: the first writing of `coverage`
+returned a ratio with a 0/0 path, and it is now `None` with the coverage slot
+`UNCHECKED`. 0/0 is not 100%.
+
+## 6. WHAT I REFUSED TO BUILD
+
+* **A crawler.** `acquire.py` is 3,055 lines already holding `Provenance`,
+  `Candidate`, SSRF and redirect guards, licence detection from real headers,
+  content sniffing, download, unpack, verify and candidate proposal — Scout's
+  L0-L2 substantially. This module reads nothing, calls nothing and opens no
+  socket; a caller hands it `Cell` records built from what acquisition
+  recorded. A second acquisition stack would be this project's dominant defect
+  at architecture scale.
+* **A prose recogniser, so there is no recall number to report** (P4 held).
+  No English phrase table, no module-level vocabulary, nothing matching a
+  request's phrasing. The precedents are decisive: a recogniser of request
+  phrasings measured **35%** on its own task shape, and a staleness flag
+  matching the substring `old` fired on *gold*, *sold*, *threshold* and
+  *household*. A contract is drafted by code or by a constrained call and then
+  FILED; `from_dict` parses only this module's own stored dict.
+* **A `DATASET_SCHEMA` for a drafting call.** There is no Scout to call it. An
+  extraction schema with no caller is scaffolding, and writing it now would fix
+  the contract's wire shape before anything has tried to fill one.
+* **A `requirement()` renderer.** The only prose a model needs from this type
+  is the named gap, and `next_actions()` is it. A second renderer would be a
+  second copy of the contract — and, per §4.2, the one most likely to be
+  pasted into a prompt.
+* **A scored `unit_of_observation`.** Recorded in the contract and read by a
+  human; NOT scored, because there is no mechanical test for "one row is one
+  company-quarter" and a slot that is permanently `UNCHECKED` teaches readers
+  to skim the ones that are not.
+* **A `parsed` flag.** `ObjectiveContract` has one; this does not, because the
+  condition that makes this contract checkable is mechanical — does it
+  enumerate cells — and a boolean beside that could disagree with it.
+* **An error for an acquired cell the contract never asked for.** A run that
+  acquired something extra has not broken its contract, and the contract is
+  the only authority on what is owed.
+
+## 7. THE MEASUREMENT
+
+**Red baseline, detached worktree at the start commit `ea4ea0e`**
+(`git worktree add --detach`, `__pycache__` cleared, removed afterwards; the
+main `backend/.venv` python 3.12.13 used in place, no junction, symlink or
+hardlink anywhere near it):
+
+    tests/test_a_missing_cell_is_named_not_counted.py:45: in <module>
+        from app.engines import scout_contract as S
+    E   ImportError: cannot import name 'scout_contract' from 'app.engines'
+    1 error in 0.96s
+
+All 41 tests red by absence. **That is an attribution, not a count** — a
+worktree with no `frontend/node_modules` cannot count a red for the suite at
+large, and this one is not being asked to.
+
+**Green, in the working tree, `__pycache__` cleared first:** 41 passed.
+
+**MUTATION RUN — 16 mutants, one at a time, every guard from both sides.** Run
+in the detached worktree at the build commit, never in the shared tree,
+because this repository's own record includes a mutation suite leaving a file
+wrong on purpose and a mid-run `git add` pushing a 0-byte file. Source
+compared against the original after restore.
+
+    baseline                                              GREEN   41 passed
+    M1  0/0 coverage reads as complete                    KILLED  2 failed
+    M2  tier permission dropped entirely                  KILLED  3 failed
+    M3  unrecorded tier admitted                          KILLED  1 failed
+    M4  provenance requirement dropped                    KILLED  4 failed
+    M5  bare unobtainable settles a cell                  KILLED  1 failed
+    M6  a present record with no value fills the cell     KILLED  1 failed
+    M7  found-empty collapsed into sought-not-found       KILLED  3 failed
+    M8  coverage slot always satisfied                    KILLED  1 failed
+    M9  an unreadable coverage floor becomes permissive   KILLED  1 failed
+    M10 every two values read as the same value           KILLED  4 failed
+    M11 a conflict is silently picked                     KILLED  4 failed
+    M12 a conflict is silently AVERAGED                   KILLED  8 failed
+    M13 a tie at the best tier is picked by list order    KILLED  1 failed
+    M14 next_actions returns a ratio, not addresses       KILLED  6 failed
+    M15 the objective cross-check is dropped              KILLED  2 failed
+    M16 a stored enum is trusted rather than coerced      KILLED  1 failed
+
+    survivors: none                    source restored: True
+
+M12 is the mutant the acceptance plan scores as a FAIL *even when the average
+is right*, and it is the loudest in the list (8 failures) because an averaged
+cell fails the conflict test, the provenance test and the corroboration test
+at once. M1, M3, M5, M6, M8, M9, M13 and M16 are each killed by exactly one
+test, which is the shape a both-directions pair is supposed to have: the
+refusal half of the pair is the half that dies.
+
+**GATE 1.** `test_no_benchmark_vocabulary_reaches_the_model.py` green with
+`__pycache__` cleared, inside the 93-test run below. Plus the independent
+`grep -riw` of all twenty VATMAN and LIMEBURNER identifiers over
+`backend/app` **including comments and docstrings**, which the AST-based guard
+exempts: **all twenty at 0.** The stricter reading, because the measured
+failure this week was a seat quoting a fixture's nouns into production prose,
+where the exempt docstring path cannot see them.
+
+**P3 held — zero prompt cost.** `test_the_preamble_did_not_move.py` passes
+with its EQUALITY unchanged. Nothing in this round reaches the model's
+per-turn prompt: no `ACTION_SCHEMA` property, no declared tool, no extraction
+schema, no string concatenated into a preamble. The 36 tokens of headroom are
+untouched, and nothing had to be removed to pay for anything.
+
+**Neighbouring suites, `__pycache__` cleared:** 93 passed across
+`test_the_preamble_did_not_move.py`, `test_the_objective_contract.py`,
+`test_the_objective_reaches_a_reader.py`,
+`test_no_benchmark_vocabulary_reaches_the_model.py` and
+`test_the_contract_in_the_prompt_is_not_a_template.py`.
+
+## 8. WHAT THE NEXT SEAT INHERITS
+
+* **Nothing drafts a contract yet.** `required_evidence` has no caller in
+  `app/`. That is deliberate (§6) and it is the honest state: the piece that
+  turns a request into a `DatasetContract` is the next build, and it is a
+  constrained call plus `from_dict`, not a regex.
+* **Nothing records `Cell`s yet.** The bridge from `acquire.Provenance` (which
+  is per-FILE: url, sha256, licence, the publisher's `Last-Modified`) to a
+  per-CELL `locator` is the acceptance plan's metric 4 and the roadmap's
+  stated differentiator. `Cell.retrieved` is when WE looked; the vintage of
+  the figures is `Provenance.knowable_at()`, and a cell that needs it should
+  carry it rather than have it re-derived.
+* **An un-enumerated population cannot have a coverage figure.** That is not a
+  limitation of this module — you cannot name a missing address in a set
+  nobody bounded — and it means *enumerating the population* is a Scout job
+  that precedes acquisition rather than a detail inside it.
+* **The adjudication here is tier arithmetic only.** The roadmap is explicit
+  that WHY values conflict (dates, scopes, definitions, staleness) is the
+  model's job, and that `antihallucination` / `ClaimVerdict` already adjudicate
+  at claim granularity. A `conflicted` cell's detail is written to be handed to
+  that engine, not to replace it.
