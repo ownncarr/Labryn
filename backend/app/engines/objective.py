@@ -577,6 +577,21 @@ def _covered(name: str, haystack: Sequence[str]) -> bool:
     return any(key in _key(term) for term in haystack)
 
 
+#: PUBLIC NAMES for the two name primitives above, and the only reason they
+#: exist: `scout_contract` addresses an acquired cell by (entity, period, field)
+#: and has to answer "is this the same name" for every one of the three. That
+#: question has exactly one right answer in this project and it is `_key` /
+#: `_covered` -- a contract writes `order_value`, a profile writes `Order Value`
+#: and a step argument writes `orderValue`. A second spelling over there would
+#: be this repository's dominant defect: a fact in two places, one of them the
+#: truth and the other what the system acts on.
+#:
+#: Aliases rather than renames, so the sixty-odd call sites in this module and
+#: every test that reaches a private name are untouched. Nothing above moves.
+name_key = _key
+covers_name = _covered
+
+
 def _phrase_covered(phrase: str, haystack: Sequence[str]) -> bool:
     """Does any DISTINCTIVE word of this phrase appear among these terms?
 
