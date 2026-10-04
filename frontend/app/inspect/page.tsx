@@ -30,6 +30,7 @@ import { AlertTriangle, ArrowLeft, Loader2, Search } from 'lucide-react';
 
 import type { CapabilityReport, RunInspection, RunSummary } from '@/lib/api';
 import { fetchCapabilities, fetchRunInspection, fetchRuns } from '@/lib/api';
+import { outcomeWords } from '@/lib/run';
 // The three tiers live in their own file so a render probe can import them
 // and assert a declaration never comes out looking like a verification.
 import { BindingRow, SlotCheckList } from '@/components/inspect/relevance';
@@ -90,9 +91,15 @@ function RunView({ data }: { data: RunInspection }) {
     <div className="grid gap-3 lg:grid-cols-2">
       <Section title="Answer">
         <p className="t-sm text-[var(--text-secondary)]">{data.answer || NONE}</p>
-        <p className="t-xs text-[var(--text-tertiary)]">
-          {data.status}
-          {data.failures.stoppedReason ? ` · ${data.failures.stoppedReason}` : ''}
+        {/* WORDS, NOT CODES. `partial · max_steps_partial` is two field
+            values; the reader is owed what they mean. The code stays on the
+            tooltip for whoever is matching it against a ledger. */}
+        <p
+          className="t-xs text-[var(--text-tertiary)]"
+          title={[data.status, data.failures.stoppedReason].filter(Boolean).join(' · ')}
+        >
+          {outcomeWords(data.status).label}
+          {data.failures.stoppedReason ? ` — ${outcomeWords(data.status).sentence}` : ''}
         </p>
       </Section>
 

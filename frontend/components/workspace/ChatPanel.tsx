@@ -20,6 +20,7 @@ import { Markdown } from '@/components/workspace/Markdown';
 import { BarChart } from '@/components/workspace/BarChart';
 import { ResultTable } from '@/components/workspace/ResultTable';
 import { useLabryn } from '@/lib/store';
+import { answerSlots, outcomeWords, type RunState } from '@/lib/run';
 import { isNotSupported, trustLine } from '@/lib/verdict';
 import { splitFigures } from '@/lib/api';
 import type {
@@ -106,8 +107,15 @@ const legacyWorkspaceArtefacts = (items: Artefact[]) =>
  * day it lands. Adding a parameter for a field nothing supplies would be the
  * inert-route failure, so it is not added.
  */
-const isPipelineWorthy = (step: InvestigationStep | null, stepCount: number): boolean => {
+const isPipelineWorthy = (
+  step: InvestigationStep | null,
+  stepCount: number,
+  runStatus: string | null | undefined
+): boolean => {
   if (stepCount < 2 || !step) return false;
+  // AXIS 1 FIRST, now that the store retains it: a run that did not deliver
+  // is not a workflow to save, however cleanly its figures traced.
+  if (!runStatus || runStatus !== 'complete') return false;
   const gate = step.gate;
   if (!gate) return false;
   if (!gate.safe || !gate.certifiable) return false;
@@ -141,6 +149,10 @@ export const ChatPanel: React.FC = () => {
     pendingClarify = null,
     answerClarify,
     setActiveCanvasTab,
+    openReport,
+    runState = null,
+    lastFrameAt = null,
+    runStartedAt = null,
     // Response-level, not per-message: the harness derives these from the
     // PROJECT's steps, so they say what the workspace has measured rather than
     // what any one reply claimed. Rendered under the newest agent turn.
@@ -255,6 +267,21 @@ export const ChatPanel: React.FC = () => {
   const streamLost = streamStatus.state === 'lost';
   const locked = running && !streamLost;
 
+  // THE CLOCK. Measured: the two finishing turns of a run take 44 s with no
+  // event on the wire, and the screen showed a spinner for all of it. The
+  // activity panel is the mark alone now, so the one line of wall time a
+  // reader can be told lives here, beside the step count: seconds since the
+  // harness last sent anything. Ticks only while a run is in flight.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [running]);
+  const quietFor = running
+    ? Math.max(0, Math.round((now - (lastFrameAt ?? runStartedAt ?? now)) / 1000))
+    : 0;
+
   // The transcript is the persisted `messages` table, plus the conversational
   // frames a live investigation produces. It used to be built from React-local
   // state plus FINDING steps, which meant the agent's chat reply — pushed as a
@@ -328,7 +355,11 @@ export const ChatPanel: React.FC = () => {
   const lastAgentStep =
     [...transcript].reverse().find((entry): entry is Extract<ChatEntry, { kind: 'agent' }> => entry.kind === 'agent')
       ?.step ?? null;
-  const canOfferPipeline = isPipelineWorthy(lastAgentStep, steps.length);
+  const canOfferPipeline = isPipelineWorthy(
+    lastAgentStep,
+    steps.length,
+    activeProject?.lastOutcome?.runStatus ?? runState?.runStatus
+  );
   const plannedTotal = activePlan?.steps?.length ?? 0;
   const stepTotal = Math.max(plannedTotal, steps.length);
   const constraints = activeProject?.constraints;
@@ -361,9 +392,12 @@ export const ChatPanel: React.FC = () => {
           {capability}
         </span>
         {locked && streamStatus.state !== 'reconnecting' && (
-          <span className="flex items-center gap-1 t-xs text-[var(--text-muted)]">
+          <span
+            className="flex items-center gap-1 t-xs text-[var(--text-muted)]"
+            title="Connected. The count is seconds since the harness last sent anything — it goes quiet while it checks and writes the answer."
+          >
             <Loader2 className="h-3 w-3 animate-spin" />
-            working
+            {quietFor >= 3 ? `connected · quiet for ${quietFor}s` : 'working'}
           </span>
         )}
         {/* The two states a spinner cannot express. Losing the stream used to
@@ -399,7 +433,11 @@ export const ChatPanel: React.FC = () => {
             exclusive with the loading row below, which used to render a
             spinning "Thinking" agent beside "Ask a question to begin", implying
             the agent was working on nothing. */}
-        {transcript.length === 0 && !messagesLoading && (
+        {/* NOT when a run has already answered here. Fourteen steps and an
+            answer on record rendered under "Ask the first question" — the
+            transcript was empty because a run writes no row into it. The run
+            card below is the content then. */}
+        {transcript.length === 0 && !messagesLoading && !(runState && !runState.noRun && (runState.answer || runState.runStatus)) && (
           <div className="flex h-full flex-col justify-center gap-3 px-1 py-5">
             <div>
               <p className="t-base font-medium text-[var(--text-primary)]">
@@ -512,6 +550,18 @@ export const ChatPanel: React.FC = () => {
 
         {messagesLoading && <ThinkingRow understanding={thinking} />}
 
+        {/* THE RUN'S DELIVERABLE, in the conversation. A run writes no row
+            into the transcript — its answer lands in `runs.state` and the
+            SSE — so the conversation used to end at the plan card and the
+            answer appeared nowhere a reader would look. This card is built
+            from the persisted run (`/state`) and carries the four slots a
+            research answer owes, whether or not the prose does: answer,
+            evidence, caveat, next step. Each slot is a field the harness
+            filed; an empty one says so. */}
+        {runState && !runState.noRun && !running && (runState.answer || runState.runStatus) && (
+          <RunCard state={runState} onOpenReport={openReport} />
+        )}
+
         {/* What we found, before anything is downloaded. The backend has
             probed these links and fetched no bodies; approving is what fetches.
             This existed server-side and had no interface at all — the reply
@@ -611,7 +661,7 @@ export const ChatPanel: React.FC = () => {
               </button>
             )}
             <button
-              onClick={() => setActiveCanvasTab('activity')}
+              onClick={openReport}
               className="raised t-sm rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"
             >
               Show the steps that ran
@@ -1228,6 +1278,80 @@ const SourceOffer: React.FC<{
             Fetch
           </button>
         </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * THE RUN, AS AN ANSWER WITH ITS SHAPE.
+ *
+ * Measured: 1 of 133 answers presented answer → evidence → caveat → next step
+ * in its prose, and one real answer came back as `Shalbourne, 43.0, difference
+ * 1.375` — a figure with nothing around it. The backend is composing those
+ * slots; this is how they are presented, and the presentation carries the
+ * structure whether or not the prose does. `answerSlots` in `lib/run.ts` fills
+ * each slot from a field the harness filed, and an absent slot says so.
+ */
+const RunCard: React.FC<{ state: RunState; onOpenReport: () => void }> = ({
+  state,
+  onOpenReport,
+}) => {
+  const words = outcomeWords(state.runStatus);
+  const line = trustLine(state.gate, null);
+  const slots = answerSlots(state, line?.words ?? null);
+  // The lead paragraph. A partial run's answer carries every observation it
+  // recorded beneath its first paragraph; that belongs to the Report.
+  const lead = slots.answer ? slots.answer.split('\n\n')[0] : null;
+  const tone =
+    words.tone === 'measured'
+      ? 'tag tag-measured'
+      : words.tone === 'projected'
+        ? 'tag tag-projected'
+        : words.tone === 'withheld'
+          ? 'tag tag-withheld'
+          : 'tag';
+  const Slot: React.FC<{ label: string; tone?: 'caution'; children: React.ReactNode }> = ({
+    label,
+    tone: t,
+    children,
+  }) => (
+    <div className="grid grid-cols-[7ch_minmax(0,1fr)] gap-2">
+      <span className="t-2xs pt-1 font-mono uppercase tracking-wide text-[var(--text-faint)]">{label}</span>
+      <div className="t-sm min-w-0" style={{ color: t === 'caution' ? 'var(--caution)' : 'var(--text-secondary)' }}>
+        {children}
+      </div>
+    </div>
+  );
+  return (
+    <div className="pane space-y-3 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="t-eyebrow">The run</span>
+        <span className={tone} title={state.stoppedReason ? `stop reason: ${state.stoppedReason}` : undefined}>
+          {words.label}
+        </span>
+        <button
+          onClick={onOpenReport}
+          className="chip-quiet t-sm ml-auto inline-flex items-center gap-1 px-3 py-1"
+        >
+          Open the report
+        </button>
+      </div>
+      {lead ? (
+        <Markdown text={lead} className="t-md text-[var(--text-primary)]" />
+      ) : (
+        <p className="t-md text-[var(--text-muted)]">No answer was composed.</p>
+      )}
+      <div className="space-y-2 border-t border-[var(--line-faint)] pt-2">
+        <Slot label="evidence">{slots.evidence}</Slot>
+        {slots.caveat ? (
+          <Slot label="caveat" tone="caution">
+            {slots.caveat}
+          </Slot>
+        ) : (
+          <Slot label="caveat">None recorded.</Slot>
+        )}
+        <Slot label="next">{slots.next}</Slot>
       </div>
     </div>
   );

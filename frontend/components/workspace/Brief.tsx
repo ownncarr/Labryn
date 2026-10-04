@@ -178,7 +178,9 @@ const FindingCard: React.FC<{ finding: Finding }> = ({ finding }) => {
             ) : (
               <ShieldAlert className="h-3 w-3" />
             )}
-            {gate.certifiable ? gateWording(gate) : gate.summary || 'not certifiable'}
+            {/* `not certifiable` was a field name on screen. The gate's own
+                summary says what it found; failing that, what the state means. */}
+            {gate.certifiable ? gateWording(gate) : gate.summary || 'figures not traced to a measurement here'}
           </span>
         )}
         {/* A claim recorded AFTER the feature was first tested is a narrative,

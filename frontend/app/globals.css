@@ -1721,256 +1721,6 @@ input,
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* --------------------------------------------------------------------------
-   THE MIND SCREEN
-
-   A lit panel that shows the phase a run is in. It is a SCREEN, so it is built
-   like one: a recessed well, a faint scanline wash, and a bloom that takes the
-   colour of whatever phase is live. The glow is the one place in this product
-   that spends chroma on decoration, and it earns it by being the only thing on
-   the surface that says "working" without words.
-
-   Every animation here is bound to a phase the harness reported. There is no
-   idle shimmer: at rest the screen breathes once every four seconds and does
-   nothing else, because a panel that looks busy while the harness is idle is a
-   picture of work that never happened.
-   -------------------------------------------------------------------------- */
-.mind-shell {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--line);
-  background:
-    radial-gradient(120% 80% at 50% 0%,
-      color-mix(in oklab, var(--mind-accent) 9%, transparent) 0%, transparent 60%),
-    linear-gradient(180deg, var(--bg-sunken) 0%, #0a0a0b 100%);
-  box-shadow:
-    inset 0 1px 0 var(--edge),
-    inset 0 0 24px -8px color-mix(in oklab, var(--mind-accent) 40%, transparent),
-    0 1px 2px rgba(0, 0, 0, 0.4);
-  overflow: hidden;
-}
-
-/* The scanlines. 3px pitch, barely there — at higher contrast it stops reading
-   as a screen and starts reading as a texture someone applied. */
-.mind-shell::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.022) 0px,
-    rgba(255, 255, 255, 0.022) 1px,
-    transparent 1px,
-    transparent 3px
-  );
-}
-
-.mind-svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.mind-caption {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.mind-caption > span:last-child {
-  min-width: 0;
-}
-
-/* A cell lights as the sweep reaches it, then falls back. The delay ramp on
-   each cell is what makes the edge travel; there is no second timeline. */
-@keyframes mind-cell {
-  0%, 70%, 100% { opacity: 0.16; }
-  12% { opacity: 0.95; }
-  30% { opacity: 0.4; }
-}
-.mind-cell {
-  animation: mind-cell 2.1s var(--ease) infinite;
-}
-
-/* A mote drifting, for the clouds either side of a proposed claim. */
-@keyframes mind-mote {
-  0%, 100% { opacity: 0.28; transform: translateY(0); }
-  50% { opacity: 0.85; transform: translateY(-3px); }
-}
-.mind-mote {
-  animation: mind-mote 2.8s var(--ease) infinite;
-}
-
-/* The dashed claim, drawing itself and waiting. Untested, so it never settles
-   into a solid line. */
-@keyframes mind-claim {
-  0% { stroke-dashoffset: 90; opacity: 0.25; }
-  55% { stroke-dashoffset: 0; opacity: 0.9; }
-  100% { stroke-dashoffset: 0; opacity: 0.35; }
-}
-.mind-claim {
-  animation: mind-claim 2.6s var(--ease) infinite;
-}
-
-/* A stage lighting as the pulse passes it. */
-@keyframes mind-stage {
-  0%, 100% { opacity: 0.22; }
-  20% { opacity: 1; }
-}
-.mind-stage {
-  animation: mind-stage 1.6s var(--ease) infinite;
-}
-
-/* The pulse itself, travelling the width of the path. */
-@keyframes mind-pulse {
-  0% { transform: translateX(0); opacity: 0; }
-  10% { opacity: 1; }
-  90% { opacity: 1; }
-  100% { transform: translateX(192px); opacity: 0; }
-}
-.mind-pulse {
-  animation: mind-pulse 1.6s linear infinite;
-}
-
-/* The sandbox boundary, turning slowly. Containment, not decoration. */
-@keyframes mind-ring {
-  to { stroke-dashoffset: -64; }
-}
-.mind-ring {
-  animation: mind-ring 3s linear infinite;
-}
-
-/* A conclusion arriving: the line draws once and stays. */
-@keyframes mind-settle {
-  0% { opacity: 0.2; }
-  60% { opacity: 1; }
-  100% { opacity: 0.7; }
-}
-.mind-settle {
-  animation: mind-settle 2.2s var(--ease) infinite;
-}
-
-/* At rest. One slow breath, four seconds apart. */
-@keyframes mind-breathe {
-  0%, 100% { transform: scale(1); opacity: 0.35; }
-  50% { transform: scale(1.12); opacity: 0.6; }
-}
-.mind-breathe {
-  transform-origin: center;
-  transform-box: fill-box;
-  animation: mind-breathe 4s var(--ease) infinite;
-}
-
-/* REDUCED MOTION. The screen keeps its state and stops moving: every phase
-   still reads, because the colour, the caption and the lit geometry carry it.
-   A crossfade would be motion by another name on a surface whose whole job is
-   to move. */
-@media (prefers-reduced-motion: reduce) {
-  .mind-cell,
-  .mind-mote,
-  .mind-claim,
-  .mind-stage,
-  .mind-pulse,
-  .mind-ring,
-  .mind-settle,
-  .mind-breathe {
-    animation: none;
-  }
-  .mind-cell { opacity: 0.55 !important; }
-  .mind-mote { opacity: 0.7 !important; }
-  .mind-claim { opacity: 0.8; stroke-dashoffset: 0; }
-  .mind-stage { opacity: 0.7 !important; }
-  .mind-pulse { opacity: 0.9; }
-}
-
-/* THE AGENT — the Labrynn mark, with the run moving through it.
-
-   The seeker rides `offset-path` along the SAME path string the component
-   draws, so it can never travel a route the picture does not show. Parked at
-   the mouth when nothing is running: one element, both states, no second pose.
-
-   `offset-path` needs the same coordinate space as the drawn path, which is why
-   the group is translated and scaled rather than the path being re-authored per
-   position. */
-.mind-seeker {
-  offset-path: path('M 6 30 L 6 10 Q 6 6 10 6 L 44 6 Q 48 6 48 10 L 48 44 Q 48 48 44 48 L 16 48 Q 12 48 12 44 L 12 20 Q 12 16 16 16 L 38 16 Q 42 16 42 20 L 42 38 Q 42 42 38 42 L 26 42 Q 22 42 22 38 L 22 30');
-  offset-distance: 0%;
-  offset-rotate: 0deg;
-}
-
-@keyframes mind-thread {
-  0% { offset-distance: 0%; opacity: 0.55; }
-  8% { opacity: 1; }
-  92% { opacity: 1; }
-  100% { offset-distance: 100%; opacity: 0.55; }
-}
-.mind-mark--run .mind-seeker {
-  animation: mind-thread 5.4s var(--ease) infinite;
-}
-
-/* At rest the point sits at the mouth and breathes. The maze itself dims, so
-   "nothing is running" is legible from the mark alone. */
-@keyframes mind-wait {
-  0%, 100% { opacity: 0.3; r: 2.2px; }
-  50% { opacity: 0.6; r: 2.9px; }
-}
-.mind-mark--rest .mind-seeker {
-  animation: mind-wait 4s var(--ease) infinite;
-}
-.mind-mark--rest {
-  opacity: 0.55;
-}
-
-/* The core, once the run reached it. */
-@keyframes mind-core {
-  0%, 100% { opacity: 0.75; }
-  50% { opacity: 1; }
-}
-.mind-core {
-  animation: mind-core 2.2s var(--ease) infinite;
-}
-
-/* The caption swapping. A crossfade, not a slide: the line changes every few
-   seconds and anything with travel in it becomes the loudest thing on screen. */
-@keyframes mind-line {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.mind-line {
-  animation: mind-line 420ms var(--ease) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mind-mark--run .mind-seeker,
-  .mind-mark--rest .mind-seeker,
-  .mind-core,
-  .mind-line {
-    animation: none;
-  }
-  /* Still readable without motion: a run parks its seeker part-way along the
-     path it is threading, at rest it sits at the mouth on a dimmed maze, and
-     FINDING keeps its lit core. The state is in the geometry, not the movement. */
-  .mind-mark--run .mind-seeker { offset-distance: 45%; }
-}
-
-/* THE SCREEN AS THE WHOLE PANEL. With no steps yet there is nothing else for
-   the space to go to, so the shell grows and the scene centres in it. */
-.mind-shell--fill {
-  flex: 1 1 auto;
-  min-height: 0;
-  justify-content: center;
-}
-.mind-shell--fill .mind-svg {
-  flex: 1 1 auto;
-  min-height: 0;
-  height: 100%;
-}
-
 /* THE OUTPUT PORT on a graph node. Sits on the right edge, because this canvas
    lays rank out left to right and dragging downstream is dragging rightward.
 
@@ -2479,4 +2229,207 @@ body {
 }
 .data-table .data-table-missing {
   color: var(--caution);
+}
+
+/* ==========================================================================
+   THE MARK — the logo as a system that is thinking
+   (`components/workspace/Mark.tsx`).
+
+   The logo's own PNG is the mask, so the shape is the real asset. Inside it,
+   four layers carry light: a base level, a scanning band, a circling conic
+   highlight and a rising fill. Around it, a dashed ring and six motes. Each
+   emote is a class on `.mark` that decides which layers show and how they
+   move. Reduced motion stops every animation and leaves each state at a
+   distinct resting geometry, listed at the bottom.
+   ========================================================================== */
+.mark {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  --mark-lit: 0.3;
+  --mark-accent: var(--text-muted);
+}
+/* The hue is the state's, owned here with the motion: measured for reading,
+   checking and done; projected for thinking, working and asking; the accent
+   for writing; caution for stopped and trouble. */
+.mark--reading, .mark--checking, .mark--done { --mark-accent: var(--measured); }
+.mark--thinking, .mark--working, .mark--asking { --mark-accent: var(--projected); }
+.mark--writing { --mark-accent: var(--accent); }
+.mark--stopped, .mark--trouble { --mark-accent: var(--caution); }
+.mark-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.mark-ring {
+  fill: none;
+  stroke: var(--mark-accent);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mark-ring--base {
+  opacity: 0.16;
+  stroke-dasharray: 2 4;
+}
+/* The live ring: a drawn arc whose length is the state. The circumference at
+   r=46 is 289; dasharray is `lit gap` over that. */
+.mark-ring--live {
+  opacity: 0;
+  stroke-dasharray: 0 289;
+  transition: opacity var(--dur) var(--spring), stroke-dasharray var(--dur-slow) var(--spring);
+}
+.mark-mote {
+  fill: var(--mark-accent);
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+  transform: rotate(var(--mote-angle)) translateY(-40px);
+  transition: opacity var(--dur) var(--spring);
+}
+
+/* The glyph: the mask is the asset. 62% of the box, centred, so the ring has
+   air around it. */
+.mark-glyph {
+  position: absolute;
+  inset: 16%;
+  mask-image: url('/logo.png');
+  -webkit-mask-image: url('/logo.png');
+  mask-size: contain;
+  -webkit-mask-size: contain;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-position: center;
+  overflow: hidden;
+}
+.mark-glyph > div {
+  position: absolute;
+  inset: 0;
+}
+.mark-base {
+  background: var(--mark-accent);
+  opacity: var(--mark-lit);
+  transition: opacity var(--dur-slow) var(--spring), background-color var(--dur) var(--spring);
+}
+.mark-band,
+.mark-conic,
+.mark-level {
+  opacity: 0;
+  transition: opacity var(--dur) var(--spring);
+}
+.mark-band {
+  background: linear-gradient(180deg, transparent 0%, var(--mark-accent) 50%, transparent 100%);
+  height: 38%;
+  inset: auto 0 100% 0;
+}
+.mark-conic {
+  background: conic-gradient(from 0deg, transparent 0deg, var(--mark-accent) 70deg, transparent 120deg);
+  transform-origin: center;
+  inset: -30%;
+}
+.mark-level {
+  background: var(--mark-accent);
+  inset: 100% 0 0 0;
+}
+
+/* ---- idle ---- */
+@keyframes mark-breathe { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.42; } }
+.mark--idle .mark-base { animation: mark-breathe 6s var(--ease) infinite; }
+
+/* ---- reading: the band scans, top to bottom. ---- */
+@keyframes mark-scan { 0% { inset: -40% 0 100% 0; } 100% { inset: 100% 0 -40% 0; } }
+.mark--reading { --mark-lit: 0.3; }
+.mark--reading .mark-band { opacity: 0.95; animation: mark-scan 2.2s linear infinite; }
+.mark--reading .mark-ring--live { opacity: 0.5; stroke-dasharray: 289 0; stroke-width: 0.5; }
+
+/* ---- thinking: a highlight circles, searching; motes drift; ring turns. ---- */
+@keyframes mark-circle { to { transform: rotate(360deg); } }
+@keyframes mark-ring-turn { to { transform: rotate(360deg); } }
+@keyframes mark-drift {
+  0%, 100% { transform: rotate(var(--mote-angle)) translateY(-40px); opacity: 0.25; }
+  50% { transform: rotate(calc(var(--mote-angle) + 14deg)) translateY(-43px); opacity: 0.8; }
+}
+.mark--thinking { --mark-lit: 0.34; }
+.mark--thinking .mark-conic { opacity: 0.85; animation: mark-circle 3.6s linear infinite; }
+.mark--thinking .mark-ring--base { opacity: 0.3; animation: mark-ring-turn 24s linear infinite; }
+.mark--thinking .mark-mote { opacity: 0.6; animation: mark-drift 3.2s var(--ease) infinite; }
+
+/* ---- working: the whole mark pulses; the ring turns fast with a hot arc;
+   motes fall inward. ---- */
+@keyframes mark-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 0.95; } }
+@keyframes mark-ring-fast { to { transform: rotate(360deg); } }
+@keyframes mark-fall {
+  0% { transform: rotate(var(--mote-angle)) translateY(-44px); opacity: 0; }
+  20% { opacity: 0.9; }
+  100% { transform: rotate(var(--mote-angle)) translateY(-14px); opacity: 0; }
+}
+.mark--working { --mark-lit: 0.55; }
+.mark--working .mark-base { animation: mark-pulse 0.9s var(--ease) infinite; }
+.mark--working .mark-ring--live { opacity: 0.9; stroke-dasharray: 48 241; stroke-width: 1.4; animation: mark-ring-fast 1.4s linear infinite; }
+.mark--working .mark-mote { animation: mark-fall 1.4s var(--ease) infinite; }
+
+/* ---- checking: core steady, the ring tallies itself round. ---- */
+@keyframes mark-tally { 0% { stroke-dasharray: 0 289; } 70% { stroke-dasharray: 289 0; } 100% { stroke-dasharray: 289 0; opacity: 0.2; } }
+.mark--checking { --mark-lit: 0.62; }
+.mark--checking .mark-ring--live { opacity: 0.9; stroke-dasharray: 6 6; animation: mark-tally 2.2s var(--ease) infinite; }
+
+/* ---- writing: the mark fills from the bottom, over and over. ---- */
+@keyframes mark-fill { 0% { inset: 100% 0 0 0; } 70% { inset: 0 0 0 0; } 100% { inset: 0 0 0 0; opacity: 0.3; } }
+.mark--writing { --mark-lit: 0.3; }
+.mark--writing .mark-level { opacity: 0.9; animation: mark-fill 2.4s var(--ease) infinite; }
+
+/* ---- asking: half lit; the ring breathes outward, waiting. ---- */
+@keyframes mark-wait { 0%, 100% { transform: scale(1); opacity: 0.35; } 50% { transform: scale(1.06); opacity: 0.7; } }
+.mark--asking { --mark-lit: 0.45; }
+.mark--asking .mark-ring--live { opacity: 0.5; stroke-dasharray: 289 0; animation: mark-wait 2.6s var(--ease) infinite; }
+
+/* ---- done: full, solid, still. ---- */
+.mark--done { --mark-lit: 1; }
+.mark--done .mark-ring--live { opacity: 0.8; stroke-dasharray: 289 0; stroke-width: 1.2; }
+.mark--done .mark-ring--base { opacity: 0; }
+
+/* ---- stopped: half lit, the ring has a gap, still. ---- */
+.mark--stopped { --mark-lit: 0.45; }
+.mark--stopped .mark-ring--live { opacity: 0.7; stroke-dasharray: 200 89; stroke-width: 1.2; transform: rotate(-60deg); }
+.mark--stopped .mark-ring--base { opacity: 0.08; }
+
+/* ---- trouble: flicker. ---- */
+@keyframes mark-flicker { 0%, 100% { opacity: 0.5; } 20% { opacity: 0.08; } 40% { opacity: 0.45; } 60% { opacity: 0.12; } }
+.mark--trouble { --mark-lit: 0.45; }
+.mark--trouble .mark-base { animation: mark-flicker 0.9s steps(1) infinite; }
+.mark--trouble .mark-ring--live { opacity: 0.6; stroke-dasharray: 4 8; animation: mark-flicker 0.9s steps(1) infinite 200ms; }
+
+/* ---- reduced motion: no animation; each state keeps a distinct still. ---- */
+@media (prefers-reduced-motion: reduce) {
+  .mark-base, .mark-band, .mark-conic, .mark-level, .mark-ring--base, .mark-ring--live, .mark-mote {
+    animation: none !important;
+  }
+  .mark--reading .mark-band { inset: 30% 0 32% 0; }
+  .mark--thinking .mark-conic { transform: rotate(45deg); }
+  .mark--thinking .mark-mote { opacity: 0.6; }
+  .mark--working .mark-base { opacity: 0.8; }
+  .mark--working .mark-mote { opacity: 0.6; transform: rotate(var(--mote-angle)) translateY(-28px); }
+  .mark--checking .mark-ring--live { stroke-dasharray: 200 89; }
+  .mark--writing .mark-level { inset: 50% 0 0 0; }
+  .mark--trouble .mark-base { opacity: 0.2; }
+}
+
+/* The transcript's waiting caption swapping (`ChatPanel` ThinkingRow). A
+   crossfade, not a slide: the line changes every few seconds and anything
+   with travel in it becomes the loudest thing on screen. */
+@keyframes mind-line {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.mind-line {
+  animation: mind-line 420ms var(--ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mind-line {
+    animation: none;
+  }
 }

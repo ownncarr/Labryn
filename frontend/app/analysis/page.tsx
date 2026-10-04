@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Compass, FileText, Loader2, MessageSquare, Plus, X } from 'lucide-react';
+import { AlertTriangle, Compass, FileText, Loader2, MessageSquare, Plus, ScrollText, X } from 'lucide-react';
 
 import { useLabryn } from '@/lib/store';
 import { ChatPanel } from '@/components/workspace/ChatPanel';
@@ -12,6 +12,7 @@ import { Brief } from '@/components/workspace/Brief';
 import { SourcesPanel } from '@/components/workspace/SourcesPanel';
 import { KnowledgePanel } from '@/components/workspace/KnowledgePanel';
 import { WorkspaceFiles } from '@/components/workspace/WorkspaceFiles';
+import { RunReport } from '@/components/workspace/RunReport';
 
 /**
  * The investigation screen.
@@ -85,6 +86,9 @@ export default function WorkspacePage() {
     openFile,
     closeFile,
     showTranscript,
+    reportOpen,
+    openReport,
+    runState,
   } = useLabryn();
   const current = openFiles.find((f) => f.path === activeFile) ?? null;
   const running = activeProject?.status === 'analyzing';
@@ -262,18 +266,41 @@ export default function WorkspacePage() {
           closed, so it is a mode rather than a member of the list — the work
           always has somewhere to be. */}
       <div className="pane flex min-h-0 flex-1 flex-col">
-        {openFiles.length > 0 && (
-          <div className="file-tabs">
-            <button
-              type="button"
-              onClick={showTranscript}
-              data-active={activeFile === null}
-              className="file-tab"
-              title="The conversation"
-            >
-              <MessageSquare className="h-3 w-3 shrink-0" strokeWidth={1.5} />
-              <span className="truncate">Chat</span>
-            </button>
+        {/* ALWAYS SHOWN NOW. The strip used to appear only once a file was
+            opened; the Report is a permanent second view of the workspace —
+            the run's deliverable as a document — so the strip is always there
+            and Chat | Report are its fixed members. Files join on the right. */}
+        <div className="file-tabs">
+          <button
+            type="button"
+            onClick={showTranscript}
+            data-active={activeFile === null && !reportOpen}
+            className="file-tab"
+            title="The conversation"
+          >
+            <MessageSquare className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">Chat</span>
+          </button>
+          <button
+            type="button"
+            onClick={openReport}
+            data-active={reportOpen}
+            className="file-tab"
+            title="The latest run: answer, what was established, what remains open, why it stopped, next action"
+          >
+            <ScrollText className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">Report</span>
+            {runState?.runStatus && !reportOpen && (
+              <span
+                className="state-dot"
+                style={{
+                  background:
+                    runState.runStatus === 'complete' ? 'var(--measured)' : 'var(--caution)',
+                }}
+                aria-hidden
+              />
+            )}
+          </button>
             {openFiles.map((f) => (
               <span
                 key={f.path}
@@ -299,17 +326,17 @@ export default function WorkspacePage() {
                 </button>
               </span>
             ))}
-          </div>
-        )}
+        </div>
 
         {/* THE TRANSCRIPT IS NEVER UNMOUNTED, only hidden. It holds the
             composer's draft, the scroll position and a live SSE subscription;
             swapping it out to show a file would throw all three away and put
             the user back at the bottom of an empty box when they closed the
             tab. */}
-        <div className={`min-h-0 flex-1 ${activeFile ? 'hidden' : 'flex flex-col'}`}>
+        <div className={`min-h-0 flex-1 ${activeFile || reportOpen ? 'hidden' : 'flex flex-col'}`}>
           <ChatPanel />
         </div>
+        {reportOpen && !activeFile && <RunReport />}
         {activeFile && current && (
           // KEYED BY PATH. Switching tabs then gives a fresh viewer rather
           // than one component re-reading into state the last file left

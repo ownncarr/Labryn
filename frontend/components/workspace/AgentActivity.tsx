@@ -1,69 +1,83 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { PlugZap } from 'lucide-react';
 
-import { MindScreen, type Phase } from '@/components/workspace/MindScreen';
+import { Mark } from '@/components/workspace/Mark';
+import { mood } from '@/lib/mood';
 import { useLabryn } from '@/lib/store';
 
-
-
+/**
+ * The agent, and nothing else.
+ *
+ * The mark's state IS the panel: `lib/mood.ts` picks it from what the harness
+ * reported, `Mark` draws it, and no sentence sits under it — the user's own
+ * direction, after a draft with a caption and a step list read as a status
+ * readout rather than a presence. Everything the words said has to be legible
+ * from the mark itself, which is the bar the emotes are designed to.
+ *
+ * What ran is not lost: the step list lives in the Report tab (every step
+ * with its tool, duration and whether it came back), and the conversation's
+ * header carries the live count and the clock while a run is in flight. The
+ * one thing still written here is a dropped connection — not a phase, the
+ * mark can only show it as trouble, and it asks the reader to do something.
+ */
 export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) => {
   const {
     activeProject,
+    activePlan = null,
     streamStatus = { state: 'idle' as const },
-    // A CHAT TURN IS WORK TOO. `status === 'analyzing'` is set by an agent RUN
-    // and by nothing else, so while the transcript sat on "Thinking" this panel
-    // said "Ready when you are" — the screen calling the harness idle while the
-    // harness was answering. These two are how a chat turn reports itself.
     messagesLoading = false,
     thinking = null,
+    pendingClarify = null,
+    lastFrameAt = null,
+    runStartedAt = null,
   } = useLabryn();
-  const scrollRef = useRef<HTMLDivElement>(null);
 
   const steps = activeProject?.steps ?? [];
   const running = activeProject?.status === 'analyzing';
   const current = steps[steps.length - 1];
-  // The spinner must never be the whole story. When the transport is in
-  // trouble it says so here too, because this is the panel the eye is on.
   const troubled = streamStatus.state === 'reconnecting' || streamStatus.state === 'lost';
 
-  /** WHICH SCENE THE SCREEN SHOWS. Read off the live step's own `type` and
-   *  nothing else, so a phase can never be shown that the run did not report.
-   *  Not running is `idle`, including while a run is in trouble — a screen
-   *  animating through a broken connection would be inventing progress, and
-   *  the header above already says the transport is the problem. */
-  const phase: Phase = running
-    ? ((current?.type as Phase) ?? 'thinking')
-    : messagesLoading
-      // `thinking` is the harness's reading of the turn, and it arrives partway
-      // through: before it, the turn is being READ; after it, the work is being
-      // chosen. Two real states, and the screen shows which.
-      ? (thinking ? 'thinking' : 'reading')
-      : 'idle';
-
+  // A one-second tick only while a run is in flight — the clock is the only
+  // input that changes without a frame. At rest nothing ticks.
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [steps.length]);
+    if (!running) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [running]);
+  const sinceFrame = running
+    ? lastFrameAt
+      ? (now - lastFrameAt) / 1000
+      : runStartedAt
+        ? (now - runStartedAt) / 1000
+        : null
+    : null;
+
+  const m = mood({
+    running,
+    stepType: running ? (current?.type ?? null) : null,
+    stepTitle: current?.title ?? null,
+    stepCount: steps.length,
+    plannedSteps: activePlan?.steps?.length ?? 0,
+    turnInFlight: messagesLoading,
+    understood: !!thinking,
+    streamState: streamStatus.state,
+    lastOutcome: activeProject?.lastOutcome?.runStatus ?? null,
+    pendingQuestion: !!pendingClarify,
+    sinceFrameSec: sinceFrame,
+    phase: null,
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* State, then the tab strip. The mark itself lives in the top bar; a
-          second copy of it here labelled "Labrynn" was telling the reader whose
-          product they are in rather than what the run is doing. */}
-      {/* THE STRIP FIRST, THE STATE SECOND. The header used to put a status
-          word on the left and the tab strip on the right with `ml-auto`; in a
-          21rem rail the three tabs took the width and the status was crushed
-          to `1 st…`, which read as a layout fault — because it was one. The
-          tabs are the header's content; the state is a dot and a word, and
-          it is allowed to disappear before the tabs are. */}
       <div className="pane-header flex shrink-0 items-center gap-2">
         {tabs}
         {troubled ? (
           <span
             className="ml-auto flex min-w-0 shrink items-center gap-1 t-2xs"
             style={{ color: 'var(--caution)' }}
-            title={streamStatus.state === 'reconnecting' ? 'The connection dropped and is being retried.' : 'Nothing is arriving from this run.'}
           >
             <PlugZap className="h-3 w-3 shrink-0" />
             <span className="truncate">
@@ -73,25 +87,20 @@ export const AgentActivity: React.FC<{ tabs?: React.ReactNode }> = ({ tabs }) =>
             </span>
           </span>
         ) : running ? (
-          <span className="ml-auto flex shrink-0 items-center gap-1" title="A run is in flight.">
+          <span className="ml-auto flex shrink-0 items-center" title="A run is in flight.">
             <span className="state-dot state-dot-projected" aria-hidden />
           </span>
         ) : null}
       </div>
 
-      {/* THE WHOLE PANEL IS THE AGENT.
-
-          Everything that used to sit below this was text about the same thing
-          the picture already shows: a headline sentence, a step count, and a
-          scrolling log of narrated steps. The narration belongs in the
-          transcript — it IS a conversation and it is already there — and what a
-          run concluded belongs in Brief. This tab is the one place that shows
-          the work happening rather than describing it, so it shows only that.
-
-          The single exception is a dropped connection: that is not a phase, the
-          screen cannot depict it, and it asks the reader to do something. */}
-      <div className="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-3">
-        <MindScreen phase={phase} fill />
+      {/* The mark, centred, with the facts in its `aria-label` and nowhere
+          else. The caption and the detail are carried on `title` so a pointer
+          can still ask what the state means without the panel printing it. */}
+      <div
+        className="flex min-h-0 flex-1 items-center justify-center p-3"
+        title={m.detail ? `${m.caption} — ${m.detail}` : m.caption}
+      >
+        <Mark emote={m.emote} label={m.detail ? `${m.caption} — ${m.detail}` : m.caption} />
       </div>
 
       {troubled && (
