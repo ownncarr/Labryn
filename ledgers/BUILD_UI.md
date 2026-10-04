@@ -413,3 +413,29 @@ profile, with reading / could-not-read states that never print a zero).
 Checks: `node lib/run.check.ts`, `node lib/mood.check.ts`, `verdict`, `redact` all
 pass; `tsc --noEmit` clean; `eslint` clean on every file I touched (the remaining
 warnings are pre-existing and listed in §7).
+
+### 18:05 — the Report tab is gone; the report lives in the chat (commit below)
+
+The user: "keep only chats as fixed, remove reports tabs, what purpose does it even
+serve". Right, and for a stronger reason than taste: the product's own stopping
+milestone fails when the user needs another prompt to get the deliverable, and a tab
+to discover is that defect in another coat. So the tab, `reportOpen`/`openReport`
+and the "Show the steps that ran" button are deleted, and `RunReport.tsx` is now the
+run card rendered in the transcript (`ChatPanel` → `RunCard`), carrying the whole
+report in the order an answer owes it:
+
+1. the answer and its trust line — never behind a click;
+2. EVIDENCE · CAVEAT · NEXT as labelled slots;
+3. WHAT WAS ESTABLISHED and WHAT REMAINS OPEN, visible (an open item is a caveat);
+4. behind disclosures only the long detail: the measured tail of the answer, the
+   step list with durations and failures, the narrative as the harness wrote it;
+   then a link to the inspector.
+
+Shots: `50-kilnless-chat-inline-report.png` (stopped early, 5 steps, the 5,177-char
+measured tail and the step list folded), `51-probe-chat-inline-report.png`
+(answered, `Row count: 4`, figures traced), `52-kilnless-1920-inline-report.png`.
+On completion the store now closes any open file tab so the card is on screen,
+and leaves the rail on Activity (the mark's terminal state) rather than switching
+to Brief. No backend shape change was needed: everything the card shows is already
+on `GET /api/workflows/{id}/state`; patch A in §6 still matters for the 292
+historical runs, which show the "predates the written report" line until it lands.

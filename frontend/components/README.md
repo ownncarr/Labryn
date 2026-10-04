@@ -159,21 +159,24 @@ spoke") are on `aria-label` and `title`, not printed.
 What ran is not lost by this: the step list is in the Report tab, and the chat
 header carries the live step count and the clock while a run is in flight.
 
-### `RunReport.tsx`
+### `RunReport.tsx` — the run card
 
-The latest run as a document, in the centre pane beside Chat. Reads
-`GET /api/workflows/{id}/state` through `lib/run.ts`: outcome in reader words,
-the objective, the answer with its trust line and the gate's refusal count,
-then WHAT WAS ESTABLISHED / WHAT REMAINS OPEN / WHY IT STOPPED / NEXT ACTION
-from `PartialReport.to_dict` (`state.partial`), the steps, and the narrative
-as the harness wrote it. A run that predates `partial` says so and still shows
-what it has; a workspace that never ran says that. Opens itself when a run
-ends. Every line is a filed field; a section with nothing in it says so.
+The run's deliverable, **in the conversation**. A run writes no row into the
+transcript — its answer lands in `runs.state` and on the SSE — so without this
+a workspace with fourteen steps on record opened on "Ask the first question".
+`ChatPanel` renders `RunCard` after the transcript whenever `/state` (read
+through `lib/run.ts`) carries a run and none is in flight.
 
-The same reader feeds the **run card** in `ChatPanel` — answer → evidence →
-caveat → next — because a run writes no row into the transcript, and without
-the card a workspace with fourteen steps on record opened on "Ask the first
-question".
+It was a separate Report tab for an afternoon; the user removed the tab, and
+the product's own stopping milestone agrees: a deliverable behind a tab is
+"another prompt to get the actual deliverable". So the card carries the whole
+report, in the order a research answer owes it — the answer (never behind a
+click), evidence, caveat, next action — then WHAT WAS ESTABLISHED and WHAT
+REMAINS OPEN from `PartialReport.to_dict` (visible: an open item is a caveat),
+and behind disclosures only the long detail: the measured tail of the answer,
+the step list, the narrative as the harness wrote it. Status words come from
+`outcomeWords`; the reason is always the harness's `stoppedExplanation`; a run
+that predates `partial` says so and still shows what it has.
 
 ### `DataTable.tsx`
 

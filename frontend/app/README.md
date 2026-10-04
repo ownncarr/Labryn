@@ -85,7 +85,7 @@ The workspace, and the screen the product is used from.
 
 ```
 ┌───────────────────┬───────────────────┐
-│  Chat | Report    │ Activity | Brief  │
+│   Chat (+ files)  │ Activity | Brief  │
 │   Conversation    │                   │
 │                   ├───────────────────┤
 │                   │  Sources          │

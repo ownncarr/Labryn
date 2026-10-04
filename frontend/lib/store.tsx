@@ -160,9 +160,6 @@ interface LabrynnContextType {
   openFiles: OpenFile[];
   /** Which file tab is showing, or null for the transcript. */
   activeFile: string | null;
-  /** The Report tab — the latest run as a document. Exclusive with a file tab. */
-  reportOpen: boolean;
-  openReport: () => void;
   /** The latest run as the harness persisted it (`GET /workflows/{id}/state`):
    *  answer, outcome, gate and the model-free report. Null until read; the
    *  two errors below keep "unread" apart from "never ran" (`runState.noRun`). */
@@ -283,7 +280,6 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
   const [streamStatus, setStreamStatus] = useState<StreamStatus>({ state: 'idle' });
   const [openFiles, setOpenFiles] = useState<OpenFile[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
   const [runState, setRunState] = useState<RunState | null>(null);
   const [runStateError, setRunStateError] = useState<string | null>(null);
   const [runStateLoading, setRunStateLoading] = useState(false);
@@ -300,7 +296,6 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
       prior.some((f) => f.path === file.path) ? prior : [...prior, file],
     );
     setActiveFile(file.path);
-    setReportOpen(false);
   }, []);
 
   /** Close one tab. Focus falls to the NEIGHBOUR rather than to the
@@ -319,14 +314,7 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const showTranscript = useCallback(() => {
-    setActiveFile(null);
-    setReportOpen(false);
-  }, []);
-  const openReport = useCallback(() => {
-    setActiveFile(null);
-    setReportOpen(true);
-  }, []);
+  const showTranscript = useCallback(() => setActiveFile(null), []);
 
   const [offeredSources, setOfferedSources] = useState<SourceCandidate[] | null>(null);
   const [fetchingSources, setFetchingSources] = useState(false);
@@ -1007,13 +995,14 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         ifOpen(() => {
           setStreamStatus({ state: 'idle' });
           setRunPhase(null);
-          // THE DELIVERABLE, where the eye is. The store used to switch the
-          // 21rem rail to Brief; the run's report is document-scale and has a
-          // tab in the centre pane now, so that is what opens. The Brief is
-          // still one click away.
+          // THE DELIVERABLE, where the eye is: the run card in the
+          // conversation, read from /state the moment the run ends. The store
+          // used to switch the rail to Brief; the Activity rail now shows the
+          // mark's terminal state instead, and the transcript (where the
+          // question was asked) shows the answer. A file tab that was open
+          // closes so the card is on screen.
           setActiveCanvasTab('activity');
           setActiveFile(null);
-          setReportOpen(true);
           runStateSeq.current += 1;
           void loadRunState(target, runStateSeq.current);
         });
@@ -1107,22 +1096,17 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
     if (!activeIdRef.current) return;
     runStateSeq.current += 1;
     void loadRunState(activeIdRef.current, runStateSeq.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // On open: the report of whatever ran last, and nothing of the workspace
-  // just left. The Report tab closes with the switch for the same reason the
-  // file tabs do — it was a view of a different run.
+  // On open: the run that ran last, and nothing of the workspace just left.
   useEffect(() => {
     setRunState(null);
     setRunStateError(null);
-    setReportOpen(false);
     setLastFrameAt(null);
     setRunStartedAt(null);
     if (!hydrated || !activeProjectId) return;
     runStateSeq.current += 1;
     void loadRunState(activeProjectId, runStateSeq.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId, hydrated]);
 
   /** The harness has no such run. Reconcile the workspace to that fact.
@@ -2009,8 +1993,6 @@ export function LabrynnProvider({ children }: { children: React.ReactNode }) {
         openFile,
         closeFile,
         showTranscript,
-        reportOpen,
-        openReport,
         runState,
         runStateError,
         runStateLoading,

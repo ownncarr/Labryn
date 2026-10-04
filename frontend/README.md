@@ -78,7 +78,7 @@ tree above all of them.
 | Route | File | What it is |
 | --- | --- | --- |
 | `/` | `app/page.tsx` | The composer. Ask a question, optionally attach a file. Creates a workspace, uploads, sends the first turn, then navigates to `/analysis`. Right-hand shelves list saved pipelines and models across every workspace. |
-| `/analysis` | `app/analysis/page.tsx` | The workspace. Files rail on the left; the centre pane is Chat \| Report (the latest run as a document) plus any opened file; the mark (Activity), Brief and Knowledge on the right above the Sources panel. |
+| `/analysis` | `app/analysis/page.tsx` | The workspace. Files rail on the left; the centre pane is Chat (with the run card: the latest run's answer, evidence, caveat, next action and report) plus any opened file; the mark (Activity), Brief and Knowledge on the right above the Sources panel. |
 | `/projects` | `app/projects/page.tsx` | Every workspace, with a filter. Opening one goes straight to `/analysis`. |
 | `/pipelines` | `app/pipelines/page.tsx` | Saved pipelines: pick one, pick a dataset, run it, read the result. No model in this path. |
 | `/models` | `app/models/page.tsx` | Every cross-validated model experiment, across all workspaces. |

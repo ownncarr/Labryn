@@ -16,11 +16,11 @@ import {
 } from 'lucide-react';
 
 import { ClarifyChoice } from '@/components/workspace/ClarifyChoice';
+import { RunCard } from '@/components/workspace/RunReport';
 import { Markdown } from '@/components/workspace/Markdown';
 import { BarChart } from '@/components/workspace/BarChart';
 import { ResultTable } from '@/components/workspace/ResultTable';
 import { useLabryn } from '@/lib/store';
-import { answerSlots, outcomeWords, type RunState } from '@/lib/run';
 import { isNotSupported, trustLine } from '@/lib/verdict';
 import { splitFigures } from '@/lib/api';
 import type {
@@ -149,7 +149,6 @@ export const ChatPanel: React.FC = () => {
     pendingClarify = null,
     answerClarify,
     setActiveCanvasTab,
-    openReport,
     runState = null,
     lastFrameAt = null,
     runStartedAt = null,
@@ -559,7 +558,7 @@ export const ChatPanel: React.FC = () => {
             evidence, caveat, next step. Each slot is a field the harness
             filed; an empty one says so. */}
         {runState && !runState.noRun && !running && (runState.answer || runState.runStatus) && (
-          <RunCard state={runState} onOpenReport={openReport} />
+          <RunCard state={runState} />
         )}
 
         {/* What we found, before anything is downloaded. The backend has
@@ -660,12 +659,6 @@ export const ChatPanel: React.FC = () => {
                 Save this successful workflow as a pipeline
               </button>
             )}
-            <button
-              onClick={openReport}
-              className="raised t-sm rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"
-            >
-              Show the steps that ran
-            </button>
             <button
               onClick={() => setActiveCanvasTab('brief')}
               className="raised t-sm rounded-[var(--radius)] px-3 py-2 text-[var(--text-secondary)]"
@@ -1278,85 +1271,6 @@ const SourceOffer: React.FC<{
             Fetch
           </button>
         </div>
-      </div>
-    </div>
-  );
-};
-
-/**
- * THE RUN, AS AN ANSWER WITH ITS SHAPE.
- *
- * Measured: 1 of 133 answers presented answer → evidence → caveat → next step
- * in its prose, and one real answer came back as `Shalbourne, 43.0, difference
- * 1.375` — a figure with nothing around it. The backend is composing those
- * slots; this is how they are presented, and the presentation carries the
- * structure whether or not the prose does. `answerSlots` in `lib/run.ts` fills
- * each slot from a field the harness filed, and an absent slot says so.
- */
-/** One slot of the run card: a label in the gutter, the fact beside it. */
-const Slot: React.FC<{ label: string; tone?: 'caution'; children: React.ReactNode }> = ({
-  label,
-  tone,
-  children,
-}) => (
-  <div className="grid grid-cols-[7ch_minmax(0,1fr)] gap-2">
-    <span className="t-2xs pt-1 font-mono uppercase tracking-wide text-[var(--text-faint)]">{label}</span>
-    <div
-      className="t-sm min-w-0"
-      style={{ color: tone === 'caution' ? 'var(--caution)' : 'var(--text-secondary)' }}
-    >
-      {children}
-    </div>
-  </div>
-);
-
-const RunCard: React.FC<{ state: RunState; onOpenReport: () => void }> = ({
-  state,
-  onOpenReport,
-}) => {
-  const words = outcomeWords(state.runStatus);
-  const line = trustLine(state.gate, null);
-  const slots = answerSlots(state, line?.words ?? null);
-  // The lead paragraph. A partial run's answer carries every observation it
-  // recorded beneath its first paragraph; that belongs to the Report.
-  const lead = slots.answer ? slots.answer.split('\n\n')[0] : null;
-  const tone =
-    words.tone === 'measured'
-      ? 'tag tag-measured'
-      : words.tone === 'projected'
-        ? 'tag tag-projected'
-        : words.tone === 'withheld'
-          ? 'tag tag-withheld'
-          : 'tag';
-  return (
-    <div className="pane space-y-3 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="t-eyebrow">The run</span>
-        <span className={tone} title={state.stoppedReason ? `stop reason: ${state.stoppedReason}` : undefined}>
-          {words.label}
-        </span>
-        <button
-          onClick={onOpenReport}
-          className="chip-quiet t-sm ml-auto inline-flex items-center gap-1 px-3 py-1"
-        >
-          Open the report
-        </button>
-      </div>
-      {lead ? (
-        <Markdown text={lead} className="t-md text-[var(--text-primary)]" />
-      ) : (
-        <p className="t-md text-[var(--text-muted)]">No answer was composed.</p>
-      )}
-      <div className="space-y-2 border-t border-[var(--line-faint)] pt-2">
-        <Slot label="evidence">{slots.evidence}</Slot>
-        {slots.caveat ? (
-          <Slot label="caveat" tone="caution">
-            {slots.caveat}
-          </Slot>
-        ) : (
-          <Slot label="caveat">None recorded.</Slot>
-        )}
-        <Slot label="next">{slots.next}</Slot>
       </div>
     </div>
   );
