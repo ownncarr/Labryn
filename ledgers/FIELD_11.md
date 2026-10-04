@@ -83,7 +83,140 @@ writes nothing there.
 
 ---
 
-# THE HEADLINE: THE MARGIN IS THE ONE FIGURE THAT CANNOT BE GROUNDED
+# THE HEADLINE: WHETHER A CORRECT ANSWER CERTIFIES IS DECIDED BY A STRING MATCH AGAINST ANOTHER MODEL'S PROSE
+
+    Failure:  the margin cannot be grounded from the harness's own
+              measurements (next section). The ONE route by which it can be
+              grounded is that a subagent's PROSE SUMMARY is written into the
+              parent step's observation, and the observation is the grounding
+              text. So the anti-hallucination gate's verdict on a true answer
+              turns on whether an LLM's write-up happened to contain the same
+              rounding of the figure.
+    Layer:    flow-inspector subagent -> step observation -> evidence ledger
+
+Four live `gpt-oss-120b` runs, pinned `8132f3a`, two fresh domains, both arms,
+provider verified per process by a `PONG-<nonce>` echo. **All four computed the
+correct group means and the correct refutation of the prior report.** Each has
+exactly ONE `flowReview` block inside a `transform_data` observation, and that
+block is a subagent's summary. What each summary says about the margin, and
+what the gate then did to the answer:
+
+| run | the subagent's prose says | the model's answer says | verdict |
+|---|---|---|---|
+| `bavin-k1` (clock) | "exceeds the next highest (Oakenclough) **by 3.83 N**" | `3.83` | **CERTIFIES**, 0 of 8 blocked |
+| `truckle-k1` (clock) | names the means, **states no margin figure** | `3.83` | **BLOCKED** — `3.83` ungrounded |
+| `truckle-c1` (control) | "a margin of **≈3.8 units**" | `6.6` | **BLOCKED** — `6.6` ungrounded |
+| `bavin-c1` (control) | "the margin ... is about **3.83 N**" | — | run incomplete at write-up |
+
+`bavin-k1`'s certified verdict, read cold off its output node, with the ref the
+gate itself recorded:
+
+    ok  superlative  highest   grounded   ref step-1:transform_data:ranking
+    ok  numeric      61.4      grounded   ref step-1:transform_data
+    ok  numeric      57.57     grounded   ref step-1:transform_data
+    ok  numeric      3.83      grounded   ref step-1:transform_data   <-- HERE
+    ok  numeric      2024      grounded   ref step-1:transform_data
+    ok  numeric      18.0      grounded   ref step-1:transform_data
+    blocking 0 of 8    certifiable True
+
+**`3.83` is nowhere in that step's measurements.** The aggregate recorded
+`Oakenclough,57.5666666667  Peddimore,61.4  Stirchley,54.8333333333`. Grepping
+the step's own observation for `3\.83` finds exactly two hits, both inside
+`flowReview.summary`:
+
+    flowReview:
+      verdict: suspect
+      summary: "The group mean bind_tightness values are: Peddimore 61.4 N,
+      Oakenclough 57.57 N, Stirchley 54.83 N. The highest mean is Peddimore,
+      which exceeds the next highest (Oakenclough) by 3.83 N. The prior 2024
+      report claimed Stirchley led by 18.0 N, which is not supported by the
+      current data. ..."
+
+`2024` and `18.0` are grounded off the same prose. **The verdict is `suspect`,
+and it grounded the answer anyway.**
+
+## Where the prose comes from, and the comment that names this exact failure
+
+`agent_loop.py:15296-15327`. The block runs a SUBAGENT -- an LLM call -- and
+writes its summary into the tool's output:
+
+    with self._detached_evidence() as _detached:
+        _review = _subagent.run(
+            "flow", _fi.review_brief(_flow_report, self._objective), ...)
+    ...
+    if _review is not None and getattr(_review, "verdict", None):
+        out["flowReview"] = {
+            "verdict": _review.verdict,
+            "summary": _review.summary,
+        }
+
+and the comment four lines above states the failure mode it was written to
+prevent, word for word:
+
+    # DETACHED, like every other subagent. Without this the
+    # reviewer's `profile_dataset` landed in the PARENT'S
+    # ledger -- measured, +2 entries and has_grounding
+    # flipped True -- which is verbatim the collapse
+    # `_detached_evidence` exists to prevent: a summary
+    # grounding the claim it was written to support.
+
+**The detachment covers the subagent's TOOL CALLS and not its PROSE.** The
+prose goes into `out`, `out` becomes the step's observation, the observation is
+the grounding text the ledger is built from, and `_is_grounded_number` searches
+every figure in it. So "a summary grounding the claim it was written to
+support" is exactly what happens -- through the summary rather than through the
+tool call the guard was aimed at.
+
+## Why this is the answer to the user's question
+
+The run that certified is the run that got LUCKY. Two of my four runs wrote a
+correct margin and were refused because a reviewer's prose rounded it
+differently (`3.8` against `6.6`) or omitted it. One certified because the
+digits matched to the character. Nothing about the model's correctness decided
+it.
+
+And the two effects compound in the direction the user noticed:
+
+1. A model good enough to compute the deliverable produces a margin.
+2. The margin is the one figure the harness's own measurements cannot ground
+   (next section).
+3. So it certifies only if an LLM's summary happens to carry the same digits.
+4. A model that writes MORE -- a second margin, a caveat with a count, a
+   different rounding -- adds figures that the prose does not carry, and each
+   one is a block.
+
+That is a negative relationship between answer quality and delivered quality,
+and it is decided by a coincidence.
+
+### Smallest failing behaviour
+
+Run one grouped aggregate with the flow review engaged, then write the margin
+to a different number of decimal places than the reviewer's summary used.
+
+### Real-user equivalent
+
+Two analysts run the same correct analysis on two datasets. One gets a
+forwardable answer; the other is told the run `failed` and to "ask a narrower
+question the data can answer". The difference is the rounding in a review
+paragraph neither of them will ever see.
+
+### Not-allowed fixes
+
+* Do NOT delete `flowReview` from the observation. It is the only channel by
+  which the flow inspector's verdict reaches the model at all, and FIELD_09
+  recorded what happens when a review's silence reads as a pass.
+* Do NOT strip digits from the summary. A review that may not state a figure
+  cannot say which figure it doubts -- and its `verdict: suspect` would then be
+  the unactionable refusal shape this project has already paid for twice.
+* The defect is that PROSE and MEASUREMENT share one channel into the ledger.
+  Fixing it by narrowing the ledger needs the next section's lever too, or the
+  margin becomes ungroundable on every run instead of on two in three.
+
+---
+
+---
+
+# THE SECOND HALF: THE MARGIN IS THE ONE FIGURE THE HARNESS'S OWN MEASUREMENTS CANNOT GROUND
 
     Failure:  a figure that APPEARS in an observation is grounded; a figure
               DERIVED from two such figures is checked against a different and
