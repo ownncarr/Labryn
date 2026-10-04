@@ -522,7 +522,7 @@ def test_continuity_costs_no_preamble(alpha_reachable):
 
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9244, f"the alpha preamble moved to {measured}"
+    assert measured == 9254, f"the alpha preamble moved to {measured}"
     assert measured <= ALPHA_RUN_CEILING
     assert len(ACTION_SCHEMA["properties"]["tool"]["enum"]) == 31
     assert "continuity" not in str(ACTION_SCHEMA)

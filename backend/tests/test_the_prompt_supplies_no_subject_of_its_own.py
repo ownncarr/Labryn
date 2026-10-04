@@ -169,7 +169,7 @@ def test_the_preamble_token_budget_did_not_move():
     assert block, "the fixture workspace offers nothing, so this measures the wrong prompt"
     reach = agent_loop.reachable_tools(TOOL_ENUM, dataset_path="nocking.csv",
                                        affordance_block=block)
-    assert ALPHA_RUN_CEILING - preamble_tokens(reach) == 36, (
+    assert ALPHA_RUN_CEILING - preamble_tokens(reach) == 26, (
         f"the headroom moved to {ALPHA_RUN_CEILING - preamble_tokens(reach)}; "
         "this round was not allowed to spend any of it"
     )

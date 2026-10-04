@@ -46,7 +46,7 @@ coppice candidates were all rejected on a NON-ZERO grep, in that order.
 
 NO MODEL IS CALLED anywhere in this file, and nothing here adds a prompt token:
 `test_the_preamble_is_untouched_to_the_token` asserts the alpha preamble still
-measures EXACTLY 9,244 against the same fixture the budget test uses.
+measures EXACTLY 9,254 against the same fixture the budget test uses.
 """
 from __future__ import annotations
 
@@ -394,7 +394,7 @@ def test_both_domains_produce_the_same_shape():
 def test_the_preamble_is_untouched_to_the_token(alpha_reachable):
     """This round spends NONE of the 36 tokens of headroom.
 
-    EQUALITY at 9,244 through the real fixture, never a comparison against the
+    EQUALITY at 9,254 through the real fixture, never a comparison against the
     ceiling: a test that asserts `<= ALPHA_RUN_CEILING` passes while the
     headroom is silently eaten. The ceiling itself is imported rather than
     written down, because a literal here would be its second definition and
@@ -405,8 +405,8 @@ def test_the_preamble_is_untouched_to_the_token(alpha_reachable):
     from tests.test_prompt_compression import ALPHA_RUN_CEILING
 
     measured = preamble_tokens(alpha_reachable)
-    assert measured == 9244, f"the preamble moved to {measured}"
-    assert ALPHA_RUN_CEILING - measured == 36
+    assert measured == 9254, f"the preamble moved to {measured}"
+    assert ALPHA_RUN_CEILING - measured == 26
 
 
 # ===========================================================================

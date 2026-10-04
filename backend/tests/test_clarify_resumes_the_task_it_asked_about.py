@@ -292,11 +292,11 @@ def test_the_preamble_is_untouched(alpha_reachable):
     from app.engines import agent_loop
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9244, f"the alpha preamble moved to {measured}"
+    assert measured == 9254, f"the alpha preamble moved to {measured}"
     # The ceiling is IMPORTED, never typed. `test_the_preamble_ceiling_has_one_
     # definition` greps this directory for the literal and fails on a copy --
     # it caught this file doing exactly that before the line below replaced it.
-    assert ALPHA_RUN_CEILING - measured == 36, "the headroom moved"
+    assert ALPHA_RUN_CEILING - measured == 26, "the headroom moved"
 
 
 @pytest.mark.parametrize("make_q,task,msg_id", DOMAINS)

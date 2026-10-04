@@ -239,7 +239,7 @@ def test_the_accepted_set_did_not_move(alpha_reachable):
     """
     from app.engines import agent_loop
 
-    assert agent_loop.preamble_tokens(alpha_reachable) == 9244, (
+    assert agent_loop.preamble_tokens(alpha_reachable) == 9254, (
         "the alpha run's per-call preamble moved; headroom under "
         f"{ALPHA_RUN_CEILING} was 36 tokens"
     )

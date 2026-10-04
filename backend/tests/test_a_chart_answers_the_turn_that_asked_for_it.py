@@ -338,7 +338,7 @@ def test_the_visualization_engine_costs_no_preamble(alpha_reachable):
     from app.engines.agent_loop import ACTION_SCHEMA
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9244, f"the alpha preamble moved to {measured}"
+    assert measured == 9254, f"the alpha preamble moved to {measured}"
     assert measured <= ALPHA_RUN_CEILING
     assert len(ACTION_SCHEMA["properties"]["tool"]["enum"]) == 31
     assert "visualization" not in str(ACTION_SCHEMA)

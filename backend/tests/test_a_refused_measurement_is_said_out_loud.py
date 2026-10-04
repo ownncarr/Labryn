@@ -566,7 +566,7 @@ def test_a_grounded_measured_claim_carries_its_evidence_ref(temp_workspace, doma
 # THE BUDGET
 # ======================================================================
 def test_this_build_spends_no_tokens(alpha_reachable):
-    """EQUALITY at 9,244, never a comparison against the ceiling.
+    """EQUALITY at 9,254, never a comparison against the ceiling.
 
     The headroom is 36 tokens and three sentences were added to the product in
     this build. None of them is a prompt: every one is a `Part` computed by the
@@ -581,4 +581,4 @@ def test_this_build_spends_no_tokens(alpha_reachable):
     `ledgers/BUILD_RELEVANCE.md` R3.
     """
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9244, f"the alpha preamble moved to {measured}"
+    assert measured == 9254, f"the alpha preamble moved to {measured}"

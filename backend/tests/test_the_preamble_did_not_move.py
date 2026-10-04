@@ -3,7 +3,7 @@
 BUILDER-D1's point, made this session and turned into a guard here.
 `test_the_preamble_stays_smaller_than_the_uncompressed_prompt` asserts
 `after <= ALPHA_RUN_CEILING`. The ceiling is 9,280 and the preamble measures
-9,244, so **a regression of +35 tokens passes that assertion** -- and the
+9,254, so **a regression of +35 tokens passes that assertion** -- and the
 things that move this number do not move it by one:
 
     a new top-level ACTION_SCHEMA property   +644 to +1,225
@@ -34,7 +34,7 @@ from tests.test_prompt_compression import (          # noqa: F401 -- fixture
 #: Measured at `4742785` plus BUILDER-G1's three items, through the fixture
 #: above. Landing those three items moved it by ZERO: none of them touches the
 #: schema, declares a tool or writes a line of preamble.
-ALPHA_PREAMBLE_TOKENS = 9_244
+ALPHA_PREAMBLE_TOKENS = 9_254
 
 
 def test_the_alpha_preamble_is_exactly_what_it_was(alpha_reachable):

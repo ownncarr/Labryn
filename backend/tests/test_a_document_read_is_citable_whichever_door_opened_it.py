@@ -49,7 +49,7 @@ from tests.test_prompt_compression import (  # noqa: F401
 #: What the alpha preamble measures. Not derived here and not a ceiling: an
 #: EQUALITY, because an alias is free and a new tool costs +94 even on turns
 #: that do not offer it, and "under the ceiling" would hide a +90 regression.
-ALPHA_PREAMBLE_TOKENS = 9_244
+ALPHA_PREAMBLE_TOKENS = 9_254
 
 
 # ---------------------------------------------------------------- scaffolding

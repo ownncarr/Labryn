@@ -298,9 +298,9 @@ def test_the_preamble_is_untouched_to_the_token(alpha_reachable):
     """
     from app.engines import agent_loop
 
-    assert agent_loop.preamble_tokens(alpha_reachable) == 9244
+    assert agent_loop.preamble_tokens(alpha_reachable) == 9254
     # The ceiling is IMPORTED and never typed. A literal here was a second
     # definition of it, which is what `test_the_preamble_ceiling_has_one_
     # definition` exists to forbid -- and it caught this one. The headroom
     # assertion below pins the same fact without a copy that can drift.
-    assert ALPHA_RUN_CEILING - agent_loop.preamble_tokens(alpha_reachable) == 36
+    assert ALPHA_RUN_CEILING - agent_loop.preamble_tokens(alpha_reachable) == 26

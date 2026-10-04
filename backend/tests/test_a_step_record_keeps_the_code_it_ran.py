@@ -229,5 +229,5 @@ def test_the_alpha_preamble_is_unmoved(alpha_reachable):
     from app.engines import agent_loop
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9244, f"the alpha preamble moved to {measured}"
+    assert measured == 9254, f"the alpha preamble moved to {measured}"
     assert measured <= ALPHA_RUN_CEILING

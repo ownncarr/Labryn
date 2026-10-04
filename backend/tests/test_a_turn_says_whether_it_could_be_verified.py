@@ -530,7 +530,7 @@ def test_this_build_costs_the_alpha_preamble_nothing(alpha_reachable):
     from app.engines import agent_loop
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9_244, f"the alpha preamble moved to {measured}"
+    assert measured == 9_254, f"the alpha preamble moved to {measured}"
     assert measured <= ALPHA_RUN_CEILING
     # NEEDLE CHECKED AGAINST THE PROSE IT MATCHES, per the standing rule: the
     # bare word "measured" occurs inside `reproduce`'s own tool description

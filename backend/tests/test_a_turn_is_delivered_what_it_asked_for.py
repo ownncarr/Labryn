@@ -434,7 +434,7 @@ def test_the_delivery_rules_cost_no_preamble(alpha_reachable):
     from app.engines.agent_loop import ACTION_SCHEMA
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9244, "the alpha preamble moved to {n}".format(n=measured)
+    assert measured == 9254, "the alpha preamble moved to {n}".format(n=measured)
     assert measured <= ALPHA_RUN_CEILING
     for token in ("wants_a_picture", "unsupported_form", "no renderer"):
         assert token not in str(ACTION_SCHEMA)

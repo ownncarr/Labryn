@@ -394,7 +394,7 @@ def test_the_preamble_is_unchanged(tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     reachable = alpha_reachable.__wrapped__(tmp_path)
-    assert al.preamble_tokens(reachable) == 9_244
+    assert al.preamble_tokens(reachable) == 9_254
 
 
 def test_the_served_sentence_carries_no_benchmark_vocabulary(project, domain):

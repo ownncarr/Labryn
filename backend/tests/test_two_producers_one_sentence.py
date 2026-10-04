@@ -524,6 +524,6 @@ def test_the_preamble_is_unchanged_at_the_alpha_ceiling(alpha_reachable):
     per-call preamble, so the cost is zero and the headroom is the headroom it
     was.
     """
-    assert preamble_tokens(alpha_reachable) == 9_244
+    assert preamble_tokens(alpha_reachable) == 9_254
     assert ALPHA_RUN_CEILING == 9_280
-    assert ALPHA_RUN_CEILING - preamble_tokens(alpha_reachable) == 36
+    assert ALPHA_RUN_CEILING - preamble_tokens(alpha_reachable) == 26

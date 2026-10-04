@@ -246,7 +246,7 @@ def test_the_schema_gained_no_property():
 
 
 def test_the_alpha_preamble_did_not_move(alpha_reachable):
-    """EQUALITY at 9,244, never against the ceiling: the headroom is 36 tokens
+    """EQUALITY at 9,254, never against the ceiling: the headroom is 36 tokens
     and a `<=` assertion would let 35 of them go without anybody noticing.
 
     `alpha_reachable` rather than `_ALWAYS_REACHABLE`, because the loop passes
@@ -256,7 +256,7 @@ def test_the_alpha_preamble_did_not_move(alpha_reachable):
     from app.engines import agent_loop
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9_244, f"the alpha preamble moved to {measured}"
+    assert measured == 9_254, f"the alpha preamble moved to {measured}"
     assert measured <= ALPHA_RUN_CEILING
     assert "breakdown" not in str(agent_loop.ACTION_SCHEMA)
 

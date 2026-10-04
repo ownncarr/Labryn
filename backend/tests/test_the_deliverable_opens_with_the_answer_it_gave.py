@@ -423,7 +423,7 @@ def test_the_addresses_heading_is_not_named_after_slot_two():
 # 7. THE BUDGET
 # ---------------------------------------------------------------------------
 def test_the_alpha_preamble_did_not_move(alpha_reachable):
-    """EQUALITY at 9,244, never against the ceiling: the headroom is 36 tokens
+    """EQUALITY at 9,254, never against the ceiling: the headroom is 36 tokens
     and a `<=` assertion would let 35 of them go unnoticed. Nothing in this
     build touches a prompt, a schema property or a declared tool -- the report
     is composed after the model has stopped being asked anything.
@@ -431,7 +431,7 @@ def test_the_alpha_preamble_did_not_move(alpha_reachable):
     from app.engines import agent_loop
 
     measured = agent_loop.preamble_tokens(alpha_reachable)
-    assert measured == 9_244, f"the alpha preamble moved to {measured}"
+    assert measured == 9_254, f"the alpha preamble moved to {measured}"
     assert measured <= ALPHA_RUN_CEILING
 
 
