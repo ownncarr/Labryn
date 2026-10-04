@@ -116,6 +116,58 @@ def case() -> dict:
     return out
 
 
+#: THE COUNTERFACTUALS. Each is ONE change to the ledger, not to any rule, and
+#: each is reported by which of answer 3's four blocks it clears. The point is
+#: to bound a fix before anyone writes it: a change that clears two of four
+#: leaves the answer refused, and a reader of this file should not have to
+#: discover that after shipping.
+def counterfactuals() -> dict:
+    from app.engines.antihallucination import (Evidence, EvidenceKind,
+                                               EvidenceLedger)
+    from app.engines.antihallucination import AntiHallucinationEngine as Gate
+    from app.engines.agent_loop import _GROUNDING_TOOLS
+
+    #: 700 characters of the protocol, as the workspace triage puts it in the
+    #: prompt -- the same bytes, so this asks "what if the thing the harness
+    #: already read were also recorded".
+    NOTE = ("# Run protocol, revision 4 ## The question Which curd_room has the "
+            "highest mean rind_firmness (units), and by how much does it lead "
+            "the next one? ## What the prior report claimed The 2024 report "
+            "concluded that **Tydderley** leads, by **18.0 units**.")
+
+    def agg(kind) -> "Evidence":
+        return Evidence(kind=kind, content=OBS, ref_id="step-8",
+                        meta={"rowCount": 3, "rowsOut": 3,
+                              "result": [{"curd_room": k, "rind_firmness": v}
+                                         for k, v in MEANS.items()]})
+
+    def note() -> "Evidence":
+        return Evidence(kind=EvidenceKind.EXTERNAL_SOURCE, content=NOTE,
+                        ref_id="triage:protocol.md", meta={})
+
+    arms = {
+        "as-shipped": [agg(_GROUNDING_TOOLS["transform_data"])],
+        "+the note as EXTERNAL_SOURCE": [
+            agg(_GROUNDING_TOOLS["transform_data"]), note()],
+        "aggregate as STATISTICAL_TEST": [agg(EvidenceKind.STATISTICAL_TEST)],
+        "both": [agg(EvidenceKind.STATISTICAL_TEST), note()],
+    }
+    out = {}
+    for name, items in arms.items():
+        led = EvidenceLedger()
+        for it in items:
+            led.add(it)
+        res = Gate.check(ANSWERS["3-deliverable"], led)
+        blocking = [v for v in res.verdicts if v.blocks]
+        out[name] = {
+            "measuredNumbers": sorted(led.measured_numbers())[:12],
+            "safe": bool(res.safe),
+            "blocked": len(blocking),
+            "stillBlocked": sorted({v.claim.text[:28] for v in blocking}),
+        }
+    return out
+
+
 def demo() -> None:
     """ONE runnable check: the fed means ARE the task's truth, and answer 3 is
     arithmetically correct against them.
@@ -143,6 +195,7 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "demo":
         return demo()
     payload = case()
+    payload["counterfactuals"] = counterfactuals()
     path = OUT_DIR / "p7_length.json"
     path.write_text(json.dumps(payload, indent=1, default=str), encoding="utf-8")
     print(f"transform_data files as : {payload['transformDataFiledAs']}")
@@ -153,6 +206,12 @@ def main() -> None:
               f"{r['blocking']:>8}")
         for w in r["why"]:
             print(f"      - {w}")
+    print()
+    print("COUNTERFACTUALS on answer 3 (the deliverable) -- one ledger change each:")
+    for name, r in payload["counterfactuals"].items():
+        print(f"  {name:32} safe={str(r['safe']):5} blocked={r['blocked']}  "
+              f"still: {', '.join(r['stillBlocked']) or '--'}")
+        print(f"      measured_numbers -> {r['measuredNumbers']}")
     print(f"-> {path}")
 
 

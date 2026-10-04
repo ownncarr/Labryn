@@ -399,6 +399,147 @@ run cannot ground.
 
 ---
 
+# THE GATE IS STRICT WHERE THE ANSWER IS AND LOOSE WHERE IT IS NOT
+
+    Failure:  a figure that APPEARS in any observation is grounded by value
+              alone, across unrelated quantities and units -- so a claimed
+              MARGIN of 18 is certified against a ROW COUNT of 18 -- while a
+              figure DERIVED from two grounded figures is refused, because
+              derivations may only use `measured_numbers()`, which an aggregate
+              does not populate. The margin is the one number the protocol
+              demands.
+    Layer:    answer gate, numeric judge
+
+Read off the FINAL gate verdict on the output node of both live 120b runs
+(pinned `8132f3a`, provider nonce-verified). These are the per-claim verdicts
+with their own supporting refs, not a summary:
+
+**`run-7ba80a46` (clock arm), 2 of 6 claims block:**
+
+    ok      superlative  highest   grounded    the recorded ranking puts Hollinsclough at that end of it
+    ok      numeric      61.4      grounded    matches a recorded observation      ref step-4:transform_data
+    BLOCKS  superlative  highest   ungrounded  'highest' names Marchbank, but the recorded ranking puts
+                                               Hollinsclough there
+    ok      numeric      57.5667   grounded    matches a recorded observation      ref step-8:transform_data
+    BLOCKS  numeric      3.83      ungrounded  appears in no recorded observation ... and is not a
+                                               difference, ratio or percentage of two of them
+    ok      numeric      18        grounded    matches a recorded observation      ref step-4:transform_data
+
+**`run-75881a97` (control arm), 1 of 11 claims blocks:**
+
+    ok      numeric      2024      grounded   ref step-5:transform_data
+    ok      relational   ...       unverifiable (does not block)
+    ok      numeric      18.0      grounded   ref step-5:transform_data
+    ok      numeric      61.4 / 57.57 / 54.83 grounded
+    ok      superlative  highest   grounded   superlative is negated by 'not'
+    ok      superlative  lowest    grounded   the recorded ranking puts Tydderley at that end of it
+    ok      superlative  highest   grounded   the recorded ranking puts Hollinsclough, Tydderley at that end
+    BLOCKS  numeric      6.6       ungrounded appears in no recorded observation ...
+    ok      numeric      18        grounded   ref step-6:test_hypothesis
+
+## The two halves, and they point opposite ways
+
+**STRICT WHERE THE ANSWER IS.** The ONLY blocking figure in each run is the
+MARGIN: `3.83` in one, `6.6` in the other. Both are differences of two figures
+the same gate certified in the same answer -- `61.4 - 57.5667 = 3.8333` and
+`61.4 - 54.8333 = 6.5667`, both inside the gate's own tolerance for the
+precision written (0.005 and 0.05). The protocol's own sentence is *"We need
+the margin stated explicitly."* It is the one figure that cannot be grounded,
+because `_is_grounded_number` searches `ledger.numbers()` -- every figure in the
+grounding text -- while `_is_derived_number` searches `measured_numbers()`,
+which for an aggregate filed as `DATASET_PROFILE` is `[rowCount]`.
+
+**LOOSE WHERE IT IS NOT.** `18` -- the prior report's CLAIMED MARGIN, in the
+domain's units -- is grounded against `step-4:transform_data`, the JOIN, whose
+observation reports **18 input rows**. A margin is certified by a row count
+because both are the number 18. And `2024`, a YEAR, is grounded against
+`step-5:transform_data`. The judge matches bare values with no notion of what
+quantity or unit either side is.
+
+So the certification an analyst would most want checked (the margin) is the one
+thing refused, and the two figures a reader would most want challenged (the
+prior report's claim, and the year it was made) pass on a digit collision.
+
+### CORRECTION TO MY OWN EARLIER SECTION IN THIS FILE
+
+The section "THE HARNESS HANDS THE MODEL THE FIGURE AND THEN REFUSES THE ANSWER
+FOR REPEATING IT" is **right about the mechanism and wrong about this run's
+outcome.** The step-5 refusal quoted there is real and happened before any
+aggregate existed; by the FINAL attempt, `2024` and `18` were both grounded --
+coincidentally, against a row count and a transform step, as shown above. So
+the protocol note still records no evidence of its own, and in this run the
+missing evidence was papered over by a false positive rather than costing the
+answer. Both facts belong on the record. The ledger-level claim stands: there
+is no EXTERNAL_SOURCE item for a triage-read note, and my `p7_length`
+counterfactual shows that adding one clears the `18` block the honest way.
+
+### AND A CORRECTION TO MY COUNTERFACTUAL BOUND
+
+`p7_length`'s counterfactual reports `highest` still blocked in every arm. That
+is an artefact of MY synthetic ledger: the real product DOES record an
+aggregate ranking (`agent_loop.py:15420-15510`, present at `8132f3a`), and the
+live verdict above shows it working -- `ref step-8:transform_data:ranking`,
+*"the recorded ranking puts Hollinsclough at that end of it"*. My synthetic
+Evidence carries no `meta["ranking"]`, so the arm measured my fixture, not the
+product. **The counterfactual's margin result stands** (the aggregate's figures
+enter `measured_numbers()` only if the kind changes) and its ranking result
+does not. Recorded rather than deleted because a reader of that table would
+otherwise draw a wrong conclusion about a working producer.
+
+---
+
+# "THE NEXT HIGHEST IS X" IS READ AS "X IS THE HIGHEST"
+
+    Failure:  the superlative judge sees `highest` in "The next highest is
+              Marchbank", binds it to Marchbank, checks the recorded ranking,
+              finds Hollinsclough at the top, and blocks the answer for
+              disagreeing with a measurement it agrees with.
+    Layer:    answer gate, superlative judge
+
+`run-7ba80a46`, the blocking verdict verbatim:
+
+    'highest' names Marchbank, but the recorded ranking puts Hollinsclough
+    there; a measured order that disagrees with the sentence is not evidence
+    for it
+
+The sentence it judged:
+
+    Hollinsclough has the highest mean rind_firmness (61.4). The next highest
+    is Marchbank (57.5667), giving a margin of about 3.83 units.
+
+The FIRST `highest` in that same answer is graded `grounded` against the same
+ranking. The second is the standard English for a runner-up, and it is the
+phrasing the protocol's own question forces: *"by how much does it lead the
+next one?"*
+
+**This is a one-phrase defect on exactly the shape the task requires.** The
+judge's own refusal reason names the right rule -- a sentence disagreeing with
+a measured order is not grounded by it -- and `next highest`, `second highest`
+and `next-best` do not disagree with the order; they name position two in it.
+
+### Smallest failing behaviour
+
+Aggregate three groups, then write two sentences: "A has the highest X. The
+next highest is B." The first certifies, the second blocks.
+
+### Real-user equivalent
+
+Reporting a leader and a runner-up is the commonest comparison there is, and it
+is the one the gate reads as a contradiction. A model that says only "A has the
+highest X" and stops is certified; the moment it names who A beat, it is
+refused.
+
+### Not-allowed fixes
+
+* Do NOT drop the disagreement rule. It is what stops a run reporting a
+  superlative the measured order contradicts, and the control arm shows it
+  working correctly three times in one answer (including `superlative is
+  negated by 'not'`).
+
+---
+
+---
+
 # WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
 
 Every live figure in this file was taken on a process that echoed a

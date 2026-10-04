@@ -52,5 +52,56 @@
     "6 -> 6 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them"
    ]
   }
+ },
+ "counterfactuals": {
+  "as-shipped": {
+   "measuredNumbers": [
+    3.0
+   ],
+   "safe": false,
+   "blocked": 4,
+   "stillBlocked": [
+    "18",
+    "3.83",
+    "highest"
+   ]
+  },
+  "+the note as EXTERNAL_SOURCE": {
+   "measuredNumbers": [
+    3.0
+   ],
+   "safe": false,
+   "blocked": 3,
+   "stillBlocked": [
+    "3.83",
+    "highest"
+   ]
+  },
+  "aggregate as STATISTICAL_TEST": {
+   "measuredNumbers": [
+    3.0,
+    54.8333333333,
+    57.5666666667,
+    61.4
+   ],
+   "safe": false,
+   "blocked": 2,
+   "stillBlocked": [
+    "highest"
+   ]
+  },
+  "both": {
+   "measuredNumbers": [
+    3.0,
+    54.8333333333,
+    57.5666666667,
+    61.4
+   ],
+   "safe": false,
+   "blocked": 2,
+   "stillBlocked": [
+    "highest"
+   ]
+  }
  }
 }
