@@ -1,0 +1,49 @@
+{
+ "case": "bytes",
+ "promptStateFields": [
+  "affordances",
+  "attempt_ledger",
+  "citable",
+  "dataset_path",
+  "handing_off",
+  "handoff",
+  "history_kept",
+  "history_len",
+  "objective",
+  "objective_contract",
+  "plan_approach",
+  "plan_progress",
+  "plan_steps",
+  "reachable",
+  "read_ledger",
+  "recall",
+  "standing",
+  "untested",
+  "workspace_state",
+  "workspace_tree"
+ ],
+ "fieldCount": 20,
+ "anyFieldCouldCarryABudget": [
+  "plan_steps"
+ ],
+ "profiles": {
+  "meta-llama/llama-3.1-8b-instruct": {
+   "chars": 20281,
+   "hits": {
+    "last step": 1
+   }
+  },
+  "openai/gpt-oss-20b": {
+   "chars": 20281,
+   "hits": {
+    "last step": 1
+   }
+  },
+  "openai/gpt-oss-120b": {
+   "chars": 20281,
+   "hits": {
+    "last step": 1
+   }
+  }
+ }
+}
