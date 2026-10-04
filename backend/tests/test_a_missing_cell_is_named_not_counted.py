@@ -583,3 +583,29 @@ def test_the_map_serialises_without_losing_the_unknown():
     assert payload["required"] == 1 and payload["filled"] == 0
     assert payload["nextActions"] == list(one.next_actions())
     assert len(payload["checks"]) == len(one.checks())
+
+
+# ======================================================================
+# 8. THE WIRING THIS ROUND DELIBERATELY DOES NOT DO
+# ======================================================================
+@pytest.mark.xfail(
+    strict=True,
+    reason="No production path calls required_evidence yet, by design: the "
+           "drafting call and the acquisition loop that records a Cell per "
+           "cell are the next round (ledgers/BUILD_CONTRACT3.md §6, §8). "
+           "`test_an_engine_that_cannot_be_reached_is_not_shipped` carries the "
+           "matching BACKLOG line, and the honest move its own note names for "
+           "an engine whose wiring belongs to someone else's file is this "
+           "xfail -- which XPASSES the day the wiring lands and fails the "
+           "suite until the BACKLOG line is cleared with it.")
+def test_a_production_path_reaches_the_required_evidence_map():
+    """The ratchet's other end, so "not wired yet" cannot become "never"."""
+    import pathlib
+
+    app = pathlib.Path(__file__).resolve().parents[1] / "app"
+    callers = [
+        path for path in app.rglob("*.py")
+        if path.name != "scout_contract.py"
+        and "required_evidence" in path.read_text(encoding="utf-8")
+    ]
+    assert callers, "nothing in app/ calls required_evidence"

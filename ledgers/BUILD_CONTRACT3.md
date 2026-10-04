@@ -417,3 +417,49 @@ untouched, and nothing had to be removed to pay for anything.
   model's job, and that `antihallucination` / `ClaimVerdict` already adjudicate
   at claim granularity. A `conflicted` cell's detail is written to be handed to
   that engine, not to replace it.
+
+## 9. THE INERT-ENGINE RATCHET, AND THE WIRING BRANCH VERBATIM
+
+`test_an_engine_that_cannot_be_reached_is_not_shipped` caught this round, and
+it was right to: `required_evidence`, `EvidenceMap` and
+`Cell.missing_provenance` have **no call site in `app/`**. That is deliberate
+(§6: there is no Scout to call them, and a drafting call with no caller is
+scaffolding), but "deliberate" is exactly what the seven engines the
+2026-09-30 audit found shipped inert would also have said.
+
+So all three tags the ratchet accepts were considered and the honest one was
+taken: **VERIFIED** — `grep -rn` over `app/`, `scripts/`, `evals/` and the
+benchmark runners at `26f8c7a` finds nothing. Not `AUDITED` (the ROADMAP's
+ten-weakness audit predates this module) and not `SIBLING` (its caller is not
+another backlog entry; it has no caller at all).
+
+And the ratchet's own note names the move for an engine whose wiring belongs
+to someone else's file: the branch verbatim in the ledger plus a strict xfail
+that xpasses the day it lands. The xfail is
+`test_a_production_path_reaches_the_required_evidence_map`, which **fails the
+suite the moment the wiring exists**, so the BACKLOG line cannot outlive it.
+
+The branch, verbatim, for whoever wires it. It belongs wherever a dataset run
+decides whether to keep acquiring — `agent_loop` or the orchestrator, neither
+of which is mine:
+
+    from .scout_contract import required_evidence
+
+    # The stopping condition. While `next_actions()` is non-empty the run has
+    # somewhere SPECIFIC to go; when it empties the run is done whatever the
+    # frontier still holds.
+    emap = required_evidence(dataset_contract, acquired_cells)
+    todo = emap.next_actions(limit=5)
+    if todo:
+        # Named by the gap, not by the frontier. These sentences go to the
+        # model as the next objective; nothing else from this module reaches a
+        # prompt, and the contract's own `__str__` must not (see §4.2).
+        ...
+    for row in emap.checks():
+        record_slot(row)          # same SlotCheck the objective already files
+
+Two preconditions the next seat owns, neither of them this module's to invent:
+`dataset_contract` has to be drafted and FILED (a constrained call plus
+`DatasetContract.from_dict`, not a regex), and `acquired_cells` has to be
+recorded — one `Cell` per address, carrying the `locator` that
+`acquire.Provenance` does not have because it is per-FILE.
