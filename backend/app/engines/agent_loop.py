@@ -2096,6 +2096,23 @@ ACTION_SCHEMA: dict[str, Any] = {
         # the identical prefix. MEASURED, DABstep 2697: four such re-reads of one
         # 22,126-character file, then a `run_python` written to print the part
         # the reads would not hand over. See `delivered`.
+        # THE RENDERED LEVEL, REQUESTABLE. `browser.fetch_page(
+        # force_browser=True)` worked and had NO CALLER: no tool argument,
+        # no API field, nothing. The only thing that could choose Chromium
+        # was a text-length heuristic, measured firing 0 of 3 on real
+        # server-rendered dashboards -- they serve plenty of text while the
+        # DATA arrives by XHR, which no test over that text can see. The
+        # caller who has just read "found no downloadable data files on it"
+        # is the one who knows to try.
+        "render": {
+            "type": "boolean",
+            "description": (
+                "open_page: open it in a real browser instead of a plain "
+                "fetch. Ask for it when a plain read of a page that should "
+                "list data came back with none. It costs a browser launch."
+            ),
+        },
+
         "offset": {
             "type": "integer",
             "description": (
@@ -2926,10 +2943,12 @@ SYSTEM_RULES = [
     ".parquet — a link that downloads). It fetches it, VERIFIES it parses into rows before "
     "accepting it, and attaches it with its citation. run_python cannot: the sandbox has "
     "no network, so a pandas.read_csv of a URL fails there",
-    "  open_page(url)                — YOU KNOW THE PUBLISHER, NOT THE FILE. It reads the "
+    "  open_page(url, render)        — YOU KNOW THE PUBLISHER, NOT THE FILE. It reads the "
     "page's own HTML table and shows you the rows that are on it, downloading nothing "
     "else. This is the door when a statistics agency has the number on a page and you "
-    "cannot see a download link",
+    "cannot see a download link. If it reports no data files and the page is a dashboard "
+    "or a dataset listing, call it again with render=true: a page whose rows arrive by "
+    "XHR serves real text, so nothing about the text it served says the rows are missing",
     "  read_document(path)           — THE MATERIAL IS ALREADY HERE and is not rows: a "
     "PDF, a scan, a DOCX, an XLSX. It reports per page whether the text came from a text "
     "layer or from OCR, and the confidence. That provenance is the reason not to reach for "
@@ -16921,7 +16940,7 @@ class AgentLoop:
                 url = str(action.get("url") or "").strip()
                 if not url:
                     return "open_page needs 'url'.", False, "InvalidArguments"
-                out = acquire.open_page(url, pid)
+                out = acquire.open_page(url, pid, render=bool(action.get("render")))
                 # REPORTED FOR PROMOTION, the same as `fetch_source`. A table
                 # that exists only as HTML is written INTO the project here, and
                 # nothing downstream can derive its name from this step's
