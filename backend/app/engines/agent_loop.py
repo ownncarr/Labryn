@@ -12877,11 +12877,22 @@ class AgentLoop:
         # INSIDE the executing branch and falls through to the common record
         # below; this door `continue`s before reaching it.
         #
-        # THE ROW IS ALREADY IN THE PROMPT. `history.append` above sends this
-        # same observation to the model on this turn and every later one, so
-        # the row costs the model NOTHING -- pinned by execution in
-        # `test_a_refusal_the_harness_made_is_on_the_record`, which compares
-        # the prompts byte for byte with the writer removed.
+        # THE OBSERVATION IS ALREADY IN THE PROMPT. `history.append` above sends
+        # this same text to the model on this turn and every later one, so the
+        # ROW adds nothing the run was not already paying for -- established by
+        # execution in `test_a_refusal_the_harness_made_is_on_the_record`, which
+        # runs the identical script with this writer disabled and finds the
+        # refusal in the next prompt either way.
+        #
+        # WHAT THE ROW DOES COST, MEASURED AND NOT ZERO: `retriever.sync_project`
+        # indexes every `steps` row on the next search and `retriever._step_doc`
+        # sets `source = "measured" if stdout else "llm"` -- a refusal HAS
+        # stdout -- so it returns through `recall` labelled "[measured output]".
+        # The text is self-describing ("FINISH REFUSED by the evidence gate")
+        # so nothing is presented as established, but the label is wrong and
+        # the fix is in `retriever._step_doc`, which is not this seat's file:
+        # the verbatim patch is in `ledgers/BUILD_GROUND.md` and its
+        # `xfail(strict=True)` acceptance test ships beside this one.
         #
         # NOT the graph node and NOT `on_step`. `_run_graph.record_agent_step`
         # would file a `tool_call` node for a call that never ran, and the
