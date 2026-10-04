@@ -52,6 +52,18 @@ export interface PartialReport {
    *  take. Disclosed, never recommended — see the engine's own comment. */
   routesNotTaken: string[];
   links: string[];
+  /** SLOT ONE in the AGENT's words, or '' when the agent never wrote an
+   *  answer. Empty is also what a HARNESS-written answer leaves here, which is
+   *  a different fact - `answerIsTheAgentS` tells the two apart. */
+  answer: string;
+  /** False when the loop's own `answer` field holds the harness's write-up
+   *  rather than the agent's conclusion: `run_status === 'partial'`, which is
+   *  true exactly when `agent_loop._finish_partial` wrote it. 38 of the 134
+   *  answers in the store, median 4,257 characters against 102. */
+  answerIsTheAgentS: boolean;
+  /** How many claims in that answer the real gate held back. A count, never
+   *  the verdict text - the reasons are in `open`. */
+  answerBlockedClaims: number;
   narrative: string;
 }
 
@@ -117,6 +129,9 @@ export function runStateFrom(raw: unknown, noRun = false): RunState {
         nextAction: item(p.nextAction),
         routesNotTaken: list<string>(p.routesNotTaken),
         links: list<string>(p.links),
+        answer: String(p.answer ?? ''),
+        answerIsTheAgentS: p.answerIsTheAgentS === true,
+        answerBlockedClaims: num(p.answerBlockedClaims) ?? 0,
         narrative: String(p.narrative ?? ''),
       }
     : null;
@@ -284,7 +299,13 @@ export function answerSlots(s: RunState, gateLine: string | null): AnswerSlots {
         : s.pipelineNote ?? 'No next action was recorded.';
 
   return {
-    answer: s.answer,
+    // THE AGENT'S WORDS OR NOTHING. `s.answer` is the loop's answer FIELD, and
+    // on a `partial` run the harness wrote it: a document-scale write-up of
+    // the measurements, which is what the report below already renders. Slot
+    // one takes the agent's own answer when there is one and says so when
+    // there is not, rather than putting a 4,257-character record where a
+    // sentence goes. Measured: 38 of 134 runs, median 4,257 chars against 102.
+    answer: p && !p.answerIsTheAgentS ? null : (p?.answer || s.answer),
     evidence: evidenceParts.join(' · '),
     caveat: caveats.length ? caveats.join(' ') : null,
     next,

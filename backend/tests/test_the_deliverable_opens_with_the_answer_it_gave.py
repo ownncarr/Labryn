@@ -442,16 +442,17 @@ def test_the_alpha_preamble_did_not_move(alpha_reachable):
 FRONTEND = pathlib.Path(__file__).resolve().parents[2] / "frontend"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="`frontend/lib/run.ts` mirrors `PartialReport.to_dict()` key for key "
-           "and does not yet carry the three keys this build added, so its "
-           "answer card has to fall back to the loop's `answer` field -- which "
-           "on the 38 partial-door runs holds the HARNESS's 4,257-character "
-           "write-up, not the agent's 102-character answer. `frontend/` is not "
-           "this seat's file; the verbatim patch is in ledgers/BUILD_COMPOSE2.md "
-           "and this XPASSES -- and so goes RED under strict -- the day it lands.",
-)
+# THE HANDOVER LANDED. This carried a `strict=True` xfail naming
+# `frontend/lib/run.ts` as the missing half: the client mirrored
+# `PartialReport.to_dict()` key for key and did not carry the three keys this
+# build added, so its answer card fell back to the loop's `answer` field --
+# which on the 38 partial-door runs holds the HARNESS's 4,257-character
+# write-up, not the agent's 102-character answer.
+#
+# The patch is applied (`run.ts` 54/55, 120, 287), `node lib/run.check.ts` is
+# green and `tsc --noEmit` is clean, so the marker is retired rather than
+# flipped: an xfail kept past the day it XPASSES is a red the suite reports as
+# expected.
 def test_the_reader_can_tell_whose_words_the_answer_is():
     """A FIELD REFERENCE, NOT THE WORD, for the reason the predecessor's probe
     records: its loose spelling XPASSED on an English sentence in a comment.

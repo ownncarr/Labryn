@@ -164,6 +164,12 @@ const EVENTS = [
   'training_progress',
   // The context panel: where the model's window went on the last call.
   'context_usage_updated',
+  // Which finishing turn the run is in. Added the day its PRODUCER landed:
+  // `api.ts` began dispatching it with the mark's state machine, and this
+  // guard caught that the sweep had not been told -- which is the guard
+  // working. A phase name is harness vocabulary by construction, so the
+  // redaction sweep is exactly where it belongs.
+  'run_phase',
   'connected',
   'error',
   'an_event_nobody_has_added_yet',

@@ -109,4 +109,35 @@ assert.match(answerSlots(routes, null).next, /2 routes/);
 const silent = runStateFrom({ ...legacy, partial: { ...withReport.partial, nextAction: null, routesNotTaken: [] } });
 assert.match(answerSlots(silent, null).next, /no next action/);
 
+// THE HARNESS'S WRITE-UP MUST NOT LAND IN SLOT ONE. On a `partial` run the
+// loop's `answer` field holds `_finish_partial`'s document-scale record --
+// 38 of 134 stored runs, median 4,257 characters against the agent's 102 --
+// and a card that reads that field blind renders a measurement dump where a
+// sentence goes. `answerIsTheAgentS` is the one bit that tells them apart.
+const harnessWrote = runStateFrom({
+  answer: 'PARTIAL RESULT - WHAT WAS MEASURED ' + 'x'.repeat(4000),
+  runStatus: 'partial',
+  partial: {
+    established: [], open: [], stopped: null, nextAction: null,
+    routesNotTaken: [], links: [], narrative: 'REPORT ON THIS RUN',
+    answer: '', answerIsTheAgentS: false, answerBlockedClaims: 2,
+  },
+});
+assert.equal(answerSlots(harnessWrote, null).answer, null,
+  'the harness write-up reached slot one; the card shows a record where a sentence goes');
+
+const agentWrote = runStateFrom({
+  answer: 'ignored — the report carries the agent words',
+  runStatus: 'complete',
+  partial: {
+    established: [], open: [], stopped: null, nextAction: null,
+    routesNotTaken: [], links: [], narrative: 'REPORT ON THIS RUN',
+    answer: 'The highest mean is in the third group.',
+    answerIsTheAgentS: true, answerBlockedClaims: 0,
+  },
+});
+assert.equal(answerSlots(agentWrote, null).answer,
+  'The highest mean is in the third group.',
+  'the agent own answer was dropped, which is the opposite failure');
+
 console.log('run.check: ok');

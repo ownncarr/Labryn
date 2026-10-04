@@ -66,6 +66,11 @@ class StreamEvent(BaseModel):
         # the run is over cannot tell anyone WHY it filled up, which is the
         # whole question it exists to answer.
         "context_usage_updated",
+        # Which finishing turn the run is in: the gate, the conclusion and the
+        # report are not steps, so `step_created` can never cover them and the
+        # 44.3 s between the last step and `workflow_completed` had nothing on
+        # the wire at all. One of `AgentLoop._PHASES`.
+        "run_phase",
     ]
     data: dict[str, Any] = Field(default_factory=dict)
 
