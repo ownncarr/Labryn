@@ -1,0 +1,66 @@
+{
+ "case": "read",
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field06-field08-m2\\.labrynn\\labrynn.db",
+ "runs": [
+  {
+   "answerChars": 160,
+   "answerHead": "The mean liquor degrees per tanyard bay are:\n- Shalbourne: 43.0\n- Linthwaite: 41.625\n- Wrayholt: 41.5\nThe bay with the highest mean liquor degree is Shalbourne.",
+   "answerShape": {
+    "allFourInOrder": false,
+    "chars": 160,
+    "isHarnessDocument": false,
+    "matchedBy": {
+     "caveat": "",
+     "evidence": "a bare figure",
+     "next": ""
+    },
+    "offsets": {
+     "answer": 0,
+     "caveat": -1,
+     "evidence": 59,
+     "next": -1
+    },
+    "paragraphs": 1,
+    "present": {
+     "answer": true,
+     "caveat": false,
+     "evidence": true,
+     "next": false
+    },
+    "presentSlotsInOrder": true,
+    "slotsPresent": 2
+   },
+   "artifactPaths": [
+    "data/tanpits.csv"
+   ],
+   "blockedBy": [],
+   "error": null,
+   "filesWritten": [],
+   "gate": null,
+   "graphNodeKinds": {
+    "claim": 5,
+    "dataset": 1,
+    "evidence": 3,
+    "hypothesis": 1,
+    "llm_call": 5,
+    "output": 1,
+    "plan": 1,
+    "request": 1,
+    "test": 1,
+    "tool_call": 3
+   },
+   "persistedSteps": 5,
+   "project": "f08-tanyard-1aa894f0",
+   "run": "loop-d09cbefe6f",
+   "status": "complete",
+   "stepTools": [
+    "profile_dataset",
+    "record_hypothesis",
+    "test_hypothesis",
+    "rank_signals",
+    "transform_data"
+   ],
+   "stoppedReason": "finished"
+  }
+ ]
+}

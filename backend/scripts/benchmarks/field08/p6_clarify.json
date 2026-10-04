@@ -10,7 +10,7 @@
  "case": "clarify",
  "clarifyAsked": false,
  "clarifyTask": "",
- "firstReply": "Hey \u2013 so far we just have the raw table (12\u202frows \u00d7\u202f6\u202fcols). No model fit or summary yet.  \nTo compare bay performance I\u2019ll need to know which criterion you care about:\n\n| Possible metrics | What it tells you |\n|------------------|-------------------|\n| Mean\u202fliquor_degrees per bay | How \u201crich\u201d the tan is on average |\n| Mean\u202fsoak_days per bay | How long each bay keeps hides in the liquid |\n| Count of tan pits per bay | Raw throughput (but ignores quality) |\n| Median/time\u2011to\u2011tanning (tanned_on differences) | Speed of production |\n| Composite index (e.g., weighted sum of liquor_degrees & soak_days) | Trade\u2011off of quality vs. speed |\n\nPick one (or give me a formula for a composite) and I\u2019ll pull the numbers directly from the profile. Let me know, and I\u2019ll finish the comparison.",
+ "firstReply": "We haven\u2019t run anything yet \u2013 the file is only profiled.  \nTo compare bays you\u2019ll need a metric that is a *measurable, non\u2011leaky target*. The most straightforward candidates are:\n\n| Metric | Why it works | Caveat |\n|--------|--------------|--------|\n| **Mean liquor_degrees per bay** | Directly measures the strength of the tannery\u2019s product. | If higher degrees = poorer quality, use the inverse or a quality\u2011score. |\n| **Median soak_days per bay** | Captures the typical time the hides spend in the soak, a proxy for processing efficiency. | Handles skew from outliers. |\n| **Mean tanned_on\u2011to\u2011\u2026 conversion** | If you can compute a throughput time (e.g., from tanned_on to sale date), it tells you how quickly a bay operates. | Requires an external lookup for the endpoint date. |\n\nPick the metric that aligns with your business objective (quality vs. speed). Once you decide, you can pre\u2011register a hypothesis (\u201cBay\u202fA has a lower average liquor_degrees than Bay\u202fB\u201d), run the comparison with the proper checks, and then decide which bay performs better.",
  "model": {
   "capabilities": {
    "max_input_tokens": 131072,
@@ -38,7 +38,10 @@
  },
  "options": [],
  "profiled": true,
- "project": "f08-tanyard-51c2f04e",
+ "project": "f08-tanyard-15dc30bc",
  "resumed": null,
+ "understandingClarifyQuestion": null,
+ "understandingClarifyRefused": "remove ['Other'] \u2014 a free-text option is always offered automatically, so writing one spends a slot restating what the user already has. Use the room for a real alternative.",
+ "understandingProseQuestion": "",
  "verdict": "no clarify question was asked, so resumption is untested"
 }

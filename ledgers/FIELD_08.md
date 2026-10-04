@@ -54,8 +54,8 @@ in the probe process only and recorded in the output of every run that used it.
 | 5 | no internal gate/adjudication text in the answer | **NOT MET** — reproduced 2/2 domains at post-fix HEAD |
 | 6 | answer → evidence → caveat → next step | **NOT MET** — 1 of 133 live answers |
 | 7 | visible progress every tool/model step | **NOT MET** — 9 events for 11 steps |
-| 8 | clarification resumes the original task | arm below |
-| 10 | one end-to-end task: steps + artifact + readable answer + clean gate | **NOT MET** — 2 of 4 facts |
+| 8 | clarification resumes the original task | **NOT MET as driven** — a style rule discarded the question |
+| 10 | one end-to-end task: steps + artifact + readable answer + clean gate | **NOT MET** — 2 of 4, then 3 of 4 on a second run |
 
 Plus **CLAIM D (capability demotion): REFUTED.**
 
@@ -78,9 +78,14 @@ door. **RIGHT.** Longest agent gap 20.5s, 0 over 30s; the 195s wall did not
 fire. 9 events for 11 steps, and the 2 missing are both `finish`.
 
 **Q3 — how many of the three claimed-DONE criteria survive being driven?**
-PREDICTED: 2 of 3, with persistence holding. **PARTLY RIGHT.** Persistence
-held and is the strongest result in this file. See the arms below for the
-other two.
+PREDICTED: 2 of 3, and persistence would hold because it is a SQLite row.
+**RIGHT on the count and on which one.** Persistence held cross-process and is
+the strongest result in this file. Missing-file recovery held outright and the
+near-miss repair held with a limit. **Clarification resume did not survive**,
+and the reason is the one I predicted in the abstract and not in the
+particular: "verified only at the unit level" turned out to mean the
+regressions all supply the structured question that a real turn never
+produced. The hole is in front of the machinery, not in it.
 
 ## GATE 2 — TWO FRESH DOMAINS, NO SHARED VOCABULARY
 
@@ -401,14 +406,17 @@ which is the slot a working analyst actually acts on.
 
 ---
 
-## CRITERION 10 — ONE END-TO-END TASK. **NOT MET: 2 of 4 facts.**
+## CRITERION 10 — ONE END-TO-END TASK. **NOT MET.** 2 of 4, then 3 of 4.
 
-    Failure:  the integration proof fails on the two facts the user reads
-    Layer:    answer composition / verification gate
+    Failure:  neither of two live runs of the same task got all four facts;
+              and the two failed on DIFFERENT facts
+    Layer:    answer composition / verification gate (run 1)
+              persistence / artifact delivery (run 2)
 
-One real task, driven live, `max_steps` 10, then read **in a separate process**
-against the store on disk (`p6_milestone.py integration m1` then
-`... read m1`):
+### RUN 1 — the task as a user would phrase it, three parts. **2 of 4.**
+
+Driven live, `max_steps` 10, then read **in a separate process** against the
+store on disk (`p6_milestone.py integration m1` then `... read m1`):
 
     ask: "Using the tan pit records, which tanyard bay runs the strongest
           liquor on average and by how much does it lead the next one?
@@ -441,16 +449,77 @@ for, and wrote the margin too. It ran out of token budget one step before the
 finish door, so the thing it hands back is the harness's dump of its own
 measurements and a gate that blocks on a superlative.
 
-A second variant of the same task, with one part instead of three, is in
-`p6_integration2.json` and is reported there; **this is the first run, not the
-best of several.**
+### RUN 2 — the same task with one part instead of three. **3 of 4.**
+
+Run because run 1 never reached the finish door and route spread is 47%. Both
+are reported; this is not a best-of.
+
+    ask: "Using the tan pit records, write the mean liquor_degrees per tanyard
+          bay to a file I can keep, and say which bay is highest."
+
+    runStatus      complete
+    stoppedReason  finished        (41 seconds, 5 steps)
+
+    1. PERSISTED STEPS   MET    5 of 5, read cold after restart
+    2. ARTIFACT          NOT MET  see below
+    3. READABLE ANSWER   MET    160 characters, no internal text, figures right
+    4. CLEAN GATE        MET    safe=True, blocking_count=0, claims_checked=5,
+                                certifiable=False, "1 unverifiable claim(s)"
+
+The answer, in full, and it is a good one:
+
+    The mean liquor degrees per tanyard bay are:
+    - Shalbourne: 43.0
+    - Linthwaite: 41.625
+    - Wrayholt: 41.5
+    The bay with the highest mean liquor degree is Shalbourne.
+
+All three means are correct against the staged rows. Shape: 2 of 4 slots —
+answer and evidence, no caveat and no next step, which is criterion 6's
+measured pattern on a 160-character answer.
+
+**Fact 2 is the failure, and it is specific.** The file the user asked for IS
+on disk:
+
+    .../workspace/f08-tanyard-1aa894f0/bay_liquor_means.csv
+
+and the step's own stdout records it:
+
+    readBackAs: bay_liquor_means.csv
+    note: Wrote 'bay_liquor_means.csv'. Pass THAT to path/dataset_path ...
+    outputPath: "C:\...\workspace\f08-tanyard-1aa894f0\bay_liquor_means.csv"
+    rowsOut: 3
+
+and the run graph has **no `file` node for it**. `/api/runs/inspect` builds its
+`artifacts` list from `FILE`/`DATASET` nodes, so a client is served the input
+dataset and nothing else. The deliverable exists and the record of it does not.
+
+It is not uniform: run 1 DID get its files noded —
+
+    run 1 nodes:  dataset data/tanpits.csv (568 b)
+                  file    bay_means.csv    (68 b, raw_data)
+                  file    lead_margin.txt  (5 b,  report)
+    run 1 tools:  ... transform_data, run_python, finish
+    run 2 tools:  ... transform_data              (no run_python)
+
+so the writer that registers is `run_python`, and `transform_data`'s
+`outputPath` is not registered on either run. Run 1 looked covered because it
+happened to use both.
+
+And on **every** step row of both runs, `agentAction.filesWritten` is `None` —
+the field a reader would consult to answer "what did this step write" is never
+populated on the agent route, while the information is sitting in the stdout.
 
 ### Not allowed fixes
 
-* Do NOT raise `max_steps` or the token budget to make this green. The budget
+* Do NOT raise `max_steps` or the token budget to make run 1 green. The budget
   door is working correctly — it reserved room for a finish turn, measured that
   it did not have it, and said so in words. The criterion is about what the
   user holds when that happens.
+* Do NOT parse `outputPath` out of the stdout to build the node. The tool
+  already knows the path it wrote; a second reader that re-derives it from its
+  own printed text is the defect class this repository has found "at least ten
+  times in two days" (`capabilities.py`'s own words).
 
 ---
 
@@ -583,6 +652,106 @@ MET-WITH-LIMIT on one point: the ACCEPTED finish leaves no row and is not in
 `result.steps` either. Nothing measured is lost — it executed no tool — but a
 reader counting steps counts one fewer than the run took.
 
+## CRITERION 8 — CLARIFICATION RESUMES THE ORIGINAL TASK. **NOT MET as
+## driven**, and the machinery is not the reason.
+
+    Failure:  a STYLE objection to one option label discards the whole
+              structured question, nothing is recorded, and the documented
+              prose fallback reads a field that is empty in exactly this case
+    Layer:    planner  (the refusal)
+              verification gate  (its totality)
+
+### Trace evidence
+
+    ask: "Compare the bays and tell me which one is doing better."
+         (a profiled 12x6 dataset is attached; `profiled: True`)
+
+    clarifyAsked              False
+    clarifyTask               ''
+    options                   []
+    verdict  "no clarify question was asked, so resumption is untested"
+
+The turn DID ask a clarifying question — a good one, in prose, as a Markdown
+table:
+
+    Hey - so far we just have the raw table (12 rows x 6 cols). No model fit or
+    summary yet. To compare bay performance I'll need to know which criterion
+    you care about:
+    | Possible metrics | What it tells you |
+    | Mean liquor_degrees per bay | How "rich" the tan is on average |
+    | Mean soak_days per bay | ... |
+    Pick one (or give me a formula for a composite) and I'll pull the numbers.
+
+`api/projects.py:3669` files the record only `if u.clarify_question and not
+small_talk`, and `clarify.resume` refuses without a record by its own first
+line, correctly: *"resuming the WRONG task is worse than resuming nothing."*
+Every piece works. The chain has a hole at the front.
+
+### AND IT IS THE HARNESS, NOT THE MODEL — a second live turn attributes it
+
+The first record could not tell "the model omitted the field" from "validation
+refused it", and the owner differs. The probe now records all three fields, and
+the second turn says:
+
+    understandingClarifyQuestion   null
+    understandingClarifyRefused    "remove ['Other'] — a free-text option is
+                                    always offered automatically, so writing one
+                                    spends a slot restating what the user
+                                    already has. Use the room for a real
+                                    alternative."
+    understandingProseQuestion     ""          <- EMPTY
+    clarifyAsked                   False
+
+**The model produced a structured question. The harness threw the whole thing
+away because one of its option labels was "Other".**
+
+    app/engines/clarify.py:137   authored_other = ...OTHER_LABELS...
+    app/engines/clarify.py:141   if authored_other: raise ClarifyError(...)
+    app/engines/understanding.py:634   except clarify.ClarifyError:
+                                         return None, str(e)
+
+The rule itself is right and small — a free-text option is offered
+automatically, so authoring one wastes a slot. The cost is total: the
+question's own text and its other, valid options go with it.
+
+### THE DOCSTRING OUTRAN ITS CODE, and that is why nobody saw this
+
+    understanding.py:605   "A refusal is NOT an error. The prose
+    understanding.py:606    `clarifying_question` still carries the turn, so a
+    understanding.py:607    model that fails this contract degrades to the
+    understanding.py:608    previous behaviour rather than losing the question"
+
+**Measured: it does not.** `_prose_form` (580) falls back to
+`d.get("clarifying_question")` — a *different* model field — and a model that
+filled the structured `clarify` has no reason to fill the prose one too. On
+this turn it did not. So `clarifying_question` came back `""`, the structured
+one was `None`, nothing was recorded, and the composer improvised a question in
+prose from the restatement. The degradation path the docstring promises reads a
+field that is empty in exactly the case it exists for.
+
+### Real-user equivalent
+
+The exact turn the criterion is about — "compare these and tell me which is
+better" — gets a question the user cannot answer by clicking, and their reply
+is read as a brand-new ask with the original gone. This is the "chatty UX" task
+on the user's own list, and the style rule that spends it is one line.
+
+### Not allowed fixes
+
+* Do NOT let `clarify.resume` bind on a prose question. Its four refusals are
+  each load-bearing and it says so: an arbitrary sentence is indistinguishable
+  from a new ask.
+* Do NOT make the structured `clarify` field mandatory in the schema. It costs
+  budget on every turn (headroom is 36 tokens) and a forced enumeration is the
+  "fabrication the deleted framing modal shipped" that
+  `_structured_clarification` exists to prevent.
+* Do NOT delete the `Other` rule. It is correct, and "`Other` is offered
+  automatically" is a real fact about the UI. What is wrong is that a style
+  objection and a safety objection (an option naming a column that does not
+  exist — the fabrication case) are raised through the same total refusal.
+
+---
+
 ## CLAIM D — CAPABILITY DEMOTION. **REFUTED.**
 
 The briefed hypothesis was that `supports_tools=false` locks Labrynn into a
@@ -631,6 +800,27 @@ reporting it as a failure.**
 
 ---
 
+## RANKED BY WHAT A REAL USER LOSES
+
+1. **Nothing runs.** The adapter. Every criterion is moot until it is fixed,
+   and the comment above the import asserts the opposite of what the code does.
+2. **1,690 characters of harness-to-model instruction in the answer**
+   (criterion 5, path 1). 4.5% of persisted answers; 82% of the answer on the
+   runs it fires on.
+3. **A correct answer nobody can read** (criterion 5, path 2 / criterion 1
+   near miss). `answer: set | about ... | as a mean | per ...` — the prompt
+   asked for the answer in the harness's debug notation and got it.
+4. **A clarifying question thrown away over the word "Other"** (criterion 8).
+   One style rule costs the whole resume chain, and the docstring that says it
+   degrades gracefully is wrong.
+5. **The file the user asked for is on disk and not in the record**
+   (criterion 10, run 2). `transform_data`'s output is never noded;
+   `run_python`'s is.
+6. **44 of 127 seconds with nothing on screen** (criterion 7), both stretches
+   at the finish door.
+7. **One answer in 133 says what to do next** (criterion 6), and 38 are the
+   harness's own measurement dump.
+
 ## WHAT I REFUTED
 
 1. **`certifiable` was not re-measured and did not need to be** — FIELD_07
@@ -653,6 +843,11 @@ reporting it as a failure.**
    ("the counter form is what 137 of 143 rows hold") and reads the tables
    instead. I spent a probe re-finding it; recorded so the next seat does not.
 6. **CLAIM D, flatly**, and my own first instrument with it.
+7. **The "answer renderer" is not missing on the chat route at all.** 278 of
+   278 live chat replies are clean prose with no internal marker, and the one I
+   drove live refused honestly, named what it lacked, said what would unblock
+   it, and carried its own `unverified` conclusion. Every criterion-5 and
+   criterion-6 failure in this file is on the AGENT route.
 
 ## WHAT I COULD NOT MEASURE
 
@@ -668,8 +863,18 @@ reporting it as a failure.**
   cannot see `safe`/`certifiable`.
 * **Concurrency.** Three other seats' processes were live during my timing arm.
   See the confound note above.
-* **n=1 per live case.** Route spread across identical field runs is 47%. Every
-  live number here is one draw, said once.
+* **n=1 per live case**, except criterion 10 (n=2) and criterion 8 (n=2). Route
+  spread across identical field runs is 47%. Every live number here is one
+  draw, said once. Criterion 10's two runs failed on DIFFERENT facts, which is
+  the clearest single argument against trusting any one of them.
+* **Whether the `Other` refusal is the only thing blocking criterion 8.** One
+  turn, one refusal reason. A different turn may be refused for one of
+  `clarify`'s other rules, or pass; I did not sample the refusal distribution.
+* **The near-miss repair's own mechanism.** The run recovered `tanpit.csv` to
+  `tanpits.csv` in three steps and I did not establish WHICH component did it
+  — `_normalise_action_args` or the model reading `list_files`. The step rows
+  carry `inputs: None` on every row, so the arguments the tool was actually
+  called with are not in the record.
 
 ## WHAT I DID NOT DO
 

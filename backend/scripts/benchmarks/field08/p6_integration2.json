@@ -1,0 +1,57 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": true,
+  "before": "FieldInfo",
+  "field": "tool_defs",
+  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+ },
+ "answer": "The mean liquor degrees per tanyard bay are:\n- Shalbourne: 43.0\n- Linthwaite: 41.625\n- Wrayholt: 41.5\nThe bay with the highest mean liquor degree is Shalbourne.",
+ "ask": "Using the tan pit records, write the mean liquor_degrees per tanyard bay to a file I can keep, and say which bay is highest.",
+ "case": "integration",
+ "gate": {
+  "blocking_count": 0,
+  "certifiable": false,
+  "claims_checked": 5,
+  "safe": true,
+  "summary": "1 unverifiable claim(s)",
+  "vacuous": false
+ },
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "probe_reply": "PONG-0601",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f08-tanyard-1aa894f0",
+ "runIdHint": null,
+ "runStatus": "complete",
+ "stoppedDetail": "",
+ "stoppedReason": "finished",
+ "tools": [
+  "profile_dataset",
+  "record_hypothesis",
+  "test_hypothesis",
+  "rank_signals",
+  "transform_data"
+ ]
+}

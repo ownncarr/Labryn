@@ -216,6 +216,18 @@ def case_clarify(tag: str) -> dict:
         "clarifyAsked": bool(question),
         "clarifyTask": str((pending or {}).get("task") or ""),
         "options": labels,
+        # WHICH SIDE DROPPED IT. `understanding.clarify_question` is filled
+        # from the MODEL's optional `clarify` field and then validated by
+        # `_structured_clarification`, which records a REFUSAL when it throws
+        # one out. Without these three, "no record was filed" cannot be
+        # attributed, and the model omitting a field and the harness refusing
+        # it need different fixes.
+        "understandingClarifyQuestion": (first or {}).get(
+            "understanding", {}).get("clarifyQuestion"),
+        "understandingClarifyRefused": (first or {}).get(
+            "understanding", {}).get("clarifyRefused"),
+        "understandingProseQuestion": str((first or {}).get(
+            "understanding", {}).get("clarifyingQuestion") or "")[:400],
     }
     if not labels:
         rec["resumed"] = None

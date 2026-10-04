@@ -65,6 +65,14 @@ def repair_adapter() -> dict:
     cls = F.DirectOpenAICompatibleChatModel
     before = type(cls(model_name="m", api_key="k",
                       base_url="http://127.0.0.1:9").tool_defs).__name__
+    if before != "FieldInfo":
+        # THE DEFECT IS GONE AND THIS BECOMES A NO-OP, recorded as one. A seat
+        # was editing `llm_factory.py` in the shared tree while this ran, so a
+        # hard assert here would turn the fix landing into a broken probe --
+        # and every record below would stop saying whether a repair was needed.
+        return {"applied": False, "field": "tool_defs", "before": before,
+                "after": before,
+                "why": "the pydantic-v1/v2 Field mismatch is no longer present"}
     original = cls.__init__
 
     def patched(self, **kw):
