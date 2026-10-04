@@ -327,6 +327,47 @@ def _measured_scalars(e: "Evidence") -> list[float]:
     return out
 
 
+#: How far past a ranked candidate's own label the cell measured FOR it can sit.
+#:
+#: `agent_loop._obs` renders an observation as TOON or as indented JSON,
+#: whichever is smaller, decided per observation. In the first the cell is on
+#: the label's own line (`<label>,61.4`); in the second it is two lines below
+#: it (`"<group col>": "<label>",` then `"<measure col>": 61.4`). This window
+#: reaches the cell under both WITHOUT this module re-describing a rendering it
+#: does not own.
+#:
+#: ponytail: a window, not a parser. If it is generous, the neighbouring
+#: candidate's cell or the counter after the table joins the operand pool, and
+#: both of those are already admissible here (another group's mean is the same
+#: measurement; a count is what the profile arm above admits). If it were a
+#: parser, `compact.encode_if_smaller`'s output would have a second description
+#: living in the one module whose job is to not lie about provenance. Upgrade
+#: path: `agent_loop` carrying the cells in the ranking item's own meta, after
+#: which this reader and its window go.
+_AGGREGATE_CELL_WINDOW = 64
+
+
+def _aggregate_cells(content: str, candidates: Iterable[str]) -> list[float]:
+    """The figures a grouped aggregate measured FOR the candidates it ranked.
+
+    Bounded to the SPAN of the result table -- from the first candidate's label
+    to a window past the last -- so the observation's operation log, its flow
+    report and the model's own filter constants stay out. MEASURED on a real
+    `transform_data` join+aggregate: the whole observation carries 33 numbers
+    and this span carries the 3 group means.
+
+    Fails CLOSED and silently. A result preview dropped for width ("The 18
+    result row(s) are too wide to include here") carries no labels, so
+    `_ranking_labels` records none and nothing is admitted -- the same refusal
+    the gate makes today, rather than a guess at a table nobody can read.
+    """
+    spots = [content.find(str(c)) for c in candidates
+             if str(c) and str(c) in (content or "")]
+    if not spots:
+        return []
+    return _numbers_in(content[min(spots):max(spots) + _AGGREGATE_CELL_WINDOW])
+
+
 @dataclass(frozen=True)
 class Evidence:
     """One thing the harness observed."""
@@ -686,6 +727,141 @@ class EvidenceLedger:
         for e in self._items:
             out.extend(_measured_scalars(e))
         return list(dict.fromkeys(out))
+
+    def ranked_cells(self, e: Evidence) -> list[float]:
+        """The cells THIS item's own grouped aggregate measured for its groups.
+
+        A third class of harness-computed scalar, and one `measured_numbers`
+        above admits nothing of. MEASURED on a live `gpt-oss-20b` run
+        (`ledgers/FIELD_11.md`): the harness joined, aggregated three group
+        means, the gate GROUNDED two of them in one answer, refused their
+        DIFFERENCE twice -- "is not a difference, ratio or percentage of two of
+        them" -- and then certified the sentence *"the exact margin between the
+        top two rooms cannot be derived from the available files"*. That
+        sentence is false of the run and was true only of this pool. On the
+        real evidence `measured_numbers()` for an aggregate is `[]`, not even
+        its row count: `transform_data`'s meta spells the count `rowsOut` and
+        the profile arm reads only `rowCount`. So "which group leads, and by
+        how much" was underivable by construction.
+
+        WHY A CELL IS A MEASUREMENT AND A PROFILE'S SAMPLE VALUE IS NOT, which
+        is the line `measured_numbers` draws and this does not cross. The
+        profiler dumps every column of a file nobody asked a question about --
+        ~150 arbitrary numbers, and a pool made of them certified 65-96% of
+        fabrications. An aggregate's output row IS the answer to the question
+        the run asked: one row per group, every group measured the same way, by
+        the harness, over the user's own rows. It is the same thing a recorded
+        TEST's scalar is, reached by a different tool.
+
+        KEYED ON THE PRODUCT'S OWN RANKING STAMP, never on the word "aggregate"
+        in an op log. `agent_loop` sets `meta["ranking"]` only for an aggregate
+        with a `by`, two or more surviving groups, NO row-selecting op anywhere
+        in the pipeline, and a table matching the file it actually wrote -- the
+        scope checks that exist so "the highest of any X" cannot be certified
+        over a subset. A rule of my own asking merely "did an aggregate run"
+        would admit every case those checks were written to refuse.
+
+        THE JOIN IS BY STEP, because the stamp and the figures live in
+        DIFFERENT evidence items. One `transform_data` step records up to
+        three: a column list whose meta carries the op log, this ranking
+        sentence whose meta carries the candidate labels, and the step's
+        observation, which carries the result table in its CONTENT and has no
+        meta at all. Verified against a real join+aggregate rather than a
+        fixture -- `ledgers/BUILD_GATE2.md` has the three items as they come
+        out. So the figures are read off the sibling sharing this item's step
+        ref and the ranking item answers for them, which also makes it the
+        `supporting_ref` a derivation cites: `step-N:transform_data:ranking` is
+        the right address for "the order over these candidates is recorded".
+
+        ponytail: ceiling, declared. A model can route a constant it chose into
+        this pool -- `derive fee = 73.418`, then aggregate -- and two such
+        constants make their difference derivable. It buys no new certification
+        of the constant itself, which already grounds by appearance in the
+        grounding text, and the pool stays bounded by the group count. Closing
+        it needs provenance on a derived column, which is `agent_loop`'s side.
+        """
+        if not (e.can_ground and (e.meta or {}).get("ranking")):
+            return []
+        candidates = [str(c) for c in (e.meta or {}).get("ranked_candidates") or []]
+        step = str(e.ref_id or "").rsplit(":ranking", 1)[0]
+        if not candidates or not step:
+            return []
+        out: list[float] = []
+        for other in self._items:
+            if other is not e and other.can_ground and other.ref_id == step:
+                out.extend(_aggregate_cells(other.content, candidates))
+        return list(dict.fromkeys(out))
+
+    def margin_operands(self, e: Evidence) -> list[float]:
+        """The cells of THIS ranking a margin may be taken between.
+
+        THE LEADER, THE RUNNER-UP AND THE LAST, and not the rest of the table.
+        Those are the three positions a ranking sentence names -- two of them
+        are the ones `_ranking_labels` itself records (`ranked_top`,
+        `ranked_bottom`) and the third is the one the question asks for ("by how
+        much does it lead the NEXT one?").
+
+        MEASURED, AND THE REASON IS QUADRATIC. A margin pool's false-
+        certification rate tracks its number of DISTINCT pairwise differences,
+        which grows as n^2/2. Over 20 ledgers of irregular group means, drawing
+        400 fabrications each:
+
+            cells   distinct differences   false certification (mean / worst)
+                3                      3            0.41%  /  1.25%
+                8                     28            3.31%  /  5.00%
+               12                     66            5.72%  /  7.50%
+               20                    190           11.21%  / 13.75%
+
+        An aggregate carries up to 20 cells, because `data_engine`'s
+        `RESULT_PREVIEW_ROWS` is 20 and above it the `result` key is dropped
+        from the observation entirely -- so `_ranking_labels` records no
+        candidates and nothing is admitted at all. Unreduced, then, a wide
+        aggregate would hand the gate a 11% hole, against a product baseline of
+        0.75%. Reduced to three the pool costs 0.41% whatever the group count,
+        which is the only way this does not get worse the more groups a run
+        measures -- the shape of regression `measured_numbers` was written to
+        close in the first place.
+
+        ponytail: ceiling, declared and priced. A margin between two MID-TABLE
+        groups ("the fifth leads the seventh by ...") is refused. The protocol's
+        question and FIELD_11's defect are both about the leader; admitting the
+        middle costs 5.72% at twelve groups and buys a sentence nobody asked
+        for. Upgrade path: a uniqueness test -- refuse a "derivation" whose
+        window holds more than one candidate expression, which is the rule
+        `_recorded_near` already applies one judge over -- would let the whole
+        table back in, and it needs its own measurement.
+
+        `ranked_top` IS THE GATE ON THE QUANTITY, not decoration. It is
+        recorded only when the aggregate had exactly ONE measure to be first
+        by; with two, `_ranking_labels` returns the candidate labels alone and
+        the cells in the span are two different quantities interleaved, which
+        cannot be ordered and must not be subtracted from each other.
+        """
+        if not (e.meta or {}).get("ranked_top"):
+            return []
+        cells = sorted(self.ranked_cells(e), reverse=True)
+        if len(cells) < 2:
+            return []
+        return list(dict.fromkeys([cells[0], cells[1], cells[-1]]))
+
+    def margin_pools(self) -> list[list[float]]:
+        """Every recorded ranking's margin operands, as SEPARATE pools.
+
+        SEPARATE FROM `measured_numbers()`, AND MEASURED RATHER THAN PREFERRED.
+        Merged into it the same cells take the false-certification rate on 400
+        randomly drawn fabrications per domain from **0.75% to 5.38%** -- 15
+        pairs where there were 3, and cross-kind pairs (a group mean against a
+        recorded `n`) whose ratios pile up in the 90-130 band that a bare
+        integer claim's half-unit tolerance then catches. As their own pool,
+        searched for a DIFFERENCE only and reduced by `margin_operands`, the
+        same figures cost **0.88%** end to end, and the whole of that delta --
+        ONE fabrication in 800 -- is a bare integer: on every shape a margin is
+        actually written in (two decimals, one decimal) the added rate is 0 of
+        600. `ledgers/BUILD_GATE2.md` carries both runs and the arms they came
+        from.
+        """
+        return [cells for cells in (self.margin_operands(e) for e in self._items)
+                if len(cells) > 1]
 
     def known_columns(self) -> set[str]:
         cols: set[str] = {str(c).lower() for c in self._vocabulary}
@@ -2971,7 +3147,8 @@ def _fuller_record(token: str, pool: Iterable[float]) -> Optional[float]:
 _DERIVATION_POOL = 12
 
 
-def _is_derived_number(token: str, pool: Iterable[float]) -> Optional[str]:
+def _is_derived_number(token: str, pool: Iterable[float],
+                       *, difference_only: bool = False) -> Optional[str]:
     """Is this figure an arithmetic DERIVATION of two recorded numbers?
 
     An agent that measures 0.6945 and 0.6941 and reports the difference
@@ -2991,7 +3168,21 @@ def _is_derived_number(token: str, pool: Iterable[float]) -> Optional[str]:
     numbers = list(dict.fromkeys(pool))[:_DERIVATION_POOL]
     for i, a in enumerate(numbers):
         for b in numbers[i + 1:]:
-            for expr, candidate in (
+            # `difference_only` IS A MEASURED RESTRICTION, NOT A TASTE. See
+            # `EvidenceLedger.margin_pools`: over two sibling group means a
+            # subtraction is the report ("leads by 3.83 units", which is what
+            # the protocol asks for in those words) while `100 * a / b` piles
+            # candidate values into the 90-130 band, and a bare integer claim
+            # carries a half-unit tolerance that then catches them. Measured
+            # cost of admitting the other six operations over cells: 3.00%
+            # false certification against 1.12%. The cost of refusing them is
+            # that "6.6% higher than the runner-up" is not a derivation off an
+            # aggregate; that sentence is not the deliverable and nearly
+            # tripling the rate to buy it is not a trade this gate makes.
+            operations = (
+                (f"{a:g} - {b:g}", a - b),
+                (f"{b:g} - {a:g}", b - a),
+            ) if difference_only else (
                 (f"{a:g} - {b:g}", a - b),
                 (f"{b:g} - {a:g}", b - a),
                 (f"{a:g} / {b:g}", (a / b) if b else None),
@@ -3000,7 +3191,8 @@ def _is_derived_number(token: str, pool: Iterable[float]) -> Optional[str]:
                 (f"100 * {b:g} / {a:g}", (100.0 * b / a) if a else None),
                 (f"100 - 100 * {a:g} / {b:g}", (100.0 - 100.0 * a / b) if b else None),
                 (f"100 - 100 * {b:g} / {a:g}", (100.0 - 100.0 * b / a) if a else None),
-            ):
+            )
+            for expr, candidate in operations:
                 if candidate is None:
                     continue
                 if abs(candidate - value) <= tolerance:
@@ -3853,6 +4045,17 @@ class AntiHallucinationEngine:
         # fabricated figure be assembled out of raw CSV cell values; see
         # `measured_numbers`.
         derivation = _is_derived_number(claim.text, ledger.measured_numbers())
+        if not derivation:
+            # THE MARGIN BETWEEN TWO GROUPS OF ONE RECORDED AGGREGATE, which is
+            # the deliverable "which group leads, and by how much" asks for and
+            # the one figure this gate could not certify. Each ranking's cells
+            # are their own pool and only a SUBTRACTION is searched; both halves
+            # are measured, in `EvidenceLedger.margin_pools`.
+            for cells in ledger.margin_pools():
+                derivation = _is_derived_number(claim.text, cells,
+                                                difference_only=True)
+                if derivation:
+                    break
         if derivation:
             # A derivation whose two operands come from ONE observation names
             # it. One spanning two observations names neither and stays
@@ -3861,8 +4064,16 @@ class AntiHallucinationEngine:
             return ClaimVerdict(
                 claim, Verdict.GROUNDED,
                 f"derived from recorded observations ({derivation})",
+                # THE RANKING ITEM ANSWERS FOR ITS OWN CELLS, or a margin
+                # derived from one aggregate names no observation at all: its
+                # operands are in `margin_pools` and in no single item's
+                # `_measured_scalars`, and an uncited derivation is the half of
+                # this verdict a reader cannot reproduce.
                 supporting_ref=ledger.ref_of(
-                    lambda e: bool(_is_derived_number(claim.text, _measured_scalars(e)))),
+                    lambda e: bool(_is_derived_number(claim.text, _measured_scalars(e)))
+                    or bool(_is_derived_number(claim.text,
+                                               ledger.margin_operands(e),
+                                               difference_only=True))),
             )
         if record is not None:
             # ALREADY BLOCKING, and BELOW the derivation check so it cannot take
