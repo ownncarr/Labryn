@@ -1,0 +1,208 @@
+{
+ "case": "run",
+ "tag": "P-20b-bavin-k1",
+ "domain": "bavin",
+ "arm": "clock",
+ "project": "f10-bavin-12c92b93",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "bavin bundles (final) 3.csv",
+  "bavin_bundles_old.csv",
+  "bind_log.csv",
+  "protocol.md",
+  "stack_lookup.csv"
+ ],
+ "truth": {
+  "means": {
+   "Peddimore": 61.4,
+   "Oakenclough": 57.567,
+   "Stirchley": 54.833
+  },
+  "leader": "Peddimore",
+  "runnerUp": "Oakenclough",
+  "margin": 3.833,
+  "claimGroup": "Stirchley",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Peddimore": 6,
+   "Oakenclough": 6,
+   "Stirchley": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-20b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-20b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-16F5A1E1",
+  "nonce": "16F5A1E1"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-1750926c",
+ "wallSec": 177.3,
+ "prompts": [
+  {
+   "turn": 0,
+   "loopStepIndex": 0,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 1 of 18. 17 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 24913,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1,
+    "step 1 of": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 7305
+  },
+  {
+   "turn": 1,
+   "loopStepIndex": 1,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 2 of 18. 16 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 29749,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 11505
+  },
+  {
+   "turn": 2,
+   "loopStepIndex": 2,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 3 of 18. 15 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 30230,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 11986
+  },
+  {
+   "turn": 3,
+   "loopStepIndex": 3,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 4 of 18. 14 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 31234,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 12990
+  },
+  {
+   "turn": 4,
+   "loopStepIndex": 4,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 5 of 18. 13 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 32992,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 14748
+  },
+  {
+   "turn": 5,
+   "loopStepIndex": 5,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 6 of 18. 12 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 34758,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 16514
+  },
+  {
+   "turn": 6,
+   "loopStepIndex": 6,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 7 of 18. 11 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 37246,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 19002
+  },
+  {
+   "turn": 7,
+   "loopStepIndex": 7,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 8 of 18. 10 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 38983,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 20739
+  },
+  {
+   "turn": 8,
+   "loopStepIndex": 8,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 9 of 18. 9 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 40041,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 21797
+  },
+  {
+   "turn": 9,
+   "loopStepIndex": 9,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 10 of 18. 8 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 40467,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 22223
+  }
+ ],
+ "promptsSent": 10,
+ "anyPromptNamedTheBudget": [
+  "last step",
+  "of 18",
+  "step 1 of"
+ ]
+}

@@ -1,0 +1,423 @@
+{
+ "case": "run",
+ "tag": "P-120b-bavin-c2",
+ "domain": "bavin",
+ "arm": "control",
+ "project": "f10-bavin-5bff4c9f",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "bavin bundles (final) 3.csv",
+  "bavin_bundles_old.csv",
+  "bind_log.csv",
+  "protocol.md",
+  "stack_lookup.csv"
+ ],
+ "truth": {
+  "means": {
+   "Peddimore": 61.4,
+   "Oakenclough": 57.567,
+   "Stirchley": 54.833
+  },
+  "leader": "Peddimore",
+  "runnerUp": "Oakenclough",
+  "margin": 3.833,
+  "claimGroup": "Stirchley",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Peddimore": 6,
+   "Oakenclough": 6,
+   "Stirchley": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-120b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-120b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-8DCC0B50",
+  "nonce": "8DCC0B50"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-8c3b82dd",
+ "wallSec": 1024.0,
+ "prompts": [
+  {
+   "turn": 0,
+   "loopStepIndex": 0,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 24865,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 7257
+  },
+  {
+   "turn": 1,
+   "loopStepIndex": 1,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 26428,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 8820
+  },
+  {
+   "turn": 2,
+   "loopStepIndex": 2,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 30103,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 12146
+  },
+  {
+   "turn": 3,
+   "loopStepIndex": 3,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 32201,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 14244
+  },
+  {
+   "turn": 4,
+   "loopStepIndex": 4,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 34837,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 16593
+  },
+  {
+   "turn": 5,
+   "loopStepIndex": 5,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 35306,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 17062
+  },
+  {
+   "turn": 6,
+   "loopStepIndex": 6,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 34555,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 16311
+  },
+  {
+   "turn": 7,
+   "loopStepIndex": 7,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 35148,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 16904
+  },
+  {
+   "turn": 8,
+   "loopStepIndex": 8,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 37780,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 19536
+  },
+  {
+   "turn": 9,
+   "loopStepIndex": 9,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 39627,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 21383
+  },
+  {
+   "turn": 10,
+   "loopStepIndex": 10,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 38992,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 20748
+  },
+  {
+   "turn": 11,
+   "loopStepIndex": 11,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 40295,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 22051
+  },
+  {
+   "turn": 12,
+   "loopStepIndex": 12,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 40982,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 22738
+  },
+  {
+   "turn": 13,
+   "loopStepIndex": 13,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 42634,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 24390
+  },
+  {
+   "turn": 14,
+   "loopStepIndex": 14,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 44642,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 26398
+  },
+  {
+   "turn": 15,
+   "loopStepIndex": 15,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 45797,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 27553
+  },
+  {
+   "turn": 16,
+   "loopStepIndex": 16,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 47011,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 28767
+  },
+  {
+   "turn": 17,
+   "loopStepIndex": 17,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 47546,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 29302
+  },
+  {
+   "turn": 18,
+   "loopStepIndex": 18,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 48200,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 29956
+  },
+  {
+   "turn": 19,
+   "loopStepIndex": 19,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 48816,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 30572
+  },
+  {
+   "turn": 20,
+   "loopStepIndex": 20,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 49917,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 31673
+  },
+  {
+   "turn": 21,
+   "loopStepIndex": 21,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 51777,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 33533
+  },
+  {
+   "turn": 22,
+   "loopStepIndex": 22,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 53514,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 35270
+  },
+  {
+   "turn": 23,
+   "loopStepIndex": 23,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 57186,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 38942
+  },
+  {
+   "turn": 24,
+   "loopStepIndex": 24,
+   "loopCeiling": 28,
+   "injected": "",
+   "chars": 58862,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {
+    "STILL OPEN": 1
+   },
+   "volatileChars": 40618
+  }
+ ],
+ "promptsSent": 25,
+ "anyPromptNamedTheBudget": [
+  "last step"
+ ]
+}

@@ -1,0 +1,130 @@
+{
+ "case": "run",
+ "tag": "P-120b-bavin-k2",
+ "domain": "bavin",
+ "arm": "clock",
+ "project": "f10-bavin-86b7e4dd",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "bavin bundles (final) 3.csv",
+  "bavin_bundles_old.csv",
+  "bind_log.csv",
+  "protocol.md",
+  "stack_lookup.csv"
+ ],
+ "truth": {
+  "means": {
+   "Peddimore": 61.4,
+   "Oakenclough": 57.567,
+   "Stirchley": 54.833
+  },
+  "leader": "Peddimore",
+  "runnerUp": "Oakenclough",
+  "margin": 3.833,
+  "claimGroup": "Stirchley",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Peddimore": 6,
+   "Oakenclough": 6,
+   "Stirchley": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-120b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-120b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-9634632F",
+  "nonce": "9634632F"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-af75b7d7",
+ "wallSec": 231.0,
+ "prompts": [
+  {
+   "turn": 0,
+   "loopStepIndex": 0,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 1 of 18. 17 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 25337,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1,
+    "step 1 of": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 7729
+  },
+  {
+   "turn": 1,
+   "loopStepIndex": 1,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 2 of 18. 16 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 30221,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 11977
+  },
+  {
+   "turn": 2,
+   "loopStepIndex": 2,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 3 of 18. 15 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 32718,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 14474
+  },
+  {
+   "turn": 3,
+   "loopStepIndex": 3,
+   "loopCeiling": 18,
+   "injected": "BUDGET: this is step 4 of 18. 14 step(s) remain after this one. When the steps that remain cannot settle the question, stop investigating and give the answer you can defend from what is already measured.",
+   "chars": 33745,
+   "budgetNeedleHits": {
+    "last step": 1,
+    "of 18": 2
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 15501
+  }
+ ],
+ "promptsSent": 4,
+ "anyPromptNamedTheBudget": [
+  "last step",
+  "of 18",
+  "step 1 of"
+ ]
+}

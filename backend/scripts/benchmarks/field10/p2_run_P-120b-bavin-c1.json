@@ -1,0 +1,219 @@
+{
+ "case": "run",
+ "tag": "P-120b-bavin-c1",
+ "domain": "bavin",
+ "arm": "control",
+ "project": "f10-bavin-2c5acc3c",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "bavin bundles (final) 3.csv",
+  "bavin_bundles_old.csv",
+  "bind_log.csv",
+  "protocol.md",
+  "stack_lookup.csv"
+ ],
+ "truth": {
+  "means": {
+   "Peddimore": 61.4,
+   "Oakenclough": 57.567,
+   "Stirchley": 54.833
+  },
+  "leader": "Peddimore",
+  "runnerUp": "Oakenclough",
+  "margin": 3.833,
+  "claimGroup": "Stirchley",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Peddimore": 6,
+   "Oakenclough": 6,
+   "Stirchley": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-120b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-120b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-0B8E68F8",
+  "nonce": "0B8E68F8"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-641d66a9",
+ "wallSec": 580.2,
+ "prompts": [
+  {
+   "turn": 0,
+   "loopStepIndex": 0,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 24869,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 7261
+  },
+  {
+   "turn": 1,
+   "loopStepIndex": 1,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 29782,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 11538
+  },
+  {
+   "turn": 2,
+   "loopStepIndex": 2,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 32279,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 14035
+  },
+  {
+   "turn": 3,
+   "loopStepIndex": 3,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 33307,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 15063
+  },
+  {
+   "turn": 4,
+   "loopStepIndex": 4,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 34883,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 16639
+  },
+  {
+   "turn": 5,
+   "loopStepIndex": 5,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 34333,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 16089
+  },
+  {
+   "turn": 6,
+   "loopStepIndex": 6,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 39124,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 20880
+  },
+  {
+   "turn": 7,
+   "loopStepIndex": 7,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 39925,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 21681
+  },
+  {
+   "turn": 8,
+   "loopStepIndex": 8,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 43242,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 24998
+  },
+  {
+   "turn": 9,
+   "loopStepIndex": 9,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 44981,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 26737
+  },
+  {
+   "turn": 10,
+   "loopStepIndex": 10,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 45569,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 27325
+  },
+  {
+   "turn": 11,
+   "loopStepIndex": 11,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 47275,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 29031
+  }
+ ],
+ "promptsSent": 12,
+ "anyPromptNamedTheBudget": [
+  "last step"
+ ]
+}

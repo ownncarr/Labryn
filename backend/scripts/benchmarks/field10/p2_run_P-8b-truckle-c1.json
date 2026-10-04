@@ -1,0 +1,112 @@
+{
+ "case": "run",
+ "tag": "P-8b-truckle-c1",
+ "domain": "truckle",
+ "arm": "control",
+ "project": "f10-truckle-0ef6ff78",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "protocol.md",
+  "room_lookup.csv",
+  "scald_log.csv",
+  "truckle presses (final) 2.csv",
+  "truckle_presses_old.csv"
+ ],
+ "truth": {
+  "means": {
+   "Hollinsclough": 61.4,
+   "Marchbank": 57.567,
+   "Tydderley": 54.833
+  },
+  "leader": "Hollinsclough",
+  "runnerUp": "Marchbank",
+  "margin": 3.833,
+  "claimGroup": "Tydderley",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Hollinsclough": 6,
+   "Marchbank": 6,
+   "Tydderley": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "qwen/qwen3-8b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "qwen/qwen3-8b",
+   "supports_response_schema": null,
+   "supports_tools": false,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 8192,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "observed",
+   "notes": [
+    "window 131072 read from OpenRouter's model board",
+    "supports_tools=False observed from a provider rejection"
+   ]
+  },
+  "capability_provenance": "observed",
+  "probeReply": "PONG-A86CEE5E",
+  "nonce": "A86CEE5E"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-80245e36",
+ "wallSec": 88.1,
+ "prompts": [
+  {
+   "turn": 0,
+   "loopStepIndex": 0,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 24553,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 6945
+  },
+  {
+   "turn": 1,
+   "loopStepIndex": 1,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 29519,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 11275
+  },
+  {
+   "turn": 2,
+   "loopStepIndex": 2,
+   "loopCeiling": 18,
+   "injected": "",
+   "chars": 32030,
+   "budgetNeedleHits": {
+    "last step": 1
+   },
+   "loopNeedleHits": {},
+   "volatileChars": 13786
+  }
+ ],
+ "promptsSent": 3,
+ "anyPromptNamedTheBudget": [
+  "last step"
+ ]
+}
