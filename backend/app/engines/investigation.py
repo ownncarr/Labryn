@@ -278,6 +278,22 @@ class InvestigationEngine:
     ) -> list[dict[str, Any]]:
         """Form hypotheses from measured associations in the actual data."""
         target = dataset_profile.get("targetCandidate")
+        # NOT A TARGET THE DATA NAMED. `DataEngine._detect_target_candidate`
+        # falls back to the LAST COLUMN when no column carries an outcome
+        # keyword, and that pick is a convention, not a measurement -- measured
+        # over ten ordinary files it named one on ten and refused on none.
+        # Hypotheses pre-registered against it arrive with effect sizes and no
+        # disclosure that the outcome was the harness's own guess: four of
+        # them, on one file, about a process setting the question never
+        # mentioned. That is a research programme the user did not commission.
+        #
+        # DEGRADES TO THE HONEST MESSAGE, NOT TO AN ERROR: `None` is already
+        # handled one layer down -- `rank_candidate_signals(path, None)`
+        # returns [] and this engine reports "no target column could be
+        # identified" (measured), which is item 10's refusing without sounding
+        # broken. See ledgers/FIELD_12.md.
+        if dataset_profile.get("targetCandidateRule") == "positional_guess":
+            target = None
         columns = [c.get("name") for c in dataset_profile.get("columns", [])]
         path = dataset_path or dataset_profile.get("filePath")
 

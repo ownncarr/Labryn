@@ -204,6 +204,7 @@ class DataEngine:
             columns=columns_profile,
             previewRows=preview_rows,
             targetCandidate=target_cand,
+            targetCandidateRule=cls._target_rule(list(df.columns)),
             filePath=str(path.resolve()),
         )
 
@@ -257,9 +258,12 @@ class DataEngine:
             previewRows=streamed["previewRows"],
             filePath=str(path.resolve()),
         )
-        profile.targetCandidate = cls._detect_target_candidate(
-            [c.name for c in profile.columns]
-        )
+        # ONE LIST, BOTH ANSWERS. `columns` here holds ColumnProfile objects,
+        # not strings, and deriving the names twice is how the pick and its
+        # provenance come to disagree about which columns they looked at.
+        names = [c.name for c in profile.columns]
+        profile.targetCandidate = cls._detect_target_candidate(names)
+        profile.targetCandidateRule = cls._target_rule(names)
         return profile
 
     @classmethod
@@ -295,6 +299,17 @@ class DataEngine:
 
     @classmethod
     def _detect_target_candidate(cls, columns: list[str]) -> Optional[str]:
+        """The pick. `_target_rule` beside it says WHICH rule produced it.
+
+        Rule 3 is a CONVENTION, not a measurement: most supervised files put
+        the label last, and most exports do not. Measured over ten ordinary
+        column sets with no outcome column at all, this named a target on ten
+        of ten and refused on none -- `notes`, `recorded_at`, `racked_on`,
+        `label_printer_id`, `net_pay` were all elected by position. The
+        convention is worth keeping; the SILENCE about which rule produced it
+        is not, because the one caller that pre-registers hypotheses off it
+        cannot tell a keyword hit from a coin flip. See ledgers/FIELD_12.md.
+        """
         for col in columns:
             normalized = col.lower().strip().replace(" ", "_").replace("-", "_")
             if normalized in cls.TARGET_KEYWORDS:
@@ -304,6 +319,25 @@ class DataEngine:
             if any(k in normalized for k in cls.TARGET_KEYWORDS):
                 return col
         return columns[-1] if columns else None
+
+    @classmethod
+    def _target_rule(cls, columns: list[str]) -> str:
+        """Which of the three rules produced `_detect_target_candidate`.
+
+        READS THE SAME KEYWORD LIST, deliberately. `dataset_nature` already
+        re-derives this for its own prose, and a THIRD derivation is how two
+        answers to one question appear. This is the producer's own answer, so
+        every reader downstream gets the pick and its provenance from the same
+        place that made it.
+        """
+        for col in columns:
+            normalized = col.lower().strip().replace(" ", "_").replace("-", "_")
+            if normalized in cls.TARGET_KEYWORDS:
+                return "keyword"
+        for col in columns:
+            if any(k in col.lower() for k in cls.TARGET_KEYWORDS):
+                return "keyword_substring"
+        return "positional_guess" if columns else "none"
 
 
 # ===========================================================================
