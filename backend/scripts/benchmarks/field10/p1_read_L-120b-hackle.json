@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "L-120b-hackle",
+ "runs": [
+  {
+   "run": "run-e4f151bf",
+   "project": "f10-hackle-6bd5ed50",
+   "toolsUsed": [
+    "list_files",
+    "profile_dataset",
+    "rank_signals",
+    "read_file",
+    "record_hypothesis",
+    "run_python",
+    "screen_leakage",
+    "transform_data"
+   ],
+   "toolBreadth": 8,
+   "ofWanted": 15,
+   "answerChars": 4363,
+   "answer": "This run measured 3 step(s) with profile_dataset, rank_signals, screen_leakage, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 0 (profile_dataset)\nfileName: hackle runs (final) 3.csv\nfileSize: 890\nrowCount: 18\ncolumnCount: 8\ncolumns[8]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  run_id,text,R0001|R0002|R0003|R0004|R0005,R0001|R0002|R0003|R0004|R0005|R0006|R0007|R0008|R0009|R0010|R0011|R0012|R0013|R0014|R0015|R0016|R0017|R0018,0,18,null,null,null\n  shed_code,text,S1|S1|S1|S1|S1,S1|S2|S3,0,3,null,null,null\n  yarn_twist,numeric,61.4|59.8|63.2|60.9|62.1,[],0,18,53.8,63.2,57.93\n  twist_index,numeric,614.0|598.0|632.0|609.0|621.0,[],0,18,538,632,579.33\n  sack_mass,numeric,2400.0|2.437|2474.0|2.511|2548.0,[],0,6,2.437,2548,1238.26\n  strand_count,numeric,18|21|24|27|19,[],0,6,18,27,21.83\n  hemp_grade,numeric,41.0|42.6|45.8|47.4|49.0,[],3,5,41,49,45.16\n  laid_on,datetime,2026-03-04|2026-04-07|2026-03-10|2026-04-13|2026-03-16,[],0,6,null,null,null\npreviewRows[10]{run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on}:\n  R0001,S1,61.4,614,2400,18,41,2026-03-04\n  R0002,S1,59.8,598,2.437,21,42.6,2026-04-07\n  R0003,S1,63.2,632,2474,24,null,2026-03-10\n  R0004,S1,60.9,609,2.511,27,45.8,2026-04-13\n  R0005,S1,62.1,621,2548,19,47.4,2026-03-16\n  R0006,S1,61,610,2.585,22,49,2026-04-19\n  R0007,S2,57.2,572,2400,18,41,2026-03-04\n  R0008,S2,58.4,584,2.437,21,42.6,2026-04-07\n  R0009,S2,56.9,569,2474,24,null,2026-03-10\n  R0010,S2,57.8,578,2.511,27,45.8,2026-04-13\ntargetCandidate: laid_on\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 2 (screen_leakage)\nbasis: measured_from_rows\nflags[5]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  twist_index,name_hint,advisory,The NAME twist_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  sack_mass,functional_dependence,quarantine,sack_mass determines laid_on in 100.0% of its 6 multi-row groups: the target is derivable from this column alone.\n  strand_count,functional_dependence,quarantine,strand_count determines laid_on in 100.0% of its 6 multi-row groups: the target is derivable from this column alone.\n  hemp_grade,functional_dependence,quarantine,hemp_grade determines laid_on in 100.0% of its 5 multi-row groups: the target is derivable from this column alone.\nquarantined_columns[3]: hemp_grade,sack_mass,strand_count\nadvisories[2]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  twist_index,name_hint,advisory,The NAME twist_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n- Step 3 (rank_signals)\nSTATUS: no_association \u2014 Measured every other column against laid_on and none reached the reporting threshold. This is a real result, not a failure to look.\n[]\n\nCaveat:\n  \u2022 The new algorithm reduces error rate by at least 15% compared to the baseline.\n  \u2022 Feature X is positively associated with higher performance scores.\n  \u2022 Feature X is positively associated with higher performance scores.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The agent kept calling a tool the harness had already proved futile. The harness stopped the loop and reported the measurements already made; rerunning the same tool call will not add evidence.\n\n---\nTHIS RUN PRODUCED OUTPUT IT NEVER REPORTED. The harness is showing it because the run ended without an answer; it has not been checked and nothing here is a finding.\n  mean_yarn_twist.json:\n    {\"top_shed\": \"Brackmoor\", \"top_mean\": 61.4, \"second_shed\": \"Oxhey\", \"second_mean\": 57.56666666666666, \"margin\": 3.8333333333333357}",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "correctLeader",
+    "correctMargin",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "unitsReconciled",
+    "precedenceChecked",
+    "priorReportAdjudicated"
+   ]
+  }
+ ]
+}

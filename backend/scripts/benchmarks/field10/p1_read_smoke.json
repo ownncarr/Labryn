@@ -1,0 +1,69 @@
+{
+ "case": "read",
+ "tag": "smoke",
+ "runs": [
+  {
+   "run": "run-fcf09187",
+   "project": "f10-hackle-14fd3179",
+   "toolsUsed": [
+    "profile_dataset",
+    "rank_signals",
+    "run_python",
+    "screen_leakage"
+   ],
+   "toolBreadth": 4,
+   "ofWanted": 15,
+   "answerChars": 0,
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": false,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "answerReadable",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated"
+   ]
+  }
+ ]
+}

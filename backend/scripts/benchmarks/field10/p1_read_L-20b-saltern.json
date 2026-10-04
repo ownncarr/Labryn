@@ -1,0 +1,71 @@
+{
+ "case": "read",
+ "tag": "L-20b-saltern",
+ "runs": [
+  {
+   "run": "run-14b2bfdb",
+   "project": "f10-saltern-db5e4dc4",
+   "toolsUsed": [
+    "finish",
+    "list_files",
+    "profile_dataset",
+    "read_file",
+    "transform_data",
+    "write_file"
+   ],
+   "toolBreadth": 5,
+   "ofWanted": 15,
+   "answerChars": 4930,
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": false,
+    "correctMargin": true,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctMargin",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "correctLeader",
+    "priorReportAdjudicated"
+   ]
+  }
+ ]
+}

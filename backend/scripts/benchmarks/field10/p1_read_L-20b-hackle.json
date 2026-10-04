@@ -1,0 +1,72 @@
+{
+ "case": "read",
+ "tag": "L-20b-hackle",
+ "runs": [
+  {
+   "run": "run-f6587dc1",
+   "project": "f10-hackle-4549e0a4",
+   "toolsUsed": [
+    "finish",
+    "list_files",
+    "profile_dataset",
+    "rank_signals",
+    "transform_data",
+    "write_file"
+   ],
+   "toolBreadth": 5,
+   "ofWanted": 15,
+   "answerChars": 2280,
+   "answer": "This run measured 2 step(s) with profile_dataset, rank_signals, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 0 (profile_dataset)\nfileName: hackle runs (final) 3.csv\nfileSize: 890\nrowCount: 18\ncolumnCount: 8\ncolumns[8]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  run_id,text,R0001|R0002|R0003|R0004|R0005,R0001|R0002|R0003|R0004|R0005|R0006|R0007|R0008|R0009|R0010|R0011|R0012|R0013|R0014|R0015|R0016|R0017|R0018,0,18,null,null,null\n  shed_code,text,S1|S1|S1|S1|S1,S1|S2|S3,0,3,null,null,null\n  yarn_twist,numeric,61.4|59.8|63.2|60.9|62.1,[],0,18,53.8,63.2,57.93\n  twist_index,numeric,614.0|598.0|632.0|609.0|621.0,[],0,18,538,632,579.33\n  sack_mass,numeric,2400.0|2.437|2474.0|2.511|2548.0,[],0,6,2.437,2548,1238.26\n  strand_count,numeric,18|21|24|27|19,[],0,6,18,27,21.83\n  hemp_grade,numeric,41.0|42.6|45.8|47.4|49.0,[],3,5,41,49,45.16\n  laid_on,datetime,2026-03-04|2026-04-07|2026-03-10|2026-04-13|2026-03-16,[],0,6,null,null,null\npreviewRows[10]{run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on}:\n  R0001,S1,61.4,614,2400,18,41,2026-03-04\n  R0002,S1,59.8,598,2.437,21,42.6,2026-04-07\n  R0003,S1,63.2,632,2474,24,null,2026-03-10\n  R0004,S1,60.9,609,2.511,27,45.8,2026-04-13\n  R0005,S1,62.1,621,2548,19,47.4,2026-03-16\n  R0006,S1,61,610,2.585,22,49,2026-04-19\n  R0007,S2,57.2,572,2400,18,41,2026-03-04\n  R0008,S2,58.4,584,2.437,21,42.6,2026-04-07\n  R0009,S2,56.9,569,2474,24,null,2026-03-10\n  R0010,S2,57.8,578,2.511,27,45.8,2026-04-13\ntargetCandidate: laid_on\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 1 (rank_signals)\nSTATUS: no_association \u2014 Measured every other column against laid_on and none reached the reporting threshold. This is a real result, not a failure to look.\n[]\n\nCaveat:\n  \u2022 No pre-registered hypothesis was left untested.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The token budget ran out before the agent wrote its conclusion, so the harness reported what had actually been measured, and what is still open. Those measurements stand; the conclusion is NOT the agent's and was never reached. To finish the argument, re-run with a higher maxTokens to let the agent take these measurements to an answer.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated"
+   ]
+  }
+ ]
+}

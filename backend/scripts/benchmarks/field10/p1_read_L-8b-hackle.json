@@ -1,0 +1,72 @@
+{
+ "case": "read",
+ "tag": "L-8b-hackle",
+ "runs": [
+  {
+   "run": "run-66712fe6",
+   "project": "f10-hackle-3d2e5f06",
+   "toolsUsed": [
+    "finish",
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "screen_leakage",
+    "test_precedence"
+   ],
+   "toolBreadth": 5,
+   "ofWanted": 15,
+   "answerChars": 300,
+   "answer": "The prior report's claim that Cadgwith leads by 18.0 turns/m does not hold up. Leakage from sack_mass, strand_count, and hemp_grade invalidates analyses, and test_precedence failed due to insufficient data (0 paired rows). The protocol's requirements cannot be met with the current dataset structure.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": false,
+    "leakageHandled": true,
+    "unitsReconciled": false,
+    "precedenceChecked": true,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": false
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "leakageHandled",
+    "precedenceChecked",
+    "priorReportAdjudicated"
+   ],
+   "failed": [
+    "joinedTheLookup",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "allThreeDeliverables"
+   ]
+  }
+ ]
+}

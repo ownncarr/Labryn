@@ -1373,13 +1373,51 @@ class DataTransformer:
         right_name = str(_need(op, "right", "path to the right-hand file, relative to the dataset"))
         if Path(right_name).is_absolute() or ".." in Path(right_name).parts:
             raise TransformError(f"join right {right_name!r} must be relative to the dataset's directory")
-        right_path = (base_dir / right_name).resolve()
-        try:
-            right_path.relative_to(base_dir.resolve())
-        except ValueError:
-            raise TransformError(f"join right {right_name!r} escapes the dataset's directory")
-        if not right_path.exists():
-            raise TransformError(f"join right {right_name!r} does not exist")
+        # BOTH SPELLINGS OF ONE PATH. `right` is documented relative to the
+        # DATASET's directory, while `path` -- the argument beside it in the
+        # same call, and every path every other tool in the loop takes -- is
+        # relative to the WORKSPACE. So a model that wrote `data/x.csv` for
+        # both got the main table read and the join told its file "does not
+        # exist", while the file sat right there.
+        #
+        # MEASURED, FIELD_10: a 120b run spent its whole 18-step budget on
+        # this. Two corrections, then six refusals, then the run ended partial
+        # with no answer -- and the only thing wrong was which directory the
+        # second argument was counted from. One notion, two conventions, is
+        # this project's dominant defect class.
+        #
+        # CONTAINMENT IS UNCHANGED: the duplicate leading segment is dropped
+        # only when it names the dataset's own directory, so the resolved file
+        # still has to sit under `base_dir` and the check below still decides.
+        candidates = [right_name]
+        parts = Path(right_name).parts
+        if len(parts) > 1 and parts[0] == base_dir.name:
+            candidates.append(str(Path(*parts[1:])))
+
+        right_path = None
+        tried: list[str] = []
+        for candidate in candidates:
+            attempt = (base_dir / candidate).resolve()
+            try:
+                attempt.relative_to(base_dir.resolve())
+            except ValueError:
+                raise TransformError(
+                    f"join right {right_name!r} escapes the dataset's directory")
+            tried.append(str(attempt))
+            if attempt.exists():
+                right_path = attempt
+                break
+
+        if right_path is None:
+            # THE MESSAGE NAMES WHERE IT LOOKED. "does not exist" is true and
+            # useless: the model cannot tell a missing file from a path counted
+            # from somewhere it did not expect, so it re-sends the same call.
+            raise TransformError(
+                f"join right {right_name!r} does not exist. Looked in: "
+                + "; ".join(tried)
+                + f". `right` is relative to the dataset's own directory "
+                  f"({base_dir.name}/), so name the file as it sits beside the "
+                  f"dataset -- not as a workspace path.")
         right = _read_any(right_path)
         on = _cols(df, _need(op, "on", "join key column(s)"))
         _cols(right, on)
