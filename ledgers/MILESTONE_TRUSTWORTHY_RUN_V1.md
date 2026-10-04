@@ -169,3 +169,84 @@ checked and quoted.
 **We are not allowed to stop yet.** Three criteria have evidence; the rest are
 either measured gaps with owners or unverified. A criterion is not MET because a
 commit message said so.
+
+---
+
+# FINAL SCORE, AFTER FOUR SEATS AND ONE BLOCKER (2026-10-04)
+
+## THE BLOCKER THAT INVALIDATES EVERY "AS SHIPPED" CLAIM ABOVE
+
+**At HEAD, nothing could run.** `llm_factory` imported `Field` from
+`pydantic.v1` into a pydantic-v2 `BaseChatModel`, so `tool_defs` stayed a truthy
+`FieldInfo`, every request shipped `"tools": FieldInfo(...)` and died in json
+encoding — on every OpenAI-compatible host including the default
+`openai/gpt-oss-20b`. Found independently by TWO seats, fixed at `08d2d70`.
+
+**And `get_llm()` fell back to a MOCK while `describe_active_model()` still
+reported `is_mock: false`** — so this project's standing "make a real call
+first" guard does not catch it. The sufficient check is a recognisable reply
+(`PONG-<nonce>`), not the flag. Both seats that got trustworthy live numbers
+did that.
+
+Every live figure in this round was therefore taken through a declared
+probe-local repair. They are honest and they are **not "as shipped"** — which
+is why the end-to-end criterion cannot be closed from them.
+
+## CORRECTIONS AGAINST THIS FILE
+
+**Criterion 3 was scored GAP by me and is MET.** My "42 of 193" counted
+`evidence` NODES. Re-measured at the right grain: **252 of 252 grounded claims
+carrying `provenance: measured` have a `supporting_ref`.** The 159 "deficit" is
+**148 historical `chat-chart-*` runs holding zero graph nodes of any kind**
+(a chart turn on current code files 2) plus 11 runs recording
+`supportingRefResolved: false` on purpose. **A sweep on my number would have
+back-filled 148 citations for figures that cite themselves.** Nothing was built,
+correctly.
+
+**Criterion 4 is MET.** The explicit artifact refusal shipped (`43330f8`): the
+13 runs whose 33 block-carrying steps are `groundingKind` present-and-empty now
+carry a counted, explained sentence in `reply` instead of an empty panel.
+Legacy rows (key absent) are deliberately not pooled in — 0 of those, 33 of the
+other.
+
+**My brief's premise for criterion 3's owner was wrong in their favour.** I told
+them a per-turn contract would spend the 36-token headroom. It would not:
+`objective.parse` is a separate constrained call with its own 1,130-token
+prefix, and the preamble is **9,244 before and after**. The real blocker is wall
+clock — **+8.4 s on a 14.0 s turn (+60%), 52.1 s on a second ask** — and a
+per-turn contract is refused on that number.
+
+## THE SCORE
+
+    MET              1, 2, 3, 4, 5
+    MET-WITH-LIMIT   9   (0 of 73 failed/partial runs would show the CTA —
+                          but by corpus coincidence, not construction;
+                          `RunOutcome.runStatus` is still discarded in store.tsx)
+    NOT MET          6   answer -> evidence -> caveat -> next step: 1 of 133
+                     7   9 progress events for 11 steps; the two finish turns
+                         are 44.3 s, 35% of a run, invisible
+                     8   clarification resume
+                     10  one end-to-end task: 2 of 4 facts, then 3 of 4
+
+## THE THREE THAT NEED NAMING
+
+**Criterion 8 fails INSIDE the harness.** The model produced a valid structured
+question; `clarify.py:141` discarded the whole thing — text and options — over
+an authored "Other" label, and `understanding.py:605`'s docstring claiming "the
+prose question still carries the turn" is **false**. The 29 regressions that
+pass all SUPPLY the structured question, so none of them could see it.
+
+**Criterion 10 failed on different facts in two runs.** `transform_data`'s
+`outputPath` never registers a file node, so a CSV on disk has no artifact;
+`run_python` does register. `agentAction.filesWritten` is `None` on every step
+row of both runs.
+
+**A wrong ANSWER, found on the way to criterion 4.** `"average <metric> for
+each <group> in 2024"` returned means over every row: one domain answered
+200/150/170 where the restricted truth is 90/60/120. The disclosure existed and
+was being suppressed — `consumable` is settled before the axes are chosen.
+Fixed to disclose, not to start filtering (figures asserted identical).
+
+**Not allowed to stop on the criteria. Allowed to stop building now** because
+the user asked to review at this point, and because the next three fixes are
+each a measured defect with a named owner rather than a search.
