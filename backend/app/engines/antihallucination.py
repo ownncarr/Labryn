@@ -789,8 +789,39 @@ class EvidenceLedger:
         return max((int(e.meta.get("time_points", 0) or 0) for e in self._items), default=0)
 
     def population_is_complete(self) -> bool:
-        """True if some evidence covers the whole population, licensing 'all'/'none'."""
+        """True if some evidence covers the whole population, licensing 'all'/'none'.
+
+        STILL FALSE ON EVERY RUN, and that is correct rather than broken.
+        Nothing in this harness produces `full_population` (`agent_loop.py`
+        says so in its own routing map, in capitals) and a file is not a
+        population. MEASURED over the 134 recorded gate results: of 12
+        `universal` verdicts, **0 carry a supporting_ref** — 7 refused, 4
+        rescued by a negation, 1 by a hedge. This arm has never once fired.
+        It is kept because the day a producer records a true census of a
+        population, this is where it is asked.
+
+        `censused_file_ref` is the narrower question that CAN be answered, and
+        it is answered separately so this one keeps meaning what it says.
+        """
         return any(bool(e.meta.get("full_population")) for e in self._items)
+
+    def censused_file_ref(self) -> Optional[str]:
+        """The profile that enumerated every row of a file, if one was taken.
+
+        A DATASET_PROFILE is a CENSUS OF ITS FILE: `rowCount` is every row and
+        the per-column `nullCount` is a count over every one of their values.
+        That is strictly weaker than `population_is_complete` — it licenses
+        nothing about the world the file samples — and it is the only complete
+        enumeration this harness actually performs.
+
+        NO NEW META KEY, AND NO PRODUCER CHANGE. `rowCount` has been on the
+        profile since `add_profile` was written; nobody ever asked it this
+        question. A producer that must opt in is a producer that will forget
+        to, which is the shape `GROUNDING_KINDS` keeps paying for.
+        """
+        return self.ref_of(
+            lambda e: (e.kind is EvidenceKind.DATASET_PROFILE
+                       and e.meta.get("rowCount") is not None))
 
 
 # ======================================================================
@@ -1872,14 +1903,59 @@ _POPULATION_NOUNS_RE = re.compile(
     re.I,
 )
 
+#: A quantifier over WHAT A PROFILE COUNTED, not over what the file samples.
+#:
+#: `profile_dataset` reads the WHOLE file: `rowCount` is every row and
+#: `nullCount` is a count over every value of every column. So "all values
+#: present" and "all 12 rows are present" restate an enumeration THE HARNESS
+#: PERFORMED. "all customers churn" does not — counting every row of a file is
+#: not counting every customer, and that claim stays refused.
+#:
+#: MEASURED, FIELD_09 run `run-01369313`: "Dataset contains 12 rows and 6
+#: columns, >>>all<<< values present" was one of three `ungrounded` claims that
+#: refused a finish carrying the correct per-group means, against a profile of
+#: that same file recording `nullCount 0` on all six columns. The gate refused
+#: a sentence restating its own measurement.
+#:
+#: IT IS ANCHORED AT THE QUANTIFIER, not scanned over the sentence, because the
+#: question is what THIS quantifier ranges over and a sentence naming both a
+#: row count and a customer base would otherwise answer it twice. A noun this
+#: pattern does not list costs nothing: the claim is refused exactly as it is
+#: today. `pairs` is deliberately absent — `map_relationships` does enumerate
+#: every column pair, but a pair is not a thing a PROFILE counted, and the
+#: producer for that census does not exist yet (see this file's ledger).
+_CENSUSED_QUANTIFIER_RE = re.compile(
+    r"\b(?:all|every|each|none)\b(?:\s+of)?(?:\s+(?:the|its|their|these|those))?"
+    r"(?:\s+\d[\d,.]*)?\s+"
+    r"(?:rows?|records?|entries|observations?|columns?|fields?|values?|cells?)\b",
+    re.I,
+)
+
 #: A quantifier over a DISCOURSE REFERENT ("none of THIS shows...", "in every
 #: CASE we used two-sided tests") quantifies over the argument, not over the
 #: population, so there is no population claim in it to support. Without this
 #: the gate blocked correct hedging — the writing it exists to reward — because
 #: the sentence happened to name a column somewhere else in it.
+#:
+#: THE DETERMINER WAS REQUIRED AND ENGLISH DOES NOT REQUIRE IT. This arm read
+#: `all THE tests`, and "(p > 0.05 for all tests)" is how the sentence is
+#: actually written. MEASURED, FIELD_09 run `run-01369313`: that parenthesis is
+#: one of the three `ungrounded` claims that refused a finish carrying the
+#: correct per-group means, and the retry the user holds dropped the table to
+#: get past it. The quantifier ranges over THIS RUN'S OWN STATISTICAL TESTS —
+#: the harness performed them and counted them — so it is the referent this
+#: pattern's own comment describes, missed over one article.
+#:
+#: Only the nouns that can ONLY be the run's own work lose the article
+#: (`tests`, `analysis`, `analyses`, `findings`, `report`). `results`,
+#: `evidence` and `above` keep requiring it, because a user's file may have a
+#: column called `results` and "all results above 5 are errors" is then a real
+#: universal claim over data that this arm must not swallow.
 _QUANTIFIER_DISCOURSE_RE = re.compile(
     r"\b(?:all|every|each|none|neither|any|nothing)\s+(?:of\s+)?"
-    r"(?:this|that|these|those|it|them|the\s+(?:above|analysis|analyses|evidence|"
+    r"(?:this|that|these|those|it|them|"
+    r"(?:analysis|analyses|findings?|report|tests?)\b|"
+    r"the\s+(?:above|analysis|analyses|evidence|"
     r"results?|findings?|report|tests?|foregoing))\b"
     r"|\bin\s+(?:all|every|each|any)\s+(?:case|cases|instance|instances|respect|respects)\b",
     re.I,
@@ -2330,6 +2406,49 @@ def _qualified_before(text: str, position: int) -> Optional[str]:
     # single adverb; "Nothing", "note" and "another" did the same. (The clause
     # split above also carried literal backspace bytes where \b was meant, so
     # "but"/"however" never actually broke governance either.)
+    for marker in _NEGATION_MARKERS:
+        if _marker_present(marker, clause):
+            return f"negated by '{marker.strip()}'"
+    for marker in _HEDGE_MARKERS:
+        if _marker_present(marker, clause):
+            return f"hedged by '{marker.strip()}'"
+    return None
+
+
+def _qualified_after(text: str, position: int) -> Optional[str]:
+    """The negation/hedge in the REST of this clause, when the trigger is a NOUN.
+
+    ENGLISH PUTS THE MODAL AFTER THE SUBJECT. `_qualified_before` reads
+    "no trend can be inferred" and cannot read "trends cannot be assessed" --
+    one grammar, two word orders, and only one of them was looked at. The
+    judge's own docstring says it exists to stop the gate refusing "the
+    limitation the system rules explicitly ask the model to state"; it stopped
+    one spelling of it.
+
+    MEASURED, FIELD_09, three live refusals of the acceptance ask:
+        "...so temporal >>>trends<<< cannot be assessed."
+        "...any temporal >>>trend<<< analysis would be purely descriptive."
+    Both are the model declining to assert a trend, and both were filed as
+    unsupported trend claims. The second-order cost is the real one: a gate
+    that refuses caveats teaches the next turn to stop writing them, so an
+    over-refusal on hedging language selects for overconfident answers.
+
+    ONLY FOR A NOUN TRIGGER, which is why this is a separate function and not a
+    widening of `_qualified_before`. A noun ("trend", "over time") is the
+    SUBJECT -- it asserts nothing by itself and the clause's predicate decides
+    whether it is claimed or declined. A change VERB ("rose", "fell") IS the
+    assertion, and a later negation belongs to something else: "revenue rose
+    steadily and did not fall in Q4" asserts the trend, and reading its `not`
+    backwards onto `rose` would be the under-refusal this module exists to
+    prevent. The callers enforce that distinction; this function does not know
+    about it.
+
+    `but` and `however` break governance exactly as they do looking back, and
+    `position` is the END of the trigger so the trigger's own letters can never
+    supply a marker.
+    """
+    window = text[position:position + _QUALIFIER_WINDOW].lower()
+    clause = re.split(r"[.;:]\s|\bbut\b|\bhowever\b", window)[0]
     for marker in _NEGATION_MARKERS:
         if _marker_present(marker, clause):
             return f"negated by '{marker.strip()}'"
@@ -4168,6 +4287,39 @@ class AntiHallucinationEngine:
             return ClaimVerdict(claim, Verdict.GROUNDED, "evidence covers the full population",
                                 supporting_ref=ledger.ref_of(
                                     lambda e: bool(e.meta.get("full_population"))))
+        # A QUANTIFIER OVER WHAT THE PROFILE COUNTED IS A RESTATEMENT, NOT AN
+        # EXTRAPOLATION -- and `withdrawn` is the verdict that already exists
+        # for exactly that. See `_CENSUSED_QUANTIFIER_RE` for the measured case
+        # and for why the pattern is anchored at the quantifier.
+        #
+        # WHY `withdrawn` AND NOT A PLAIN GROUNDED. This arm proves the CLASS
+        # (the harness did enumerate every row) and not the SENTENCE: "all
+        # values are MISSING" would reach it too, and certifying that off a
+        # profile recording `nullCount 0` would be a lie with a citation on it.
+        # `withdrawn` is the third option this field exists for -- nothing is
+        # refused, no blocking verdict, and this claim declines to be the
+        # figure that certifies. The profile is the traced figure; the sentence
+        # restating it is not. A run still certifies on the figures beside it,
+        # which is the whole point: the table ships.
+        # Matched against the WHOLE answer and intersected with the claim's own
+        # span, so no sentence offset has to be recovered -- the pattern spans
+        # at most a quantifier, a determiner, a numeral and one noun, and the
+        # span test is what decides which quantifier it is about.
+        censused = next(
+            (m for m in _CENSUSED_QUANTIFIER_RE.finditer(claim.context or "")
+             if m.start() <= claim.span[0] < m.end()), None)
+        if censused is not None:
+            ref = ledger.censused_file_ref()
+            if ref:
+                return ClaimVerdict(
+                    claim, Verdict.GROUNDED,
+                    f"{censused.group().strip()!r} quantifies over what the dataset profile "
+                    "counted, and a profile reads every row of its file -- so this restates "
+                    "an enumeration the harness performed rather than extrapolating past it; "
+                    "recorded, and it certifies nothing on its own",
+                    supporting_ref=ref,
+                    withdrawn=True,
+                )
         return ClaimVerdict(
             claim, Verdict.UNGROUNDED,
             f"{claim.text!r} quantifies over the whole population, but the evidence is a "
@@ -4182,6 +4334,13 @@ class AntiHallucinationEngine:
         # temporal claim, while a hedged causal claim passed. Exactly backwards:
         # a gate that refuses correct writing is a gate that gets switched off.
         qualifier = _qualified_before(claim.context or "", claim.span[0])
+        # A NOUN TRIGGER IS A SUBJECT, SO ITS PREDICATE FOLLOWS IT. Consulted
+        # only where the trigger is an anchored temporal NOUN PHRASE -- the
+        # `_TEMPORAL_ANCHORED_RE` forms, `trend`/`trends`/`over time`/
+        # `year-over-year` -- and never for a bare change verb, which is itself
+        # the assertion. See `_qualified_after`.
+        if qualifier is None and _TEMPORAL_ANCHORED_RE.fullmatch(claim.text.strip()):
+            qualifier = _qualified_after(claim.context or "", claim.span[1])
         if qualifier and qualifier.startswith("negated"):
             return ClaimVerdict(claim, Verdict.GROUNDED, f"temporal claim is {qualifier}",
                                 withdrawn=True)
