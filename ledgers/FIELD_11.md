@@ -83,21 +83,30 @@ writes nothing there.
 
 ---
 
-# THE HEADLINE: THE DELIVERABLE'S OWN FIGURES ARE NOT ADMISSIBLE EVIDENCE
+# THE HEADLINE: THE MARGIN IS THE ONE FIGURE THAT CANNOT BE GROUNDED
 
-    Failure:  `transform_data` -- the harness's aggregation tool, and the only
-              one that answers "which group leads and by how much" -- files
-              its results as a DATASET_PROFILE, and the derivation pool admits
-              exactly ONE number from a dataset profile: the row count. So the
-              group means the task asks for can never be operands of a
-              derivation, the margin computed from them is refused as
-              ungrounded, and the correct answer is discarded as uncertified.
+    Failure:  a figure that APPEARS in an observation is grounded; a figure
+              DERIVED from two such figures is checked against a different and
+              nearly empty pool. `transform_data` -- the harness's aggregation
+              tool, and the only one that answers "which group leads and by how
+              much" -- files its results as a DATASET_PROFILE, and that pool
+              admits exactly ONE number from a dataset profile: the row count.
+              So the group means are citable one by one and their DIFFERENCE is
+              not, and the difference is the deliverable.
     Layer:    evidence ledger (antihallucination) <-> grounding-kind map
+
+**MEASURED, on both live 120b arms at the pinned commit: the only blocking
+figure in each run is the margin.** `3.83` on the clock arm, `6.6` on the
+control arm, out of 6 and 11 claims checked. Every group mean beside them --
+`61.4`, `57.5667`, `57.57`, `54.83` -- is graded `grounded, matches a recorded
+observation`. The protocol's own sentence is *"We need the margin stated
+explicitly."*
 
 **This only bites a model that gets far enough to compute the deliverable.**
 That is the whole of the user's inversion: the better the model, the more
-likely it actually produces the group-wise aggregate, and the aggregate is the
-one shape the gate cannot certify.
+likely it actually produces the group-wise aggregate and subtracts, and the
+subtraction is the one step the gate cannot certify. A model that stops at
+"Hollinsclough has the highest mean" is certified.
 
 ## The proof, runnable, three lines
 
@@ -117,7 +126,8 @@ rind_firmness}` with the three means and `rowsIn 18 rowsOut 3`:
     _is_derived_number("3.83",
       [61.4, 57.5666666667, 54.8333...]) ->  "61.4 - 57.5667"  <- would pass
 
-**The only number that survives from the answer table is the number of rows in
+**The only number that survives INTO THE DERIVATION POOL from the answer table
+is the number of rows in
 it.** The comment that excludes the rest -- "its sample values are the data,
 and the data is not a finding" -- is correct about a raw profile's sample
 values and wrong about an aggregate, and `transform_data` and `profile_dataset`
