@@ -1506,6 +1506,82 @@ pool I do not control, and I am not claiming it either way.
 
 ---
 
+# GATE 3, SCORED
+
+**Q1 -- does any byte of the prompt name the step index or the ceiling, and
+does the 120b call `finish` once the join bug cannot eat its budget?**
+
+**RIGHT on the first half, WRONG on the second.** Zero bytes, in every arm, on
+every turn, measured two ways: `PromptState`'s twenty fields have no slot for a
+budget, and a 20,075-character prompt built through the product's own compiler
+hits one budget needle which is a false positive. The product's only budget
+disclosure at `8132f3a` is gated on TOKENS, and on the one 11-turn run I
+captured in full it fired on **0 of 12 turns**.
+
+**WRONG that the 120b would still fail to conclude.** It called `finish` on
+**every** pinned run, both arms, both domains. "The 120b never calls `finish`"
+was a property of the join bug, not of the model, and it did not survive the
+fix. I had the right mechanism and the wrong subject.
+
+**Q2 -- does a per-turn step clock make the 120b conclude?**
+
+**REFUTED, and the refutation is the most useful thing in this file.** It
+already concludes. The clock changed the step count a little and the OUTCOME
+not at all: `truckle` failed on both arms, `bavin` certified on both arms. The
+split is by DOMAIN -- by what a review paragraph happened to say -- not by arm.
+
+My "riskier half" was that the clock would REDUCE tool breadth and buy an
+answer by buying less investigation. **Also wrong in the direction that
+matters:** the clocked runs scored 12/13 on the limit-task checks against 11/13
+for their controls, and the clocked `bavin` run reached a certified answer in
+**5 steps**. The clock is cheap and it is not the lever.
+
+The prediction I should have made and did not: that a budget signal would move
+the failure from "ran out of steps" to "wrote the right answer and was
+refused", and that the second is worse for the user because the work was done
+and discarded.
+
+**Q3 -- does a much larger budget (36 steps, no clock) make the 120b
+conclude?**
+
+**MY PREDICTION IS REFUTED, and in a way I did not consider.** I predicted it
+would die at 36 instead of 18, doubling the rope and the wall-clock. Measured:
+at a ceiling of **36** the 120b took **12 steps** on truckle and **9** on
+bavin. **It does not approach the ceiling at all.** Once the join works, the
+run is not budget-bound in either direction -- not at 18, not at 36 -- and the
+outcome is the same domain-determined split as every other arm: truckle
+`uncertified` (2 of 11 claims blocking), bavin `finished` (0 of 6 blocking).
+
+So the ceiling is not the constraint and never was, which also retires the
+"maybe 18 is simply too few for a bigger model" reading of the original
+figures. I named this as the question I most expected to be wrong about, and I
+was wrong about it for the opposite reason to the one I feared.
+
+**PROVENANCE, AND IT IS WEAK:** these two runs are from the VOID `K-` series,
+taken off the moving tree. They are the only 36-step runs that completed inside
+this session's window, and I am reporting them to score a question I committed
+to rather than leaving it blank. **Treat Q3 as answered on void evidence.** Two
+pinned 36-step runs were queued and their state at hand-off is recorded in the
+matrix table.
+
+### AND A DISTINCTION THE SUMMARY COLUMN HIDES
+
+`K-120b-bavin-w1` has `blocking_count: 0` and `certifiable: False`:
+
+    {'safe': True, 'certifiable': False, 'vacuous': False, 'confidence': 0.833,
+     'summary': '1 unverifiable claim(s)', 'claims_checked': 6,
+     'blocking_count': 0}
+
+The one non-grounded verdict is `relational`, `unverifiable`, `unresolved
+True`, over the sentence naming `screen_leakage`'s own quarantined columns. So
+an answer can be SAFE and still not CERTIFIABLE, and the thing that costs it
+is mentioning the leakage screen's result -- the same shape as everything else
+in this file: the answer is penalised for carrying more of what the run found.
+
+---
+
+---
+
 # WHAT I COULD NOT REPRODUCE, AND WHAT I REFUSED
 
 * **NOT REPRODUCED: "the 120b never calls `finish`."** That was true of both
