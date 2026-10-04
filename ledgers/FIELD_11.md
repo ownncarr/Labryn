@@ -183,14 +183,23 @@ against a mock.
 
 # THE HEADLINE: WHETHER A CORRECT ANSWER CERTIFIES IS DECIDED BY A STRING MATCH AGAINST ANOTHER MODEL'S PROSE
 
-    Failure:  the margin cannot be grounded from the harness's own
-              measurements (next section). The ONE route by which it can be
-              grounded is that a subagent's PROSE SUMMARY is written into the
-              parent step's observation, and the observation is the grounding
-              text. So the anti-hallucination gate's verdict on a true answer
-              turns on whether an LLM's write-up happened to contain the same
-              rounding of the figure.
+    Failure:  the margin the question asks for -- the leader's lead over the
+              RUNNER-UP -- has no producer whose figures the gate will accept
+              (next section). The route by which it grounds anyway is that a
+              subagent's PROSE SUMMARY is written into the parent step's
+              observation, and the observation is the grounding text. So the
+              anti-hallucination gate's verdict on a true answer turns on
+              whether an LLM's write-up happened to contain the same rounding
+              of the figure.
     Layer:    flow-inspector subagent -> step observation -> evidence ledger
+
+    SCOPE, corrected at n=13: there IS one legitimate producer of a margin --
+    `rank_signals`' `effect_label` records the group-mean SPREAD (max minus
+    min) and is a STATISTICAL_TEST, so it grounds properly. It computes a
+    different quantity from the one the protocol demands. See the matrix
+    section: of four certified runs, the two that state the asked-for margin
+    both took it from the prose, and the two that do not depend on the prose
+    both fail to state it.
 
 Four live `gpt-oss-120b` runs, pinned `8132f3a`, two fresh domains, both arms,
 provider verified per process by a `PONG-<nonce>` echo. **All four computed the
