@@ -440,11 +440,16 @@ def test_finding_no_data_says_whether_a_browser_was_tried(monkeypatch):
                           html="<html><body>" + "buddle " * 200 + "</body></html>")
     monkeypatch.setattr(B, "fetch_page", lambda u, **k: page)
     monkeypatch.setattr(B, "extract_data_links", lambda p: [])
+    page.redirect = "The redirect to https://example.org/ DROPPED q."
     monkeypatch.setattr(A, "_after_scrolling",
                         lambda url, pg, found: (pg, found, "rendered in Chromium and "
                                                 "scrolled; the page did not grow"))
 
     _found, note = A.links_on_page("https://example.org/swingle/datasets")
+
+    # AND THE REDIRECT SURVIVES THE RE-READ. A query-dropping redirect followed
+    # by a scroll is the paginated-catalog case, where the two findings meet.
+    assert "DROPPED q" in note
 
     low = note.lower()
     assert "no downloadable data" in low

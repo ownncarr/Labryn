@@ -2124,6 +2124,13 @@ def _after_scrolling(url: str, page: Any, found: list) -> tuple[Any, list, str]:
                     "so it is a fixed list and not a lazily loaded one"
                 )
             grown = session.snapshot(url=url)
+            # CARRIED FORWARD. `snapshot` describes the DOM in front of it and
+            # knows nothing about the hop that got there, so a query-dropping
+            # redirect followed by a scroll lost the one warning that says the
+            # links are off the wrong page — which is precisely the paginated
+            # catalog case, where the same redirect and the same lazily loaded
+            # listing meet.
+            grown.redirect = fresh.redirect or page.redirect
             return grown, browser.extract_data_links(grown), (
                 "re-read it in Chromium and scrolled it to the bottom")
     except Exception as e:
