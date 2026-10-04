@@ -1588,6 +1588,85 @@ charge that falls on the runs that get furthest.
 
 ---
 
+# THE RATE ARM, n=8: NOT ONE DELIVERABLE, AND THE STEP CEILING NEVER BOUND
+
+    Failure:  asked for 8 steps, a run gets a token budget DERIVED from 8 steps
+              and spends it in 3 to 6, so the ceiling it was given never binds,
+              7 of 8 runs die at the partial door, and the user is told to
+              raise a limit nobody set.
+    Layer:    budget derivation
+
+Eight `gpt-oss-20b` runs at `max_steps=8`, two fresh domains, four control and
+four clock, pinned `8132f3a`, each nonce-verified. The arm exists because two
+runs per model cannot measure a rate and the 20b is cheap enough to repeat; it
+moves the BINDING CONSTRAINT rather than the model.
+
+| run | arm | steps / ceil | `finish` | certifiable | claims | blocked | 13-check | answer | stop |
+|---|---|---|---|---|---|---|---|---|---|
+| `truckle c1` | control | 4 / 8 | no | no | 144 | 5 | 12 | 5,426 | `budget_partial` |
+| `truckle k1` | clock | 5 / 8 | yes | no | 125 | 3 | 10 | 4,065 | `budget_partial` |
+| `truckle c2` | control | 4 / 8 | no | no | 121 | 0 | 9 | 3,709 | `budget_partial` |
+| `truckle k2` | clock | 5 / 8 | no | no | 104 | 1 | 8 | 2,421 | `budget_partial` |
+| `bavin c1` | control | 4 / 8 | no | no | 104 | 1 | 8 | 2,308 | `budget_partial` |
+| `bavin k1` | clock | 6 / 8 | yes | no | 142 | 5 | 9 | 5,250 | `budget_partial` |
+| `bavin c2` | control | 3 / 8 | yes | no | 2 | 0 | 6 | 274 | `finished` |
+| `bavin k2` | clock | 5 / 8 | no | no | 126 | 3 | 11 | 3,891 | `budget_partial` |
+
+**`certifiable` is 0 of 8.** **`budget_partial` is 7 of 8.** **No run reached
+its 8-step ceiling** -- the largest took 6.
+
+The one run that finished did so with a **274-character** answer carrying **2
+claims** and scoring 6 of 13 -- the lowest check score in the arm. It is the
+"say nothing and pass" shape again, and even it is not `certifiable`.
+
+## THE ARITHMETIC THAT STOPPED THEM
+
+`budget_for_steps(8)` is `max(DEFAULT_MAX_TOKENS, 8 x 27_000 + 27_000)` =
+**243,000**, spent in 3 to 6 steps: roughly **40,000-80,000 tokens per step
+against the 27,000 constant**. Eight more data points for the constants
+section, from a different ceiling and a different domain pair, and the
+direction is the same every time.
+
+**And the remedy it prints is a limit nobody set.** The stop detail, read cold:
+
+    The token budget ran out before the agent wrote its conclusion, so the
+    harness reported what had actually been measured, and what is still open.
+    Those measurements stand; the conclusion is NOT the agent's and was never
+    reached. To finish the argument, re-run with a higher maxTokens ...
+
+`maxTokens` was never passed. It was DERIVED from `max_steps`, and
+`_raise_funding`'s own docstring says an explicit `max_tokens` is "somebody
+capping spend deliberately". A user following that instruction is overruling a
+decision the harness made for itself, under the impression they made it.
+
+## THE PARTIAL DUMP'S CLAIM COUNT, AT n=8
+
+**104 to 144 claims from a 2,300-to-5,400-character harness write-up** -- an
+order of magnitude more than any model-written answer in this round, which run
+to 5 to 24 claims. What blocks, where anything does: `3.833` (the margin at
+full precision), and `every` / `determines` / `top` -- `screen_leakage`'s own
+sentences, quoted into the answer by `_partial_answer`.
+
+So the door that fires when everything else has failed hands the gate the
+largest claim set in the product and then fails its own check on the harness's
+own prose. No model is involved in any part of that.
+
+## WHAT THIS ARM SETTLES AND WHAT IT DOES NOT
+
+**SETTLES:** at a ceiling of 8 the `max_steps` a caller sets is not the binding
+constraint, the token ceiling derived from it is, and the deliverable rate is
+0 of 8 on both arms. The clock makes no difference here either (`finish`
+reached on 2 of 4 clock and 1 of 4 control, both below the n needed to divide).
+
+**DOES NOT SETTLE:** anything about the 120b, which is a separate arm; or
+whether a ceiling of 8 is a realistic setting. It was chosen because 8 BINDS on
+a model that took 11 steps unclocked -- and the finding is that it did not bind,
+because something else got there first.
+
+---
+
+---
+
 # THE HARNESS'S OWN WRITE-UP FAILS THE HARNESS'S OWN GATE
 
     Failure:  the partial-door answer is authored by the harness out of its own
