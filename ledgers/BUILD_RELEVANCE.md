@@ -883,12 +883,14 @@ Main tree, `__pycache__` cleared first, same 15 files as the baseline plus the
 two files this build adds:
 
     RED   at 3a664f3 (detached worktree, D:)   405 passed,  5 skipped, 0 failed
-    GREEN in the main tree                     436 passed,  1 xfailed
-    + tests/test_prompt_compression.py         47 passed  (with my 26)
+    GREEN in the main tree                     437 passed,  0 failed
+    + tests/test_prompt_compression.py          47 passed  (with my 27)
 
 **It ties out exactly.** 405 + the 5 node-shelling tests a worktree skips and
-the main tree runs + 26 new = 436, and the 1 xfail is the `llm_factory`
-handover. **No pre-existing test changed its verdict.**
+the main tree runs + **27** new = 437. **No pre-existing test changed its
+verdict.** (An earlier run of the same radius read `436 passed, 1 xfailed`:
+that was before the budget assertion was added and before the `llm_factory`
+xfail was deleted, which R9 explains.)
 
 **The budget:** `preamble_tokens(alpha_reachable)` is **9,244** before and
 after, asserted at EQUALITY in `test_this_build_spends_no_tokens` — not against
