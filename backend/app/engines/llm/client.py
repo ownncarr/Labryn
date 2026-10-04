@@ -378,6 +378,15 @@ _CAPABILITY_ERRORS = (
     "not supported", "unsupported", "unrecognized", "unexpected keyword",
     "invalid_request_error", "does not support", "unknown parameter",
     "tool_choice", "tools are not",
+    # LISTED EXPLICITLY THOUGH `tool_choice` ABOVE ALREADY MATCHES IT, because
+    # `test_the_two_markers_agree` requires every `_NOT_ABOUT_THE_MODEL` marker
+    # to appear here verbatim — and the invariant it protects is real: an
+    # exemption suppresses the demotion, so a marker the ladder does not
+    # recognise would suppress the demotion AND fail to step down, leaving the
+    # call dead with nothing learned. Matching is unchanged (anything matching
+    # the longer string already matched the shorter); what changes is that the
+    # pair stays checkable.
+    "tool_choice parameter",
     # The provider REJECTED THE WHOLE RESPONSE because the model called a tool
     # that was not in `request.tools`. Under `forced_tool` exactly one tool is
     # offered, and some providers (measured: Groq, via OpenRouter, on
@@ -417,9 +426,28 @@ _CAPABILITY_ERRORS = (
 #: which is the same fact from the other side -- pinned tool, no tool call --
 #: and matched nothing. A ledger built on that sample would have described
 #: Groq's tool protocol and been read as a report about Labrynn.
+#: A FOURTH MEMBER OF THE SAME FAMILY, measured FIELD_13 2026-10-05 and found
+#: the same way as the Groq one above — by a sibling losing a batch of runs to
+#: it. Alibaba's OpenRouter endpoint rejects the REQUEST SHAPE:
+#:
+#:     400 ... "invalid_parameter_error" ... "The tool_choice parameter ..."
+#:
+#: which is a statement about a parameter this caller sent, not about whether
+#: the model can use tools. It demoted `supports_tools`, and because
+#: `record_supported` never re-promotes what `record_unsupported` wrote, the
+#: run then continued WITH NO TOOLS, persisted zero steps, and EXITED
+#: REPORTING SUCCESS in 22-25 seconds. Three of six 8B cells in that matrix are
+#: empty for this reason and were reported unmeasured; the harness had called
+#: them complete.
+#:
+#: That last part is why this is worth more than one substring: the failure
+#: mode is not "the model is weak", it is "the harness quietly removed the
+#: model's hands and scored the result". The 8B has been unmeasured across four
+#: separate attempts this week and a 429 was blamed each time.
 _NOT_ABOUT_THE_MODEL = (
     "was not in request.tools", "tool call validation failed",
     "tool choice is required", "did not call a tool",
+    "tool_choice parameter",
 )
 
 #: THE PROMPT WAS TOO LONG. A transient fact about ONE REQUEST, and the same
