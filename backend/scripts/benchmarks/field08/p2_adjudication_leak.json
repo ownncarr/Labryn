@@ -1,0 +1,47 @@
+{
+ "marker": "ADJUDICATION (the harness, not you)",
+ "runs": [
+  {
+   "adjudications": [],
+   "appendedBytes": "ADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 ASSUMPTION VIOLATED: feature -> target \u2014 The unit-root test could not be run on ['soak_days', 'liquor_degrees']: 12 ordered rows is too few for a unit-root test (need 25). Without it there is no way to tell a real relationship from a spurious one, and a level regression here would be reported as significant either way.\nIT CAN STILL BE REPORTED, and should be. A refuted hypothesis is a RESULT: \"no effect\", with its statistic, its n and its p-value, is an answer to the question and is accepted as one. Say what the test found and that it does not support the claim. Or run the test that can actually evaluate the claim (test_hypothesis with the `controls` / `stratify_by` the hypothesis named). This verdict travels with the answer either way.\nABSTAINING IS NOT ONE OF THE EXITS. Finishing with \"I could not determine\" over a test that returned a verdict is refused separately.",
+   "calls": [
+    "profile_dataset",
+    "record_hypothesis",
+    "test_hypothesis",
+    "finish",
+    "finish"
+   ],
+   "domain": "tanyard",
+   "finalAnswerChars": 1235,
+   "markerInFinalAnswer": true,
+   "markerOffset": 226,
+   "modelAnswer": "Soak length does not move the liquor strength. Across the twelve pits the association is not detectable at the usual threshold, so the recorded figures do not support the idea that a longer soak yields a stronger liquor.",
+   "modelAnswerChars": 220,
+   "project": "f08-tanyard-ab7b5866",
+   "status": "complete",
+   "stopped": "finished",
+   "stripperWouldRemoveIt": true
+  },
+  {
+   "adjudications": [],
+   "appendedBytes": "ADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 ASSUMPTION VIOLATED: feature -> target \u2014 The unit-root test could not be run on ['cooling_hours', 'bell_mass_kg']: 12 ordered rows is too few for a unit-root test (need 25). Without it there is no way to tell a real relationship from a spurious one, and a level regression here would be reported as significant either way.\nIT CAN STILL BE REPORTED, and should be. A refuted hypothesis is a RESULT: \"no effect\", with its statistic, its n and its p-value, is an answer to the question and is accepted as one. Say what the test found and that it does not support the claim. Or run the test that can actually evaluate the claim (test_hypothesis with the `controls` / `stratify_by` the hypothesis named). This verdict travels with the answer either way.\nABSTAINING IS NOT ONE OF THE EXITS. Finishing with \"I could not determine\" over a test that returned a verdict is refused separately.",
+   "calls": [
+    "profile_dataset",
+    "record_hypothesis",
+    "test_hypothesis",
+    "finish",
+    "finish"
+   ],
+   "domain": "bellcote",
+   "finalAnswerChars": 1236,
+   "markerInFinalAnswer": true,
+   "markerOffset": 225,
+   "modelAnswer": "Cooling time does not track the finished mass. Over the twelve castings the association is not detectable at the usual threshold, so the recorded figures do not support the idea that a longer cool yields a heavier bell.",
+   "modelAnswerChars": 219,
+   "project": "f08-bellcote-47b5b74b",
+   "status": "complete",
+   "stopped": "finished",
+   "stripperWouldRemoveIt": true
+  }
+ ]
+}

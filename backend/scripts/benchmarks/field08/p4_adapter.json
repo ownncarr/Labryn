@@ -1,0 +1,251 @@
+{
+ "arm1_demote": {
+  "cases": [
+   {
+    "case": "groq_tool_name",
+    "classifiedCapability": true,
+    "demoted": [],
+    "detail": "Upstream error from Groq: Tool call validation failed: attempted to call tool 'read_file' which was not in request.tools",
+    "where": "client.py:_NOT_ABOUT_THE_MODEL, measured on BLADE `reading`",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "groq_no_tool_call",
+    "classifiedCapability": true,
+    "demoted": [],
+    "detail": "Upstream error from Groq: Tool choice is required, but model did not call a tool",
+    "where": "client.py:_NOT_ABOUT_THE_MODEL, 12 of the first 15 of a 62-run sample",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "context_openai",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "This model's maximum context length is 8192 tokens. However, you requested 10000 tokens. (invalid_request_error)",
+    "where": "client.py:_CONTEXT_ERRORS, openai / vLLM / azure wording",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "rate_limit",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "Error code: 429 - rate_limit_exceeded",
+    "where": "client.py:_RATE_LIMIT_ERRORS",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "auth_401",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "Error code: 401 - invalid_api_key (invalid_request_error)",
+    "where": "client.py:_AUTH_ERRORS",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "auth_broad_with_feature",
+    "classifiedCapability": true,
+    "demoted": [],
+    "detail": "403 - Unauthorized: model does not support tools",
+    "where": "client.py:_AUTH_ERRORS_BROAD -- a capability refusal worded as auth",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "genuine_capability",
+    "classifiedCapability": true,
+    "demoted": [
+     "supports_tools"
+    ],
+    "detail": "invalid_request_error: tools are not supported for this model",
+    "where": "a REAL capability refusal; demoting here is the correct behaviour",
+    "wouldWriteSupportsToolsFalse": true
+   },
+   {
+    "case": "adapter_fieldinfo",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "Object of type FieldInfo is not JSON serializable",
+    "where": "llm_factory.py:167 -- the harness's own bug, raised as a call failure",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/transform_data was refused as futile 2 t",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "transform_data was refused as futile 2 times after the harness had already shown why that route could not work. The run was stopped before s",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/the step ceiling of 36 was reached befor",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "the step ceiling of 36 was reached before the agent wrote a conclusion. 4 new finding(s) since the ceiling last moved, with 2 step(s) left. ",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/model decision exceeded 195s wall-clock ",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "model decision exceeded 195s wall-clock limit before completion returned",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/The run stopped before the agent wrote i",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those meas",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/the token budget ran out at step 52",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "the token budget ran out at step 52: ~23065 tokens left, below the ~39349 a finish turn was measured to need",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/ungrounded",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "ungrounded: no tool that grounds returned anything this run, so nothing the harness observed stands behind the answer",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/inspect_rows was refused as futile 2 tim",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "inspect_rows was refused as futile 2 times after the harness had already shown why that route could not work. The run was stopped before spe",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/the token budget ran out at step 41",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "the token budget ran out at step 41: ~6290 tokens left, below the ~36309 a finish turn was measured to need",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/test_hypothesis was refused as futile 2 ",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "test_hypothesis was refused as futile 2 times after the harness had already shown why that route could not work. The run was stopped before ",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/the step ceiling of 8 was reached before",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "the step ceiling of 8 was reached before the agent wrote a conclusion",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/the step ceiling of 7 was reached before",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "the step ceiling of 7 was reached before the agent wrote a conclusion. nothing was established in the last 8 steps and 3 of them failed. The",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   },
+   {
+    "case": "live_store/the step ceiling of 6 was reached before",
+    "classifiedCapability": false,
+    "demoted": [],
+    "detail": "the step ceiling of 6 was reached before the agent wrote a conclusion. nothing was established in the last 8 steps and 3 of them failed. The",
+    "where": "live store runs.error",
+    "wouldWriteSupportsToolsFalse": false
+   }
+  ],
+  "classifiedCount": 4,
+  "demotedCount": 1,
+  "total": 20
+ },
+ "arm1_stickiness": {
+  "after_record_supported": true,
+  "false_then_supported": false,
+  "store": "C:\\Users\\Admin\\AppData\\Local\\Temp\\labrynn-field08-caps-qo133nga",
+  "true_then_unsupported": false
+ },
+ "arm1_where_read": {
+  "can_try_unknown_is_true": true,
+  "ladder_false": [
+   "prompt_extract"
+  ],
+  "ladder_true": [
+   "forced_tool",
+   "prompt_extract"
+  ],
+  "ladder_unknown": [
+   "forced_tool",
+   "prompt_extract"
+  ],
+  "live_default_model": {
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board",
+    "supports_tools=True observed from a provider rejection"
+   ],
+   "provenance": "observed",
+   "provider": "openrouter",
+   "supports_tools": true
+  }
+ },
+ "arm2_adapter": {
+  "FieldComesFrom": "pydantic.v1.fields",
+  "baseIsPydanticV2": true,
+  "commentHolds": false,
+  "declaredDefaults": {
+   "max_tokens": {
+    "resolved": true,
+    "truthy": true,
+    "type": "int"
+   },
+   "model_name": {
+    "resolved": true,
+    "truthy": true,
+    "type": "str"
+   },
+   "request_kwargs": {
+    "resolved": false,
+    "truthy": true,
+    "type": "FieldInfo"
+   },
+   "temperature": {
+    "resolved": true,
+    "truthy": true,
+    "type": "float"
+   },
+   "timeout": {
+    "resolved": true,
+    "truthy": true,
+    "type": "int"
+   },
+   "tool_choice_name": {
+    "resolved": true,
+    "truthy": false,
+    "type": "NoneType"
+   },
+   "tool_defs": {
+    "resolved": false,
+    "truthy": true,
+    "type": "FieldInfo"
+   }
+  },
+  "fieldInfoIsTruthy": true,
+  "oneCall": "TypeError: 'FieldInfo' object is not iterable",
+  "oneCallAsGetLlmBuildsIt": "TypeError: Object of type FieldInfo is not JSON serializable",
+  "pydanticVersion": "2.13.5",
+  "unresolved": [
+   "request_kwargs",
+   "tool_defs"
+  ]
+ }
+}

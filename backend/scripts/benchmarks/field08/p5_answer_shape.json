@@ -1,0 +1,3524 @@
+{
+ "allFourInOrder": 1,
+ "examples": [
+  {
+   "inOrder": true,
+   "run": "loop-7e65582cb3",
+   "slots": 4,
+   "text": "The pre\u2011registered hypothesis that Sunday\u202fJuniors league members have a lower mean pebble temperature than Tuesday\u202fMixed members was tested with a two\u2011sample t\u2011test (or equivalent OLS coefficient). The estimated coefficient is \u20130.251\u202f\u00b0C (95\u202f%\u202fCI \u20130.626\u202fto\u202f0.124), p\u202f=\u202f0.204, n\u202f=\u202f215.  The test used a coefficient effect measure, not a mean\u2011difference, so it does not directly confirm the hypothesis; the hypothesis is therefore refuted.  The effect size is small and not statistically significant.  Across the five tests performed in this run, the Benjamini\u2013Hochberg adjusted p\u2011value for this comparison is 0.51, far above the 0.05 threshold.  No other feature shows a significant association with pe"
+  },
+  {
+   "inOrder": false,
+   "run": "loop-1a41568a6e",
+   "slots": 3,
+   "text": "The data file data/rehearsals.csv does not include a sight\u2011reading mark column (or any column that could be interpreted as such). Therefore the sight\u2011reading marks for each singer cannot be provided from the available data."
+  },
+  {
+   "inOrder": false,
+   "run": "run-older",
+   "slots": 1,
+   "text": "older answer"
+  },
+  {
+   "inOrder": false,
+   "run": "run-newer",
+   "slots": 1,
+   "text": "newer answer"
+  }
+ ],
+ "harnessDocuments": 38,
+ "markers": {
+  "caveat": [
+   "a limiting word",
+   "an insufficiency word",
+   "an assumption word"
+  ],
+  "evidence": [
+   "n =",
+   "p =",
+   "r =",
+   "a percentage",
+   "a file name",
+   "a measurement word",
+   "a bare figure"
+  ],
+  "next": [
+   "a recommendation word",
+   "a modal next-step phrase"
+  ]
+ },
+ "n": 133,
+ "rows": [
+  {
+   "allFourInOrder": false,
+   "chars": 12,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "run-older",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 12,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "run-newer",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-fe2d5bdc00",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 6472,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 2090,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 11,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-f6517ad64b",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 127,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 84,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-a8846e9cec",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 6981,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 950
+   },
+   "paragraphs": 24,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-f75647d3ef",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-1ec4747046",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 223,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 180,
+    "evidence": 19,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-1a41568a6e",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4747,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 4716
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "run-a63e5ebf",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 3894,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-6d3fcf82bf",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 37,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a measurement word",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 10,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-99422c9c04",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 71,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b11ab72256",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 95,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-98572ae58d",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1274,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a measurement word",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 262,
+    "evidence": 21,
+    "next": -1
+   },
+   "paragraphs": 2,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "run-98a16e08",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 10,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-744f9af4c0",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 120,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-729ac2885d",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 7104,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 11,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-006848ef42",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 61,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-703dbab7e2",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 10,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-295ec29f06",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5885,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 5854
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "run-690494af",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 3243,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 10,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-9db1bc3c2e",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 6807,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "a limiting word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 1838,
+    "evidence": 17,
+    "next": 6776
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-047cf75088",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 12,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 11,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "run-b397e956",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5613,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 3213,
+    "evidence": 17,
+    "next": 944
+   },
+   "paragraphs": 20,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-df01217d07",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1739,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 1708
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-28c39b58b9",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 6292,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 1068,
+    "evidence": 17,
+    "next": 6207
+   },
+   "paragraphs": 24,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-c7d5c37827",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2327,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 2296
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-95e42273eb",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5302,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 2076,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 7,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-313dc3e955",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5595,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 3259,
+    "evidence": 17,
+    "next": 3178
+   },
+   "paragraphs": 15,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-3c30198149",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 41,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-ca361a4251",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 106,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-c8de7cf5a5",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-f6014bc989",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-da4a78765c",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-d3c37ed64e",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-fbb9e2805e",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 7068,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "a limiting word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 5212,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 10,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-8f180837ee",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-e7b1c57bb9",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2388,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-c218b5118a",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-525a364a5c",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-61e3bb431f",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 127,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 108,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-931e73cb3f",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4998,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-8239a3df2c",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 14,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-5efc7726eb",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 30,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 5,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b5affd534d",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 62,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 14,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-63954e5e4d",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 14,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-e0029e4941",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 54,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 5,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-1cea753439",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2319,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-5a2e5c49aa",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 152,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 110,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-279a4819da",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 102,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a measurement word",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 83,
+    "evidence": 93,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-eacea41e30",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 14,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-7e30c49705",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 144,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 108,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-fa36287c49",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 152,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 118,
+    "evidence": 4,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-d33eddef7c",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 174,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 18,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-21bf5678d7",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 127,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 84,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-dc36c357dd",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-807fd28fa7",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-117c5b4490",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-3f77e86a1d",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-16d398da00",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-457fb74e2f",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 0,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-f7cc74c6f9",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-3f1d7fc5ee",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b74ca0e612",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-22387ec24a",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-339697c77e",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 97,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 76,
+    "evidence": 14,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-70e9dec283",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 147,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a measurement word",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 0,
+    "evidence": 111,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-61da92c702",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-e76bc6a05d",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 74,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 55,
+    "evidence": 14,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-49f54a5e75",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 135,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 114,
+    "evidence": 14,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-452d81564c",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 152,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 107,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-bf0e035ee6",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 123,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 102,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-8e8568dc4c",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 117,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 96,
+    "evidence": 24,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-014c74905d",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 163,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 118,
+    "evidence": 19,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-2aaf0e4092",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 126,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 64,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-4fe835da20",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 104,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 58,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-acb6d6eda9",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 264,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 59,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-203cdf3b5a",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 9,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 2,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-0971b94a24",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2031,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "r =",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 605,
+    "evidence": 67,
+    "next": -1
+   },
+   "paragraphs": 3,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-edc600e2f1",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 14,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-42a5e2c8ba",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4933,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "a limiting word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 1681,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-fd5da5ecd1",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-626cd8852a",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 418,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 30,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-9f7a076b88",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 86,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 2,
+    "evidence": 57,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-7dd401b1c0",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 509,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 20,
+    "next": -1
+   },
+   "paragraphs": 3,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-7dd504dd8a",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 292,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 160,
+    "evidence": 98,
+    "next": -1
+   },
+   "paragraphs": 2,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-bef6d91e60",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1949,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 1029,
+    "evidence": 44,
+    "next": -1
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-4a92e303fb",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 190,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 2,
+    "evidence": 57,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-a7ebe87398",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 236,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 2,
+    "evidence": 57,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-e1c08c7b80",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 191,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 2,
+    "evidence": 57,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": false,
+   "run": "loop-962bc24aad",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1330,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "a limiting word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 345,
+    "evidence": 56,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-c68c68f3a4",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 3102,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 1267,
+    "evidence": 17,
+    "next": 3071
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-1f14e12bb6",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1758,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 662,
+    "evidence": 40,
+    "next": -1
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-0840a4e198",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1483,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a measurement word",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 688,
+    "evidence": 4,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b7e071af2d",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 208,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 117,
+    "evidence": 35,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-fd22a05584",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-1131c89377",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2317,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 2232
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-4c2d8de7e4",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2835,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 2067,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-ade409c515",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2642,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 2053,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-c2b5277e8b",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 57,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 2,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-cb322f1f9f",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2363,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "a limiting word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 1303,
+    "evidence": 147,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-4e2c38c9fc",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 6,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-c49b8ec48b",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2317,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": 2232
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-5edc9a953b",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2338,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-912d137425",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 4257,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 2066,
+    "evidence": 17,
+    "next": 4172
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-eb8e44c06b",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2329,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-eaab25443a",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 1229,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 461,
+    "evidence": 153,
+    "next": -1
+   },
+   "paragraphs": 2,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-8e00d13e2c",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 3326,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-4aaf0fc658",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 64,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 57,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-e87562f54d",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 163,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a file name",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 38,
+    "evidence": 14,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-08fba3c116",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5408,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-01264f3ac6",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 371,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 61,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-594b8da401",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 3857,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-cde76491d9",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 166,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 12,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-0698c1b55a",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 444,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 177,
+    "evidence": 33,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-a63eb0ee83",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": true,
+   "chars": 2404,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "a measurement word",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 916,
+    "evidence": 151,
+    "next": 1150
+   },
+   "paragraphs": 3,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-7e65582cb3",
+   "slotsPresent": 4
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 136,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 39,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-a9fc47ab8e",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 154,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "an insufficiency word",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": 60,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": true,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-98ab8653f6",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2356,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-399e9183f1",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 283,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 77,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-87c64471db",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5225,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "a limiting word",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 3329,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b5cd11fb6f",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 19,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-63ce07203a",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 318,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a measurement word",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 21,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b14b49c0e7",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5276,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-6acf46e935",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 270,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 81,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-f81fdc329a",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2356,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-b0a320bb0d",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 3887,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 5,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-e6c784e3b9",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 34,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": -1,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": false,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-90e23ee160",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 237,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 78,
+    "next": -1
+   },
+   "paragraphs": 1,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-419b37dff4",
+   "slotsPresent": 2
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5450,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 6,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-0653e64d55",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 5379,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "an assumption word",
+    "evidence": "a bare figure",
+    "next": "a modal next-step phrase"
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": 3641,
+    "evidence": 17,
+    "next": 3861
+   },
+   "paragraphs": 8,
+   "present": {
+    "answer": false,
+    "caveat": true,
+    "evidence": true,
+    "next": true
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-08b6685cad",
+   "slotsPresent": 3
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 2365,
+   "isHarnessDocument": true,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": -1,
+    "caveat": -1,
+    "evidence": 17,
+    "next": -1
+   },
+   "paragraphs": 4,
+   "present": {
+    "answer": false,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-e4f3c7cba7",
+   "slotsPresent": 1
+  },
+  {
+   "allFourInOrder": false,
+   "chars": 194,
+   "isHarnessDocument": false,
+   "matchedBy": {
+    "caveat": "",
+    "evidence": "a bare figure",
+    "next": ""
+   },
+   "offsets": {
+    "answer": 0,
+    "caveat": -1,
+    "evidence": 65,
+    "next": -1
+   },
+   "paragraphs": 2,
+   "present": {
+    "answer": true,
+    "caveat": false,
+    "evidence": true,
+    "next": false
+   },
+   "presentSlotsInOrder": true,
+   "run": "loop-6963bf42c8",
+   "slotsPresent": 2
+  }
+ ],
+ "slotPresent": {
+  "answer": 95,
+  "caveat": 50,
+  "evidence": 99,
+  "next": 15
+ },
+ "slotsPresentDistribution": {
+  "0": 0,
+  "1": 42,
+  "2": 57,
+  "3": 33,
+  "4": 1
+ }
+}

@@ -1,0 +1,208 @@
+{
+ "db": "C:\\Users\\Admin\\AppData\\Local\\Labrynn\\state\\labrynn.db",
+ "stripped_markers": [
+  "ADJUDICATION (the harness, not you)",
+  "REPRODUCTION (the harness, not you)",
+  "FINISH REFUSED by the evidence gate",
+  "GROUNDING (the harness, not you)"
+ ],
+ "surfaces": {
+  "chat_reply": {
+   "hits": {},
+   "non_empty": 278,
+   "rows": 278
+  },
+  "output_node_answer": {
+   "hits": {
+    "ADJUDICATION (the harness, not you)": {
+     "cases": [
+      {
+       "bytes": "correlation \u22480.39 or higher) would be detectable at \u03b1=0.05 with 80% power.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 REFUTED: cycle -> loss \u2014 REFUTED by the pre-registered falsifier(s",
+       "id": "run-98a16e08",
+       "len": 1274,
+       "offset": 452
+      },
+      {
+       "bytes": ".18, indicating helped individuals crack nuts less efficiently on average.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 TEST MISMATCH: sex_bin -> log_efficiency \u2014 The measured welch_f = ",
+       "id": "loop-edc600e2f1",
+       "len": 2031,
+       "offset": 540
+      },
+      {
+       "bytes": "1215 against the claimed 3.91 \u2014 within the 0.005 registered before the run\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 TEST MISMATCH: arm -> yield_kg \u2014 None of the registered falsifiers",
+       "id": "loop-b7e071af2d",
+       "len": 1483,
+       "offset": 623
+      },
+      {
+       "bytes": "=\u202f62) limits power, and the findings are purely correlational, not causal.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 REFUTED: sheet -> pebble_temp_c \u2014 REFUTED by the pre-registered fa",
+       "id": "loop-4e2c38c9fc",
+       "len": 2363,
+       "offset": 1377
+      }
+     ],
+     "n": 6,
+     "written_by": "agent_loop._HARNESS_TO_MODEL (STRIPPED)"
+    },
+    "PARTIAL RESULT": {
+     "cases": [
+      {
+       "bytes": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, rank_signals, screen_leakage, test_hypothesis) and no conclusion: the run stopped at futile_loop first.\n\nEverything bel",
+       "id": "loop-f6517ad64b",
+       "len": 6472,
+       "offset": 0
+      },
+      {
+       "bytes": "PARTIAL RESULT \u2014 23 measuring step(s) (profile_dataset, rank_signals, screen_leakage, test_hypothesis, test_precedence, transform_data) and no conclusion: the run stopped at ",
+       "id": "loop-f75647d3ef",
+       "len": 6981,
+       "offset": 0
+      },
+      {
+       "bytes": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED b",
+       "id": "run-a63e5ebf",
+       "len": 4747,
+       "offset": 0
+      },
+      {
+       "bytes": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the ha",
+       "id": "loop-6d3fcf82bf",
+       "len": 3894,
+       "offset": 0
+      }
+     ],
+     "n": 38,
+     "written_by": "agent_loop.partial_report"
+    },
+    "max_steps": {
+     "cases": [
+      {
+       "bytes": "othesis, test_precedence, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent",
+       "id": "loop-f75647d3ef",
+       "len": 6981,
+       "offset": 174
+      },
+      {
+       "bytes": "_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent",
+       "id": "run-a63e5ebf",
+       "len": 4747,
+       "offset": 125
+      },
+      {
+       "bytes": "step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent",
+       "id": "run-690494af",
+       "len": 5885,
+       "offset": 109
+      },
+      {
+       "bytes": "_signals, screen_leakage, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent",
+       "id": "loop-047cf75088",
+       "len": 6807,
+       "offset": 139
+      }
+     ],
+     "n": 8,
+     "written_by": "a ceiling name, not a sentence for a reader"
+    },
+    "the harness, not you": {
+     "cases": [
+      {
+       "bytes": ".39 or higher) would be detectable at \u03b1=0.05 with 80% power.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 REFUTED: cycle -> loss \u2014 REFUTED by the pre-registered falsifier(",
+       "id": "run-98a16e08",
+       "len": 1274,
+       "offset": 466
+      },
+      {
+       "bytes": "g helped individuals crack nuts less efficiently on average.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 TEST MISMATCH: sex_bin -> log_efficiency \u2014 The measured welch_f =",
+       "id": "loop-edc600e2f1",
+       "len": 2031,
+       "offset": 554
+      },
+      {
+       "bytes": "he claimed 3.91 \u2014 within the 0.005 registered before the run\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 TEST MISMATCH: arm -> yield_kg \u2014 None of the registered falsifier",
+       "id": "loop-b7e071af2d",
+       "len": 1483,
+       "offset": 637
+      },
+      {
+       "bytes": "ower, and the findings are purely correlational, not causal.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 REFUTED: sheet -> pebble_temp_c \u2014 REFUTED by the pre-registered f",
+       "id": "loop-4e2c38c9fc",
+       "len": 2363,
+       "offset": 1391
+      }
+     ],
+     "n": 6,
+     "written_by": "the SECOND-PERSON tell, substring of 3 markers"
+    }
+   },
+   "non_empty": 133,
+   "rows": 143
+  },
+  "run_state_answer": {
+   "hits": {
+    "ADJUDICATION (the harness, not you)": {
+     "cases": [
+      {
+       "bytes": "correlation \u22480.39 or higher) would be detectable at \u03b1=0.05 with 80% power.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 REFUTED: cycle -> loss \u2014 REFUTED by the pre-registered falsifier(s",
+       "id": "run-98a16e08",
+       "len": 1274,
+       "offset": 452
+      }
+     ],
+     "n": 1,
+     "written_by": "agent_loop._HARNESS_TO_MODEL (STRIPPED)"
+    },
+    "PARTIAL RESULT": {
+     "cases": [
+      {
+       "bytes": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED b",
+       "id": "run-a63e5ebf",
+       "len": 4747,
+       "offset": 0
+      },
+      {
+       "bytes": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness wh",
+       "id": "run-690494af",
+       "len": 5885,
+       "offset": 0
+      }
+     ],
+     "n": 2,
+     "written_by": "agent_loop.partial_report"
+    },
+    "max_steps": {
+     "cases": [
+      {
+       "bytes": "_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent",
+       "id": "run-a63e5ebf",
+       "len": 4747,
+       "offset": 125
+      },
+      {
+       "bytes": "step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent",
+       "id": "run-690494af",
+       "len": 5885,
+       "offset": 109
+      }
+     ],
+     "n": 2,
+     "written_by": "a ceiling name, not a sentence for a reader"
+    },
+    "the harness, not you": {
+     "cases": [
+      {
+       "bytes": ".39 or higher) would be detectable at \u03b1=0.05 with 80% power.\n\n---\nADJUDICATION (the harness, not you): a pre-registered hypothesis cannot be reported as a CONFIRMATION in the state it is in.\n  \u2022 REFUTED: cycle -> loss \u2014 REFUTED by the pre-registered falsifier(",
+       "id": "run-98a16e08",
+       "len": 1274,
+       "offset": 466
+      }
+     ],
+     "n": 1,
+     "written_by": "the SECOND-PERSON tell, substring of 3 markers"
+    }
+   },
+   "non_empty": 6,
+   "rows": 291
+  }
+ }
+}

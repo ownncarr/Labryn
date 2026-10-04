@@ -1,0 +1,68 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": true,
+  "before": "FieldInfo",
+  "field": "tool_defs",
+  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+ },
+ "arm": "chat",
+ "domain": "tanyard",
+ "events": 4,
+ "gaps": [
+  {
+   "afterSec": 0.2,
+   "atSec": 0.2,
+   "event": "chat_progress reading what you asked for"
+  },
+  {
+   "afterSec": 4.4,
+   "atSec": 4.6,
+   "event": "chat_progress searching public data sources for that"
+  },
+  {
+   "afterSec": 54.0,
+   "atSec": 58.6,
+   "event": "chat_progress writing the reply"
+  }
+ ],
+ "gapsOver30s": 1,
+ "gapsOver60s": 0,
+ "gate": null,
+ "longestGapBefore": "chat_progress writing the reply",
+ "longestGapSec": 54.0,
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "probe_reply": "PONG-0601",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "parts": [
+  "prose",
+  "unverified"
+ ],
+ "project": "f08-tanyard-7e0a1303",
+ "reply": "I\u2019m looking at the info I\u2019ve got in this workspace \u2013 there\u2019s no dataset attached, no prior run, and no research plan recorded.  \nSo I can\u2019t answer which tanyard bay runs the strongest liquor, how much it leads the next one, or whether soak length explains the difference, because I have no measurements to reference.  \n\nIf you can upload the tan\u2011pit records file or give me a URL to it, I\u2019ll run the profile, check for leakage, and then do the hypothesis test you asked for. Until then I\u2019m stuck at \u201cno data.\u201d\n\nNothing has been measured in this workspace yet, so there was nothing to check this answer against. Treat it as unverified rather than as a finding.",
+ "replyChars": 659,
+ "tailAfterLastEventSec": 3.8,
+ "totalSec": 62.4
+}
