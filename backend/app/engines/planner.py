@@ -149,8 +149,14 @@ SYSTEM = [
     "- Your tests are correlational. Do not plan to establish causation; plan to measure "
     "association and say what experiment causation would require.",
     "",
+    # THE NOUN WAS THE ONLY CONCRETE SUBJECT IN THIS PROMPT, and on a request
+    # that states no outcome it was the only outcome the model had. MEASURED,
+    # FIELD_09: a subject appearing in no file and in no user word reached the
+    # FINAL ANSWER of 2 of 3 live runs, as a pre-registered plan hypothesis
+    # sourced to "plan". The example taught it. Naming the data's own column
+    # keeps the instruction -- be concrete -- and removes the invention.
     "Be concrete. 'Explore the data' is not a step. 'Rank features by association with "
-    "churn, then test the top three' is.",
+    "the outcome column this data actually has, then test the top three' is.",
     "Keep it to 3-8 steps: a plan nobody reads is not a plan.",
 ]
 

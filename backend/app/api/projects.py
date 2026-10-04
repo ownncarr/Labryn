@@ -2840,6 +2840,7 @@ async def chat(project_id: str, req: ChatDto):
         raise HTTPException(status_code=409, detail=refusal)
 
     from app.engines import boundaries, context_engine, ethics, memory, run_ledger
+    from app.engines import workspace_tools as _wt
     from app.engines.acquire import discover
     from app.engines.boundaries import (
         check_export_request,
@@ -3473,6 +3474,25 @@ async def chat(project_id: str, req: ChatDto):
             if measured_block:
                 composed_blocks.append(measured_block)
             composed_blocks.append(boundaries.pipeline_state_brief(project_id))
+            # WHAT IS ON THE DISK, handed to the writer, beside the five blocks
+            # already appended for exactly this reason. MEASURED: asked about
+            # four files sitting in `data/`, this route replied "No files are
+            # present in this workspace — none were uploaded." Nothing lied;
+            # nothing LOOKED. `chat_ctx`, `run_ledger`, the program block, the
+            # measured block and `pipeline_state_brief` are every one of them
+            # store reads, so a file the project row does not name does not
+            # exist to this route, and `workspace_tools.list_files` had no
+            # caller on it at all.
+            #
+            # NOT A NEW FACT, A MISSING READER: the agent route has carried
+            # this same text in its prompt every turn (`agent_loop.py:12232`).
+            # Bounded at 60 entries with the cut named, and it returns
+            # "(workspace is empty)" on an empty project — which is the one
+            # case the old reply got right and this keeps right.
+            composed_blocks.append(
+                "WHAT THIS WORKSPACE HOLDS ON DISK, read off it just now:\n"
+                + _wt.workspace_tree(project_id)
+            )
         # EVERYTHING written by a call that saw the work context is work
         # context. Scoping only the context OBJECT left three doors open: the
         # restatement, the per-intent asks and the clarifying question are all
