@@ -8598,11 +8598,42 @@ class AgentLoop:
         user shape "which group leads, and by how much?" after measurement.
         """
         row_re = re.compile(r"^\s{2}([^,\n]+),(-?\d+(?:\.\d+)?)\s*$")
+        result_header = re.compile(r"^result\[\d+\]\{([^{}]+)\}:$")
+        not_a_lead = ("count", "size", "nunique", "null", "nulls",
+                      "missing", "nan")
         for step in reversed(steps):
             if step.tool != "transform_data" or not step.ok:
                 continue
+            args_text = json.dumps(getattr(step, "args", None) or {},
+                                   default=str).lower()
+            if any(word in args_text for word in not_a_lead):
+                continue
+            measure_name = ""
+            try:
+                for op in (getattr(step, "args", None) or {}).get("ops") or []:
+                    if op.get("op") == "aggregate":
+                        for agg in op.get("agg") or []:
+                            measure_name = str(agg.get("column") or "").strip()
+                            if measure_name:
+                                break
+                    if measure_name:
+                        break
+            except AttributeError:
+                measure_name = ""
             rows: list[tuple[str, float]] = []
+            in_result = False
             for line in str(step.observation or "").splitlines():
+                header = result_header.match(line.strip())
+                if header:
+                    cols = [c.strip() for c in header.group(1).split(",")]
+                    in_result = len(cols) == 2
+                    rows = []
+                    continue
+                if not in_result:
+                    continue
+                if line and not line.startswith("  "):
+                    in_result = False
+                    continue
                 m = row_re.match(line)
                 if m:
                     rows.append((m.group(1).strip(), float(m.group(2))))
@@ -8612,7 +8643,9 @@ class AgentLoop:
             leader, runner = ranked[0], ranked[1]
             margin = leader[1] - runner[1]
             return (
-                f"Answer: {leader[0]} leads with {leader[1]:.3f}; the next "
+                f"Answer: {leader[0]} leads"
+                f"{(' on ' + measure_name) if measure_name else ''} "
+                f"with {leader[1]:.3f}; the next "
                 f"highest is {runner[0]} at {runner[1]:.3f}, so the measured "
                 f"lead is {margin:.3f}."
             )
@@ -10998,11 +11031,11 @@ class AgentLoop:
         """
         text = str(objective or "")
         wants_artifact = re.search(
-            r"\b("
-            r"chart|graph|plot|visuali[sz](?:e|ation)?|heatmap|map|"
-            r"table|csv|file|report|dashboard|figure|image|diagram|"
-            r"write|export|save|download|artifact"
-            r")\b",
+            r"(\.(?:csv|tsv|xlsx|xls|pdf|png|svg|md|docx|pptx|json)\b|"
+            r"\b(?:spreadsheet|workbook|deck|slide|slides|one.?pager|dashboard|"
+            r"heatmap|chart|graph|plot|diagram|visuali[sz](?:e|ation)?)\b|"
+            r"\b(?:give|send|hand|get|make|build|drop|put|export|download)\b"
+            r".{0,40}\b(?:file|report|table|csv|sheet|chart|copy|artifact)\b)",
             text,
             re.I,
         )
@@ -11043,8 +11076,8 @@ class AgentLoop:
             re.I,
         )
         file_only = re.fullmatch(
-            r"(?is).{0,120}\b(?:report|file|chart|graph|table|csv|artifact)"
-            r"\.(?:md|txt|csv|png|svg|html|json)\b.{0,120}",
+            r"(?is).{0,120}\b[\w./\\-]+"
+            r"\.(?:md|txt|csv|tsv|xlsx|png|svg|html|json|pdf)\b.{0,120}",
             text,
         )
         if asks_explanation and file_only:
@@ -11090,8 +11123,12 @@ class AgentLoop:
     #: words, because every word added to this list is another thing fitted to
     #: the last example somebody looked at.
     _ASKS_A_LEAD = re.compile(
-        r"\b((?:by|how) much .*lead|lead(?:s|ing)? .*next|margin|gap|"
-        r"difference between (?:the )?(?:top|highest|lowest))\b",
+        r"(margin|\bgap\b|\bdelta\b|\bspread\b|how (?:much|far|big)|"
+        r"by what (?:margin|distance)|difference between|"
+        r"\b(?:ahead|in front|on top|leads?|leading|wins?|winner|best|"
+        r"highest|lowest|most|top)\b.{0,60}\b(?:by|over|than|ahead|next|"
+        r"second|runner)\b|"
+        r"\b(?:by|over|than|ahead of)\b.{0,40}\b(?:next|second|runner)\b)",
         re.I,
     )
 

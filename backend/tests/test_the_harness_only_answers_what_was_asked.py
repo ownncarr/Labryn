@@ -62,8 +62,15 @@ def _loop(objective: str, context: str = "") -> AgentLoop:
 def _aggregate_step(rows) -> Step:
     body = "\n".join(f"  {name},{value}" for name, value in rows)
     return Step(index=4, thought="group and average", tool="transform_data",
-                args={"path": "x.csv", "ops": []},
+                args={"path": "x.csv", "ops": [{"op": "aggregate", "by": ["site"],
+                                                "agg": [{"column": "haul_kg",
+                                                         "value": "mean"}]}]},
                 observation="rowsOut: 3\n" + body, ok=True, duration_sec=0.2)
+
+
+def _aggregate_observation(header: str, rows) -> str:
+    return "rowsOut: 3\n" + header + "\n" + "\n".join(
+        f"  {','.join(str(v) for v in row)}" for row in rows)
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +152,92 @@ def test_the_composer_still_refuses_a_table_it_cannot_read(d):
     lp = _loop(d["asked"])
     one_row = _aggregate_step(d["rows"][:1])
     assert lp._measured_lead_summary([one_row]) == ""
+
+
+def test_the_composer_reads_the_result_table_not_any_indented_pair():
+    lp = _loop("which site leads, and by how much")
+    step = Step(
+        index=4, thought="group", tool="transform_data",
+        args={"path": "x.csv", "ops": [{"op": "aggregate", "by": ["site"],
+                                        "agg": [{"column": "stretch_pct",
+                                                 "value": "mean"}]}]},
+        observation=(
+            "columns[2]: stretch_pct,nulls\n"
+            "  stretch_pct,14\n"
+            "  cloth_mass_kg,3\n"
+            "result[3]{site,stretch_pct}:\n"
+            "  Pennard,95.75\n"
+            "  Thrushel,92.675\n"
+            "  Wexcombe,87.875\n"
+        ),
+        ok=True, duration_sec=0.2,
+    )
+    said = lp._measured_lead_summary([step])
+    assert "Pennard" in said and "Thrushel" in said
+    assert "stretch_pct" in said
+    assert "3.075" in said
+    assert "cloth_mass_kg" not in said
+
+
+def test_the_composer_refuses_counts_and_three_column_summaries():
+    count_step = Step(
+        index=4, thought="count", tool="transform_data",
+        args={"path": "x.csv", "ops": [{"op": "aggregate", "by": ["site"],
+                                        "agg": [{"column": "rows",
+                                                 "value": "count"}]}]},
+        observation=_aggregate_observation(
+            "result[3]{site,rows}:", [("Pennard", 12), ("Thrushel", 9)]),
+        ok=True, duration_sec=0.2,
+    )
+    three_col = Step(
+        index=5, thought="summary", tool="transform_data",
+        args={"path": "x.csv", "ops": [{"op": "aggregate", "by": ["site"],
+                                        "agg": [{"column": "stretch_pct",
+                                                 "value": "mean"}]}]},
+        observation=_aggregate_observation(
+            "result[3]{site,stretch_pct,n}:",
+            [("Pennard", 95.75, 4), ("Thrushel", 92.675, 4)]),
+        ok=True, duration_sec=0.2,
+    )
+    assert AgentLoop._measured_lead_summary([count_step]) == ""
+    assert AgentLoop._measured_lead_summary([three_col]) == ""
+
+
+def test_artifact_gate_reads_deliverable_patterns_not_ordinary_verbs():
+    steps: list[Step] = []
+    false_positive_asks = [
+        "figure out what is going on",
+        "map out which variables drive dross",
+        "write up what you found",
+        "would this save us anything",
+        "tell me what the table is saying",
+        "is this file even usable",
+    ]
+    for ask in false_positive_asks:
+        assert AgentLoop._missing_requested_deliverable(ask, steps) == ""
+
+    true_asks = [
+        "make a spreadsheet I can forward",
+        "export the result as a CSV file",
+        "build a one-pager report",
+        "give me a chart artifact",
+        "create outputs/stretch_means.xlsx",
+    ]
+    for ask in true_asks:
+        assert "REQUESTED DELIVERABLE MISSING" in (
+            AgentLoop._missing_requested_deliverable(ask, steps))
+
+
+def test_file_only_answer_catches_any_filename_stem():
+    lp = _loop("explain the result and caveat")
+    for answer in (
+        "See tenterground_summary.csv",
+        "Results are in data/dross_by_shop.csv.",
+        "Written to outputs/stretch_means.xlsx.",
+        "Done: data/t__transformed.csv",
+    ):
+        assert "FINAL ANSWER IS NOT SELF-CONTAINED" in (
+            lp._answer_not_self_contained("explain the result", answer))
 
 
 def test_nothing_here_knows_a_word_in_advance():

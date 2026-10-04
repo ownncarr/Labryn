@@ -66,6 +66,19 @@ def test_no_columns_is_neither_a_pick_nor_a_guess():
     assert DataEngine._target_rule([]) == "none"
 
 
+def test_profile_records_but_does_not_expose_a_positional_guess(tmp_path):
+    path = tmp_path / "shop.csv"
+    path.write_text(
+        "gauge_block,lapping_hours,plate_wear_um,shop_code\n"
+        "G1,3.0,18.2,A\n"
+        "G2,2.5,19.1,B\n",
+        encoding="utf-8",
+    )
+    profile = DataEngine.profile_file(path)
+    assert profile.targetCandidateRule == "positional_guess"
+    assert profile.targetCandidate is None
+
+
 @pytest.mark.parametrize("cols", DOMAINS)
 def test_the_rule_and_the_pick_read_the_same_list(cols):
     """ONE QUESTION, ONE ANSWER. If these disagreed, a reader could be told a

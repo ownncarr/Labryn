@@ -189,8 +189,12 @@ class DataEngine:
                 )
             )
 
-        # Detect likely target candidate
+        # Detect likely target candidate. A positional fallback is recorded as
+        # provenance, not exposed as the active target the model should follow:
+        # it is a convention, not a data-derived target.
+        target_rule = cls._target_rule(list(df.columns))
         target_cand = cls._detect_target_candidate(df.columns.tolist())
+        exposed_target = None if target_rule == "positional_guess" else target_cand
 
         # Clean preview rows
         preview_df = df.head(10).replace({np.nan: None})
@@ -203,8 +207,8 @@ class DataEngine:
             columnCount=len(df.columns),
             columns=columns_profile,
             previewRows=preview_rows,
-            targetCandidate=target_cand,
-            targetCandidateRule=cls._target_rule(list(df.columns)),
+            targetCandidate=exposed_target,
+            targetCandidateRule=target_rule,
             filePath=str(path.resolve()),
         )
 
@@ -262,8 +266,12 @@ class DataEngine:
         # not strings, and deriving the names twice is how the pick and its
         # provenance come to disagree about which columns they looked at.
         names = [c.name for c in profile.columns]
-        profile.targetCandidate = cls._detect_target_candidate(names)
         profile.targetCandidateRule = cls._target_rule(names)
+        target_cand = cls._detect_target_candidate(names)
+        profile.targetCandidate = (
+            None if profile.targetCandidateRule == "positional_guess"
+            else target_cand
+        )
         return profile
 
     @classmethod
