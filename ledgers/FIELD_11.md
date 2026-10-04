@@ -97,9 +97,45 @@ attribute '_measured_step_cost'`. An A/B whose arms run different product bytes
 measures the edit, not the arm. Everything in the matrix below was re-run from
 `git worktree` at `8132f3a`, clean apart from this seat's own untracked probes.
 
-**TWO RUNS ARE DECLARED AND DISCARDED:** `K-120b-truckle-c1` and
-`K-120b-bavin-k1`, taken off the dirty tree before I noticed. The first is
-quoted once below as ORIENTATION ONLY and is not in any count.
+**THE WHOLE `K-` SERIES IS DECLARED AND EXCLUDED FROM EVERY COUNT.** Ten runs,
+`p2_run_K-*.json`, taken off the shared checkout while another seat was editing
+`agent_loop.py`. One of them died on `AttributeError: 'AgentLoop' object has no
+attribute '_measured_step_cost'` -- a half-applied edit, not a product defect --
+and I cannot say for any of the others which bytes of the product it ran. They
+are kept on disk rather than deleted and no figure in this file comes from them.
+
+ONE IS QUOTED, AS ORIENTATION ONLY, because it is what first showed that the
+join fix changes the 120b's behaviour. `K-120b-truckle-c1`, 6 steps,
+`stoppedReason: finished`, 539 characters:
+
+    The current data do not support the prior report. After joining presses
+    with room_lookup, the mean rind_firmness per curd_room is: Hollinsclough
+    61.4, Marchbank 57.57, Tydderley 54.83. Thus Hollinsclough has the highest
+    mean, and the gap between the top two rooms is about 3.8 units, far below
+    the claimed 18-unit lead for Tydderley. The recorded hypothesis that
+    Tydderley leads by >=18 units is falsified. ...
+
+Correct on every element, in six steps. It is not in any count.
+
+**AND A CONFOUND I CREATED AND THEN CAUGHT, WHICH COSTS ME THE PINNED MATRIX'S
+WALL-CLOCK COLUMN.** I stopped the `K-` matrix at 21:14 and its CHILD processes
+did not stop with the shell: `p2_run_K-120b-bavin-w1.json` has an mtime of
+21:48, and a live `backend/.venv` python under the orphaned bash was still
+running at 21:49. So from 21:14 until I killed the tree, TWO matrices were
+driving 120b runs on one machine.
+
+What that invalidates and what it does not:
+
+* **INVALIDATED: every `wallSec` in the pinned matrix.** Those runs shared the
+  machine with runs I believed had stopped. The numbers are reported with this
+  stated and no conclusion rests on them.
+* **NOT AFFECTED: the gate verdicts, the step counts, the certify/block
+  outcomes, the prose-only column, and every byte quoted from an observation.**
+  Those are code-path facts read cold off each run's own store; concurrent load
+  changes when a call returns, not what the gate decides.
+* **NOT AFFECTED: the per-step wall-clock table** in "THE SLOWEST MODEL IS NOT
+  SLOW". Those six runs were taken by the PREVIOUS round at 20:08-20:14, before
+  either matrix existed.
 
 **A CONFOUND I DID NOT CONTROL, as in FIELD_09:** `ps -W` showed three other
 `backend/.venv` python processes. Wall-clock is an upper bound under unknown
