@@ -483,3 +483,19 @@ is **26 tokens**, and eleven tests say 9,244. That is one number to move in
 eleven places, and `test_prompt_compression.py:190`'s own comment warns about
 exactly this — a constant copied as a literal into tests that no reader of the
 constant would look at.
+
+## ONE THING CLOSED AFTER THE FIRST COMMIT
+
+The records-to-candidates conversion sat OUTSIDE the try that promises "never
+an exception". The readers all use `.get()`, so a registry schema change yields
+empty records rather than malformed ones and the live path was never at risk —
+but a reader that returned a record missing a key it promised would have raised
+out of `catalog_candidates` and cost the whole run, which is the one failure
+this phase exists not to have. It is built inside the guard now, and the pair
+of tests is the pair that matters: a reader that breaks its promise costs one
+registry and names `KeyError`, and every shipped reader keeps the promise on
+four replies it has never seen — which is what a schema change looks like from
+in here, present keys with absent contents.
+
+    tests/test_the_registries_are_asked_first.py   26 passed
+    charter modules + gate 1 re-run               227 passed

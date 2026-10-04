@@ -480,3 +480,36 @@ def test_the_shipped_registry_list_is_configuration_and_nothing_else():
         assert cat.search_url("dibble grubbings")  # formats without KeyError
         assert not cat.record or "{id}" in cat.record
     assert len({c.name for c in A.CATALOGS}) == len(A.CATALOGS)
+
+
+def test_a_reader_that_breaks_its_own_promise_costs_one_registry(
+        monkeypatch, allowed, both):
+    """"Never an exception" has to cover READING a record, not only fetching
+    one. The records are turned into candidates INSIDE the guard; outside it, a
+    reader returning a record missing a key it promised would raise out of this
+    function and cost the whole run."""
+    monkeypatch.setitem(A._CATALOG_READERS, "ckan",
+                        lambda payload: [{"title": "Dibble drillings"}])
+    _json_router(monkeypatch, {"example.com": _ckan_reply(),
+                               "example.org": _dcat_reply()}, [])
+
+    cands, notes = A.catalog_candidates("drillings per holding")
+
+    assert [c.catalog["registry"] for c in cands] == ["example.org"]
+    assert any("example.com" in n and "KeyError" in n for n in notes), notes
+
+
+def test_the_shipped_readers_keep_that_promise(monkeypatch):
+    """The other direction. Every reader must produce every key the builder
+    reads, on a reply it has never seen — which is what a schema change looks
+    like from in here: present keys, absent contents."""
+    for shape, reader in A._CATALOG_READERS.items():
+        for payload in ({}, {"results": [{}]}, {"result": {"results": [{}]}},
+                        {"hits": {"hits": [{}]}}):
+            for rec in reader(payload):
+                assert set(rec) >= {"title", "id", "licence", "files"}, shape
+                # And a record read out of nothing builds nothing, rather than
+                # a candidate with an empty URL.
+                assert A._catalog_candidates_for(
+                    A.Catalog(name=shape, search="https://example.com/?q={q}&n={rows}",
+                              shape=shape), rec, 1, 1) == []

@@ -1803,6 +1803,15 @@ def catalog_candidates(
             records = _CATALOG_READERS[cat.shape](
                 json.loads(body.decode("utf-8", errors="replace"))
             )
+            # BUILT INSIDE THE GUARD, not after it. "Never an exception" has to
+            # cover the reading of a record and not only the fetching of one: a
+            # reader that returns a record missing a key it promised would
+            # otherwise raise out of this function and cost the whole run,
+            # which is the exact failure this phase exists not to have.
+            links = sum(len(r["files"]) for r in records)
+            built = [c
+                     for rank, rec in enumerate(records, start=1)
+                     for c in _catalog_candidates_for(cat, rec, rank, len(records))]
         except AcquisitionError as e:
             notes.append(f"{cat.name}: {e}")
             continue
@@ -1827,13 +1836,12 @@ def catalog_candidates(
             )
             continue
         before = len(out)
-        for rank, rec in enumerate(records, start=1):
-            for cand in _catalog_candidates_for(cat, rec, rank, len(records)):
-                key = cand.url.rstrip("/")
-                if key in seen or len(out) >= limit:
-                    continue
-                seen.add(key)
-                out.append(cand)
+        for cand in built:
+            key = cand.url.rstrip("/")
+            if key in seen or len(out) >= limit:
+                continue
+            seen.add(key)
+            out.append(cand)
         if len(out) == before:
             # TWO DIFFERENT FACTS, and they were one sentence until a registry
             # was found that does the first: `data.europa.eu` matched records
@@ -1841,7 +1849,6 @@ def catalog_candidates(
             # link" is a defect in the integration or the registry; "its links
             # are pages" is a fact about the data. Reading one as the other
             # sends the next reader to the wrong place.
-            links = sum(len(r["files"]) for r in records)
             notes.append(
                 f"{cat.name}: {len(records)} record(s) matched and none of them names a file "
                 "this harness can read — the links are pages, services or formats it cannot "
