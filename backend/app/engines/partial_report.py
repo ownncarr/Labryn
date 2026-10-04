@@ -211,6 +211,28 @@ class PartialReport:
     #: move. They are DISCLOSED, and the reader decides.
     routes_not_taken: tuple[str, ...] = ()
     links: tuple[str, ...] = ()
+    #: SLOT ONE: the answer this run returned, in the AGENT'S words, read off
+    #: the output node. Empty when the agent never wrote one -- and empty is
+    #: also what a harness-authored answer leaves here, which is not the same
+    #: fact and is why `answer_is_the_agent_s` exists beside it.
+    #:
+    #: Kept as its own field rather than folded into the prose because a reader
+    #: has to be able to separate the answer from the evidence for it, and a
+    #: renderer cannot separate what arrives already joined.
+    answer: str = ""
+    #: False on a run whose `answer` field was written by the harness, not by
+    #: the agent. DERIVED FROM ONE RECORDED FIELD, never from the text: the
+    #: output node's `status` is `partial` exactly when `agent_loop.
+    #: _finish_partial` put its own write-up there, three lines after it set
+    #: the stop reason that produces that status. Matching the write-up's first
+    #: line instead would be the deny-list shape `api/workflows.py:54` records
+    #: costing a leak.
+    answer_is_the_agent_s: bool = False
+    #: How many claims in that answer the REAL gate blocked when it judged it,
+    #: counted off the output node. A count and a pointer, never the verdict
+    #: text: same answer this module already gives for evidence addresses and
+    #: for enumerated routes, and for the same reason.
+    answer_blocked_claims: int = 0
     #: Prose every line of which the gate accepted. May be short; never invented.
     narrative: str = ""
 
@@ -224,6 +246,9 @@ class PartialReport:
             "nextAction": self.next_action.to_dict() if self.next_action else None,
             "routesNotTaken": list(self.routes_not_taken),
             "links": list(self.links),
+            "answer": self.answer,
+            "answerIsTheAgentS": self.answer_is_the_agent_s,
+            "answerBlockedClaims": self.answer_blocked_claims,
             "narrative": self.narrative,
         }
 
@@ -566,6 +591,52 @@ def _next_action(obligations: Sequence[Mapping[str, Any]]) -> Optional[Item]:
 # ======================================================================
 # THE RENDER
 # ======================================================================
+def _answer_slot(answer: str, by_the_agent: bool, blocked: int) -> list[str]:
+    """SLOT ONE, and the only lines in this report the harness did not write.
+
+    NOT PUT THROUGH `admits`, which is this module's rule for every other line
+    and is the wrong rule for this one. `build`'s own docstring blesses calling
+    it with no ledger, and the mainstream caller does -- so `admits` here would
+    be an EMPTY ledger judging the one line in the report that the REAL gate
+    has already judged, with the live ledger, at the moment the answer was
+    formed. Every answer carrying a figure would be withheld: 96 of the 134
+    answers in the store, measured.
+
+    So the answer is quoted as it was written and the recorded verdict is
+    reported beside it. `blocked` is a COUNT off the output node, never the
+    verdict text: the same answer this module already gives for evidence
+    addresses and for enumerated routes, and for the same reason -- a judge's
+    reason is prose written about one claim, and reciting it here would put
+    text through no check at all.
+
+    THREE STATES, each a different fact, and none of them an error:
+    an answer the agent wrote, an answer the HARNESS wrote at a door the agent
+    never reached, and no answer. The second is not quoted, because what it
+    contains is the sections below.
+    """
+    lines = ["THE ANSWER THIS RUN GAVE (the agent's words, not the harness's)"]
+    if answer and by_the_agent:
+        lines.append(f"  - {answer}")
+        if blocked > 0:
+            lines.append(
+                f"  - {blocked} claim(s) in that answer did not trace to anything this "
+                "run recorded, and the check that judges the agent's answers held them "
+                "back rather than certifying them. The answer is quoted above exactly "
+                "as it was written; each held-back claim is named on this run's output "
+                "record, beside the reason it was held.")
+    elif not by_the_agent:
+        lines.append(
+            "  - The agent did not write one. This run was stopped at a door before it "
+            "reached a conclusion, so the answer it returned is the harness's own "
+            "write-up of the measurements below -- which is why it is not quoted a "
+            "second time here.")
+    else:
+        lines.append(
+            "  - This run returned no answer. Everything below is what the harness "
+            "measured without one, which is less than an answer and is not nothing.")
+    return lines
+
+
 def _section(title: str, items: Iterable[Item], ledger: EvidenceLedger) -> list[str]:
     lines = [title]
     withheld = False
@@ -590,6 +661,12 @@ def _narrative(report_parts: Mapping[str, Any], ledger: EvidenceLedger) -> str:
     stop: Stop = report_parts["stop"]
     nxt: Optional[Item] = report_parts["next_action"]
     links: Sequence[str] = report_parts["links"]
+    answer = str(report_parts.get("answer") or "").strip()
+    # DEFAULTS TO TRUE, so a caller that knows nothing about authorship gets the
+    # honest reading of an EMPTY answer -- "this run returned no answer" -- and
+    # not the claim that the harness wrote one. The two no-answer branches say
+    # different things and only one of them can be guessed safely.
+    by_the_agent = bool(report_parts.get("answer_is_the_agent_s", True))
 
     # The first line is written to be a TITLE. `workflows._finding_title` takes
     # the answer's first non-markup line and cross-run memory carries it, so a
@@ -599,10 +676,21 @@ def _narrative(report_parts: Mapping[str, Any], ledger: EvidenceLedger) -> str:
     head = ("PARTIAL REPORT (written by the harness from this run's graph, with no model) "
             + (f"- the run stopped at {stop.reason}." if stop.reason
                else "- this run's record carries no stop reason."))
+    # THE SECOND SENTENCE WAS FALSE ON EVERY RUN THAT ANSWERED, and this module
+    # is built on every door rather than only the partial ones -- 96 of the 134
+    # answers in the store were written by the agent, and each of those reports
+    # told its reader the agent never wrote an interpretation. Now the claim is
+    # made only where it holds, and where it does not the exception is named.
     parts = [head, "",
              "Everything below was MEASURED or RECORDED while the run executed, and each "
-             "line names the part of the harness that produced it. None of it is the "
-             "agent's interpretation: the agent never wrote one.", ""]
+             "line names the part of the harness that produced it. "
+             + ("The one exception is the answer under the first heading, which is the "
+                "agent's own and is quoted as it was written."
+                if (answer and by_the_agent) else
+                "None of it is the agent's interpretation: the agent never wrote one."),
+             ""]
+    parts += _answer_slot(answer, by_the_agent,
+                          int(report_parts.get("answer_blocked_claims") or 0)) + [""]
     parts += _section("WHAT WAS ESTABLISHED", established, ledger) + [""]
     parts += _section("WHAT REMAINS OPEN", open_items, ledger) + [""]
     parts += ["WHY IT STOPPED"]
@@ -653,7 +741,10 @@ def _narrative(report_parts: Mapping[str, Any], ledger: EvidenceLedger) -> str:
     # rather than reciting it. An address is not a claim, but the judge cannot
     # know that, and a report whose certification depends on which hex digits a
     # file happened to hash to is not certified by anything.
-    parts += ["", "EVIDENCE"]
+    # NOT "EVIDENCE", which is slot two's name. These are ADDRESSES, the
+    # answer to "what did you use", and a reader or an auditor reading the
+    # four slots in order found the word EVIDENCE last of all six headings.
+    parts += ["", "WHERE TO LOOK THIS UP"]
     parts += ["  - Every line above is addressed in the structured report, which carries "
               "the run graph node ids they were read from."
               if links else "  - This run recorded no evidence addresses."]
@@ -697,6 +788,7 @@ def build(project_id: str, run_id: str, *,
             project_id, run_id, (), (), stop, next_action=None,
             narrative=_narrative({"established": [], "open": [], "stop": stop,
                                   "next_action": None, "links": []}, led))
+
     obligations = run_graph.obligations(project_id, run_id) or []
     out = _output_attrs(g, run_id)
     established, links = _established(g, run_id, conclusions)
@@ -706,9 +798,33 @@ def build(project_id: str, run_id: str, *,
     routes = _routes_not_taken(run_id)
     if out:
         links.append(f"output:{run_id}")
+    # SLOT ONE, READ FROM THE SAME NODE AS THE OTHER FOUR. No new argument and
+    # no new call site: `agent_loop` calls this AFTER `run_graph.record_result`
+    # -- by its own comment, "because it reads the graph that call just wrote"
+    # -- and that call writes `output:<run>` with the whole answer, its status
+    # and the gate's blocking verdicts. A keyword on this function would be a
+    # second carrier for a fact already in this module's declared source, and
+    # it would be fillable only by the one caller that happened to pass it.
+    #
+    # `status == "partial"` IS THE AUTHORSHIP FACT, and it is one recorded
+    # field. `LoopResult.run_status` returns it exactly when `stopped_reason`
+    # is in `PARTIAL_REASONS`, and the only assignment of such a reason in the
+    # loop sits three lines under `result.answer = self._partial_answer(...)`
+    # -- so a `partial` run is, by construction, one whose answer field holds
+    # the harness's write-up. Reading the write-up's own first line instead
+    # would be the deny-list shape `api/workflows.py:54` records costing a
+    # leak, and quoting it would nest this report inside itself: those answers
+    # measure 6,292-7,104 characters against 102 for the agent's own.
+    answer = str(out.get("answer") or "")
+    by_the_agent = str(out.get("status") or "") != "partial"
+    blocked = len(out.get("blockedBy") or [])
     parts = {"established": established, "open": open_items, "stop": stop,
-             "next_action": nxt, "routes_not_taken": routes, "links": links}
+             "next_action": nxt, "routes_not_taken": routes, "links": links,
+             "answer": answer, "answer_is_the_agent_s": by_the_agent,
+             "answer_blocked_claims": blocked}
     return PartialReport(
         project_id, run_id, tuple(established), tuple(open_items), stop,
         next_action=nxt, routes_not_taken=routes, links=tuple(links),
+        answer=answer if by_the_agent else "",
+        answer_is_the_agent_s=by_the_agent, answer_blocked_claims=blocked,
         narrative=_narrative(parts, led))

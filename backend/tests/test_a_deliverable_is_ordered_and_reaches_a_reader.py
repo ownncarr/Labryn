@@ -63,8 +63,8 @@ DOMAINS = [LIGHTVESSEL, SAWPIT]
 #: the caveat and the next step and is not one of the four -- it is quoted
 #: here so a reorder of the section list fails this test rather than sliding
 #: past it.
-SECTIONS_IN_ORDER = ("WHAT WAS ESTABLISHED", "WHAT REMAINS OPEN",
-                     "WHY IT STOPPED", "NEXT ACTION")
+SECTIONS_IN_ORDER = ("THE ANSWER THIS RUN GAVE", "WHAT WAS ESTABLISHED",
+                     "WHAT REMAINS OPEN", "WHY IT STOPPED", "NEXT ACTION")
 
 FRONTEND = pathlib.Path(__file__).resolve().parents[2] / "frontend"
 
@@ -123,40 +123,32 @@ def test_the_report_is_serialised_so_the_gap_is_only_the_reader():
 # ---------------------------------------------------------------------------
 # THE HANDOVERS, as strict xfails
 # ---------------------------------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason="`partial_report._narrative` has no ANSWER section and `build` takes "
-           "no answer, so slot one of the four is missing from the only "
-           "composer that has the other three. `partial_report.py` is not this "
-           "seat's file; the verbatim patch is in ledgers/BUILD_COMPOSE.md and "
-           "this XPASSES -- and so goes RED under strict -- the day it lands.",
-)
 @pytest.mark.parametrize("domain", DOMAINS, ids=lambda d: d["id"])
 def test_the_composed_report_opens_with_the_answer(domain):
-    """THE FIRST HANDOVER. The run's own answer is slot one and the composer
-    does not hold it, so no reader of this report can be handed the four slots
-    in order however well it is rendered.
+    """THE FIRST HANDOVER, LANDED -- AND ITS SPELLING WAS REFUTED.
+
+    It specified `build(answer=...)` plus a line in `agent_loop.py`. Neither
+    was needed: the loop calls `build` AFTER `run_graph.record_result`, by its
+    own comment, and that call writes the answer, the run status and the gate's
+    blocking verdicts onto `output:<run>` -- the node `build` already loads. So
+    slot one is READ from this module's own declared source and the keyword is
+    gone. `test_build_grows_no_answer_keyword` in
+    `test_the_deliverable_opens_with_the_answer_it_gave.py` keeps it gone;
+    the behaviour itself and its three authorship states are asserted there,
+    against two domains, on recorded runs rather than on the empty-graph path.
+
+    What stays here is the ORDER, which is this file's subject: the heading
+    exists and precedes slot two even with nothing recorded.
     """
-    said = "Lamp hours rise with watch shift across stations."
-    assert "answer" in inspect.signature(PR.build).parameters
+    assert "answer" not in inspect.signature(PR.build).parameters
 
-    narrative = PR.build(f"proj-ans-{domain['id']}", f"run-ans-{domain['id']}",
-                         answer=said).narrative
+    narrative = _narrative_for(domain)
 
-    assert "ANSWER" in narrative
-    assert said in narrative
-    assert narrative.index("ANSWER") < narrative.index("WHAT WAS ESTABLISHED")
+    assert "THE ANSWER THIS RUN GAVE" in narrative
+    assert (narrative.index("THE ANSWER THIS RUN GAVE")
+            < narrative.index("WHAT WAS ESTABLISHED"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="no frontend component reads `partial.narrative`: measured, the "
-           "word appears three times across frontend/app, components, lib and "
-           "types and every one is English prose in a comment, never a field "
-           "access or a declared type. `frontend/` is not this seat's file; "
-           "the verbatim patch is in ledgers/BUILD_COMPOSE.md and this XPASSES "
-           "-- and so goes RED under strict -- the day it lands.",
-)
 def test_the_composed_report_reaches_a_reader():
     """THE SECOND HANDOVER, and the one this project has shipped without eight
     times. A composer nothing renders is the defect, not the composer.
@@ -164,6 +156,12 @@ def test_the_composed_report_reaches_a_reader():
     Asserted against the SOURCE rather than against a running browser: the
     question is whether any component names the FIELD, which is what a route
     with no caller fails.
+
+    THE SECOND HANDOVER LANDED at `8ce60b7`: `frontend/lib/run.ts` declares
+    `PartialReport` key for key against `to_dict()` and `runStateFrom` maps
+    `narrative`. The xfail is gone and this is now the ratchet that keeps the
+    reader -- a composer whose only renderer is deleted is the defect coming
+    back.
 
     A FIELD REFERENCE, NOT THE WORD. The loose spelling of this test XPASSED on
     `{/* ... that is a narrative, not a prediction */}` -- an English sentence
