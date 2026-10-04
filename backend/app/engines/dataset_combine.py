@@ -25,15 +25,27 @@ entire job is building datasets had its own combination code, which picked
 THE FOUR OUTCOMES, and why each is a different fact
 ---------------------------------------------------
     JOIN       a shared key that IDENTIFIES rows on the right. One row in, one
-               row out; the right-hand columns are added.
+               row out; the right-hand columns are added. The key may be
+               SEVERAL columns, and it had to become so: `_key_quality` was
+               `key: str` by signature, so no composite was ever tried, and on
+               two real panels -- entity x period, the shape of most research
+               data -- the entity alone was non-unique and the only route left
+               was the rollup below. Measured: every row of one country from
+               1949 to 2023 carrying the same mean, beside a SUMMED period
+               column. The time axis was the thing the question was about.
     STACK      the two files are the same KIND of thing -- jan.csv and feb.csv,
                one schema, different periods. Rows are appended.
-    AGGREGATE  a shared key that does NOT identify rows on the right -- the
-               measured 300 -> 700 case. The source is rolled up to one row per
-               key and THEN joined, which is `data_engine.join`'s own stated
-               remedy. Five reps in a region cannot be joined onto one revenue
-               row; "5 reps, 15 total quota, 3.0 mean quota" can, and it is a
-               fact about the region rather than an invention.
+    AGGREGATE  a shared key that does NOT identify rows on the right AND no
+               combination of shared columns does either -- the measured
+               300 -> 700 case. The source is rolled up to one row per key and
+               THEN joined, which is `data_engine.join`'s own stated remedy.
+               Five reps in a region cannot be joined onto one revenue row;
+               "5 reps, 15 total quota, 3.0 mean quota" can, and it is a fact
+               about the region rather than an invention. The decision SAYS
+               WHAT THE ROLLUP COST -- how many rows went into each one, and
+               which columns stopped varying -- because "rolled up to one row
+               per 'Code'" is honest and nobody reads it as "I collapsed your
+               time axis".
     REFUSE     nothing in common at all, or an overlap so thin the added
                columns would be empty. The old code concatenated the first of
                these into a union of columns measured at 50% null -- two
@@ -194,7 +206,7 @@ def _key_quality(base: pd.DataFrame, right: pd.DataFrame,
 
 
 def _grown_key(base: pd.DataFrame, right: pd.DataFrame,
-               shared: list[str], scored: list[_Scored]) -> Optional[tuple[str, ...]]:
+               scored: list[_Scored]) -> Optional[tuple[str, ...]]:
     """A composite key that identifies rows on the right, or None.
 
     GREEDY, and every column in it has to earn its place. Enumerating subsets
@@ -213,6 +225,7 @@ def _grown_key(base: pd.DataFrame, right: pd.DataFrame,
     looks no better than the rest; the backward pass means what it does return
     is minimal. Exhaustive subsets up to MAX_KEY_COLUMNS if that ever bites.
     """
+    shared = [s.key for s in scored]
     if len(shared) < 2:
         return None
 
@@ -299,7 +312,7 @@ def choose_key(base: pd.DataFrame, right: pd.DataFrame) -> tuple[Optional[list[s
     # NO SINGLE COLUMN IDENTIFIES ROWS — which is not the same as no key. Tried
     # before either refusal below, because the measured failure was a true
     # composite key reported as "no shared column identifies rows".
-    grown = _grown_key(base, right, [s.key for s in scored], scored)
+    grown = _grown_key(base, right, scored)
     if grown:
         return list(grown), ""
 
@@ -475,7 +488,7 @@ def combine(frames: Sequence[tuple[Path, pd.DataFrame]]) -> Combination:
         # A COMPOSITE KEY IS NAMED IN FULL. `key` is a list of one or more
         # columns, and the merge takes the whole list — which is the difference
         # between joining a panel and rolling its period axis away.
-        label = " + ".join(key)
+        label = " + ".join(str(c) for c in key)
         out.frame = out.frame.merge(
             df, on=key, how="left", suffixes=("", f"__{path.stem}"))
         out.decisions.append(Decision(
