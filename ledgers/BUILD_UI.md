@@ -393,3 +393,23 @@ malformed frame.
   `working` / `checking` states driven by SSE, the Report tab opening itself on
   `workflow_completed`) are exercised by `lib/mood.check.ts` and by swapping the
   state class on the live element for the screenshots, not by a run.
+
+### 17:35 — scope correction and the wide-desktop check
+
+The user withdrew phone width as a target (desktop software; "dont waste energy on
+mobile"). Nothing more responsive will be added; the one `md:` rule on the TopBar
+readings stays because it is already shipped and harmless. The design target is a
+real desktop window: `40-desktop1920-report.png` (the Report at 1920×1080 — the
+document column is a 78ch measure, the rail and panels keep their width) and
+`41-desktop1920-table.png` (the CSV table at 1920 — eight columns spread across the
+pane, sticky key column, nothing truncated).
+
+All four of the user's priority items are shipped and screenshotted: the table
+(`12-`, `41-`), the mark driven by run state with no text in the panel (`30-mark-sheet.png`),
+the tab strip (`20-` onwards show `Activity · Brief · Knowledge` without the crushed
+status), and the profile zeros (`12-`: `6 rows · 8 cols · 374 B` from the live
+profile, with reading / could-not-read states that never print a zero).
+
+Checks: `node lib/run.check.ts`, `node lib/mood.check.ts`, `verdict`, `redact` all
+pass; `tsc --noEmit` clean; `eslint` clean on every file I touched (the remaining
+warnings are pre-existing and listed in §7).
