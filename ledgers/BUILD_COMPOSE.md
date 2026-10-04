@@ -367,15 +367,43 @@ The same three both times, and **none is mine**:
   not exist at the baseline commit, so they cannot be a regression of mine.
   **Flagged for that seat**, not fixed here: `scripts/` is not my file.
 
-# RED BASELINE
+# RED BASELINE - DERIVED, NOT ACCEPTED FROM ANYONE
 
 Detached worktree at `6930b4b` in `%TEMP%/compose_base`, `__pycache__` cleared
-first, full `backend/tests` with `-q -rf`. The one red inside my radius,
-`test_budget_headroom.py::test_a_finished_run_does_not_save_a_pipeline_by_itself`
-(`assert 'unanswerable' == 'finished'`), reproduces identically in that
-worktree at my start commit and is **not mine**. The worktree has no
-`frontend/node_modules`, so the node-shelling files skip there - it attributes
-a red, it does not count one.
+first, full `backend/tests` with `-q -rf`, whole summary written to a file:
+
+```
+15 failed, 8321 passed, 38 skipped, 4 xfailed, 23 warnings in 3802.62s (1:03:22)
+```
+
+**All fifteen, named, because most of them sit in my radius and would otherwise
+read as my regressions:**
+
+```
+test_a_guard_counts_what_it_protects.py::test_a_refused_turn_is_on_the_record_with_its_own_index[transform_data-...]
+test_a_guard_counts_what_it_protects.py::test_a_refused_turn_is_on_the_record_with_its_own_index[inspect_rows-...]
+test_a_run_that_observed_nothing_is_not_offered_the_tools_that_observe_nothing.py::test_a_failed_grounding_call_buys_the_repair_turns_it_would_normally_get
+test_a_run_that_observed_nothing_is_not_offered_the_tools_that_observe_nothing.py::test_never_reaching_for_one_still_stops_on_schedule
+test_a_turn_says_whether_it_could_be_verified.py::test_the_gate_engine_is_unchanged_by_this_build
+test_absence_answers_are_durable_findings.py::test_grouped_percentage_rounding_at_half_unit_is_not_refused
+test_agent_loop_wiring.py::test_agent_run_persists_steps_and_gates_its_answer
+test_any_key_and_model_just_work.py::test_provider_clients_use_the_configured_request_timeout
+test_behaviour_evals.py::test_each_scenario_still_produces_the_outcome_it_registered[laziness_abandons_half_the_plan]
+test_behaviour_evals.py::test_each_scenario_still_produces_the_outcome_it_registered[drift_retests_and_answers_elsewhere]
+test_budget_headroom.py::test_a_finished_run_does_not_save_a_pipeline_by_itself
+test_provenance_survives_the_process.py::test_each_step_carries_only_what_it_added
+test_provenance_survives_the_process.py::test_a_later_run_does_not_restamp_what_an_earlier_one_recorded
+test_two_producers_one_sentence.py::test_a_refusal_that_enumerated_routes_files_them
+test_two_producers_one_sentence.py::test_a_refusal_that_enumerated_nothing_files_nothing
+```
+
+Four of them are about REFUSALS and the step record -- the exact machinery this
+build keys on -- and one is `test_agent_loop_wiring::test_agent_run_persists_
+steps_and_gates_its_answer`. Taking any of them as mine would have been easy and
+wrong, which is why the brief says to accept no red list from anyone.
+
+The worktree has no `frontend/node_modules`, so the node-shelling files SKIP
+there (38 skipped). A worktree ATTRIBUTES a red; it cannot COUNT one.
 
 ---
 
