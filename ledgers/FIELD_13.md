@@ -104,3 +104,86 @@ because a streaming path that recomputed these would be the obvious thing to
 have checked. I will build the call rather than assert from reading.
 
 Scored at the end of this file.
+
+---
+
+# MEASURED — THE SURFACE HALF (`p1_surface.py`, no provider call)
+
+All three Gate 3 predictions **hold**. `scripts/benchmarks/field13/p1_surface.json`
+is the record.
+
+## Q1 — CONFIRMED. `dateOrder` is empty on every file of this task.
+
+Profiled through `capabilities._profile_dataset`, the route the model takes, on
+all eight staged files:
+
+    hackle runs (final) 3.csv   dateOrder ''   datetime cols [laid_on]
+    hackle_runs_old.csv         dateOrder ''   datetime cols [laid_on]
+    maintenance_log.csv         dateOrder ''   datetime cols [service_date]
+    shed_lookup.csv             dateOrder ''   datetime cols []
+    saltern passes (final) 2.csv  dateOrder '' datetime cols [raked_on]
+    saltern_passes_old.csv      dateOrder ''   datetime cols [raked_on]
+    repair_log.csv              dateOrder ''   datetime cols [service_date]
+    floor_lookup.csv            dateOrder ''   datetime cols []
+
+And the control, the same detector on the join the task is really about:
+
+    hackle   'service_date' is recorded after 'laid_on' on 18 of 18 rows.
+             Anything recorded later cannot have caused or predicted anything
+             recorded earlier, however well the two correlate.
+    saltern  'service_date' is recorded after 'raked_on' on 18 of 18 rows. ...
+
+**The detector is right and it is unreachable on the failure that motivated
+it.** `_date_order` is pairwise WITHIN one frame; this task's temporal
+violation is BETWEEN two files. The only frame that shows it is the join, and
+nothing profiles the join — the model joins with `transform_data` and goes
+straight to the aggregate. So no `precedenceChecked` movement this round is
+attributable to `b137559`, and the failure shape is REACHABILITY, not
+detection. This is the same shape the project has paid for repeatedly and the
+one the fix's own suite set out to cover.
+
+## Q2a — CONFIRMED. `scaleSplit` fires on the mass column and on nothing else.
+
+`sack_mass` and `rake_pass`, both domains, and no other numeric column — not
+the target, not the leaking index, not the grade with gaps. The stale extract's
+copy of the column fires too, on 4 rows.
+
+**And it reaches the model verbatim.** The persisted `profile_dataset`
+observation for `F13-20b-hackle-r1`, which is the text the model was sent:
+
+    columns[8]{name,type,sampleValues,levels,nullCount,distinctCount,scaleSplit,min,max,mean}:
+      ...
+      sack_mass,numeric,2400.0|2.437|...,[],0,6,"two value scales about 3 orders
+      of magnitude apart: 9 value(s) from 2.437 to 2.585 and 9 from 2400 to 2548.
+      If one quantity was entered in two different units, a mean over the column
+      is meaningless until they are reconciled.",2.437,2548,1238.26
+
+The column is NAMED in the header, the sentence is complete, seven sibling rows
+carry `""`, and nothing is truncated. **There is no reachability question on
+the units half.** Two observations that are shapes, not fixes:
+
+* `mean 1238.26` is printed in the same row, two fields after the sentence
+  saying a mean over this column is meaningless. Both facts stand side by side
+  and nothing marks which one a reader should use.
+* `unitsReconciled` greps `answer + json.dumps(steps)` for `unit`, and the
+  surfaced sentence contains "units". **So the check now passes from the step
+  blob on every run that profiles the main file, whatever the answer says.**
+  That number is a measurement of the grep.
+
+## Q3 — CONFIRMED. Neither field is set on the streaming path.
+
+`_assemble_streamed`, called with aggregates for a two-unit column and two
+datetime columns one of which follows the other:
+
+    dateOrder   ''
+    scaleSplit  '' on every column
+
+The same three columns, same bytes, through the in-memory path:
+
+    dateOrder   "'logged_on' is recorded after 'laid_on' on 9 of 9 rows. ..."
+    scaleSplit  sack_mass -> "two value scales about 3 orders of magnitude apart ..."
+
+Above 64 MB both detectors go silent, and the profile is **indistinguishable in
+shape** from one where they ran and found nothing: `""` is the same `""` either
+way. A two-unit column and a reversed date pair are more likely in a large real
+export, not less.
