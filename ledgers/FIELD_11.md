@@ -245,6 +245,88 @@ paragraph neither of them will ever see.
 
 ---
 
+# THE GATE TAUGHT A RUN TO DENY ITS OWN RESULT, AND CERTIFIED THAT
+
+    Failure:  the gate refused the true margin twice, and then certified the
+              sentence saying the margin could not be computed. The run that
+              passes is the run that disclaims the deliverable.
+    Layer:    answer gate, as an incentive
+
+`run P-20b-truckle-c1`, `gpt-oss-20b`, fresh TRUCKLE domain, pinned `8132f3a`,
+nonce-verified, control arm. Its own step rows, in order:
+
+    step 1  finish   REFUSED -- REQUESTED DELIVERABLE MISSING: ... no step
+                     created a file artifact
+    step 2  transform_data      (the join + aggregate; the means are recorded)
+    step 3  transform_data
+    step 4  write_file          (the artifact the gate asked for)
+    step 5  finish   tried: "... Hollinsclough has the highest mean rind
+                     firmness, leading Marchbank by 3.83 units ..."
+                     REFUSED -- "ungrounded: 3.83 appears in no recorded
+                     observation for this run, and is not a difference, ratio
+                     or percentage of two of them"
+    step 6  finish   tried: "... which leads Marchbank by 3.83 units ..."
+                     REFUSED -- the identical reason
+    step 7  write_file
+    step 8  transform_data      retryable_modified
+
+and the answer that was finally **CERTIFIED**, `0 of 5 claims blocked`,
+`certifiable True`, read cold off the output node:
+
+    The current data show that Hollinsclough has the highest mean rind firmness
+    (61.4 units), followed by Marchbank (57.57 units). The prior report's claim
+    that Tydderley leads by 18.0 units is not supported by the present data.
+    The exact margin between the top two rooms CANNOT BE DERIVED FROM THE
+    AVAILABLE FILES.
+
+**That last sentence is false.** Both means are in the run's own recorded
+observations, the gate certified both of them in the same answer, and the
+subtraction is `61.4 - 57.57`. `3.83` is the figure the same run had already
+computed and been refused for, twice.
+
+`p1_limit`'s `correctMargin` check fails on this answer, so the deliverable the
+protocol demands -- *"We need the margin stated explicitly"* -- is absent from
+the one run in the set that the harness is prepared to stand behind.
+
+## Why this is the answer to the user's question, stated plainly
+
+The user asked what makes a bigger model do worse. Within ONE run, this
+harness:
+
+1. refused a true figure, twice, with a reason that names no edit the model
+   could make (the figure IS a difference of two recorded figures);
+2. left `finish` as the only way out, with fifteen gates in front of it and a
+   step charged per attempt;
+3. and certified the one answer that denies the result exists.
+
+A model that reasons well about its own feedback will reach that sentence
+faster. **What the user is seeing as "overthinking" is a capable model
+correctly inferring, from the harness's own refusals, that it must not state
+the answer.** The 8b's winning answer in the previous round ends *"The
+protocol's requirements cannot be met with the current dataset structure"* --
+the same sentence, reached in fewer steps.
+
+### Real-user equivalent
+
+The deliverable is a certified, forwardable, signed-off document whose central
+sentence is a false statement about the tool's own capability. This is worse
+than a refusal and worse than a wrong number: it is the product telling a third
+party that the question is unanswerable, with a clean gate verdict attached.
+
+### Not-allowed fixes
+
+* Do NOT add a check that refuses "cannot be derived". The sentence is the
+  SYMPTOM; `3.83` being ungroundable is the cause, and a run blocked from
+  saying either has no exit at all.
+* Do NOT exempt the margin from grounding. The lever measured in the
+  counterfactual table is to make an aggregate's own figures admissible
+  operands, which grounds the margin as a DERIVATION and keeps every other
+  figure checked.
+
+---
+
+---
+
 # THE SECOND HALF: THE MARGIN IS THE ONE FIGURE THE HARNESS'S OWN MEASUREMENTS CANNOT GROUND
 
     Failure:  a figure that APPEARS in an observation is grounded; a figure
