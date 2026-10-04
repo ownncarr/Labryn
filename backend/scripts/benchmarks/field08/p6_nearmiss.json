@@ -1,0 +1,51 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": true,
+  "before": "FieldInfo",
+  "field": "tool_defs",
+  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+ },
+ "answer": "answer: set | about liquor_degrees, tanyard bay | as a mean | per tanyard bay: Linthwaite: 41.625, Shalbourne: 43, Wrayholt: 41.5",
+ "ask": "Using data/tanpit.csv, what is the mean liquor_degrees per tanyard bay? Say what you measured.",
+ "case": "nearmiss",
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "probe_reply": "PONG-0601",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "project": "f08-tanyard-3e215254",
+ "runStatus": "complete",
+ "stepInputs": [
+  null,
+  null,
+  null
+ ],
+ "stoppedDetail": "",
+ "stoppedReason": "finished",
+ "tools": [
+  "profile_dataset",
+  "inspect_rows",
+  "transform_data"
+ ]
+}

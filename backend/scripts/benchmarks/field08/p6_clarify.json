@@ -1,0 +1,44 @@
+{
+ "adapterRepair": {
+  "after": "list",
+  "applied": true,
+  "before": "FieldInfo",
+  "field": "tool_defs",
+  "why": "llm_factory declares pydantic.v1 Fields on a pydantic-v2 base"
+ },
+ "ask": "Compare the bays and tell me which one is doing better.",
+ "case": "clarify",
+ "clarifyAsked": false,
+ "clarifyTask": "",
+ "firstReply": "Hey \u2013 so far we just have the raw table (12\u202frows \u00d7\u202f6\u202fcols). No model fit or summary yet.  \nTo compare bay performance I\u2019ll need to know which criterion you care about:\n\n| Possible metrics | What it tells you |\n|------------------|-------------------|\n| Mean\u202fliquor_degrees per bay | How \u201crich\u201d the tan is on average |\n| Mean\u202fsoak_days per bay | How long each bay keeps hides in the liquid |\n| Count of tan pits per bay | Raw throughput (but ignores quality) |\n| Median/time\u2011to\u2011tanning (tanned_on differences) | Speed of production |\n| Composite index (e.g., weighted sum of liquor_degrees & soak_days) | Trade\u2011off of quality vs. speed |\n\nPick one (or give me a formula for a composite) and I\u2019ll pull the numbers directly from the profile. Let me know, and I\u2019ll finish the comparison.",
+ "model": {
+  "capabilities": {
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "model": "openai/gpt-oss-20b",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ],
+   "provenance": "openrouter-catalogue",
+   "provider": "openrouter",
+   "supports_json_mode": null,
+   "supports_prompt_caching": null,
+   "supports_response_schema": null,
+   "supports_streaming": null,
+   "supports_tools": null,
+   "supports_vision": null
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "is_mock": false,
+  "model": "openai/gpt-oss-20b",
+  "probe_reply": "PONG-0601",
+  "provider": "openrouter",
+  "reason": "direct_openai_compatible"
+ },
+ "options": [],
+ "profiled": true,
+ "project": "f08-tanyard-51c2f04e",
+ "resumed": null,
+ "verdict": "no clarify question was asked, so resumption is untested"
+}
