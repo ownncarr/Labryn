@@ -386,3 +386,47 @@ the capability description the model reads. That is the test doing exactly what
 it was written for — a key that reaches a caller and is described nowhere is
 this charter's own defect, one layer up — and it is the reason the seam is now
 named in both places.
+
+## THE WHOLE SUITE, ATTRIBUTED AT BOTH SIDES OF THIS CHARTER
+
+The grep radius above was an argument. This is the measurement, and it was
+taken because a whole-suite run that completed after the handback reported
+**67 failed, 8,732 passed** — a number that would read as this charter's
+damage if nobody split it.
+
+Attribution needs TWO points, not one: a test that fails at the start commit
+is not mine, and a test that passes there and fails after me is. So all 67
+node ids were run in a detached worktree at **`f33c330`** (before this
+charter) and again at **`c2ef3bc`** (after all of it):
+
+    at f33c330   32 failed, 35 passed
+    at c2ef3bc   32 failed, 35 passed   <- the SAME 32 node ids
+
+`comm` over the two sorted sets is empty in both directions. **None of the 67
+is this charter's**, and this charter fixed none of them either. The 35 that
+pass in a worktree and failed in the whole-suite run are order- or
+shared-state-dependent, which a worktree cannot reproduce and which is its own
+finding for whoever owns them.
+
+### A LIVE REGRESSION THAT IS NOT MINE, AND IS WORTH SOMEBODY'S ATTENTION
+
+About twenty of the 67 are preamble/token-budget assertions, and that was the
+first thing to suspect here: this charter edited two MODEL-FACING capability
+descriptions (`page_open`, `web_read_page`) and added an `input_schema` entry
+for `render`, and the repository runs on **36 tokens of headroom**.
+
+Measured rather than assumed:
+
+    at c2ef3bc (mine)   test_the_preamble_did_not_move -> 2 passed
+    at HEAD e598d05     the alpha preamble measures 9254, not 9244 (+10)
+                        "The ceiling is 9280, so there are only 36 tokens of
+                         headroom and the ceiling test would not have caught
+                         this."
+
+**This charter costs the preamble zero tokens** — the capability registry's
+descriptions do not reach the alpha preamble, which is built from
+`agent_loop`'s own catalogue strings, and those were left alone precisely
+because they are not this seat's file (the proposed edit is in the patch
+section above, unapplied). The +10 arrived in a commit after `c2ef3bc`. It
+leaves **26 tokens of headroom** and its own test says the ceiling test will
+not catch the next one.
