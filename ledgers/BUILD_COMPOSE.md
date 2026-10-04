@@ -345,6 +345,28 @@ it never found is the defect one level out, which this round's brief names
 explicitly, and I shipped it for one test run. The probe now matches a property
 access or a declared type and nothing else.
 
+# REGRESSION, AND EVERY RED ATTRIBUTED
+
+**The focused radius: every test file in `backend/tests/` whose name concerns an
+answer, a finish, a gate, a conclusion, a claim, a grounded route or a result --
+65 files, 1,280 tests.** Run in a DETACHED WORKTREE at each commit, `__pycache__`
+cleared first, so no other seat's in-flight edits to the shared tree are in it.
+
+| worktree | result |
+|---|---|
+| `ba83ff0` (the strip) | 1,276 passed, 3 skipped, 2 xfailed, **3 failed** |
+| `cbf0e2b` (the strip + the append fix) | 1,277 passed, 3 skipped, 1 xfailed, **3 failed** |
+
+The same three both times, and **none is mine**:
+
+* `test_absence_answers_are_durable_findings.py::test_grouped_percentage_rounding_at_half_unit_is_not_refused`
+  -- fails identically in the baseline worktree at `6930b4b`. **Pre-existing.**
+* `test_a_benchmark_artifact_carries_the_whole_result.py::test_the_runner_does_not_spell_a_result_for_itself[p3_silence.py]`
+  and `[p6_milestone.py]` -- parametrised over `backend/scripts/benchmarks/field08/`,
+  files another seat committed at `709a049` and `0091ecf` while this ran. They do
+  not exist at the baseline commit, so they cannot be a regression of mine.
+  **Flagged for that seat**, not fixed here: `scripts/` is not my file.
+
 # RED BASELINE
 
 Detached worktree at `6930b4b` in `%TEMP%/compose_base`, `__pycache__` cleared
