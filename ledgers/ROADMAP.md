@@ -4199,3 +4199,62 @@ was clipped is `agentAction.args`, which is what `handoff`, `run_ledger`,
 copy existed. So it is this round's pattern once more, and my framing of it as
 "code is thrown away" was wrong: recorded, served to ONE surface, and the
 readers who needed it never told.
+
+---
+
+# THE ARTIFACT GAP IS REFUTED, AND THE RESIDUE IS "EXPLAIN" (2026-10-04)
+
+The user's list said: *"Artifact gap: measured chart blocks exist, but no
+durable/rendered artifact appears."* Measured against the live corpus,
+read-only.
+
+## THE SPLIT
+
+    runs whose steps carry a REAL parseable result block, and whether
+    `artifacts.from_steps` yields anything:
+
+        chat route    148 of 148  yield an artifact
+        agent route     0 of  13  yield an artifact
+
+That reads like the claim. It is not.
+
+## WHY from_steps IS RIGHT TO YIELD NOTHING
+
+Every block-carrying step on those agent runs, 33 of 33, all `run_python`:
+
+    groundingKind key ABSENT (legacy row)        0
+    groundingKind present and NULL (refused)    33
+
+`store.is_admissible_step`'s own comment defines that exact shape: *"a MISSING
+key is legacy history, a key present and empty is the guard doing its job on a
+refused measurement."* `_ground_sandbox_result` could not re-derive those
+figures from the raw file, so it returned no grounding kind. **Nothing lost its
+stamp.** Rendering them is the defect `from_steps`' docstring records having
+already fixed once — *"a refused measurement arrived in the user's chat reply
+as a table stamped `measured: true`"*.
+
+So the artifact pipeline is CORRECT on both routes and the claim is refuted.
+
+## A MEASUREMENT FAULT OF MINE, AND IT IS THE SAME ONE FIELD_06 DISCLOSED
+
+My first pass counted `stdout.count("<<<LABRYNN_RESULT>>>")` and reported **21
+runs / 200 lost blocks**. That marker appears in the harness's own
+INSTRUCTIONAL PROSE — *"build it with json.dumps, never an f-string"* — so I
+was counting a mention, not a block. Counting `RESULT_START…RESULT_END` pairs
+that actually parse as JSON gives **13 runs / 33 blocks**: 38% fewer runs, and
+the inflation was entirely my needle. FIELD_06 disclosed the identical class
+about its own grader ("a mention test, not a role test") and that is how I
+recognised it in mine.
+
+## THE RESIDUE, WHICH IS REAL AND IS NOT THE CLAIM
+
+**A refused figure is SILENTLY absent.** Those 13 runs ran code, printed
+numbers, had the figures refused for good reason, and the product shows an
+empty panel with no sentence. Against the user's own milestone — *"persist it,
+cite it, render it, explain it, replay it"* — the missing verb is **explain**,
+not render. The honest line is one sentence derived from what is already
+recorded; it needs no new carrier, and `artifacts.from_steps` must keep
+returning `[]` because a refused figure is not an artifact.
+
+Owed to whoever holds the chat surface: the count of refused blocks is
+derivable from the persisted steps that already carry `groundingKind: null`.
