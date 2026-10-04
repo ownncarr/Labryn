@@ -6994,11 +6994,7 @@ class AgentLoop:
             # streamed and persisted copies must carry the same groundingKind
             # the in-run ledger acted on, or a later reader re-derives it from
             # the tool name and gets `run_python` wrong in both directions.
-            if self.on_step:
-                try:
-                    self.on_step(step)
-                except Exception:  # pragma: no cover - a UI callback must not kill a run
-                    logger.exception("on_step callback failed")
+            self._emit_step(step)
 
             # PERSISTED AS IT HAPPENS, not at the end: the run that most needs
             # its record is the one that dies before reaching the return.
@@ -12966,7 +12962,7 @@ class AgentLoop:
         return observation, ok, error_class
 
     def _refused_turn(
-        self, result: "AgentRunResult", history: list[str], i: int, tool: str,
+        self, result: "LoopResult", history: list[str], i: int, tool: str,
         thought: str, action: dict[str, Any], observation: str,
         options: Collection[str] = (),
     ) -> None:
@@ -13065,9 +13061,52 @@ class AgentLoop:
         # graph is what `partial_report` and `handoff` read to say what the run
         # DID. The missing thing measured was the step ROW.
         self._persist_step(step)
+        # AND THE USER IS TOLD, which the row alone does not do. `on_step` was
+        # reachable from the EXECUTING branch only, so this door -- the one the
+        # harness takes when it refuses before running anything -- streamed
+        # nothing: the screen went quiet while the harness was working
+        # correctly, and a quiet screen reads as a hang. Structurally, two
+        # places build a `Step` and only one could emit it, which is the same
+        # one-fact-two-doors shape as the missing row above.
+        #
+        # AFTER the row and not before: `_persist_step` returning early is not
+        # a reason to withhold the event, but a client that is told about a
+        # step before it is filed can out-run a reload. Emission is otherwise
+        # independent of persistence on purpose -- coupling "cannot file a
+        # row" to "cannot tell the user" would be the same defect again.
+        self._emit_step(step)
         # Same mirror the executed path keeps, same list object, for the same
         # reason: `_next_action` has no handle on `result`.
         self._steps_so_far = result.steps
+
+    def _emit_step(self, step: "Step") -> None:
+        """Tell the caller a step happened, whichever door built it.
+
+        EMITTED AFTER THE GROUNDING VERDICT IS STAMPED on the step: the
+        streamed and persisted copies must carry the same `groundingKind` the
+        in-run ledger acted on, or a later reader re-derives it from the tool
+        name and gets `run_python` wrong in both directions.
+
+        A CALLBACK MUST NOT KILL A RUN, for the same reason a row must not --
+        and, like `_persist_step`, this is a method rather than four lines
+        because there are two doors. It was inline in the executing branch,
+        which is how a refusal before execution came to be invisible.
+
+        `on_step` is the API route's OPTIONAL callback; every benchmark script
+        and direct caller passes none, so the absent case is the common one and
+        is not a failure. ASKED WITH `getattr`, for the reason `_persist_step`
+        gives about `run_id` directly below: a loop built any way but
+        `__init__` has no such attribute at all, and `if not self.on_step`
+        raised `AttributeError` out of a method whose entire job is to let a
+        failed callback pass. Four tests that never stream anything found it.
+        """
+        callback = getattr(self, "on_step", None)
+        if callback is None:
+            return
+        try:
+            callback(step)
+        except Exception:  # pragma: no cover - a UI callback must not kill a run
+            logger.exception("on_step callback failed for step %s", step.index)
 
     def _persist_step(self, step: "Step") -> None:
         """One `steps` row for one step, whichever door built it.
