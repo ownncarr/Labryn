@@ -354,3 +354,35 @@ are green — but anyone reading `git log -- acquire.py` to find out why
 Not rewritten: history in a shared tree is not mine to move. The standing rule
 earns another line of evidence — `git commit -- <explicit paths>`, never
 `git add -A`, and a `git status` taken a minute ago is already stale.
+
+## FINAL VERIFICATION, with every non-green test attributed
+
+The blast radius was taken by grep rather than by test name: **every one of the
+109 test files that mentions `acquire`, `browser`, `capabilities`,
+`dataset_combine` or `dataset_synthesis`**. A keyword selection on test names
+would have measured what it happened to match.
+
+    tests/test_the_route_with_no_caller.py   14 failed / 5 passed at f33c330
+                                             22 passed here
+    the 109-file blast radius                2,525 passed, 3 failed
+    gate 1 (3 vocabulary files)              48 passed
+    the charter's own modules                175 passed (159 at baseline)
+
+The three failures, each run again in a detached worktree at `f33c330` and
+failing **identically** there:
+
+    test_provenance_survives_the_process::test_each_step_carries_only_what_it_added
+    test_provenance_survives_the_process::test_a_later_run_does_not_restamp_...
+    test_relationships_wiring::test_the_step_ceiling_settles_partially_too
+
+They are another seat's in-flight work in this shared checkout, not this
+charter's. Two more — a frontend pipeline-CTA pair and a benchmark-artifact
+pair — were seen in the wider name-matched sweep and attributed the same way.
+
+One test of this charter's own broke and was fixed rather than relaxed:
+`test_every_seam_key_is_named_where_the_seam_is_described` caught `redirect`
+being added to `read_page`'s result and documented in neither the docstring nor
+the capability description the model reads. That is the test doing exactly what
+it was written for — a key that reaches a caller and is described nowhere is
+this charter's own defect, one layer up — and it is the reason the seam is now
+named in both places.
