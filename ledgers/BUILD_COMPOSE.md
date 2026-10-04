@@ -203,13 +203,21 @@ dropping the line. It is 0 of 291 in the corpus, so it is not built.
 
 # TESTS
 
-`tests/test_the_harness_never_quotes_itself_to_the_reader.py` - 14 cases, both
+`tests/test_the_harness_never_quotes_itself_to_the_reader.py` - 16 cases, both
 domains. The end-to-end ones drive a real `AgentLoop` with a scripted model
 that finishes badly, then finishes again **quoting the refusal verbatim**; the
 echo is the refused step's own `observation`, and
 `assert_was_shown_to_the_model` proves that string reached the prompt, so a
 paraphrase cannot pass for the real thing. One targets a bounce with NO marker
 (`_finish_with_no_answer`) and asserts the deny-list never named it.
+
+One case is there for the only way this guard could DESTROY data, and it
+is not hypothetical: `_gate_refusal` prints the offending claim back in the
+run's own words (`    HERE: {self._quote_span(answer, v.claim)}`), so a line
+of the MODEL'S answer is inside the text handed to `said`. Two independent
+things stop the strip eating it -- whole-line equality, and `_quote_span`
+wrapping the claim in `>>>`/`<<<` under a `HERE:` prefix -- and M5 below
+proves the first of them is load-bearing.
 
 `tests/test_a_deliverable_is_ordered_and_reaches_a_reader.py` - 5 green, 3
 strict xfails. Green: the existing composer's four sections are in the asked
@@ -225,6 +233,7 @@ the refusal below cannot be read as "nothing is wired".
 | M2 `said=()` at the call site | **2 red** - the end-to-end bare-bounce pair |
 | M3 `_ECHO_MIN_CHARS = 0` | **5 red** - the short-line pair, the echo-set unit, and the end-to-end pair |
 | M4 normalise unconditionally | **2 red** - the byte-identical pair |
+| M5 substring match instead of whole-line equality | **4 red** - the byte-identical pair and the bounce-quotes-the-model pair |
 | HANDOVER 1 patch applied | **2 XPASS -> RED** - `..._opens_with_the_answer`, both domains |
 | HANDOVER 2 patch applied | **1 XPASS -> RED** - `..._reaches_a_reader` |
 

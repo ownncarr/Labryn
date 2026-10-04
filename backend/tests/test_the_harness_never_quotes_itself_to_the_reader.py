@@ -248,6 +248,32 @@ def test_a_short_line_the_bounce_shares_with_the_answer_is_not_deleted(domain):
     assert all(len(" ".join(s.split())) < AL._ECHO_MIN_CHARS for s in shared)
 
 
+@pytest.mark.parametrize("domain", DOMAINS, ids=lambda d: d["id"])
+def test_the_model_s_own_sentence_is_not_deleted_when_the_bounce_quotes_it(domain):
+    """THE ONE WAY THIS GUARD COULD DESTROY DATA, and it is not hypothetical.
+
+    `_gate_refusal` prints the offending claim back IN THE RUN'S OWN WORDS --
+    `    HERE: {self._quote_span(answer, v.claim)}` -- so a line of the MODEL'S
+    answer is inside the text handed to `said`. If the key were a substring
+    match, or if `_quote_span` returned the span bare, the strip would delete
+    the model's sentence for the crime of having been quoted at it.
+
+    Two independent things stop that and both are asserted here: the comparison
+    is whole-line equality, and `_quote_span` wraps the claim in `>>>`/`<<<`
+    and prefixes the line with `HERE:`. A refusal body is not a licence to edit
+    the answer it is about.
+    """
+    said = [
+        "FINISH REFUSED by the evidence gate (the harness, not you). Your answer "
+        "contains 1 claim(s) that nothing this run measured supports:",
+        "  - NUMERIC: no measurement carries this figure",
+        "    HERE: >>>" + domain["measured"] + "<<<",
+    ]
+    answer = domain["measured"] + "\nI will measure it before saying it again."
+
+    assert strip(answer, said=said) == answer
+
+
 def test_the_echo_set_is_built_from_lines_not_from_a_vocabulary():
     """`_harness_echoes` holds normalised LINES of what was said, and nothing
     else: no stemming, no substring matching, no list of words. A model that
