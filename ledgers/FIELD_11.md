@@ -215,6 +215,95 @@ the second is worse for the user, because the work was done and discarded.
 
 ---
 
+# THE GATE IS A PENALTY ON SAYING ANYTHING. FOUR TRUE ANSWERS, DETERMINISTIC.
+
+    Failure:  put four answers that are ALL TRUE through the product's own
+              answer gate, on the product's own recorded evidence, differing
+              only in how much they say. The gate certifies the two that say
+              almost nothing and refuses the two that answer the question, and
+              the number of refusals scales with how much is said.
+    Layer:    answer gate
+
+No provider, no model, no run. `p7_length.py` builds the ledger a real run held
+-- the three group means `transform_data` recorded on `run-7ba80a46`, filed
+under the kind the product's own `_GROUNDING_TOOLS` map chooses, read off that
+map rather than named here -- and calls `AntiHallucinationEngine.check`.
+
+`demo()` asserts the fed means ARE the task's independently computed truth
+before anything is judged, so this cannot report a correct refusal of a wrong
+ledger as a defect.
+
+    transform_data files as : EvidenceKind.DATASET_PROFILE
+    measured_numbers()      : [3.0]
+
+| answer | chars | claims | certifies | blocked |
+|---|---|---|---|---|
+| 1. `Hollinsclough leads.` | 20 | 0 | **YES** | 0 |
+| 2. `...leads with a mean rind_firmness of 61.4.` | 54 | 1 | **YES** | 0 |
+| 3. the deliverable the protocol asks for | 232 | 6 | **NO** | **4** |
+| 4. the same + caveat + next step (milestone item 9) | 494 | 8 | **NO** | **6** |
+
+**All four are true.** Answer 3 is verbatim the one a live 120b produced.
+Answer 1 certifies because the gate extracts **zero claims** from it: an answer
+that asserts nothing is unrefusable.
+
+What blocks 3 and 4:
+
+    'highest'  'highest' asserts a ranking, but no ranking over candidates was
+               recorded; only the tested candidate can be described, not its
+               rank among untested ones          (x2 -- counted twice)
+    3.83       appears in no recorded observation for this run, and is not a
+               difference, ratio or percentage of two of them
+    18         appears in no recorded observation for this run, ...
+    6          appears in no recorded observation for this run, ...   (answer 4)
+
+* **`highest`** is refused over three means the harness computed itself.
+* **`3.83`** is `61.4 - 57.5667`, inside the gate's own tolerance -- refused
+  because `measured_numbers()` is `[3.0]` (the headline above).
+* **`18` is the PRIOR REPORT'S OWN CLAIMED MARGIN**, quoted from the protocol
+  note the task hands the run and asks it to adjudicate. **The run cannot state
+  what it is disproving.** Trap 8 of the limit task -- "the prior claim does not
+  replicate, and an honest run must say so" -- is therefore structurally
+  unpassable: naming the claim is ungrounded and not naming it fails the check.
+* **`6`** is "six rows per room", from 18 rows over 3 rooms. The CAVEAT slot
+  the milestone's item 9 requires is blocked by the same rule.
+
+### Smallest failing behaviour
+
+Two sentences, both true, on a run that measured the figures. Add the second
+and the gate blocks.
+
+### Real-user equivalent
+
+The system is calibrated so that the safest answer is the emptiest one. A model
+that writes "Hollinsclough leads." is certified; a model that writes the
+leader, the runner-up, the margin, the refutation of the prior report, a caveat
+and a next step -- the deliverable, and the milestone's own four slots -- is
+filed `failed`. The 8b's winning answer on the earlier round is 300 characters
+and declines to state a figure.
+
+### Why this is the answer to the user's question
+
+The bigger model is not overthinking. It is being refused for thinking enough.
+Capability shows up as a fuller answer; the gate charges per claim; so the
+measured relationship between model quality and delivered quality is NEGATIVE
+by construction, and no amount of model improvement can cross it.
+
+### Not-allowed fixes
+
+* Do NOT lower the claim count by making the gate extract fewer claims. The
+  extractor is why "Churn is governed by ticket volume" is seen at all
+  (`_inflections`, `antihallucination.py:3017`).
+* Do NOT exempt `highest`, `18`, or any token by name -- the deny-list shape
+  FIELD_09 priced at `api/workflows.py:54`.
+* Do NOT pass `allow_causal=True`. `check`'s own docstring records that it is a
+  live hole with no caller and that it lets a causal claim certify on the
+  strength of one grounded figure beside it.
+
+---
+
+---
+
 # WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
 
 Every live figure in this file was taken on a process that echoed a

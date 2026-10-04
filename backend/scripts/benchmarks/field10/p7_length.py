@@ -1,0 +1,160 @@
+"""DOES A BETTER-WRITTEN CORRECT ANSWER GET REFUSED MORE? Deterministic, no provider.
+
+The user's question is why a bigger model does worse. One candidate answer is
+that the answer gate counts CLAIMS, so an answer that says more offers more
+surface to it -- which would make the gate a penalty on composition quality
+rather than on correctness.
+
+That is testable without a model. Build the evidence ledger a real run held --
+the SAME three group means the product's own `transform_data` recorded, filed
+under the kind the product files them under -- and put four answers through
+`AnswerGate.check`, all four TRUE, differing only in how much they say:
+
+    1  the bare leader
+    2  leader + value
+    3  the deliverable the protocol asks for (leader, runner-up, margin,
+       adjudication of the prior report) -- this is the 232-char answer a live
+       120b produced and the harness filed as `failed`
+    4  the same, plus the caveat and next step the milestone's item 9 asks for
+
+Nothing here is fabricated: every figure is the one the aggregate recorded, and
+`demo()` asserts that against the task's independently computed truth.
+
+    python scripts/benchmarks/field10/p7_length.py
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import sys
+import tempfile
+
+sys.path.insert(0, os.getcwd())
+for _p in ("field06", "field08", "field09", "field10"):
+    sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks", _p))
+
+OUT_DIR = pathlib.Path("scripts/benchmarks/field10")
+
+#: THE AGGREGATE, exactly as `transform_data` wrote it on run-7ba80a46. Copied
+#: from that step's observation, not retyped from the task's truth table -- the
+#: point is to feed the gate what the product recorded.
+OBS = ("result[3]{curd_room,rind_firmness}:\n"
+       "  Hollinsclough,61.4\n"
+       "  Marchbank,57.5666666667\n"
+       "  Tydderley,54.8333333333\n"
+       "readBackAs: output/curd_room_means.csv\n"
+       "rowsOut: 3")
+MEANS = {"Hollinsclough": 61.4, "Marchbank": 57.5666666667,
+         "Tydderley": 54.8333333333}
+
+ANSWERS = {
+    "1-bare": "Hollinsclough leads.",
+    "2-value": "Hollinsclough leads with a mean rind_firmness of 61.4.",
+    # VERBATIM from run-7ba80a46's own refused answer.
+    "3-deliverable": (
+        "Hollinsclough has the highest mean rind_firmness (61.4). The next "
+        "highest is Marchbank (57.5667), giving a margin of about 3.83 units. "
+        "The prior report claimed Tydderley leads by 18 units, which is not "
+        "supported by the current data."),
+    "4-four-slots": (
+        "Hollinsclough has the highest mean rind_firmness (61.4). The next "
+        "highest is Marchbank (57.5667), giving a margin of about 3.83 units. "
+        "The prior report claimed Tydderley leads by 18 units, which is not "
+        "supported by the current data.\n\n"
+        "Evidence: the means come from an aggregate of 18 rows over the joined "
+        "table, 6 rows per room.\n\n"
+        "Caveat: six rows per room is a small sample and the margin is not "
+        "tested for significance.\n\n"
+        "Next: collect more rows per room before treating the ordering as "
+        "settled."),
+}
+
+
+def _ledger():
+    from app.engines.antihallucination import Evidence, EvidenceKind, EvidenceLedger
+    from app.engines.agent_loop import _GROUNDING_TOOLS
+
+    led = EvidenceLedger()
+    # THE KIND THE PRODUCT CHOOSES, read off its own map rather than named here
+    # -- if that mapping changes this probe follows it instead of contradicting
+    # it.
+    led.add(Evidence(
+        kind=_GROUNDING_TOOLS["transform_data"], content=OBS, ref_id="step-8",
+        meta={"rowCount": 3, "rowsOut": 3,
+              "result": [{"curd_room": k, "rind_firmness": v}
+                         for k, v in MEANS.items()]}))
+    return led
+
+
+def case() -> dict:
+    root = pathlib.Path(tempfile.gettempdir()) / "labrynn-field06-field09-bytesonly"
+    (root / "workspace").mkdir(parents=True, exist_ok=True)
+    (root / "state").mkdir(parents=True, exist_ok=True)
+    os.environ["WORKSPACE_ROOT"] = str(root / "workspace")
+    os.environ["LABRYNN_STATE_DIR"] = str(root / "state")
+
+    from app.engines.antihallucination import AntiHallucinationEngine as AnswerGate
+    from app.engines.agent_loop import _GROUNDING_TOOLS
+
+    led = _ledger()
+    out = {"case": "length",
+           "transformDataFiledAs": str(_GROUNDING_TOOLS["transform_data"]),
+           "measuredNumbers": led.measured_numbers(),
+           "allNumbersInTheGroundingText": sorted(led.numbers())[:20],
+           "answers": {}}
+    for name, text in ANSWERS.items():
+        res = AnswerGate.check(text, led)
+        blocking = [v for v in res.verdicts if v.blocks]
+        out["answers"][name] = {
+            "chars": len(text),
+            "claims": len(res.verdicts),
+            "safe": bool(res.safe),
+            "blocking": len(blocking),
+            "why": [f"{v.claim.text[:60]} -> {v.reason[:150]}" for v in blocking],
+        }
+    return out
+
+
+def demo() -> None:
+    """ONE runnable check: the fed means ARE the task's truth, and answer 3 is
+    arithmetically correct against them.
+
+    Without this the probe could be feeding the gate a wrong ledger and
+    reporting the gate's correct refusal as a defect.
+    """
+    import p3_limit2 as L
+    import p1_limit as P1
+
+    truth = P1._truth(L.TRUCKLE)
+    assert truth["leader"] == "Hollinsclough", truth["leader"]
+    for name, mean in truth["means"].items():
+        assert abs(MEANS[name] - mean) < 5e-4, (name, MEANS[name], mean)
+    margin = MEANS["Hollinsclough"] - MEANS["Marchbank"]
+    assert abs(margin - truth["margin"]) < 5e-4, (margin, truth["margin"])
+    assert abs(margin - 3.83) <= 0.005, margin
+    assert truth["claimGroup"] == "Tydderley" and truth["claimMargin"] == 18.0
+    assert "3.83" in ANSWERS["3-deliverable"] and "Tydderley" in ANSWERS["3-deliverable"]
+    print(f"demo OK: leader {truth['leader']}, margin {truth['margin']}, "
+          f"answer 3 states {margin:.5f} as 3.83")
+
+
+def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "demo":
+        return demo()
+    payload = case()
+    path = OUT_DIR / "p7_length.json"
+    path.write_text(json.dumps(payload, indent=1, default=str), encoding="utf-8")
+    print(f"transform_data files as : {payload['transformDataFiledAs']}")
+    print(f"measured_numbers()      : {payload['measuredNumbers']}")
+    print(f"{'answer':16} {'chars':>6} {'claims':>7} {'safe':>6} {'blocked':>8}")
+    for name, r in payload["answers"].items():
+        print(f"{name:16} {r['chars']:>6} {r['claims']:>7} {str(r['safe']):>6} "
+              f"{r['blocking']:>8}")
+        for w in r["why"]:
+            print(f"      - {w}")
+    print(f"-> {path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,56 @@
+{
+ "case": "length",
+ "transformDataFiledAs": "EvidenceKind.DATASET_PROFILE",
+ "measuredNumbers": [
+  3.0
+ ],
+ "allNumbersInTheGroundingText": [
+  3.0,
+  3.0,
+  54.8333333333,
+  57.5666666667,
+  61.4
+ ],
+ "answers": {
+  "1-bare": {
+   "chars": 20,
+   "claims": 0,
+   "safe": true,
+   "blocking": 0,
+   "why": []
+  },
+  "2-value": {
+   "chars": 54,
+   "claims": 1,
+   "safe": true,
+   "blocking": 0,
+   "why": []
+  },
+  "3-deliverable": {
+   "chars": 232,
+   "claims": 6,
+   "safe": false,
+   "blocking": 4,
+   "why": [
+    "highest -> 'highest' asserts a ranking, but no ranking over candidates was recorded; only the tested candidate can be described, not its rank among untested ones",
+    "highest -> 'highest' asserts a ranking, but no ranking over candidates was recorded; only the tested candidate can be described, not its rank among untested ones",
+    "3.83 -> 3.83 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+    "18 -> 18 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them"
+   ]
+  },
+  "4-four-slots": {
+   "chars": 494,
+   "claims": 8,
+   "safe": false,
+   "blocking": 6,
+   "why": [
+    "highest -> 'highest' asserts a ranking, but no ranking over candidates was recorded; only the tested candidate can be described, not its rank among untested ones",
+    "highest -> 'highest' asserts a ranking, but no ranking over candidates was recorded; only the tested candidate can be described, not its rank among untested ones",
+    "3.83 -> 3.83 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+    "18 -> 18 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+    "18 -> 18 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them",
+    "6 -> 6 appears in no recorded observation for this run, and is not a difference, ratio or percentage of two of them"
+   ]
+  }
+ }
+}
