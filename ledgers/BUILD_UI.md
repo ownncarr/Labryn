@@ -148,3 +148,35 @@ pane/empty-state vocabulary.
 ## 8. Log
 
 - 14:50 ledger opened; before-shots 00–05 taken.
+
+### 15:10 — the user's four items from the live screen (commit `3e510c9`)
+
+Shots: `10-analysis-gearsets-after.png` (before the sticky-key pass),
+`12-analysis-gearsets-table-after.png`, `13-kilnless-after-partial.png`.
+
+1. **CSV as a table** — `components/workspace/DataTable.tsx`, wired in `FileViewer`
+   for `.csv/.tsv`. RFC 4180 parse with a sniffed delimiter; sticky header, sticky
+   row gutter, sticky first column when it is a key (all distinct, none empty); both
+   axes scroll in the full pane; no cell is truncated or wrapped; cells are the
+   file's bytes. A file that is not a rectangle (>10% ragged rows) falls back to
+   the bytes rather than a table with holes; a few ragged rows are shown with `—`
+   and counted in the footer.
+2. **`0 rows · 0 cols · 0 B`** — root cause is in the client. The workspace row's
+   stored `dataset` for `f04-fd967135` is `{fileSize: 0, rowCount: 0, columnCount:
+   0, columns: []}` — written before the file was read — and the panel printed
+   those zeros as measurements. `GET /api/datasets/profile?projectId=…&path=data\gearsets.csv`
+   returns the real profile (6 rows, 8 columns, 374 B). `SourcesPanel` now treats a
+   stored profile with no columns as UNREAD, fetches the live one off the source's
+   own `path` (passed opaque; it carries a backslash), and renders three distinct
+   states: reading / could not read (server's sentence) / profiled. No backend
+   patch needed. Columns table fills from the same fetch.
+3. **`1 st…` in the rail header** — the tab strip had `ml-auto` and the status word
+   sat to its left; in 21rem the strip won and the word was crushed. The strip is
+   now the header's content (first, no `ml-auto`), the run state is a dot on the
+   right that may vanish before the tabs do.
+4. **Mascot** — next (see below).
+
+Also landed in the same commit: `lib/run.ts` + `run.check.ts` (the one reader of
+`/state`), the store retains `lastOutcome` (`setLastOutcome`), keeps `runState`,
+`lastFrameAt`, `runStartedAt`, and the SSE client gains `onFrame`. Nothing renders
+these yet — the Report tab is the next commit after the mascot.
