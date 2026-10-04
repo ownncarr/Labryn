@@ -139,6 +139,17 @@ def test_an_unhealthy_run_may_still_hold_measurements():
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("reason,word", [
     ("budget_exhausted", "ceiling"),
+    # THE DOOR THE LOOP ACTUALLY LEAVES BY when a run runs out of room
+    # mid-argument, and the one 28 alpha runs died at. `assess` strips the
+    # `_partial` suffix, so it resolves to the door `budget` -- and the only
+    # budget advice in the table was keyed `budget_exhausted`, so `dict.get`
+    # returned the generic fallback and nothing raised. Same fail-quiet shape as
+    # the phantom `blocking` key below. BUILD_LADDER.
+    ("budget_partial", "ceiling"),
+    # ...and these two doors say DIFFERENT things, because `budget_exhausted` is
+    # refused before the first step: no measurement of that run survives it, and
+    # the advice must not promise one.
+    ("futile_loop", "evidence"),
     ("max_steps", "max_steps"),
     # `gate.verdicts`, NOT `gate.blocking`. The advice told the user to read a
     # key that has never existed: `GateResult.to_dict()` emits `verdicts`,

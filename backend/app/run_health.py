@@ -133,8 +133,9 @@ NEXT_ACTION = {
     "budget": "The run ran out of room before it wrote a conclusion. Raise the "
               "token ceiling or narrow the question; the measurements taken so "
               "far stand.",
-    "budget_exhausted": "The budget was refused before the first step, so "
-                        "nothing was measured. Raise it and start a new run.",
+    "budget_exhausted": "The token ceiling was refused before the first step, "
+                        "so nothing was measured. Raise the ceiling and start a "
+                        "new run.",
     "futile_loop": "The agent kept repeating a call the harness had already "
                    "proved futile. The measurements already taken stand; "
                    "rerunning as-is will not add evidence.",
