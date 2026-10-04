@@ -13089,16 +13089,33 @@ class AgentLoop:
         site this was lifted out of and is the only reason it is a method
         rather than two lines.
         """
+        # ASKED, NOT ASSUMED, and asked ONCE -- because the handler below is
+        # the thing that has to survive. `self.run_id` is set in `__init__`;
+        # a loop built any other way has none, so reading it inside the `try`
+        # raised `AttributeError` and then the `logger.exception` RE-RAISED on
+        # the same missing attribute. A handler that cannot log masks the very
+        # failure it exists to report, and "a row must not kill a run" stopped
+        # being true for exactly the runs least able to say why.
+        #
+        # An empty id is not a fallback to write under: `""` is the `run_id`
+        # COLUMN DEFAULT, so a row filed under it would pool with every other
+        # unkeyed row -- the trap `_unchanged_since`'s caller names a few
+        # hundred lines down. No key, no row.
+        run_id = getattr(self, "run_id", "") or ""
+        if not run_id:
+            logger.debug("no run id on this loop; step %s not persisted",
+                         step.index)
+            return
         try:
             from app import store as _step_store
 
             _step_store.append_step(
-                self.run_id, self.project_id, step.index,
-                _step_store.agent_step_record(self.run_id, step,
+                run_id, self.project_id, step.index,
+                _step_store.agent_step_record(run_id, step,
                                               self.project_id, self))
         except Exception:  # pragma: no cover - a row must not kill a run
             logger.exception("could not persist step %s of run %s",
-                             step.index, self.run_id)
+                             step.index, run_id)
 
     #: How much of a file's head is sampled to learn its bytes-per-character.
     #:
