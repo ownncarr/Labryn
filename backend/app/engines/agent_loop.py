@@ -8310,7 +8310,19 @@ class AgentLoop:
             f"before writing a final conclusion.",
             "",
         ]
-        composed = self._measured_lead_summary(measured)
+        # GATED ON WHAT WAS ASKED, which it was not when it landed. The
+        # composer writes a line beginning "Answer:" naming a leader and a
+        # margin, and it fired whenever ANY two-column numeric aggregate sat
+        # among the measured steps -- regardless of the question. A run asked
+        # "is there a trend over time?" that stopped at the partial door would
+        # be handed "Answer: <group> leads with <n>": a harness-authored WRONG
+        # answer wearing the one word a reader trusts most.
+        #
+        # Its sibling `_missing_lead_margin` already had the right shape, so
+        # the recogniser is now shared rather than duplicated -- see
+        # `_contract_asks_for_a_lead`.
+        composed = (self._measured_lead_summary(measured)
+                    if self._contract_asks_for_a_lead() else "")
         if composed:
             parts += [composed, ""]
         parts += ["Evidence checked so far:"]
@@ -10836,6 +10848,31 @@ class AgentLoop:
             )
         return ""
 
+    #: Does the contract ask which item leads and by how much?
+    #:
+    #: ONE RECOGNISER, TWO CALLERS, and that is the whole point of lifting it
+    #: out of the gate below. The gate refuses a finish that omits a margin;
+    #: the partial-door composer WRITES one. While they were separate, a
+    #: question the gate did not think asked for a margin could still be
+    #: answered with one -- the composer fired on the mere presence of a
+    #: two-column aggregate.
+    _ASKS_A_LEAD = re.compile(
+        r"\b((?:by|how) much .*lead|lead(?:s|ing)? .*next|margin|gap|"
+        r"difference between (?:the )?(?:top|highest|lowest|richest|purest))\b",
+        re.I,
+    )
+
+    def _contract_asks_for_a_lead(self, objective: str = "") -> bool:
+        """The objective, plus what the workspace said the question was.
+
+        `_workspace_context` is read too because the triage note carries the
+        user's own note file, and on an underspecified ask ("figure out what
+        is useful") that note IS the contract.
+        """
+        obj = objective or str(getattr(self, "objective", "") or "")
+        ctx = str(getattr(self, "_workspace_context", "") or "")
+        return bool(self._ASKS_A_LEAD.search(obj + "\n" + ctx))
+
     def _missing_lead_margin(self, objective: str, answer: str) -> str:
         """If the task asks 'by how much X leads', the composed margin is required.
 
@@ -10844,14 +10881,7 @@ class AgentLoop:
         shape ("leads by how much", "margin", "gap") and refuses a finish whose
         answer has rankings but no explicit margin/gap/difference.
         """
-        contract = f"{objective}\n{self._workspace_context}"
-        asks_margin = re.search(
-            r"\b((?:by|how) much .*lead|lead(?:s|ing)? .*next|margin|gap|"
-            r"difference between (?:the )?(?:top|highest|lowest|richest|purest))\b",
-            contract,
-            re.I,
-        )
-        if not asks_margin:
+        if not self._contract_asks_for_a_lead(objective):
             return ""
         text = str(answer or "")
         has_margin_word = re.search(r"\b(lead(?:s)? by|margin|gap|difference)\b", text, re.I)
