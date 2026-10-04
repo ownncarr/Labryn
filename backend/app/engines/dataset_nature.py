@@ -322,7 +322,22 @@ def _target_verdict(profile: dict[str, Any]) -> tuple[Optional[str], str]:
 
     target = profile.get("targetCandidate")
     if not target:
-        return None, "no target candidate: the profile names none"
+        # WHY THE FIELD IS EMPTY, not merely that it is. The profiler withholds
+        # a pick it made only positionally -- the last column, when no name
+        # carried an outcome keyword -- so an empty field has two causes that
+        # read identically here: a file with no columns at all, and a file
+        # whose columns simply name no outcome. A reason a consumer cannot
+        # attribute cannot become a sentence a user can act on, and "the
+        # profile names none" is attributable to nothing.
+        rule = str(profile.get("targetCandidateRule") or "")
+        checked = len(profile.get("columns") or ())
+        if rule == "positional_guess":
+            return None, (
+                f"no target candidate: {checked} column(s) checked and none "
+                "carried an outcome keyword, so the profiler's positional "
+                "fallback was withheld rather than offered as a finding")
+        return None, (
+            f"no target candidate: {checked} column(s) checked, none matched")
     normalized = str(target).lower().strip().replace(" ", "_").replace("-", "_")
     hit = next((k for k in DataEngine.TARGET_KEYWORDS if k in normalized), None)
     if hit:
@@ -427,8 +442,19 @@ def _describe(path: Path, sha256: str) -> DatasetNature:
             f["detail"] for f in leakage.get("flags", []) if f.get("severity") == "quarantine"
         )
         if quarantined else
-        f"verification_engine.screen_leakage quarantined nothing against target "
-        f"'{target or 'none'}'; {len(leakage.get('advisories') or [])} advisory flag(s)"
+        # WITH NO TARGET THERE IS NOTHING TO LEAK INTO, and saying "against
+        # target 'none'" reads as a screen that ran and found nothing -- the
+        # opposite of what happened. A reason has to be attributable to a
+        # column of the file or to a count of what was examined; `'none'` is
+        # neither, so this branch said the screen was clean when it had not
+        # been performed. Three states, not two.
+        f"verification_engine.screen_leakage ran against target '{target}'; "
+        f"nothing quarantined, "
+        f"{len(leakage.get('advisories') or [])} advisory flag(s)"
+        if target else
+        f"verification_engine.screen_leakage did NOT run: no target column, so "
+        f"none of the {len(profile.get('columns') or ())} column(s) could be "
+        f"screened for leakage into one"
     )
 
     grouping = _grouping_candidates(
