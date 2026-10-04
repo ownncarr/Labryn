@@ -5430,6 +5430,7 @@ class AgentLoop:
         max_tokens: Optional[int] = None,
         registry: Optional[CapabilityRegistry] = None,
         on_step: Optional[Callable[[Step], None]] = None,
+        on_phase: Optional[Callable[[str], None]] = None,
         plan: Optional[Any] = None,
         run_id: Optional[str] = None,
         # THE PROMPT PROFILE, SELECTABLE FROM OUTSIDE THE RUN.
@@ -5488,6 +5489,7 @@ class AgentLoop:
         self.max_steps = max_steps
         self.registry = registry or register_builtins(CapabilityRegistry())
         self.on_step = on_step
+        self.on_phase = on_phase
         self.save_pipeline = save_pipeline
         self.understanding = understanding
         # The budget scope is PER RUN, not per project. The ledger accumulates
@@ -6312,6 +6314,7 @@ class AgentLoop:
                 # already existed and ran one line too late: the answer was
                 # accepted, stamped "finished", and the verdicts travelled
                 # beside it for a human to read. Nothing acted on them.
+                self._emit_phase("gate")
                 gate = AntiHallucinationEngine.check(answer, self.ledger)
                 unsupported = self._unsupported_claims(gate)
                 if unsupported:
@@ -7319,6 +7322,7 @@ class AgentLoop:
         try:
             from app.engines import conclude as _conclude
 
+            self._emit_phase("concluding")
             conclusions = [
                 _conclude.from_robustness(t["robustness"], self.ledger)
                 for t in self.tests_run if t.get("robustness")
@@ -7484,6 +7488,7 @@ class AgentLoop:
             # not hold" -- and every call in this repository took the default.
             # These are the objects built 68 lines above from `self.tests_run`,
             # handed on rather than remade.
+            self._emit_phase("report")
             result.partial = _build_partial(self.project_id, self.run_id,
                                             conclusions=conclusions).to_dict()
         except Exception:  # pragma: no cover - a report must never fail a run
@@ -8116,6 +8121,7 @@ class AgentLoop:
         if not answer:
             return False
         result.answer = answer
+        self._emit_phase("gate")
         result.gate = AntiHallucinationEngine.check(answer, self.ledger).to_dict()
         result.stopped_reason = partial_reason(exit_reason)
         result.stopped_detail = detail
@@ -13078,6 +13084,37 @@ class AgentLoop:
         # Same mirror the executed path keeps, same list object, for the same
         # reason: `_next_action` has no handle on `result`.
         self._steps_so_far = result.steps
+
+    #: The finishing turns a run passes through after its last tool step.
+    #:
+    #: NAMED, NOT NUMBERED, because the one reader is a person: the screen
+    #: shows what the harness is doing, and "gate" means something to them
+    #: where a step index does not.
+    _PHASES = ("planning", "tool", "grounding", "gate", "composing",
+               "concluding", "report")
+
+    def _emit_phase(self, name: str) -> None:
+        """Tell the caller which finishing turn the run is in.
+
+        THE 44 SECONDS NOBODY COULD SEE. The loop emits nothing between its
+        last tool step and `workflow_completed` -- measured at 44.3 s on an
+        11-step run, 35% of the whole run -- because `on_step` fires only when
+        a step completes and the gate, the conclusion and the report are not
+        steps. A screen cannot tell a thinking harness from a hung one, and
+        this is the half of that gap a step event can never close.
+
+        OPTIONAL AND NEVER FATAL, exactly like `_emit_step`, and asked with
+        `getattr` for the reason recorded there: a loop built any way but
+        `__init__` has no such attribute, and a reporting method that raises
+        is worse than one that says nothing.
+        """
+        callback = getattr(self, "on_phase", None)
+        if callback is None:
+            return
+        try:
+            callback(name)
+        except Exception:  # pragma: no cover - a callback must not kill a run
+            logger.debug("on_phase callback failed", exc_info=True)
 
     def _emit_step(self, step: "Step") -> None:
         """Tell the caller a step happened, whichever door built it.

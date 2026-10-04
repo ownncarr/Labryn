@@ -998,6 +998,14 @@ async def run_agent_execution(
     # because it is the run's memory, not the step's.
     authored_already: set[str] = set()
 
+    def on_phase(name: str) -> None:
+        # THE FINISHING TURNS, which emit nothing today. Same bridge onto this
+        # event loop that `on_step` uses below, and the same reason: the loop
+        # runs on a worker thread and `emit` is a coroutine belonging here.
+        asyncio.run_coroutine_threadsafe(
+            emit(project_id, "run_phase", {"phase": name}), loop
+        )
+
     def on_step(step) -> None:
         # THE ROW IS WRITTEN BY THE LOOP NOW -- `AgentLoop.run` is the one
         # call site BOTH execution paths reach, and this callback is the
@@ -1029,7 +1037,8 @@ async def run_agent_execution(
 
     try:
         agent = AgentLoop(
-            project_id, max_steps=max_steps, on_step=on_step, plan=the_plan,
+            project_id, max_steps=max_steps, on_step=on_step, on_phase=on_phase,
+            plan=the_plan,
             # The caller's ceiling, not a literal buried in the constructor.
             # `save_pipeline` is deliberately still not passed: a run must not
             # leave a saved pipeline behind because it succeeded, so the loop's
@@ -1462,7 +1471,31 @@ async def get_workflow_state(project_id: str):
 
     persisted = store.latest_run(project_id)
     if persisted and persisted.get("state"):
-        return client_state(persisted["state"])
+        state = persisted["state"]
+        # THE REPORT, FOR THE RUNS THAT PREDATE IT. `partial` is written by the
+        # loop on every door since `LoopResult.to_dict` grew the key; every run
+        # stored before that has none, so the screen that reads this had four
+        # empty sections on every historical run -- 292 of them, which is every
+        # run a user can open today. MEASURED offline on the live store:
+        # `build()` yields 1,277-3,144 characters of narrative per historical
+        # run and 0-15 open items, so the material was there the whole time and
+        # only the carrier was missing.
+        #
+        # BUILT ON READ, NOT BACK-FILLED. `build` reads the run graph, calls no
+        # model, writes nothing and never raises past its own guard. Persisting
+        # it here would make a GET a writer and would freeze a derived view
+        # beside the graph it derives from -- one fact in two places, which is
+        # this project's dominant defect class.
+        if isinstance(state, dict) and "partial" not in state and persisted.get("id"):
+            try:
+                from app.engines.partial_report import build as _build_partial
+
+                state = {**state,
+                         "partial": _build_partial(project_id, persisted["id"]).to_dict()}
+            except Exception:  # pragma: no cover - a report must never fail a read
+                logger.debug("could not build the partial report for %s",
+                             persisted.get("id"), exc_info=True)
+        return client_state(state)
     if persisted:
         return {
             "project_id": project_id,
