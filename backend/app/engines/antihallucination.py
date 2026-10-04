@@ -76,6 +76,7 @@ class EvidenceKind(str, Enum):
     USER_SUPPLIED = "user_supplied"        # the user asserted it
     EXTERNAL_SOURCE = "external_source"    # fetched from a publisher, or read
                                            # out of a document we did not author
+    WORKSPACE_INVENTORY = "workspace_inventory"  # local file listing measured by the harness
     MODEL_GENERATED = "model_generated"    # an LLM said it — NEVER grounding
     REPLAYED_DERIVATION = "replayed_derivation"
     #: A figure produced by a MODEL-AUTHORED PROCEDURE that the harness
@@ -138,6 +139,10 @@ GROUNDING_KINDS = frozenset({
     # figure lifted by OCR carries a confidence the reader must be shown. Both
     # travel with the observation rather than being flattened into this set.
     EvidenceKind.EXTERNAL_SOURCE,
+    # The harness enumerated the local workspace. This can ground claims about
+    # files being present or absent without turning the model's prose into
+    # evidence. It deliberately carries filenames rather than file contents.
+    EvidenceKind.WORKSPACE_INVENTORY,
     # Admitted because the harness RAN IT, not because the model described it.
     # The procedure is the model's and travels with the observation so a reader
     # can see what was actually computed -- exactly as the OCR confidence and

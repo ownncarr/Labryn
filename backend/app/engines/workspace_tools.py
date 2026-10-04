@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json as _json
 import fnmatch
+import difflib
 import logging
 import os
 import re
@@ -218,7 +219,19 @@ def read_file(
     """
     target = resolve_in_project(project_id, path)
     if not target.exists():
-        raise FileNotFoundError(f"{_rel(project_id, target)} does not exist")
+        wanted = _rel(project_id, target)
+        root = project_root(project_id).resolve()
+        candidates = [
+            _rel(project_id, p)
+            for p in root.rglob("*")
+            if p.is_file() and _contained(project_id, p, root)
+        ]
+        matches = difflib.get_close_matches(wanted, candidates, n=5, cutoff=0.55)
+        if not matches:
+            stem = Path(wanted).stem
+            matches = [c for c in candidates if Path(c).stem == stem][:5]
+        hint = "" if not matches else "; closest existing file(s): " + ", ".join(matches)
+        raise FileNotFoundError(f"{wanted} does not exist{hint}")
     if target.is_dir():
         raise WorkspacePathError(f"{_rel(project_id, target)} is a directory; use list_files")
 

@@ -1871,6 +1871,8 @@ def _artifacts_for(project_id: str) -> list[dict]:
 # because `where` beat `bar chart` and `distribution` beat `line graph`.
 _YEARISH = re.compile(r"\b(?:year|yr|date|month|quarter|week|day|time)\b", re.I)
 _NUMBER = re.compile(r"\b(?:18|19|20)\d{2}\b")
+_CURRENT_TIME_WORDS = re.compile(r"\b(?:today|now|present|current(?:ly)?|latest)\b", re.I)
+_OPEN_RANGE_WORDS = re.compile(r"\b(?:since|from|after)\b", re.I)
 _GROWTH_WORDS = re.compile(r"\bgrowth|grow|increase|rise|change\b", re.I)
 _COUNTRY_WORDS = re.compile(r"\bcountry\s*wise|country-wise|by\s+country|countries\b", re.I)
 #: The two caps this file has always drawn with, named so the fit notes below
@@ -1878,6 +1880,17 @@ _COUNTRY_WORDS = re.compile(r"\bcountry\s*wise|country-wise|by\s+country|countri
 #: rather than inventing a threshold. Both values are unchanged.
 _BAR_GROUP_CAP = 12
 _HEATMAP_CELL_CAP = 144
+
+
+def _requested_years(text: str) -> list[int]:
+    """Years the user constrained, expanding open-ended ranges to this year."""
+    years = [int(n) for n in _NUMBER.findall(text or "")]
+    if years and (
+        _CURRENT_TIME_WORDS.search(text or "")
+        or (len(years) == 1 and _OPEN_RANGE_WORDS.search(text or ""))
+    ):
+        years.append(datetime.datetime.now(datetime.timezone.utc).year)
+    return years
 _LAT_NAMES = {"lat", "latitude", "y_lat", "ycoord", "y_coordinate"}
 _LON_NAMES = {"lon", "lng", "long", "longitude", "x_lon", "xcoord", "x_coordinate"}
 
@@ -2279,7 +2292,7 @@ def _direct_chart_step(
         working = df.assign(__year=year_num, __value=value_num).dropna(
             subset=[entity_col, "__year", "__value"]
         )
-        years = [int(n) for n in _NUMBER.findall(intent_text or "")]
+        years = _requested_years(intent_text)
         if years:
             lo, hi = min(years), max(years)
             working = working[working["__year"].between(lo, hi, inclusive="both")]
@@ -2472,7 +2485,7 @@ def _direct_chart_step(
         x_num = None
         if _YEARISH.search(x_col):
             x_num = pd.to_numeric(df[x_col], errors="coerce")
-            years = [int(n) for n in _NUMBER.findall(intent_text or "")]
+            years = _requested_years(intent_text)
             if years:
                 lo, hi = min(years), max(years)
                 df = df[x_num.between(lo, hi, inclusive="both")]

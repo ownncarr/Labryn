@@ -4832,7 +4832,7 @@ class LoopResult:
 
     @property
     def completed(self) -> bool:
-        return self.stopped_reason == "finished"
+        return self.run_status == "complete"
 
     @property
     def run_status(self) -> str:
@@ -6221,7 +6221,11 @@ class AgentLoop:
                 # success to file.
                 grounded = self.ledger.has_grounding
                 result.answer = answer
-                result.stopped_reason = "finished" if grounded else "ungrounded"
+                result.stopped_reason = (
+                    "unanswerable"
+                    if self._grounded_absence_answer(answer, gate)
+                    else ("finished" if grounded else "ungrounded")
+                )
                 if not grounded:
                     result.stopped_detail = _UNGROUNDED_DETAIL
                 self._mark_plan_step("summarise", i)
@@ -6572,6 +6576,12 @@ class AgentLoop:
                 # Set once `step` exists. The evidence was already admitted
                 # above; this only labels the step that produced it.
                 step.grounding_kind = _declared_kind
+            elif ok and tool == "list_files":
+                # `_dispatch` records a narrowed WORKSPACE_INVENTORY evidence row
+                # for file presence/absence. Label the producing step too, so the
+                # run graph/UI do not show an evidence-producing observation as
+                # grounding=None.
+                step.grounding_kind = EvidenceKind.WORKSPACE_INVENTORY.value
             # None on a step nothing watched; a Check on every step that was.
             step.provenance = _prov
             # Same reason it is applied here and not in the constructor: the
@@ -8087,6 +8097,7 @@ class AgentLoop:
             from app.engines.verification_engine import (
                 cross_check_grouped_aggregate,
                 cross_check_measurement,
+                cross_check_scalar_aggregate,
             )
             # DELIBERATELY the renderer's own parser. `artifacts.from_steps` is
             # what draws the chart, so grounding a step must cover exactly the
@@ -8136,6 +8147,17 @@ class AgentLoop:
                 "\nGROUNDING: admitted. " + str(check.get("reason") or "") + "\n"
             )
 
+        scalar = cross_check_scalar_aggregate(block, dataset_path)
+        if scalar.get("agrees") is True:
+            self.ledger.add_test(
+                block,
+                ref_id=f"step-{step_index}:run_python",
+                columns=[c for c in (block.get("of"), block.get("within_by")) if c],
+            )
+            return EvidenceKind.RESULT_BLOCK.value, (
+                "\nGROUNDING: admitted. " + str(scalar.get("reason") or "") + "\n"
+            )
+
         # A CHART is not a pair of columns, so the channel above returns early
         # for one: its blocks carry `measure`/`by`/`group`, one per bar. That
         # made every chart ungroundable, and once the provenance gate closed
@@ -8164,7 +8186,7 @@ class AgentLoop:
         # Whichever channel actually had something to say. A step carrying bars
         # was refused BY THE CHART CHANNEL, and handing it the pairwise "names
         # no feature and target" would send it to fix a block it never wrote.
-        reason = (chart if chart.get("bars") else check).get("reason")
+        reason = (chart if chart.get("bars") else (scalar if scalar.get("available") else check)).get("reason")
         return None, (
             "\nGROUNDING: REFUSED. " + str(
                 reason or "the harness could not independently re-derive this statistic"
@@ -9564,6 +9586,17 @@ class AgentLoop:
         "does not apply", "not found", "[]", "{}", "empty",
         "could not determine", "unable to determine", "cannot be determined",
     )
+
+    def _grounded_absence_answer(self, answer: str, gate: Any) -> bool:
+        """A grounded negative result is a finding even if the model forgot the flag."""
+        flat = str(answer or "").strip().lower()
+        if not flat or not self.ledger.has_grounding:
+            return False
+        if not any(token in flat for token in self._NEGATIVE_ANSWERS):
+            return False
+        if gate is not None and self._unsupported_claims(gate):
+            return False
+        return True
 
     #: DECIMALS ONLY, and at least two places. A computed quantity is what can
     #: meaningfully be superseded.
@@ -13590,6 +13623,31 @@ class AgentLoop:
         try:
             if tool == "list_files":
                 out = wt.list_files(pid, str(action.get("pattern") or "**/*"))
+                files = [
+                    str(f.get("path") or "")
+                    for f in (out.get("files") or [])
+                    if f.get("path")
+                ]
+                inventory_parts = [
+                    f"pattern={out.get('pattern') or '**/*'}",
+                    *(f"file={path}" for path in files),
+                ]
+                if out.get("matchedNothing"):
+                    inventory_parts.append("matchedNothing=true")
+                    inventory_parts.append(f"projectFileCount={out.get('projectFileCount', 0)}")
+                elif not files:
+                    inventory_parts.append("workspaceEmpty=true")
+                self.ledger.add(Evidence(
+                    EvidenceKind.WORKSPACE_INVENTORY,
+                    " ".join(inventory_parts),
+                    ref_id=f"step-{step_index}:list_files",
+                    meta={
+                        "pattern": out.get("pattern"),
+                        "files": files,
+                        "matchedNothing": bool(out.get("matchedNothing")),
+                        "projectFileCount": out.get("projectFileCount"),
+                    },
+                ))
                 body = _obs(out)
                 if out.get("matchedNothing"):
                     # AN EMPTY LIST IS NOT AN EMPTY WORKSPACE. A run that reads

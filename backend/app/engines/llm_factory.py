@@ -6,7 +6,10 @@ from typing import Any, Iterator, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from pydantic import Field
+try:  # LangChain's BaseChatModel is still pydantic-v1 shaped in this env.
+    from pydantic.v1 import Field
+except Exception:  # pragma: no cover - pydantic v1 installs expose only this
+    from pydantic import Field
 
 from app.config import settings
 
@@ -66,6 +69,145 @@ class MockLabrynnChatModel(BaseChatModel):
 
 class NoModelAvailableError(RuntimeError):
     """Raised when no real provider can be reached and mocking is not permitted."""
+
+
+class DirectOpenAICompatibleChatModel(BaseChatModel):
+    """Minimal OpenAI-compatible chat client used when LangChain packages drift.
+
+    Labrynn's provider seam is the OpenAI-compatible HTTP protocol, not the
+    importability of one optional adapter package. OpenRouter, local vLLM,
+    Ollama-compatible gateways and OpenAI-compatible enterprise proxies all
+    expose `/chat/completions`; if `langchain_openai` and `langchain_core` are
+    version-skewed, falling back to the canned mock is a harness failure.
+    """
+
+    model_name: str
+    api_key: str
+    base_url: str
+    temperature: float = 0.2
+    max_tokens: int = 4096
+    timeout: int = 180
+    request_kwargs: dict[str, Any] = Field(default_factory=dict)
+    tool_defs: list[dict[str, Any]] = Field(default_factory=list)
+    tool_choice_name: Optional[str] = None
+
+    @property
+    def _llm_type(self) -> str:
+        return "direct-openai-compatible-chat-model"
+
+    @property
+    def _identifying_params(self) -> dict[str, Any]:
+        return {"model_name": self.model_name, "base_url": self.base_url}
+
+    def bind(self, **kwargs: Any) -> "DirectOpenAICompatibleChatModel":  # type: ignore[override]
+        merged = dict(self.request_kwargs)
+        merged.update(kwargs)
+        return self.copy(update={**self._langchain_runtime_fields(), "request_kwargs": merged})
+
+    def bind_tools(
+        self,
+        tools: list[dict[str, Any]],
+        *,
+        tool_choice: Optional[str] = None,
+        **kwargs: Any,
+    ) -> "DirectOpenAICompatibleChatModel":
+        model = self.copy(update={
+            **self._langchain_runtime_fields(),
+            "tool_defs": list(tools or []),
+            "tool_choice_name": tool_choice,
+        })
+        return model.bind(**kwargs) if kwargs else model
+
+    def _langchain_runtime_fields(self) -> dict[str, Any]:
+        """Preserve BaseChatModel runtime fields across pydantic-v1 copies."""
+        return {
+            name: getattr(self, name, None)
+            for name in (
+                "callbacks", "tags", "metadata", "verbose", "cache",
+                "rate_limiter", "disable_streaming",
+            )
+        }
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: Optional[list[str]] = None,
+        run_manager: Optional[Any] = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        import httpx
+
+        body: dict[str, Any] = {
+            "model": self.model_name,
+            "messages": [_wire_message(m) for m in messages],
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+        }
+        if stop:
+            body["stop"] = stop
+        extra = dict(self.request_kwargs)
+        extra.update(kwargs)
+        extra_body = extra.pop("extra_body", None)
+        body.update({k: v for k, v in extra.items() if v is not None})
+        if isinstance(extra_body, dict):
+            body.update(extra_body)
+        if self.tool_defs:
+            body["tools"] = self.tool_defs
+            if self.tool_choice_name:
+                body["tool_choice"] = {
+                    "type": "function",
+                    "function": {"name": self.tool_choice_name},
+                }
+
+        url = self.base_url.rstrip("/") + "/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        response = httpx.post(url, headers=headers, json=body, timeout=float(self.timeout))
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise RuntimeError(f"{exc.response.status_code} {exc.response.text[:800]}") from exc
+        payload = response.json()
+        choice = (payload.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        tool_calls = []
+        for call in message.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            args = fn.get("arguments") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except Exception:
+                    pass
+            tool_calls.append({
+                "id": call.get("id") or "",
+                "name": fn.get("name") or "",
+                "args": args,
+            })
+        ai = AIMessage(
+            content=message.get("content") or "",
+            tool_calls=tool_calls,
+            response_metadata={
+                "model": payload.get("model") or self.model_name,
+                "finish_reason": choice.get("finish_reason"),
+                "token_usage": payload.get("usage") or {},
+            },
+        )
+        return ChatResult(generations=[ChatGeneration(message=ai)])
+
+
+def _wire_message(message: BaseMessage) -> dict[str, Any]:
+    role = getattr(message, "type", "") or ""
+    if role == "human":
+        role = "user"
+    elif role == "ai":
+        role = "assistant"
+    elif role not in {"system", "user", "assistant", "tool"}:
+        role = "user"
+    content = getattr(message, "content", "")
+    return {"role": role, "content": content if isinstance(content, str) else str(content)}
 
 
 # Records what the last get_llm() call actually resolved to, so callers (and the
@@ -672,8 +814,30 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
             logger.info("LLM resolved: %s/%s via %s", provider, target, base_url)
             return llm
         except Exception as e:
-            failure_reason = f"{provider} init failed: {e}"
-            logger.warning("Failed to initialize %s client: %s", provider, e)
+            logger.warning(
+                "Failed to initialize %s LangChain client: %s; trying direct OpenAI-compatible client",
+                provider, e,
+            )
+            try:
+                llm = DirectOpenAICompatibleChatModel(
+                    model_name=target,
+                    api_key=api_key,
+                    base_url=base_url,
+                    temperature=temperature,
+                    max_tokens=_output_cap(provider, target),
+                    timeout=_request_timeout_seconds(),
+                    request_kwargs=(
+                        {"extra_body": {"provider": _routing()}}
+                        if provider == "openrouter" else {}
+                    ),
+                )
+                _ACTIVE_MODEL.update(provider=provider, model=target,
+                                     is_mock=False, reason="direct_openai_compatible")
+                logger.info("LLM resolved directly: %s/%s via %s", provider, target, base_url)
+                return llm
+            except Exception as direct:
+                failure_reason = f"{provider} init failed: {e}; direct client failed: {direct}"
+                logger.warning("Failed to initialize %s direct client: %s", provider, direct)
 
     elif provider == "openai":
         target = _target_model("openai", model)

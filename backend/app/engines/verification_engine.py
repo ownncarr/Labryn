@@ -1382,6 +1382,20 @@ def _grouped_tolerance(claimed: float) -> float:
     return max(noise, 0.5 * 10.0 ** -decimals)
 
 
+def _outside_grouped_tolerance(claimed: float, got: float) -> bool:
+    """True only when the disagreement is larger than display rounding.
+
+    A value rounded to two decimals can sit exactly half a hundredth away from
+    the recomputation (`13.955` -> `13.96`). Binary floats make that boundary
+    appear as `0.005000000000000782`, so comparing with no epsilon turns a
+    correctly rounded bar into a fabrication. The epsilon is numerical slack,
+    not analytical slack; the tolerance itself still comes from the claim's own
+    printed precision.
+    """
+    gap = abs(claimed - got)
+    return gap > _grouped_tolerance(claimed) + max(1e-12, abs(claimed) * 1e-12)
+
+
 def _percent_scales(rows: list[dict[str, Any]], measure: str) -> tuple[float, ...]:
     """The factors a percentage chart may have applied to the fraction it measured.
 
@@ -1887,7 +1901,7 @@ def cross_check_grouped_aggregate(
                 misses.append((key, claim, None, float("inf")))
                 continue
             gap = abs(claim - got * scale)
-            if gap > _grouped_tolerance(claim):
+            if _outside_grouped_tolerance(claim, got * scale):
                 misses.append((key, claim, got * scale, gap))
         if best is None or len(misses) < len(best[1]):
             best = (scale, misses)
@@ -1963,6 +1977,114 @@ def cross_check_grouped_aggregate(
     return out
 
 
+def _scalar_filter(block: dict[str, Any]) -> tuple[str, Any, str]:
+    """Return (column, value, error) for an optional one-column equality filter."""
+    raw = block.get("where") or block.get("filter")
+    if isinstance(raw, dict):
+        column = str(raw.get("column") or raw.get("by") or raw.get("field") or "").strip()
+        value = raw.get("value")
+        op = str(raw.get("op") or raw.get("operator") or "==").strip().lower()
+        if op not in ("=", "==", "eq", "equals", "is"):
+            return "", None, f"scalar aggregate filters support equality only, not {op!r}"
+        return column, value, "" if column and value is not None else "filter needs column and value"
+    column = str(block.get("within_by") or block.get("filter_by") or "").strip()
+    value = block.get("within") if block.get("within") is not None else block.get("filter_value")
+    if column or value is not None:
+        return column, value, "" if column and value is not None else "filter needs column and value"
+    return "", None, ""
+
+
+def cross_check_scalar_aggregate(
+    block: Optional[dict[str, Any]],
+    dataset_path: Optional[str],
+) -> dict[str, Any]:
+    """Re-derive one scalar aggregate, optionally over an explicit subset."""
+    out: dict[str, Any] = {"available": False, "agrees": None, "channel": "independent_scalar_aggregate"}
+    if not isinstance(block, dict):
+        out["reason"] = "No result block was produced, so there is no scalar aggregate to re-derive."
+        return out
+    value = _finite(block.get("value"))
+    measure = str(block.get("measure") or "").strip().casefold()
+    agg = _GROUPED_AGGREGATIONS.get(measure)
+    if value is None or agg is None:
+        out["reason"] = "A scalar aggregate block needs finite `value` and a re-derivable `measure`."
+        return out
+    of = str(block.get("of") or block.get("target") or "").strip()
+    if agg != "size" and not of:
+        out["reason"] = f"A {measure} scalar aggregate must name the column it was taken `of`."
+        return out
+    filter_col, filter_value, filter_error = _scalar_filter(block)
+    if filter_error:
+        out["reason"] = filter_error
+        return out
+
+    df, why = _load_for_recomputation(dataset_path)
+    if df is None:
+        out["reason"] = why
+        return out
+    out["rows_read"] = int(len(df))
+    if len(df) >= READ_ROW_CAP:
+        out["available"] = True
+        out["truncated"] = True
+        out["reason"] = (
+            f"The file is larger than the {READ_ROW_CAP:,}-row read cap, so this channel and the "
+            "script may not have aggregated the same rows."
+        )
+        return out
+    needed = [c for c in (of, filter_col) if c]
+    missing = [c for c in needed if c not in df.columns]
+    if missing:
+        out["reason"] = f"{', '.join(repr(m) for m in missing)} is not a column in the data."
+        return out
+
+    frame = df
+    if filter_col:
+        keep = df[filter_col].map(_group_key) == _group_key(filter_value)
+        if not bool(keep.any()):
+            out["reason"] = f"No row has {filter_col} = {filter_value!r}, so the aggregate is over an empty subset."
+            return out
+        frame = df[keep]
+    if agg == "size":
+        got = float(len(frame))
+    else:
+        y = pd.to_numeric(frame[of], errors="coerce")
+        if y.isna().all():
+            levels = list(pd.Series(frame[of]).dropna().unique())
+            if len(levels) != 2:
+                out["reason"] = f"{of!r} is neither numeric nor two-level, so no {measure} is re-derivable."
+                return out
+            y = frame[of].map({levels[0]: 0, levels[1]: 1}).astype(float)
+        got = _finite(getattr(y, agg)())
+    if got is None:
+        out["reason"] = f"The re-derived {measure} is not finite."
+        return out
+
+    gap = abs(value - got)
+    out.update({"available": True, "statistic_name": f"scalar_{agg}", "n_used": int(len(frame))})
+    if _outside_grouped_tolerance(value, got):
+        out["agrees"] = False
+        out["reason"] = f"Re-derived scalar {measure} as {got:.6g}, but the block claimed {value:.6g}."
+        return out
+    verified = ["value", "measure"]
+    if of:
+        verified.append("of")
+    if filter_col:
+        verified.extend(["within", "within_by"])
+    stated_n = _finite(block.get("n"))
+    if stated_n is not None and abs(stated_n - len(frame)) <= 0.5:
+        verified.append("n")
+    block[VERIFIED_KEYS_FIELD] = verified
+    out["agrees"] = True
+    out["verified_keys"] = verified
+    out["reason"] = (
+        f"Independently re-derived scalar {measure}"
+        + (f" of {of}" if of else "")
+        + (f" where {filter_col} = {filter_value!r}" if filter_col else "")
+        + f" from {len(frame)} row(s): {got:.6g}."
+    )
+    return out
+
+
 class VerificationEngine:
     """Pre-flight code validation, drift, and the deterministic rigor suite.
 
@@ -1981,6 +2103,7 @@ class VerificationEngine:
     audit_measurement = staticmethod(audit_measurement)
     cross_check_measurement = staticmethod(cross_check_measurement)
     cross_check_grouped_aggregate = staticmethod(cross_check_grouped_aggregate)
+    cross_check_scalar_aggregate = staticmethod(cross_check_scalar_aggregate)
     ErrorBudget = ErrorBudget
 
     @classmethod
