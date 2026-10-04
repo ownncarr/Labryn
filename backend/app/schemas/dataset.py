@@ -86,6 +86,18 @@ class DatasetProfile(BaseModel):
     #: cannot tell that pick from a keyword hit will pre-register research
     #: against a coin flip. See ledgers/FIELD_12.md.
     targetCandidateRule: str = "none"
+    #: Which datetime columns systematically FOLLOW which others, when the file
+    #: holds more than one. EMPTY means no consistent ordering was found --
+    #: never that the columns are safe to use together.
+    #:
+    #: Why a profile field: a column recorded after an outcome cannot predict
+    #: it, and nothing about the number itself says so. An association between
+    #: them computes perfectly and ranks well, which is the most dangerous
+    #: output this system can emit. The ordering is visible in the dates and
+    #: invisible in the correlation, so it has to be stated where the file is
+    #: first described. Measured: `precedenceChecked` failed on 4 of 5 live
+    #: runs over a file whose log date followed its outcome date on every row.
+    dateOrder: str = ""
     filePath: str | None = None
 
 

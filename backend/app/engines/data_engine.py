@@ -209,6 +209,7 @@ class DataEngine:
             columnCount=len(df.columns),
             columns=columns_profile,
             previewRows=preview_rows,
+            dateOrder=cls._date_order(df),
             targetCandidate=exposed_target,
             targetCandidateRule=target_rule,
             filePath=str(path.resolve()),
@@ -375,6 +376,82 @@ class DataEngine:
             f"entered in two different units, a mean over the column is "
             f"meaningless until they are reconciled."
         )
+
+    #: How consistently one date must follow another before it is reported.
+    #:
+    #: Not 1.0: a real log has a late correction or a backdated row, and a rule
+    #: that needed every row would be silenced by one of them. Not 0.5 either,
+    #: which is two columns that merely overlap. What is being claimed is a
+    #: SYSTEMATIC order, so the exceptions are counted and stated beside it.
+    _ORDER_SHARE = 0.9
+
+    @classmethod
+    def _date_order(cls, frame: Any) -> str:
+        """Which datetime columns systematically follow which others.
+
+        A COLUMN RECORDED AFTER AN OUTCOME CANNOT PREDICT IT, and nothing about
+        the correlation says so -- the association computes perfectly, ranks
+        highly, and is worthless. The ordering lives in the dates, so this
+        reads the dates.
+
+        Pairwise and direction-aware: for every pair of datetime columns, the
+        share of rows on which one strictly follows the other. Reported with
+        the exceptions counted, because "always" and "on 46 of 48 rows" are
+        different facts and the second one invites a look at the other two.
+
+        NO COLUMN NAME IS INTERPRETED. There is no list of words meaning
+        "event" or "log" or "outcome": which column is the outcome is the
+        reader's question, and a harness that guessed would be wrong in the
+        first domain nobody thought of. What is reported is the ORDER.
+        """
+        import pandas as _pd
+
+        try:
+            dated: list[tuple[str, Any]] = []
+            for name in list(frame.columns):
+                column = frame[name]
+                # A NUMERIC COLUMN IS NOT A DATE, and `to_datetime` will insist
+                # otherwise: it reads a plain integer as nanoseconds since the
+                # epoch, so a row counter becomes a column of dates in 1970 and
+                # every real date "follows" it on every row. Caught by the
+                # fixture that had a counter beside two timestamps -- the
+                # detector reported three orderings, two of them about an
+                # integer.
+                if _pd.api.types.is_numeric_dtype(column):
+                    continue
+                series = _pd.to_datetime(column, errors="coerce", utc=True)
+                if series.notna().sum() >= 4:
+                    dated.append((str(name), series))
+        except Exception:  # pragma: no cover - a profile must not raise
+            return ""
+        if len(dated) < 2:
+            return ""
+
+        findings: list[str] = []
+        for i, (a_name, a) in enumerate(dated):
+            for b_name, b in dated[i + 1:]:
+                both = a.notna() & b.notna()
+                n = int(both.sum())
+                if n < 4:
+                    continue
+                after = int((b[both] > a[both]).sum())
+                before = int((a[both] > b[both]).sum())
+                for later, earlier, hits in ((b_name, a_name, after),
+                                             (a_name, b_name, before)):
+                    if hits / n < cls._ORDER_SHARE:
+                        continue
+                    exceptions = n - hits
+                    tail = ("" if not exceptions
+                            else f" ({exceptions} row(s) do not)")
+                    findings.append(
+                        f"{later!r} is recorded after {earlier!r} on "
+                        f"{hits} of {n} rows{tail}")
+                    break
+        if not findings:
+            return ""
+        return ("; ".join(findings)
+                + ". Anything recorded later cannot have caused or predicted "
+                  "anything recorded earlier, however well the two correlate.")
 
     @classmethod
     def _detect_target_candidate(cls, columns: list[str]) -> Optional[str]:
