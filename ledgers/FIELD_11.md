@@ -1245,3 +1245,78 @@ reason (width) is stated. It belongs in this file because it is a per-step
 charge that falls on the runs that get furthest.
 
 ---
+
+---
+
+# WHAT I COULD NOT REPRODUCE, AND WHAT I REFUSED
+
+* **NOT REPRODUCED: "the 120b never calls `finish`."** That was true of both
+  pre-fix runs and it is a consequence of the join bug, not a property of the
+  model. With `8132f3a` in, the 120b called `finish` on **every** pinned run,
+  on both arms and both fresh domains. The brief's framing of the 120b as the
+  model that will not conclude does not survive the fix.
+* **NOT REPRODUCED: "the biggest model is the slowest."** Per model call it is
+  indistinguishable from the 20b (13.3/16.8 s against 12.4/16.7) and the 8b is
+  2.1-2.9x slower than either. The total was a step-count statement.
+* **REFUTED, my own Gate-3 prediction Q2: "a per-turn step clock makes the
+  120b conclude."** It already concludes once the join works, and the clock
+  did not change the outcome: both arms produced the correct answer and both
+  were filed `failed`/`uncertified` on the margin. The clock moved the failure,
+  it did not remove it -- so the budget signal is necessary and demonstrably
+  not sufficient.
+* **CORRECTED, my own first reading of the 120b's refusals.** I read the
+  run-level `error` summary as the verdict and wrote that `'highest'` and the
+  prior claim were the blockers. The per-claim verdicts say otherwise: the
+  aggregate ranking producer works, `'highest'` is grounded where it names the
+  leader, and `18` and `2024` are grounded -- coincidentally. Both corrections
+  are in the file above rather than edited away.
+* **CORRECTED, my own counterfactual fixture.** Without the product's ranking
+  evidence item, `p7_length` reported `highest` blocked in every arm, which
+  would have libelled a producer that works. The arm is kept as the fixture's
+  control.
+* **DECLARED AND DISCARDED: two runs taken off a dirty tree.**
+  `K-120b-truckle-c1` and `K-120b-bavin-k1`, before I noticed another seat
+  editing `agent_loop.py` mid-matrix. The first is quoted once as ORIENTATION
+  and is in no count. The second died on
+  `AttributeError: 'AgentLoop' object has no attribute '_measured_step_cost'`
+  -- a half-applied edit, not a product defect.
+* **COULD NOT DETERMINE FROM THE PERSISTED RECORD: whether `history` appends
+  survive the window.** The futility redirect, the deadlock note and the
+  product's own last-step notice all go to `history`, which is not persisted.
+  I measured it the only way that is sound -- by grepping the prompts the
+  process actually sent, saved beside each result -- and on the runs where none
+  of those branches fired the measurement is simply zero, not a demonstration
+  that the window drops them. **TERMINATE's seat measured the redirect
+  directly (17 delivered, 12 re-sent the same tool) and that is the stronger
+  number; it is theirs, not mine, and I did not re-derive it.**
+* **REFUSED to propose a fix.** Nothing under `app/` or `frontend/` was written
+  by this seat. `agent_loop.py`, `prompt_compiler.py`, `antihallucination.py`,
+  `recovery.py`, `llm/client.py` and `store.py` were READ. The counterfactual
+  arms change a LEDGER inside a probe process; they do not touch the product,
+  and the one that certifies is reported as a bound on the size of the lever,
+  not as the name to use for it.
+* **REFUSED to score `answerReadable` by marker list.** `p1_limit`'s
+  `noHarnessTextLeak` passes on a 4,363-character raw `profile_dataset` dump
+  (`previewRows[10]{...}`, `basis: measured_from_rows`); the check looks for
+  four names and this is a different dialect of the same thing. Declared in
+  the section that quotes it.
+
+---
+
+# THE CONFOUNDS, STATED
+
+* **CONCURRENT LOAD, NOT CONTROLLED.** `ps -W` showed three other
+  `backend/.venv` python processes. Every wall-clock figure is an upper bound,
+  and that matters because wall-clock is one of the two axes the user named.
+  The per-step figures are affected equally across models, which is what makes
+  the comparison between them usable even though the absolutes are not.
+* **THE PRE-FIX RUNS ARE PRE-FIX.** The six-run table from the prior round was
+  taken at 20:08-20:14 and `8132f3a` landed at 20:19:24. Everything derived
+  from them is labelled "pre-fix" and nothing in the headline rests on them.
+* **ONE PROVIDER, ONE DAY.** All figures are OpenRouter, within a few hours.
+  Model identity was verified per process by a `PONG-<nonce>` echo, never by
+  `describe_active_model()`'s flag -- which in this round reported
+  `is_mock=True` correctly on fourteen runs in a worktree with no `.env`, and
+  has previously reported `is_mock=false` while mocked.
+
+---
