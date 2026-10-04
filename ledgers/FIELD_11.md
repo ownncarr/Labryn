@@ -135,6 +135,35 @@ the step's own observation for `3\.83` finds exactly two hits, both inside
 `2024` and `18.0` are grounded off the same prose. **The verdict is `suspect`,
 and it grounded the answer anyway.**
 
+## DERIVED, NOT READ BY EYE: which grounded figures need the prose
+
+`p5_summary.py` asks the question with the product's own matcher. For each
+figure the gate graded `grounded`, it rebuilds the numeric pool from every
+observation WITH THE REVIEW'S OWN TEXT REMOVED and asks
+`_is_grounded_number(figure, pool)`. A figure that fails that test is grounded
+by the prose and by nothing else:
+
+| run | certifiable | blocked | grounded ONLY off the flowReview prose |
+|---|---|---|---|
+| `truckle-k1` (clock) | **False** | `highest`, `3.83` | -- |
+| `truckle-c1` (control) | **False** | `6.6` | `2024` |
+| `bavin-k1` (clock) | **True** | -- | **`3.83`**, `2024` |
+
+**The one run that certified is the run whose margin was in the prose.** Take
+the review's sentence out of the pool and `3.83` fails exactly as it does on
+`truckle-k1`, which is the same figure, the same model, the same commit and the
+same arm.
+
+MY OWN MEASUREMENT FAULT, RECORDED BECAUSE ITS FIRST PASS READ AS A FINDING.
+The first cut of that column tested STRING containment and reported `57.57` as
+prose-only, because the observation spells the mean `57.5666666667`. That is
+wrong: `_is_grounded_number` matches "at the precision the claim was written
+to" and grounds `57.57` from the measurement. A second pass also credited
+`highest` and `lowest` to the prose, which is an artefact of asking a numeric
+matcher about a word -- those are grounded off the RANKING item, a real
+measurement. The column now asks only about numeric verdicts, with the
+product's own matcher. Both earlier passes overstated the finding.
+
 ## Where the prose comes from, and the comment that names this exact failure
 
 `agent_loop.py:15296-15327`. The block runs a SUBAGENT -- an LLM call -- and

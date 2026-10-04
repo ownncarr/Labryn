@@ -17,6 +17,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import pathlib
 import sys
 import tempfile
@@ -120,6 +121,59 @@ def one(tag: str) -> dict:
         read = P1.case_read(tag)
     finally:
         A._isolate = _real
+
+    # THE GATE'S OWN PER-CLAIM VERDICT, and the flowReview prose that may have
+    # grounded it. Both read off what the run persisted, never recomputed: a
+    # second judgement about one fact is how two readers of one number come to
+    # disagree.
+    gate = attrs.get("gate") or {}
+    out["gateBlocking"] = gate.get("blocking_count")
+    out["gateClaimsChecked"] = gate.get("claims_checked")
+    out["certifiable"] = gate.get("certifiable")
+    out["blockedTexts"] = [v.get("text") for v in (gate.get("verdicts") or [])
+                           if v.get("blocks")]
+    out["groundedOffFlowReview"] = []
+    review = ""
+    for st in steps:
+        a = st.get("agentAction") or {}
+        o = str(a.get("observation") or "")
+        if "flowReview" in o:
+            m = re.search(r'summary:\s*"(.*?)"\s*$', o, re.S | re.M)
+            review = (m.group(1) if m else o[o.index("flowReview"):])[:1200]
+            out["flowReviewAtStep"] = a.get("index")
+    out["flowReviewSummary"] = review
+    # WHICH GROUNDED FIGURES WOULD NOT BE GROUNDED WITHOUT THAT PROSE. The
+    # headline turns on this column, so it is derived rather than read by eye.
+    #
+    # THE TEST IS THE PRODUCT'S OWN MATCHER, NOT STRING CONTAINMENT, and the
+    # first cut of this column got that wrong: it reported `57.57` as
+    # prose-only because the observation spells it `57.5666666667`, while
+    # `_is_grounded_number` matches a figure "at the precision the claim was
+    # written to" and grounds it from the measurement. A string test therefore
+    # credits the prose with figures the measurements already carry, which
+    # would overstate exactly the finding this column exists to establish.
+    #
+    # The review's own text is REMOVED from the comparison pool first --
+    # otherwise every figure in the prose counts as measured, because the prose
+    # IS part of an observation, which is the defect being measured.
+    if review:
+        from app.engines.antihallucination import (_is_grounded_number,
+                                                   numbers_in_text)
+        pool: list[float] = []
+        for st in steps:
+            o = str((st.get("agentAction") or {}).get("observation") or "")
+            pool.extend(numbers_in_text(o.replace(review, " ")))
+        for v in gate.get("verdicts") or []:
+            t = str(v.get("text") or "")
+            # NUMERIC VERDICTS ONLY. `_is_grounded_number` is False for any
+            # non-numeric token, so leaving superlatives in put `highest` and
+            # `lowest` in this column by construction -- and those are grounded
+            # off the RANKING item, which is a real measurement, not prose.
+            if (v.get("kind") == "numeric"
+                    and v.get("verdict") == "grounded" and t
+                    and not v.get("blocks")
+                    and t in review and not _is_grounded_number(t, pool)):
+                out["groundedOffFlowReview"].append(t)
     checks = next((r for r in read["runs"] if r["run"] == rid), {})
     out.update({
         "run": rid, "steps": len(steps), "refusedSteps": refused,
@@ -151,6 +205,13 @@ def main() -> None:
               f"{r.get('passed', '?')}/{r.get('ofChecks', '?')} "
               f"{str(r.get('wallSec')):>7} {r.get('answerChars', '?'):>6}  "
               f"{r.get('stoppedReason')}")
+    print()
+    print(f"{'tag':22} {'certif':>7} {'blocked':>8}  blockedTexts | grounded ONLY off the flowReview prose")
+    for r in rows:
+        print(f"{r['tag']:22} {str(r.get('certifiable')):>7} "
+              f"{r.get('gateBlocking')}/{r.get('gateClaimsChecked'):<5} "
+              f"{','.join(str(t) for t in (r.get('blockedTexts') or [])) or '--':22} | "
+              f"{','.join(r.get('groundedOffFlowReview') or []) or '--'}")
     print(f"-> {path}")
 
 
