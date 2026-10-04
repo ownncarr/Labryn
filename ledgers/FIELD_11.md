@@ -483,20 +483,37 @@ answer. Both facts belong on the record. The ledger-level claim stands: there
 is no EXTERNAL_SOURCE item for a triage-read note, and my `p7_length`
 counterfactual shows that adding one clears the `18` block the honest way.
 
-### AND A CORRECTION TO MY COUNTERFACTUAL BOUND
+### THE FIX, BOUNDED BEFORE ANYONE WRITES IT
 
-`p7_length`'s counterfactual reports `highest` still blocked in every arm. That
-is an artefact of MY synthetic ledger: the real product DOES record an
-aggregate ranking (`agent_loop.py:15420-15510`, present at `8132f3a`), and the
-live verdict above shows it working -- `ref step-8:transform_data:ranking`,
-*"the recorded ranking puts Hollinsclough at that end of it"*. My synthetic
-Evidence carries no `meta["ranking"]`, so the arm measured my fixture, not the
-product. **The counterfactual's margin result stands** (the aggregate's figures
-enter `measured_numbers()` only if the kind changes) and its ranking result
-does not. Recorded rather than deleted because a reader of that table would
-otherwise draw a wrong conclusion about a working producer.
+`p7_length.py counterfactuals` makes ONE change to the ledger per arm -- never
+to a rule -- and reports which of the deliverable's blocks it clears. The
+aggregate's ranking item is included, because the product records one
+(`agent_loop.py:15420-15510`) and the live verdict above shows it working.
 
----
+| one ledger change | `measured_numbers()` | blocked | still blocked |
+|---|---|---|---|
+| as shipped | `[3.0]` | 2 | `18`, `3.83` |
+| + the triage note as `EXTERNAL_SOURCE` | `[3.0]` | 1 | **`3.83`** |
+| the aggregate's scalars treated as measurements | `[3.0, 54.83, 57.57, 61.4]` | **0** | **-- CERTIFIES** |
+| both | same | 0 | -- certifies |
+| *as shipped, ranking item omitted (my first cut)* | `[3.0]` | 4 | `18`, `3.83`, `highest` |
+
+**One lever is sufficient.** Admitting an aggregate's own figures to the
+derivation pool certifies the deliverable on its own, with no other change --
+and nothing else does, because the note only clears `18` and the ranking is
+already there.
+
+MY OWN MEASUREMENT FAULT, RECORDED BECAUSE ITS FIRST PASS READ AS A FINDING.
+The bottom row is the fixture I first ran: without the ranking evidence item it
+reported `highest` blocked in every arm, which would have libelled a producer
+that works. The arm is kept as the fixture's own control.
+
+A NOTE ON THE THIRD ROW: it is a BOUND, not a prescription. It was obtained by
+filing the aggregate as a `STATISTICAL_TEST`, which `agent_loop.py:1538-1544`
+and `EvidenceKind`'s own docstring forbid -- the causal check reads provenance,
+and mislabelling is "a lie about provenance, in the one module whose job is to
+not lie about provenance". What the row establishes is the SIZE of the lever,
+not which name to use for it.
 
 # "THE NEXT HIGHEST IS X" IS READ AS "X IS THE HIGHEST"
 

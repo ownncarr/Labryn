@@ -141,16 +141,43 @@ def counterfactuals() -> dict:
                               "result": [{"curd_room": k, "rind_firmness": v}
                                          for k, v in MEANS.items()]})
 
+    def ranking() -> "Evidence":
+        """THE RANKING THE PRODUCT ACTUALLY RECORDS, which my first cut omitted.
+
+        `agent_loop.py:15420-15510` files a second evidence item for a grouped
+        aggregate carrying `meta["ranking"]` and the ranked labels, and the
+        live verdict on `run-7ba80a46` shows it working -- `highest` graded
+        `grounded` against `step-8:transform_data:ranking`. Without it this
+        fixture measured ITSELF: every arm reported `highest` still blocked,
+        which would have libelled a producer that works. Kept as a separate
+        item because that is how the product keeps it.
+        """
+        ranked = sorted(MEANS.items(), key=lambda kv: kv[1], reverse=True)
+        return Evidence(
+            kind=EvidenceKind.DATASET_PROFILE,
+            content=("output/curd_room_means.csv holds one row per curd_room — "
+                     "3 group(s), each measured by rind_firmness=mean, so the "
+                     "order over these candidates is recorded"),
+            ref_id="step-8:transform_data:ranking",
+            meta={"ranking": True, "columns": ["curd_room"],
+                  "ranked_candidates": [k for k, _ in ranked],
+                  "ranked_features": [k for k, _ in ranked]})
+
     def note() -> "Evidence":
         return Evidence(kind=EvidenceKind.EXTERNAL_SOURCE, content=NOTE,
                         ref_id="triage:protocol.md", meta={})
 
     arms = {
-        "as-shipped": [agg(_GROUNDING_TOOLS["transform_data"])],
+        "as-shipped": [agg(_GROUNDING_TOOLS["transform_data"]), ranking()],
         "+the note as EXTERNAL_SOURCE": [
-            agg(_GROUNDING_TOOLS["transform_data"]), note()],
-        "aggregate as STATISTICAL_TEST": [agg(EvidenceKind.STATISTICAL_TEST)],
-        "both": [agg(EvidenceKind.STATISTICAL_TEST), note()],
+            agg(_GROUNDING_TOOLS["transform_data"]), ranking(), note()],
+        "aggregate as STATISTICAL_TEST": [
+            agg(EvidenceKind.STATISTICAL_TEST), ranking()],
+        "both": [agg(EvidenceKind.STATISTICAL_TEST), ranking(), note()],
+        # THE FIXTURE'S OWN CONTROL: without the ranking item, to show what the
+        # first cut of this probe was actually measuring.
+        "as-shipped, ranking item OMITTED (my first cut)": [
+            agg(_GROUNDING_TOOLS["transform_data"])],
     }
     out = {}
     for name, items in arms.items():
