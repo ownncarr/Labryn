@@ -105,13 +105,16 @@ class _Step:
 
 
 class _Result:
-    def __init__(self, answer, steps, run_status, stopped_reason, gate=None):
+    def __init__(self, answer, steps, run_status, stopped_reason, gate=None,
+                 divergence=()):
         self.answer, self.steps = answer, steps
         self.run_status, self.stopped_reason = run_status, stopped_reason
         self.stopped_detail = None
         self.state, self.usage, self.gate = {}, {}, gate
         self.evidence_count, self.gate_refusals = len(steps), 0
-        self.divergence = []
+        #: `run_graph._obligations` reads this, which is the only way an
+        #: abandoned plan step reaches `partial_report._next_action`.
+        self.divergence = list(divergence)
 
 
 @pytest.fixture
@@ -124,7 +127,7 @@ def graphed(temp_workspace):
 
 
 def _drive(root, d: Domain, *, run_id, answer, run_status, stopped_reason,
-           gate=None):
+           gate=None, divergence=()):
     """One recorded run, through the same two recorders both execution paths
     use. Nothing here reaches into the report."""
     path = root / d.project / d.source
@@ -135,7 +138,8 @@ def _drive(root, d: Domain, *, run_id, answer, run_status, stopped_reason,
                  grounding_kind="dataset_profile")
     rg.record_agent_step(run_id, d.project, step)
     rg.record_result(run_id, d.project,
-                     _Result(answer, [step], run_status, stopped_reason, gate),
+                     _Result(answer, [step], run_status, stopped_reason, gate,
+                             divergence),
                      d.question)
 
 
@@ -502,3 +506,80 @@ def test_the_door_is_not_a_kind_string_in_the_first_line(graphed, d):
     # NOT LOST, said once and in words, and still a field for a renderer.
     assert report.stop.reason == "unanswerable"
     assert report.stop.explanation in report.narrative.split("WHY IT STOPPED")[1]
+
+
+# ---------------------------------------------------------------------------
+# 10. THE CARRIER, because a value written under one key and read under
+#     another is this codebase's commonest defect
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_report_survives_the_carrier_the_reader_fetches(graphed, d):
+    """`frontend/lib/run.ts` fetches `GET /api/workflows/{id}/state`, which
+    serves `client_state(runs.state)`, which the agent route writes as
+    `{**result.to_dict(), ...}`. Three hops, each a place the key could be
+    dropped, and `client_state` is a DENY-list of one key -- so the thing to
+    assert is that the report arrives, not that nothing filters it.
+
+    MEASURED, and it is why this test exists: **0 of the 144 state blobs in the
+    live store carry `partial` at all**, including one written today. They are
+    script-driven runs, which persist `LoopResult.state` -- the engine's own
+    facts, 23 keys, none of them the report -- rather than `to_dict()`. So the
+    chain this test asserts is the API path's, and the corpus cannot
+    demonstrate it. Nothing to fix in this module; recorded so the next seat
+    does not read "0 of 144" as the report being lost.
+    """
+    from app.api.workflows import client_state
+    from app.engines.agent_loop import LoopResult
+
+    _drive(graphed, d, run_id=f"run-carry-{d.id}", answer=d.answer,
+           run_status="complete", stopped_reason="finished")
+    report = PR.build(d.project, f"run-carry-{d.id}")
+
+    served = client_state({**LoopResult(answer=d.answer,
+                                        partial=report.to_dict()).to_dict(),
+                           "project_id": d.project})
+
+    assert served["partial"]["answer"] == d.answer
+    assert served["partial"]["answerIsTheAgentS"] is True
+    assert "THE ANSWER THIS RUN GAVE" in served["partial"]["narrative"]
+
+
+# ---------------------------------------------------------------------------
+# 11. THE NEXT-ACTION SLOT IS WORDED FOR SOMEONE WHO WILL FORWARD IT
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_next_action_does_not_instruct_and_does_not_overclaim(graphed, d):
+    """FIELD_09 quoted the old sentence off three live runs and scored it "the
+    harness's plan bookkeeping, not an analyst's next step... item 10 one level
+    out": it read "Re-run and take that step", naming an internal tool, on one
+    run whose answer said the named column was absent.
+
+    Two things are asserted and the second is the harder one: the slot does not
+    ISSUE AN INSTRUCTION, and it does not claim the step would change the
+    answer -- which this module cannot know and the 42.9% measurement is about.
+    The capability name STAYS, because it is the recorded fact and a next action
+    nobody can act on is the same failure from the other side.
+    """
+    run_id = f"run-next-{d.id}"
+    _drive(graphed, d, run_id=run_id, answer=d.answer,
+           run_status="complete", stopped_reason="finished",
+           divergence=[{
+               "kind": "abandoned", "planStep": 2, "action": "screen_leakage",
+               "purpose": "check the comparison holds",
+               "reason": rg.UNEXPLAINED,
+               "detail": "Planned step 2 (screen_leakage) was never executed.",
+           }])
+
+    report = PR.build(d.project, run_id)
+
+    # NO SKIP. The first spelling of this test skipped when the slot was empty
+    # and skipped in BOTH domains, which made it a case whose name described a
+    # check it never ran -- the defect one level out. The abandonment is now
+    # RECORDED by the fixture, through `result.divergence`, which is the only
+    # carrier `run_graph._obligations` reads.
+    assert report.next_action is not None, "the fixture recorded no obligation"
+    text = report.next_action.text
+
+    assert "Re-run" not in text and "re-run" not in text
+    assert "nothing here judges whether taking it would change the answer" in text
+    assert "screen_leakage" in text, "the recorded capability was dropped"

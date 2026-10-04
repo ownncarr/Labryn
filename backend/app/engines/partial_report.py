@@ -591,9 +591,28 @@ def _next_action(obligations: Sequence[Mapping[str, Any]]) -> Optional[Item]:
     """
     for row in obligations or []:
         if row.get("reason") == run_graph.UNEXPLAINED and row.get("action"):
+            # WORDED FOR SOMEONE WHO WILL FORWARD THIS, which it was not.
+            # FIELD_09 quoted the old sentence off three live runs -- "A planned
+            # step selected run_python and nothing in this run called it. Re-run
+            # and take that step." -- on an answer that said the column was
+            # absent, and called it "the harness's plan bookkeeping, not an
+            # analyst's next step... item 10 one level out". The imperative is
+            # gone and the last clause says what this slot cannot know: the
+            # record says the step is missing, not that taking it would change
+            # the answer.
+            #
+            # THE CAPABILITY NAME STAYS, in parentheses and attributed to the
+            # PLAN that named it. It is the recorded fact; dropping it would
+            # leave a next action nobody could act on, which is the other half
+            # of the same failure. CEILING: it is still an internal word, and
+            # the registry's one-line summary for each capability would read
+            # better. Not done here -- that is a second producer deciding how
+            # to describe a tool, and this module quotes rather than describes.
             return Item(
-                f"A planned step selected {row['action']} and nothing in this run called "
-                f"it. Re-run and take that step.",
+                f"This run's own plan named a step it never took "
+                f"({row['action']}), so what it reported rests on less than the "
+                f"plan proposed. The record says that step is missing; nothing "
+                f"here judges whether taking it would change the answer.",
                 "run_graph.obligations: the filed plan's own action field, where "
                 "agent_loop._abandonment_reason returned " + run_graph.UNEXPLAINED)
     return None
