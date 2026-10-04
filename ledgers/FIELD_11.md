@@ -83,6 +83,138 @@ writes nothing there.
 
 ---
 
+# THE HEADLINE: THE DELIVERABLE'S OWN FIGURES ARE NOT ADMISSIBLE EVIDENCE
+
+    Failure:  `transform_data` -- the harness's aggregation tool, and the only
+              one that answers "which group leads and by how much" -- files
+              its results as a DATASET_PROFILE, and the derivation pool admits
+              exactly ONE number from a dataset profile: the row count. So the
+              group means the task asks for can never be operands of a
+              derivation, the margin computed from them is refused as
+              ungrounded, and the correct answer is discarded as uncertified.
+    Layer:    evidence ledger (antihallucination) <-> grounding-kind map
+
+**This only bites a model that gets far enough to compute the deliverable.**
+That is the whole of the user's inversion: the better the model, the more
+likely it actually produces the group-wise aggregate, and the aggregate is the
+one shape the gate cannot certify.
+
+## The proof, runnable, three lines
+
+    agent_loop.py:1506            "transform_data": EvidenceKind.DATASET_PROFILE,
+    antihallucination.py:323-326  elif e.kind is EvidenceKind.DATASET_PROFILE:
+                                      # The profiler's own counts are measurements; its
+                                      # sample values are the data, and the data is not
+                                      # a finding.
+                                      scalars((e.meta or {}).get("rowCount"))
+
+Fed the aggregate exactly as a run records it -- `result[3]{curd_room,
+rind_firmness}` with the three means and `rowsIn 18 rowsOut 3`:
+
+    _measured_scalars(aggregate)        ->  [3.0]
+    ledger.measured_numbers()           ->  [3.0]
+    _is_derived_number("3.83", [3.0])   ->  None            <- REFUSED
+    _is_derived_number("3.83",
+      [61.4, 57.5666666667, 54.8333...]) ->  "61.4 - 57.5667"  <- would pass
+
+**The only number that survives from the answer table is the number of rows in
+it.** The comment that excludes the rest -- "its sample values are the data,
+and the data is not a finding" -- is correct about a raw profile's sample
+values and wrong about an aggregate, and `transform_data` and `profile_dataset`
+share one kind so no rule can tell them apart.
+
+`inspect_rows` is `DATASET_PROFILE` too (`agent_loop.py:1530`).
+
+## What it cost, on a live run, with the bytes
+
+`run-7ba80a46`, `gpt-oss-120b`, fresh domain TRUCKLE, pinned `8132f3a`,
+provider verified by nonce, **clock arm** (so the model knew where it stood and
+tried to conclude four times). Its final answer, read cold off
+`output:run-7ba80a46`, 232 characters:
+
+    Hollinsclough has the highest mean rind_firmness (61.4). The next highest
+    is Marchbank (57.5667), giving a margin of about 3.83 units. The prior
+    report claimed Tydderley leads by 18 units, which is not supported by the
+    current data.
+
+**Every element of that is correct.** This probe computes the truth from the
+same rows it writes and `demo()` asserts it: leader Hollinsclough, margin
+3.833, prior claim Tydderley by 18.0, does not replicate. Four slots --
+answer, evidence, the margin stated explicitly as the protocol demands, and the
+adjudication of the prior report. It is the best answer any model has produced
+on this task.
+
+The run's recorded status:
+
+    status            failed
+    stoppedReason     uncertified
+    error             The agent's answer made claims nothing in the run
+                      supports, and it could not revise them away within its
+                      attempts. ... (unsupported: 'highest' (ungrounded);
+                      '3.83' (ungrounded))
+
+**`3.83` is `61.4 - 57.5667` to within the gate's own tolerance** -- 0.00333
+against a tolerance of 0.005, which I checked directly on
+`_tolerance_for("3.83", "3.83")`. The arithmetic is not the problem; the pool
+is. And `'highest'` is refused with *"asserts a ranking, but no ranking over
+candidates was recorded"* -- over three means the harness itself computed.
+
+The four refusals it burned, in order:
+
+    step 5   ungrounded: 2024 appears in no recorded observation for this run
+             HERE: The prior >>>2024<<< report claimed that Tydderley leads...
+    step 7   ungrounded: 'highest' asserts a ranking, but no ranking over
+             candidates was recorded
+    step 9   REFUSED. Your answer quotes a figure your own run superseded.
+             54.83 came from step 5; step 9 produced 54.8333333333, 57.5666666667
+    step 10  central deliverable claims that no recorded step verifies:
+             curd_room with the highest mean rind_firmness ... no test in this
+             run measured two or more columns together
+
+* `2024` is the YEAR of the report the protocol explicitly asks it to
+  adjudicate.
+* `54.83` and `54.8333333333` are the SAME NUMBER at two precisions, refused as
+  a superseded figure.
+* "no test in this run measured two or more columns together" is said of a
+  per-group mean, which is two columns measured together.
+
+### Smallest failing behaviour
+
+`transform_data` an aggregate of two columns, then report the top group's value
+minus the runner-up's. One tool call and one sentence. The gate refuses the
+sentence and the only figure it will certify from that call is `rowsOut`.
+
+### Real-user equivalent
+
+The analyst gets `failed` and *"Re-run, or ask a narrower question the data can
+answer"* on the one run that answered their question correctly. The answer
+exists, in the store, on a refused step. They are told to ask something easier.
+
+### Why this matters more than the clock
+
+The clock arm did its job: told where it stood, the 120b stopped circling and
+went for the answer four times. It produced the correct answer and the gate
+threw it away. So a budget signal alone moves the failure from "ran out of
+steps with a profile dump" to "wrote the right answer and was refused" -- and
+the second is worse for the user, because the work was done and discarded.
+
+### Not-allowed fixes
+
+* Do NOT widen `measured_numbers()` back to `numbers()`. Its own docstring
+  records the measurement: that pool certified **65-96% of randomly fabricated
+  figures** and "got WORSE the more honest evidence the run recorded".
+* Do NOT special-case the margin, `highest`, or any word. FIELD_09 recorded the
+  deny-list shape at `api/workflows.py:54` and what it cost.
+* Do NOT make `transform_data` a `STATISTICAL_TEST`. It is not one, and the
+  causal check turns on interventional-vs-observational provenance
+  (`EvidenceKind`'s own docstring) -- relabelling it would corrupt a different
+  gate. What is missing is a kind for a HARNESS-COMPUTED AGGREGATE, which is
+  neither a raw profile nor a test.
+
+---
+
+---
+
 # WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
 
 Every live figure in this file was taken on a process that echoed a
