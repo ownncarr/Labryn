@@ -1001,3 +1001,30 @@ whose own graph records why they cite nothing. **A sweep here would have been
 148 back-filled citations for figures that cite themselves, in the most
 persuasive artifact this product renders.** The honest deliverable is the
 denominator.
+
+## R13. THE LIVE CORPUS MOVED, AND IT WAS NOT THIS SEAT
+
+Measured with `scripts/benchmarks/field05/corpus.py` through a `mode=ro` URI
+at both ends:
+
+    before   274 projects / 291 runs / 426 steps / 557 messages / 4,004 nodes
+    after    275 projects / 292 runs / 430 steps / 557 messages / 4,017 nodes
+
+The one new project is **`f08-tanyard-ead60c0e`**, created `2026-10-04
+08:32:58`, with run `loop-4530e01e8c` — the FIELD_08 seat's prefix and the
+`tanyard` domain, which R2 records REJECTING as already spent. This seat's
+probes use the prefixes `rel-`, `red-`, `r2-`, `ref-`, `dbg1` and `g1` and none
+of them is in the store.
+
+Every probe repointed `WORKSPACE_ROOT` and `LABRYNN_STATE_DIR` under `%TEMP%`
+BEFORE importing anything from `app`, and the live one carried the guard
+verbatim:
+
+    db = state_root() / "labrynn.db"
+    assert "labrynn-relevance" in str(db), f"NOT ISOLATED: {db}"
+    assert "labrynn-relevance" in str(settings.WORKSPACE_ROOT)
+    -> store: ...\labrynn-relevance-5576af\.labrynn\labrynn.db
+
+Attributed rather than explained away, and stated here because a seat reading
+these counts later needs to know the drift is another session's and not a leak
+from this one.
