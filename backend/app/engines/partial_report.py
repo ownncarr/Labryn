@@ -500,8 +500,19 @@ def _stop(out: Mapping[str, Any]) -> Stop:
         # gate did not refuse this, nobody wrote it. The word is still reported,
         # because the word is what the record holds and inventing a sentence for
         # it would be the fabrication `classify_stop`'s last branch refuses.
-        explanation = ("This run recorded that stop reason and the harness keeps no "
-                       "explanation for it.")
+        #
+        # THE WORD IS NAMED HERE because this is now the only place it reaches a
+        # reader: the head line used to carry it and no longer does (see
+        # `_narrative`). It stays under WHY IT STOPPED, which is where this
+        # module says the door is said once, and the test that measured the 13
+        # of 63 is what caught the loss.
+        # NOT `{reason!r}`: the quotes make the gate read it as a column claim
+        # (`agent_loop._undelimited` records the same trap, "a JSON key is a
+        # quoted identifier and the gate reads one as a column claim"), and the
+        # whole sentence was WITHHELD -- so naming the word cost the reader the
+        # explanation as well. Measured, not reasoned: both domains.
+        explanation = (f"This run's record says it stopped at {reason}, and the "
+                       "harness keeps no explanation for that reason.")
         source = "run_graph:output.attrs.stoppedReason (no entry in agent_loop.STOP_REASONS)"
     if not reason:
         # ABSENT, not guessed. A run whose record carries no stop reason is a run
@@ -668,14 +679,27 @@ def _narrative(report_parts: Mapping[str, Any], ledger: EvidenceLedger) -> str:
     # different things and only one of them can be guessed safely.
     by_the_agent = bool(report_parts.get("answer_is_the_agent_s", True))
 
-    # The first line is written to be a TITLE. `workflows._finding_title` takes
-    # the answer's first non-markup line and cross-run memory carries it, so a
-    # fixed boilerplate sentence would make every stopped run in the store
-    # remember itself as the same run. The door is what distinguishes them and
-    # it is a bare word, not a figure.
-    head = ("PARTIAL REPORT (written by the harness from this run's graph, with no model) "
-            + (f"- the run stopped at {stop.reason}." if stop.reason
-               else "- this run's record carries no stop reason."))
+    # NAMED FOR ITS READER, NOT FOR A DOOR, and both halves of that were wrong
+    # before. It said "PARTIAL REPORT" on 219 `complete` runs of the live
+    # store's 292 -- this module is built on EVERY door -- and it put the door
+    # as a bare kind string (`unanswerable`, `futile_loop_partial`) in the
+    # first line a person reads, over a run that had correctly established
+    # what was missing. A refusal that is right and reads like a breakage is
+    # the failure, not the refusal.
+    #
+    # THE DOOR IS SAID ONCE, under WHY IT STOPPED, in the English sentence
+    # `STOP_REASONS` keeps for it -- which is this module's own existing rule
+    # for the remedy, applied to the name as well. The raw word is still a
+    # first-class field (`stop.reason`) for a renderer that wants it.
+    #
+    # AND THE COMMENT THIS REPLACES WAS FALSE OF THIS MODULE. It said the first
+    # line "is written to be a TITLE" because `workflows._finding_title` takes
+    # it; that function takes the RESULT (`workflows.py:1220`,
+    # `_finding_title(result)`) and this narrative is never `result.answer`.
+    # The identical comment at `agent_loop.py:8150` is true there, because
+    # `_partial_answer`'s output IS the answer. It was carried across.
+    head = ("REPORT ON THIS RUN -- written by the harness from the run's own "
+            "record, with no model called.")
     # THE SECOND SENTENCE WAS FALSE ON EVERY RUN THAT ANSWERED, and this module
     # is built on every door rather than only the partial ones -- 96 of the 134
     # answers in the store were written by the agent, and each of those reports

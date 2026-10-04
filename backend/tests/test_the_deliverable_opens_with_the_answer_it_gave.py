@@ -465,3 +465,40 @@ def test_the_reader_can_tell_whose_words_the_answer_is():
     assert re.search(r"answerIsTheAgentS\s*:\s*(?:\w+\.)*p\.answerIsTheAgentS"
                      r"|answerIsTheAgentS:\s*\w+\(p\.answerIsTheAgentS", source), (
         "run.ts declares the key and never maps it off the payload")
+
+
+# ---------------------------------------------------------------------------
+# 9. THE FIRST LINE A PERSON READS (milestone item 10)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_report_is_not_called_partial_on_a_run_that_answered(graphed, d):
+    """It said "PARTIAL REPORT" on 219 of the live store's 292 runs -- every
+    `complete` one -- because this module is built on EVERY door.
+    """
+    _drive(graphed, d, run_id=f"run-head-{d.id}", answer=d.answer,
+           run_status="complete", stopped_reason="finished")
+
+    n = PR.build(d.project, f"run-head-{d.id}").narrative
+
+    assert n.startswith("REPORT ON THIS RUN")
+    assert "PARTIAL REPORT" not in n
+
+
+@pytest.mark.parametrize("d", DOMAINS)
+def test_the_door_is_not_a_kind_string_in_the_first_line(graphed, d):
+    """A correct refusal that reads like a breakage is the failure item 10
+    names. `unanswerable` is a FINDING -- the run established what was missing
+    -- and the reader's first line used to be "the run stopped at
+    unanswerable." The door is said once, under WHY IT STOPPED, in the English
+    sentence the harness keeps for it.
+    """
+    _drive(graphed, d, run_id=f"run-door-{d.id}", answer=d.answer,
+           run_status="complete", stopped_reason="unanswerable")
+
+    report = PR.build(d.project, f"run-door-{d.id}")
+    first_line = report.narrative.splitlines()[0]
+
+    assert "unanswerable" not in first_line
+    # NOT LOST, said once and in words, and still a field for a renderer.
+    assert report.stop.reason == "unanswerable"
+    assert report.stop.explanation in report.narrative.split("WHY IT STOPPED")[1]
