@@ -139,8 +139,25 @@ def test_repeated_failures_with_different_arguments_are_refused_not_narrated():
             for i in range(3)]
     r = assess("transform_data", {**ARGS, "n": 99}, hist)
     assert r.response is Response.REFUSE
-    assert "arguments are not the problem" in r.note
+    # THE REFUSAL IS WHAT THIS TEST IS FOR, and it is unchanged. The needle
+    # used to be the sentence "the arguments are not the problem", which was
+    # removed after FIELD_SCOUT measured it wrong twice in one survey -- one
+    # run needed a different query parameter on the same endpoint and later
+    # found it; another needed four preamble lines trimmed off a CSV.
+    #
+    # THE TWO MEASUREMENTS DO NOT ACTUALLY CONFLICT, and separating them is the
+    # point. This docstring's BLADE replay supports "a third attempt will not
+    # succeed" -- a claim about OUTCOMES. The removed sentence asserted "the
+    # arguments are fine" -- a claim about CAUSE, which nothing measured and
+    # which is odd on its face, since a tool whose arguments were fine would
+    # have worked. The brake keeps the supported half and drops the other.
+    #
+    # If someone with the BLADE corpus can show a run that DID succeed with a
+    # tool after two distinct non-transient failures, that refutes the refusal
+    # itself and this test should change, not just its needle.
     assert "DIFFERENT ways" in r.note
+    assert "arguments are not the problem" not in r.note
+    assert "STILL COSTS YOU A STEP" in r.note
 
 
 def test_circling_is_reachable_for_a_model_alternating_two_shapes():

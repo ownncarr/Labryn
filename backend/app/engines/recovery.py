@@ -427,15 +427,36 @@ def _assess(tool: str, args: Any, history: Sequence[Attempt]) -> Recovery:
         return Recovery(
             Response.REFUSE, identical=len(identical), similar=len(same_tool),
             kind=circling[-1].kind, blocked_steps=steps,
+            # WHAT WAS OBSERVED, NOT A DIAGNOSIS OF IT. This said "The
+            # arguments are not the problem — two corrections that both failed
+            # is what rules them out", and the inference is unsound: two
+            # attempts rule nothing out unless they explored the space, and
+            # both failures can share one cause the next argument would fix.
+            #
+            # MEASURED, FIELD_SCOUT, twice in one survey and wrong both times.
+            # One run needed a different query parameter on the same endpoint
+            # and later found it; the other needed four preamble lines trimmed
+            # off a CSV. The arguments WERE the problem in both, and the brake
+            # told the model they were not — steering two runs away from the
+            # only fix available to them. A brake that stops thrashing is worth
+            # having; a brake that explains the thrashing wrongly is worse than
+            # one that says nothing, because the model acts on the explanation.
+            #
+            # The stop stands. Only the causal claim goes, replaced by the two
+            # readings that are actually open, so the model picks rather than
+            # being told.
             note=(
                 f"NOT RUN. {tool} has failed {len(shapes)} DIFFERENT ways this run "
                 f"({', '.join(classes)}; steps {', '.join(str(s) for s in steps)}), each "
-                "time with different arguments. The arguments are not the problem — two "
-                "corrections that both failed is what rules them out — so a third shape "
-                f"will fail too AND IT STILL COSTS YOU A STEP.\nWhat failed last time: "
+                "time with different arguments, AND A THIRD ATTEMPT STILL COSTS YOU A "
+                "STEP. Two failures do not establish which of these is true, so decide "
+                "it from the errors rather than from the count: either the arguments are "
+                "still wrong in a way neither correction touched — read the failure below "
+                "literally, it may name a single field — or this tool cannot answer this "
+                f"question at all.\nWhat failed last time: "
                 f"{circling[-1].detail.strip()}\n"
-                "Either another tool has to answer this question, or the question needs "
-                "restating. Say which."
+                "If it is the first, change the one thing the error names. If it is the "
+                "second, use another tool or restate the question. Say which you chose."
             ),
         )
 
