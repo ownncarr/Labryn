@@ -180,3 +180,77 @@ Also landed in the same commit: `lib/run.ts` + `run.check.ts` (the one reader of
 `/state`), the store retains `lastOutcome` (`setLastOutcome`), keeps `runState`,
 `lastFrameAt`, `runStartedAt`, and the SSE client gains `onFrame`. Nothing renders
 these yet — the Report tab is the next commit after the mascot.
+
+### 16:40 — Report tab, run card, the mark (commits `86b54fc`; the earlier bot in the working tree was never committed as a face — it was replaced before the increment landed)
+
+**Shots** (all under `C:\Users\Admin\AppData\Local\Labrynn\ui-shots\`):
+
+- `31-kilnless-chat-runcard.png` — a workspace with 14 steps on record now opens on
+  THE RUN card: `stopped early` · the answer's lead paragraph · EVIDENCE (5 steps ran,
+  figures not traced — 42 of 82 claims grounded, 11 unsupported, 29 could not be
+  checked, 1 figure refused by the gate) · CAVEAT (the harness's own stop sentence)
+  · NEXT. Before: "Ask the first question." over an empty transcript (`13-…`).
+- `32-kilnless-report.png` — the Report tab: outcome chip, objective, answer with trust
+  line and refusal count, the 5,177-character measured tail behind a disclosure, WHY
+  IT STOPPED, NEXT ACTION, the steps with durations, "open the run inspector". This
+  run predates `partial`, and the page says so instead of rendering empty sections.
+- `33-probe-report.png` — a complete run (`answered`).
+- `30-mark-sheet.png` — the ten states of the mark side by side; `30-mark-<state>.png`
+  each one alone. `idle`/`reading`/…/`trouble` were captured by swapping the state
+  class on the live element (the states are pure CSS classes, so the capture is the
+  real rendering); `stopped` and `done` are real workspaces (`kilnless-yard`,
+  `probe-yard`).
+- `34-kilnless-phone.png` (390px), `35-kilnless-light.png` (prefers-color-scheme:
+  light — the product is dark-only by design, `colorScheme: dark` in `layout.tsx`,
+  so this is identical and that is correct), `36-inspect-words.png`.
+
+**The mark — why this direction.** The user's words: start from the logo, no humanoid
+body, "a system with intelligence". So the logo is the shape — `public/logo.png` used
+as a CSS `mask-image`, never redrawn — and the state is carried by *light inside the
+mark* and *instrumentation around it*:
+
+| state | inside the mark | the ring | hue |
+| --- | --- | --- | --- |
+| idle | 30% lit, one slow breath | faint dashed, still | neutral |
+| reading | a bright band scans top → bottom | thin solid | measured |
+| thinking | a highlight circles (searching); motes drift | dashed, turning slowly | projected |
+| working | the whole mark pulses; motes fall inward | a hot arc turning fast | projected |
+| checking | 62% lit, core steady | draws itself round, a tally | measured |
+| writing | fills from the bottom, repeatedly | — | accent |
+| asking | 45% lit | solid, breathing outward | projected |
+| done | 100% lit, still | closed solid, still | measured |
+| stopped | 45% lit, still | a gap in the ring, still | caution |
+| trouble | flicker | flicker | caution |
+
+Density and rhythm do the work a face did: searching motion for thinking, fast
+convergent motion for working, a drawn tally for checking, stillness for the two
+terminal states — and the two terminal states differ by whether the ring closes.
+Reduced motion stops every animation and leaves each state at a distinct resting
+geometry (band mid-mark, conic at 45°, ring at 70%, level at half), listed at the
+bottom of the `.mark` CSS. Hue is per-state in CSS (`.mark--done { --mark-accent:
+var(--measured) }`), so a state is one class and nothing else.
+
+`lib/mood.ts` is the one chooser (transport → pending question → run phase/step
+type → chat turn → last outcome → idle); `lib/mood.check.ts` pins that a stopped run
+is never `done`, that the transport beats a run, and that no field name reaches a
+caption. The panel renders the mark and nothing else, per the user; the caption and
+detail are on `aria-label`/`title`. The step list moved to the Report tab (every
+step: tool, thought, duration, failed/errorClass); the live clock
+("connected · quiet for 12s") moved to the chat header beside the step count.
+
+**What the Report reads.** `GET /api/workflows/{id}/state` through `lib/run.ts`.
+Opens itself on `workflow_completed` (the store used to switch the rail to Brief).
+The Chat | Report strip is now always present; files join it on the right. A dot on
+the Report tab says a run exists (green = answered, caution = otherwise) when the
+tab is not open.
+
+**Also in this increment:** `/inspect` answer card and the Brief say "stopped early —
+…" and "figures not traced to a measurement here" instead of `partial ·
+max_steps_partial` / `not certifiable` (codes stay on tooltips). `MindScreen.tsx`
+and its 170 lines of scene CSS are deleted; the `.mind-line` crossfade the chat
+still uses was carried over.
+
+**A mistake I made and caught by looking:** a line-range CSS deletion took the
+`.file-tabs`, `.graph-port`, `.file-row` and premium-skin rules with it; the Chat |
+Report strip rendered unstyled in the first shot of the Report tab. Restored from
+the previous commit and re-cut on verified line boundaries before committing.
