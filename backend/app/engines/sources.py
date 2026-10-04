@@ -64,9 +64,9 @@ class Source:
     columnCount: Optional[int] = None
     #: True when this is the profiled dataset currently attached to the project.
     attached: bool = False
-    #: Where this file came from, when it was fetched rather than uploaded.
-    #: Empty for an upload — which is itself the answer to "where did this come
-    #: from": the user put it here.
+    #: Where this file came from, when the harness fetched it and recorded the
+    #: fetch. Empty means NO ORIGIN WAS RECORDED — see `originRecorded`, which
+    #: is the field to read, because empty has more than one cause.
     url: str = ""
     fetchedAt: str = ""
     #: The licence the PUBLISHER declared, verbatim. Empty means the publisher
@@ -80,6 +80,27 @@ class Source:
     #: standing `fetchedAt` in for it would assert a currency the bytes do not
     #: have.
     knowableAt: str = ""
+    #: Whether anything recorded where these bytes came from.
+    #:
+    #: THIS FIELD EXISTS BECAUSE THE ONE ABOVE IT USED TO ASSERT SOMETHING
+    #: FALSE. `url` was documented as "empty for an upload — which is itself
+    #: the answer to where did this come from: the user put it here". That held
+    #: while the only two ways a file could arrive were an upload and a
+    #: recorded download.
+    #:
+    #: MEASURED, FIELD_SCOUT: a live run spent four consecutive steps fetching
+    #: a public API from inside `run_python`, whose sandbox has no network
+    #: namespace. The requests reached the internet; the bytes landed in the
+    #: workspace; no provenance, no sha256, no licence and no graph node were
+    #: written. That file is indistinguishable from one the user uploaded, and
+    #: the two are not remotely the same thing to cite.
+    #:
+    #: So this says what is KNOWN rather than guessing which happened: False
+    #: means nobody recorded an origin, and a reader asking where a figure came
+    #: from is owed that sentence instead of a blank field. It does NOT claim
+    #: the file is untrustworthy -- an upload is perfectly good provenance when
+    #: the user is the source. It claims only that the harness cannot say.
+    originRecorded: bool = False
 
     @property
     def origin(self) -> str:
@@ -192,6 +213,7 @@ def list_sources(project_id: str, dataset_profile: Optional[dict[str, Any]] = No
             licence=str(prov.get("licence") or ""),
             sha256=str(prov.get("sha256") or ""),
             knowableAt=str(prov.get("knowableAt") or ""),
+            originRecorded=bool(prov),
             # Row/column counts are only known for the profiled file. Guessing
             # them for the others would mean printing a measurement nobody took.
             rowCount=(dataset_profile or {}).get("rowCount") if is_attached else None,
