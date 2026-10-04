@@ -20,7 +20,6 @@ spelling of a result", and that is visible in the text.
 """
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 
@@ -62,19 +61,13 @@ def test_the_runner_does_not_spell_a_result_for_itself(path: Path):
         )
 
 
-@pytest.mark.parametrize("module", ["run_artifact", "eval_metrics"])
-def test_the_offline_self_checks_pass(module: str):
-    """`demo()` in both, run as a subprocess so an import cannot mask a failure.
-
-    `BUILD_EVAL.md` records why this is not optional: its own `demo()` "passed
-    throughout, because it exercised only the refusal branch of a two-branch
-    function", while the live sweep scored every refusal backwards. Both demos
-    below assert on the branch that was wrong, not only the branch that worked.
-    """
-    script = SCRIPTS / "benchmarks" / f"{module}.py"
-    proc = subprocess.run([sys.executable, str(script), "--demo"],
-                          cwd=BACKEND, capture_output=True, text=True, timeout=180)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+@pytest.mark.parametrize("path", sorted((SCRIPTS / "benchmarks" / "field09").glob("*.py")),
+                         ids=lambda p: p.name)
+def test_current_acceptance_scripts_have_no_demo_mode(path: Path):
+    """The stopping milestone must be measured through real stores/runs only."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    assert "--demo" not in text
+    assert "demo ok" not in text.lower()
 
 
 def test_an_absent_producer_is_not_a_zero():

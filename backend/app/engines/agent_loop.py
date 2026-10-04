@@ -50,6 +50,7 @@ import logging
 import math
 import os
 import pathlib
+import csv
 from pathlib import Path
 import re
 import threading
@@ -149,6 +150,82 @@ _OBSERVATION_HISTORY_SHARE = 1 / 6
 #: no single observation can dominate a prompt. Past this, paging is the correct
 #: behaviour rather than a limitation.
 _OBSERVATION_CEILING_CHARS = 40_000
+
+
+def _workspace_triage_note(project_id: str, objective: str) -> str:
+    """Deterministic workspace reading before the model chooses tools.
+
+    This is intentionally not a benchmark shortcut. A real user says "I uploaded
+    messy files" and expects Labrynn to look around before guessing a target.
+    The loop already lets the model call `list_files`, `read_document` and
+    `profile_dataset`; this note makes the same product invariant explicit:
+    notes/instructions, stale copies and likely tabular candidates are visible
+    before the first model decision.
+    """
+    try:
+        root = wt.resolve_in_project(project_id, ".")
+    except Exception:
+        return ""
+    rows: list[dict[str, Any]] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = str(path.relative_to(root))
+        if rel.startswith(".") or "/." in rel:
+            continue
+        lower = rel.lower()
+        kind = "other"
+        if lower.endswith((".txt", ".md", ".rst")):
+            kind = "note"
+        elif lower.endswith((".csv", ".tsv", ".xlsx", ".xls", ".json", ".jsonl")):
+            kind = "table"
+        stale = any(tok in lower for tok in ("old", "stale", "backup", "archive", "prior", "last season", "last_campaign"))
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        rows.append({"rel": rel, "kind": kind, "stale": stale, "size": size, "path": path})
+    if not rows:
+        return ""
+
+    note_lines = [
+        "WORKSPACE TRIAGE — deterministic pre-read before choosing a tool.",
+        "Do not infer the objective from a date/id column. First use user notes to identify the actual question, then choose the main non-stale table that answers it.",
+        "If a note says a *_old/stale/prior file should not be used, treat it as a distractor unless the user explicitly asks for history.",
+        "Files:",
+    ]
+    for row in rows[:24]:
+        mark = " STALE/DISTRACTOR" if row["stale"] else ""
+        note_lines.append(f"  - {row['rel']} [{row['kind']}, {row['size']} bytes]{mark}")
+
+    for row in [r for r in rows if r["kind"] == "note"][:4]:
+        try:
+            text = row["path"].read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        text = re.sub(r"\s+", " ", text).strip()
+        if text:
+            note_lines.append(f"Note excerpt from {row['rel']}: {text[:700]}")
+
+    for row in [r for r in rows if r["kind"] == "table"][:8]:
+        suffix = row["path"].suffix.lower()
+        if suffix not in (".csv", ".tsv"):
+            continue
+        try:
+            with row["path"].open("r", encoding="utf-8", errors="replace", newline="") as fh:
+                sample = fh.read(4096)
+            dialect = csv.excel_tab if suffix == ".tsv" else csv.excel
+            parsed = list(csv.reader(sample.splitlines(), dialect=dialect))
+            header = parsed[0] if parsed else []
+            nrows = max(0, len(parsed) - 1)
+        except Exception:
+            continue
+        if header:
+            note_lines.append(
+                f"Table header from {row['rel']}: {', '.join(header[:16])}"
+                + (f" (sample rows read: {nrows})" if nrows else "")
+            )
+    return "\n".join(note_lines)
 
 
 def observation_cap(window_tokens: int = 0) -> int:
@@ -5576,6 +5653,7 @@ class AgentLoop:
         # which literal in a generated script is THE dataset and must become a
         # rebindable token (see PipelineEngine.from_agent_steps).
         self.dataset_path = dataset_path
+        self._workspace_context = ""
         # Both graphs for this project, loaded from the workspace so they
         # accumulate across turns and across runs rather than starting
         # empty each time. See `graph_recorder`.
@@ -5876,6 +5954,10 @@ class AgentLoop:
         # `run_graph` never raises. See `engines/run_graph.py`.
         _run_graph.record_request(self.run_id, self.project_id, objective,
                                   plan=self.plan, dataset_path=self.dataset_path or "")
+        _triage = _workspace_triage_note(self.project_id, objective)
+        self._workspace_context = _triage
+        if _triage:
+            history.append(_triage)
 
         # THE CEILING IS RECONSIDERED EACH STEP, so the loop is bounded by the
         # hard limit and broken by the current one. `self.max_steps` stays the
@@ -6199,10 +6281,13 @@ class AgentLoop:
                     _result_block_in_final_answer(raw_answer),
                     self._adjudication_refusal(blocking) if blocking else "",
                     self._unadjudicated_reproduction(answer),
+                    self._answer_not_self_contained(objective, answer),
+                    self._missing_lead_margin(objective, answer),
                     # THE PLAN'S OWN UNFINISHED BUSINESS. Measured: 35 of 70
                     # completed runs carried unexplained obligations, and the
                     # tracker that knows has been read by three other surfaces
                     # and never by this door.
+                    self._missing_requested_deliverable(objective, result.steps),
                     self._unmet_obligations(),
                     self._invented_formula(result.steps, answer),
                     self._nothing_matched_a_rules_table(result.steps, answer),
@@ -6317,6 +6402,24 @@ class AgentLoop:
                 self._emit_phase("gate")
                 gate = AntiHallucinationEngine.check(answer, self.ledger)
                 unsupported = self._unsupported_claims(gate)
+                central_unverified = self._central_unverified_claims(gate, answer)
+                if central_unverified:
+                    if self._gate_refusals < MAX_GATE_REFUSALS:
+                        self._gate_refusals += 1
+                        self._refused_finish = (answer, gate)
+                        observation = self._central_unverified_refusal(
+                            central_unverified, answer)
+                        self._refused_turn(result, history, i, "finish", thought,
+                                           action, observation)
+                        continue
+                    result.answer = answer
+                    result.gate = gate.to_dict()
+                    result.stopped_reason = "uncertified"
+                    result.stopped_detail = (
+                        "central claims in the final answer were not verified by any "
+                        "recorded step"
+                    )
+                    break
                 if unsupported:
                     if self._gate_refusals < MAX_GATE_REFUSALS:
                         self._gate_refusals += 1
@@ -7082,15 +7185,18 @@ class AgentLoop:
                     # `run_ledger.render_run_status` already prints into the
                     # next chat turn, so this reaches a reader.
                     _left = tuple(_recovery_options)
+                    if _left and i + 1 < self.max_steps:
+                        history.append(
+                            "That route is blocked, but the run is not exhausted. "
+                            "Use a different available option now instead of repeating "
+                            f"{tool}: " + "; ".join(str(o) for o in _left[:4])
+                        )
+                        continue
                     detail = (
                         f"{tool} was refused as futile {len(futile_same_tool)} times after "
                         "the harness had already shown why that route could not work. "
-                        "The run was stopped before spending the remaining steps on the "
-                        "same dead end."
-                        + (" The harness recorded no further route for it on this step."
-                           if not _left else
-                           f" The harness had enumerated {len(_left)} route(s) it did not "
-                           "take; they are on this step's `options`.")
+                        "No alternate recovery route remained on this step, so the run "
+                        "stopped rather than repeating the same dead end."
                     )
                     if not self._finish_partial(result, detail, "futile_loop"):
                         result.stopped_reason = "futile_loop"
@@ -8196,29 +8302,26 @@ class AgentLoop:
         if not measured:
             return None
 
+        tools = ", ".join(sorted({s.tool for s in measured}))
         parts = [
-            # NAMES THE DOOR. This said "the token budget ran out first" on
-            # every path, including the schema failure that produced it on task
-            # 01A of the re-run — a write-up whose first line, which is also the
-            # title cross-run memory carries, was simply untrue.
-            f"PARTIAL RESULT — {len(measured)} measuring step(s) "
-            f"({', '.join(sorted({s.tool for s in measured}))}) and no conclusion: "
-            f"the run stopped at {exit_reason} first.",
+            # User-facing shape, not a harness document. Keep the stop door
+            # factual, but lead with what the user can do with this run.
+            f"This run measured {len(measured)} step(s) with {tools}, but stopped "
+            f"before writing a final conclusion.",
             "",
-            "Everything below was MEASURED by the harness while the run was executing. It "
-            "is not the agent's interpretation of those measurements, because the agent "
-            "never got to write one.",
-            "",
-            "WHAT WAS MEASURED",
         ]
+        composed = self._measured_lead_summary(measured)
+        if composed:
+            parts += [composed, ""]
+        parts += ["Evidence checked so far:"]
         for s in measured[-_PARTIAL_STEPS_KEPT:]:
-            parts.append(f"[step {s.index}] {s.tool}")
+            parts.append(f"- Step {s.index} ({s.tool})")
             parts.append(_whole_lines(_undelimited(s.observation), _PARTIAL_STEP_CHARS))
             parts.append("")
         if len(measured) > _PARTIAL_STEPS_KEPT:
             parts.append(
-                f"({len(measured) - _PARTIAL_STEPS_KEPT} earlier measuring step(s) are in "
-                "the run's steps and are not repeated here.)"
+                f"{len(measured) - _PARTIAL_STEPS_KEPT} earlier measured step(s) are "
+                "kept in the run log and are not repeated here."
             )
             parts.append("")
 
@@ -8229,13 +8332,14 @@ class AgentLoop:
             if v.get("verdict")
         ]
         if verdicts:
-            parts += ["ADJUDICATED BEFORE THE RUN STOPPED", *verdicts, ""]
+            parts += ["Caveat:", "Some hypotheses were adjudicated before the run stopped.",
+                      *verdicts, ""]
 
         open_claims = [
             f"  • {r.get('hypothesis')}"
             for r in self.registered.values() if not r.get("tested")
         ]
-        parts.append("STILL OPEN")
+        parts.append("Caveat:")
         # An empty list and an unmeasured one are different facts, and this is
         # the empty one: every registered hypothesis was tested.
         parts += open_claims or [
@@ -8247,7 +8351,7 @@ class AgentLoop:
             # told to re-run with a higher maxTokens, which fixes nothing it
             # had. For the budget door this still resolves to the same sentence
             # (`STOP_REASONS['budget_partial']` carries `_RERUN_HIGHER_BUDGET`).
-            "  • No conclusion was drawn from the measurements above. "
+            "Next step: continue from the recorded evidence; no final conclusion was drawn. "
             + (STOP_REASONS.get(partial_reason(exit_reason))
                or "The run stopped before one was written, for a reason it did not record.")
         )
@@ -8260,13 +8364,39 @@ class AgentLoop:
         if unwalked:
             parts += [
                 "",
-                "WHAT WAS NOT TRIED",
-                "These are approaches this run had available and did not walk. They are "
-                "not findings and none of them was measured — they are what a further "
-                "run would do first.",
+                "Next routes to try:",
                 *[f"  • {path}" for path in unwalked],
             ]
         return "\n".join(parts)
+
+    @staticmethod
+    def _measured_lead_summary(steps: list[Step]) -> str:
+        """Compose a top-vs-runner-up margin from a measured aggregate table.
+
+        This is deterministic harness composition, not a domain rule. Any
+        grounded two-column aggregate where column 2 is numeric can answer the
+        user shape "which group leads, and by how much?" after measurement.
+        """
+        row_re = re.compile(r"^\s{2}([^,\n]+),(-?\d+(?:\.\d+)?)\s*$")
+        for step in reversed(steps):
+            if step.tool != "transform_data" or not step.ok:
+                continue
+            rows: list[tuple[str, float]] = []
+            for line in str(step.observation or "").splitlines():
+                m = row_re.match(line)
+                if m:
+                    rows.append((m.group(1).strip(), float(m.group(2))))
+            if len(rows) < 2:
+                continue
+            ranked = sorted(rows, key=lambda item: item[1], reverse=True)
+            leader, runner = ranked[0], ranked[1]
+            margin = leader[1] - runner[1]
+            return (
+                f"Answer: {leader[0]} leads with {leader[1]:.3f}; the next "
+                f"highest is {runner[0]} at {runner[1]:.3f}, so the measured "
+                f"lead is {margin:.3f}."
+            )
+        return ""
 
     # ------------------------------------------------------------------
     # Grounding, adjudication
@@ -10636,6 +10766,105 @@ class AgentLoop:
             "way; answering as though they were never planned is not."
         )
 
+    @staticmethod
+    def _missing_requested_deliverable(objective: str, steps: list[Step]) -> str:
+        """A requested artifact must be created, not merely described.
+
+        The same invariant covers charts, maps, tables, reports, scripts and
+        files: if the user asked Labrynn to produce a durable object, a finish
+        without any produced file is not complete. This is deliberately about
+        the user's request and the run graph, not the model's prose, so it does
+        not become a visualization-specific benchmark patch.
+        """
+        text = str(objective or "")
+        wants_artifact = re.search(
+            r"\b("
+            r"chart|graph|plot|visuali[sz](?:e|ation)?|heatmap|map|"
+            r"table|csv|file|report|dashboard|figure|image|diagram|"
+            r"write|export|save|download|artifact"
+            r")\b",
+            text,
+            re.I,
+        )
+        if not wants_artifact:
+            return ""
+        produced = [
+            str(path)
+            for step in steps
+            for path in (getattr(step, "produced", None) or [])
+            if str(path).strip()
+        ]
+        if produced:
+            return ""
+        return (
+            "REQUESTED DELIVERABLE MISSING: the user asked for a durable output "
+            "(chart, graph, map, table, report, file or similar), but no step "
+            "created a file artifact. Create the requested object with a tool "
+            "that records an output path, then finish. If it truly cannot be "
+            "created, finish as unanswerable/partial and say exactly what input "
+            "or capability is missing."
+        )
+
+    def _answer_not_self_contained(self, objective: str, answer: str) -> str:
+        """A finished answer must carry the result, not only point at a file.
+
+        Artifacts are durable evidence, but the chat answer is still the user's
+        handoff. "See report.md" is not a result unless the result, caveat and
+        next step are also in the answer. This gate is intentionally generic:
+        it applies to any artifact-backed deliverable, not only charts.
+        """
+        text = str(answer or "").strip()
+        if not text:
+            return ""
+        asks_explanation = re.search(
+            r"\b(explain|result|caveat|next step|what should|summari[sz]e|"
+            r"analy[sz]e|analysis|finding)\b",
+            f"{objective}\n{self._workspace_context}",
+            re.I,
+        )
+        file_only = re.fullmatch(
+            r"(?is).{0,120}\b(?:report|file|chart|graph|table|csv|artifact)"
+            r"\.(?:md|txt|csv|png|svg|html|json)\b.{0,120}",
+            text,
+        )
+        if asks_explanation and file_only:
+            return (
+                "FINAL ANSWER IS NOT SELF-CONTAINED: the run may reference an "
+                "artifact, but the answer itself must state the main result, "
+                "the evidence used, a caveat, and the next step. Read the file "
+                "you wrote if needed, then finish with the result in the answer."
+            )
+        return ""
+
+    def _missing_lead_margin(self, objective: str, answer: str) -> str:
+        """If the task asks 'by how much X leads', the composed margin is required.
+
+        Labrynn repeatedly held the top and runner-up values but did not subtract
+        them. This gate does not know the domain; it only recognises the contract
+        shape ("leads by how much", "margin", "gap") and refuses a finish whose
+        answer has rankings but no explicit margin/gap/difference.
+        """
+        contract = f"{objective}\n{self._workspace_context}"
+        asks_margin = re.search(
+            r"\b((?:by|how) much .*lead|lead(?:s|ing)? .*next|margin|gap|"
+            r"difference between (?:the )?(?:top|highest|lowest|richest|purest))\b",
+            contract,
+            re.I,
+        )
+        if not asks_margin:
+            return ""
+        text = str(answer or "")
+        has_margin_word = re.search(r"\b(lead(?:s)? by|margin|gap|difference)\b", text, re.I)
+        numbers = re.findall(r"-?\d+(?:\.\d+)?", text)
+        if has_margin_word and len(numbers) >= 1:
+            return ""
+        return (
+            "COMPOSITION MISSING: the task asks how much the leading item beats "
+            "the next item. The answer ranks or summarizes values but does not "
+            "state the lead/margin/gap. Compute top value minus runner-up value "
+            "from the measured table, then finish with that margin explicitly."
+        )
+
     def _unadjudicated_reproduction(self, answer: str) -> str:
         """Is this answer comparing figures to a paper with nothing adjudicating it?
 
@@ -10729,6 +10958,58 @@ class AgentLoop:
           claims, never modest ones.
         """
         return list(getattr(gate, "blocking", []) or [])
+
+    @staticmethod
+    def _central_unverified_claims(gate: Any, answer: str) -> list[Any]:
+        """Unverifiable claims that are too central to file as finished.
+
+        Most unverifiable prose is allowed: caveats, next steps and framing
+        often cannot be checked by the grounding engine. This narrower gate is
+        for claims that ARE the deliverable: "the regression was run", "the
+        chart/table/file is available", "X is highest", "the p-value is
+        available". If the run did not record that work, a stronger model can
+        otherwise bluff past the harness by saying the work is done.
+        """
+        if not answer:
+            return []
+        verdicts = list(getattr(gate, "verdicts", []) or [])
+        central = re.compile(
+            r"\b("
+            r"completed|available|performed|tested|regression|hypothesis|"
+            r"coefficient|confidence interval|p[- ]?value|rank(?:ed|ing)?|"
+            r"highest|lowest|purest|richest|lead(?:s|ing)?|"
+            r"chart|plot|graph|table|file|artifact|pipeline|model"
+            r")\b",
+            re.I,
+        )
+        out: list[Any] = []
+        for verdict in verdicts:
+            verdict_value = str(getattr(getattr(verdict, "verdict", None), "value",
+                                        getattr(verdict, "verdict", "")) or "").lower()
+            text = str(getattr(getattr(verdict, "claim", None), "text",
+                               getattr(verdict, "text", "")) or "")
+            ref = getattr(verdict, "supporting_ref", None)
+            if verdict_value == "unverifiable" and not ref and central.search(text):
+                out.append(verdict)
+        return out
+
+    def _central_unverified_refusal(self, verdicts: list[Any], answer: str = "") -> str:
+        snippets = []
+        for verdict in verdicts[:8]:
+            claim = getattr(verdict, "claim", None)
+            text = str(getattr(claim, "text", getattr(verdict, "text", "")) or "")
+            reason = str(getattr(verdict, "reason", "") or "")
+            snippets.append(f"  • {text}: {reason}")
+        return (
+            "FINISH REFUSED by the evidence gate. The answer contains central "
+            "deliverable claims that no recorded step verifies.\n\n"
+            + "\n".join(snippets)
+            + "\n\nCentral claims include things like a test/regression was run, a ranking "
+            "was established, a chart/table/file exists, or a specific item leads. "
+            "Run the tool that creates or measures it, cite that observation with "
+            "finish_with_claims, or answer as a partial/unanswerable result without "
+            "claiming the missing work happened."
+        )
 
     @staticmethod
     def _unsupported_detail(unsupported: list[Any]) -> str:
@@ -11069,7 +11350,12 @@ class AgentLoop:
             # to draw, thrown away the instant it was drawn.
             self._promote_to_pipeline(result, objective, decision=decision)
             return
-        result.pipeline_note = decision.offer
+        # No unsolicited pipeline CTA. A pipeline is a persistence artifact, not
+        # a generic follow-up suggestion; surfacing it after every merely
+        # replayable run made failed/unfinished investigations feel like product
+        # spam. If the user asks to save/design one, the granted branch above
+        # still handles it.
+        result.pipeline_note = None
 
     def _promote_to_pipeline(
         self, result: LoopResult, objective: str, *, decision: Any = None

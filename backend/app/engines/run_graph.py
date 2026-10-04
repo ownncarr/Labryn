@@ -1018,6 +1018,12 @@ def record_result(run_id: str, project_id: str, result: Any,
             "stoppedReason": getattr(result, "stopped_reason", ""),
             "evidenceCount": getattr(result, "evidence_count", None),
             "gateRefusals": getattr(result, "gate_refusals", None),
+            # The full gate verdict summary belongs on the durable output node.
+            # Readers need `safe`, `certifiable`, `blocking_count` and the
+            # checked-claim count, not only this module's derived `blockedBy`
+            # slice. Without this, a run with no blockers was indistinguishable
+            # from a writer that forgot to persist the gate at all.
+            "gate": gate if isinstance(gate, Mapping) else None,
             "usage": getattr(result, "usage", None) or {},
             # The gate's verdicts as an ATTRIBUTE, not as a node. A withheld
             # answer needs to say why it was withheld; it does not need a node

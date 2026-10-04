@@ -1006,6 +1006,26 @@ async def run_agent_execution(
             emit(project_id, "run_phase", {"phase": name}), loop
         )
 
+    async def heartbeat() -> None:
+        """Keep long model/tool turns visible to the UI while the worker blocks.
+
+        Step events are still the source of truth. This is deliberately only a
+        liveness pulse: it prevents a silent minute-long LLM/tool call from
+        looking like a dead run without inventing progress the harness has not
+        made.
+        """
+        beat = 0
+        while True:
+            await asyncio.sleep(10)
+            beat += 1
+            await emit(project_id, "chat_progress", {
+                "chatProgress": {
+                    "phase": "working",
+                    "beat": beat,
+                    "message": "still working",
+                }
+            })
+
     def on_step(step) -> None:
         # THE ROW IS WRITTEN BY THE LOOP NOW -- `AgentLoop.run` is the one
         # call site BOTH execution paths reach, and this callback is the
@@ -1065,7 +1085,15 @@ async def run_agent_execution(
         # already admitted the reads it was meant to refuse. What it seeded is
         # already persisted, so this run's steps only stamp what THIS run adds.
         authored_already |= _seed_prior_authorship(project_id, agent)
-        result = await asyncio.to_thread(agent.run, objective, dataset_path)
+        heartbeat_task = asyncio.create_task(heartbeat())
+        try:
+            result = await asyncio.to_thread(agent.run, objective, dataset_path)
+        finally:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
 
         if plan_id:
             store.record_plan_divergence(plan_id, result.divergence)

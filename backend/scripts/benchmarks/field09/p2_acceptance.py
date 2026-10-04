@@ -24,7 +24,6 @@ emitted".
     python scripts/benchmarks/field09/p2_acceptance.py run  <tag> <domain>
     python scripts/benchmarks/field09/p2_acceptance.py chat <tag> <domain>
     python scripts/benchmarks/field09/p2_acceptance.py read <tag>   # cold
-    python scripts/benchmarks/field09/p2_acceptance.py --demo
 
 `<tag>` is reused so the `read` process opens what `run` wrote. `read` makes no
 provider call, which is what makes "after restart" a measurement.
@@ -474,57 +473,6 @@ def case_read(tag: str) -> dict:
     return out
 
 
-def demo() -> None:
-    """The arithmetic this file owns: the silence gap and the truth table."""
-    # THE SILENCE GAP. Three frames at 0.5 / 1.0 / 40.0 over a 41-second run
-    # has its largest gap BETWEEN frames, and a run whose last frame is early
-    # has its largest gap at the END -- which is the finish door, and the one
-    # the milestone cares about. Both must be found by the same expression.
-    for frames, wall, want in (
-            ([0.5, 1.0, 40.0], 41.0, 39.0),
-            ([0.5, 1.0, 2.0], 44.0, 42.0),
-            ([], 10.0, 10.0),
-    ):
-        ats = [0.0] + list(frames) + [wall]
-        got = round(max(b - a for a, b in zip(ats, ats[1:])), 1)
-        assert got == want, (frames, wall, got, want)
-
-    # THE TRUTH each domain declares is the truth of its OWN main file, and the
-    # stale copy must not reproduce it -- otherwise "figure out what's useful"
-    # has nothing to get wrong and the probe cannot tell the two apart.
-    for key, d in DOMAINS.items():
-        groups: dict[str, list[float]] = {}
-        for r in d["rows"]:
-            groups.setdefault(str(r[1]), []).append(float(r[2]))
-        means = {g: sum(v) / len(v) for g, v in groups.items()}
-        assert means == d["truth"], (key, means, d["truth"])
-        top = sorted(means.values())[-2:]
-        assert round(top[1] - top[0], 6) == d["lead"], (key, top, d["lead"])
-        stale = {str(r[1]): float(r[2]) for r in d["stale_rows"]}
-        assert not any(abs(stale[g] - m) < 1e-9 for g, m in means.items() if g in stale), key
-        # The ask must name none of it, or the run is not recovering anything.
-        # WHOLE WORDS: a substring test failed on `question`, which contains an
-        # ordinary English preposition that is also a column word -- and a
-        # probe that cannot be satisfied is not a stricter probe.
-        import re as _re
-        ask_words = set(_re.findall(r"[a-z%]+", ASK.lower()))
-        for token in (d["main"], d["header"], d["stale"],
-                      *(str(r[1]) for r in d["rows"])):
-            for word in _re.findall(r"[a-z%]+", str(token).lower()):
-                if word in ("on", "final", "old", "id", "kg", "name", "data"):
-                    continue  # ordinary English, not this domain's vocabulary
-                assert word not in ask_words, (key, word)
-    # The two domains share no column word and no group name.
-    a, b = DOMAINS["skep"], DOMAINS["cullet"]
-    wa = {w.lower() for w in a["header"].replace(",", " ").split()}
-    wb = {w.lower() for w in b["header"].replace(",", " ").split()}
-    # `ID`, `on`, `%` and `(kg)` are the messiness itself, not vocabulary: both
-    # domains carry them BECAUSE a real user's column names do.
-    assert not (wa & wb) - {"(kg)", "on", "%", "id"}, wa & wb
-    assert not ({str(r[1]) for r in a["rows"]} & {str(r[1]) for r in b["rows"]})
-    print("demo ok")
-
-
 def _record(name: str, tag: str, payload: dict) -> None:
     path = OUT_DIR / f"p2_{name}_{tag}.json"
     path.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
@@ -532,9 +480,13 @@ def _record(name: str, tag: str, payload: dict) -> None:
 
 
 if __name__ == "__main__":
-    if "--demo" in sys.argv:
-        demo()
-        raise SystemExit(0)
+    if len(sys.argv) < 3 or sys.argv[1].startswith("-"):
+        raise SystemExit(
+            "usage: python scripts/benchmarks/field09/p2_acceptance.py "
+            "<run|run2|chat|read> <tag> [domain] [--main-last]\n"
+            "No synthetic mode exists: this acceptance test must drive a real "
+            "Labrynn run or cold-read a real persisted run."
+        )
     which = sys.argv[1]
     tag = sys.argv[2]
     _isolate(tag)

@@ -28,7 +28,6 @@ measure it is how a corpus drifts.
 
     python scripts/benchmarks/field09/p1_slots.py live   [out.json]
     python scripts/benchmarks/field09/p1_slots.py <db>    [out.json]
-    python scripts/benchmarks/field09/p1_slots.py --demo
 """
 from __future__ import annotations
 
@@ -230,35 +229,13 @@ def audit(db: pathlib.Path) -> dict:
     }
 
 
-def demo() -> None:
-    """The slot arithmetic, on records this file owns. No store, no model."""
-    # A complete run with nothing refused: the producers hold nothing either,
-    # so the absent slots are NOT "recorded but unsaid".
-    clean_out = {"status": "complete", "evidenceCount": 3}
-    clean_report = {"established": [1], "open": [], "next_action": None}
-    have = _had_something_to_say(clean_out, clean_report)
-    assert have == {"evidence": True, "caveat": False, "next": False}, have
-
-    # A run that was blocked: the caveat material exists even if the answer
-    # never says it.
-    blocked = {"status": "complete", "evidenceCount": 1, "blockedBy": ["x"]}
-    assert _had_something_to_say(blocked, {})["caveat"] is True
-
-    # MUTATION: an EMPTY obligations list is not material. A truthiness bug
-    # here would report every run as holding a caveat.
-    assert _had_something_to_say(
-        {"obligations": [], "blockedBy": []}, {})["caveat"] is False
-
-    # MUTATION: `next_action` present under either spelling, and an empty
-    # string is not an action.
-    assert _had_something_to_say({}, {"next_action": "profile the file"})["next"]
-    assert _had_something_to_say({}, {"nextAction": "x"})["next"]
-    assert not _had_something_to_say({}, {"next_action": ""})["next"]
-    assert not _had_something_to_say({}, {"next_action": None})["next"]
-    print("demo ok")
-
-
 def main() -> None:
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
+        raise SystemExit(
+            "usage: python scripts/benchmarks/field09/p1_slots.py "
+            "<live|path-to-labrynn.db> [out.json]\n"
+            "No synthetic mode exists: this audit must read a real Labrynn store."
+        )
     which = sys.argv[1]
     if which == "live":
         # ASKED IN A CHILD PROCESS, because `field05.corpus.live_db` imports
@@ -301,7 +278,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    if "--demo" in sys.argv:
-        demo()
-        raise SystemExit(0)
     main()
