@@ -1,0 +1,150 @@
+# BUILD_UI — the interface seat
+
+Scope: `frontend/**` only. Backend seats are live in the same checkout; anything I
+need from `backend/` is written here as a verbatim patch, not applied.
+
+Servers: I started both myself at the top of the session (nothing answered on
+:8000 or :3000 when I checked) — backend `uvicorn app.main:app` on **127.0.0.1:8000**
+(no `--reload`), frontend `next dev` on **:3000**. Both read the live store
+(`C:\Users\Admin\AppData\Local\Labrynn\state\labrynn.db`: 275 projects, 292 runs).
+No live-LLM run has been or will be started from this seat.
+
+Screenshots (stable, outside the repo): `C:\Users\Admin\AppData\Local\Labrynn\ui-shots\`
+Numbered `NN-screen-state-before.png` / `-after.png`.
+
+---
+
+## 1. What I read before judging anything
+
+- `frontend/README.md`, `app/README.md`, `lib/README.md`, `globals.css` tokens.
+- `app/analysis/page.tsx`, `ChatPanel.tsx` (1,234 lines), `AgentActivity.tsx`,
+  `MindScreen.tsx`, `Brief.tsx`, `lib/store.tsx` (subscribe/complete path, transcript
+  load), `lib/api.ts` (SSE dispatch, run inspector types), `lib/verdict.ts`.
+- Backend, read-only: `partial_report.py` (`PartialReport.to_dict`), `agent_loop.py`
+  around the one return (`result.partial = build(...)`), `LoopResult.to_dict`,
+  `api/workflows.py` (`save_run_state`, `workflow_completed` emit, `/state`,
+  `client_state`), `api/projects.py` (`/runs`, the refused-measurement `status` part),
+  `api/runs.py` (`/runs/inspect`), `store.py` schema.
+
+## 2. What the data actually says (measured on the live store)
+
+**Where the narrative report lives.** `PartialReport.to_dict()` is:
+
+```
+{ projectId, runId,
+  established: [{text, source, refs[]}],   open: [{text, source, refs[]}],
+  stop: {reason, explanation, source},      nextAction: {text, source, refs[]} | null,
+  routesNotTaken: [str], links: [nodeId], narrative: str }
+```
+
+It is assigned to `result.partial`, serialised by `LoopResult.to_dict`, written by
+`save_run_state` into `runs.state`, and served **only** by
+`GET /api/workflows/{project_id}/state` → `client_state(persisted.state)` (which passes
+every key except `active_code_snippet`). `/api/projects/{id}/runs` strips the blob;
+`/api/runs/inspect` never reads it.
+
+**Zero live rows carry it.** `select count(*) from runs where state like '%"narrative"%'`
+→ 0 of 292. The field postdates every stored run. So the UI can be wired to the real
+shape today, but it will render on the next run and on none of the 292 historical
+ones until the backend builds the report on demand (patch in §6). To design against
+real prose I built reports offline with `partial_report.build(project_id, run_id)`
+(no model, read-only) for a complete / partial / failed run — fixtures in my
+scratchpad, used through a local injecting proxy, never through product code.
+
+**A run writes nothing into the transcript.** `messages` has 557 rows, all from
+`/chat`. The agent loop's answer reaches `runs.state.answer`, one `finding`, and the
+SSE — never a message row. After a run, the conversation shows the question, the
+plan card, and (only if it did not complete) one local system sentence. The answer is
+visible only through the Brief, where `/synthesis` turns the finding into a card
+whose **title is the first 120 characters of the answer** —
+`PARTIAL RESULT — 4 measuring step(s) (profile_dataset, screen_leakage, transform_data) and no conclusion: the run stoppe`.
+That is the "machine record".
+
+**`/state` for the latest run already carries the whole outcome** — `answer`,
+`runStatus`, `stoppedReason`, `stoppedExplanation`, `gate`, `gateRefusals`,
+`pipelineNote`, `steps[]` with `tool`/`durationSec`/`ok`. Nothing on `/analysis`
+reads it. That one fetch fixes failure 6 on reload as well as failure 1.
+
+**The refused-figure sentence (failure 4)** is a `status` part appended to the chat
+reply and persisted inside `messages.content` — so the transcript already shows it
+on any turn after the backend fix. Nothing to build; verified by reading
+`projects.py:3580-3600`. The run-side version (`PARTIAL RESULT … STILL OPEN`) is the
+`answer` string and is what the Report view renders.
+
+## 3. What I saw (before shots)
+
+- `00-home-before.png` — the composer is fine; the right column is an account/usage
+  card that takes 60% of the fold.
+- `01-analysis-kilnless-activity-before.png` — opening a workspace that ran: a one-line
+  chat reply, an empty Activity panel (the mind screen, dormant), nothing about the
+  run that happened. `1 st…` truncated in the pane header.
+- `02-…-brief-before.png` — the Brief: counts, then a finding card whose title is the
+  truncated answer string.
+- `03-…-phone-before.png` — phone width stacks three panes vertically; the activity
+  pane is a dark rectangle most of a screen tall.
+- `04-inspect-before.png` — the inspector: Answer card prints `partial · max_steps_partial`
+  raw.
+
+## 4. Problems, in the order a researcher loses from them
+
+1. **No screen renders the run's deliverable.** Answer + four-section report exist on
+   `/state`; nothing on `/analysis` fetches it. Highest.
+2. **The final answer has no shape.** Even when it reaches the screen it is one
+   string: no evidence line, no caveat, no next step.
+3. **Run status is dropped** (`onComplete` reads `runStatus` once for a sentence and
+   discards it); the pipeline CTA cannot ask "did it deliver".
+4. **Long runs look dead.** Activity shows a picture and no clock; the SSE emits
+   nothing during the finishing turns.
+5. **Internal words on screen**: `max_steps_partial`, `not certifiable`, the report's
+   `source` strings (`antihallucination.ClaimVerdict via run_graph.record_result`).
+6. Phone width, light mode, empty states — after the above.
+
+## 5. Design decisions
+
+**A. The run gets a document view in the centre pane, not a rail tab.** The report
+is document-scale (15 open items of a sentence each on `kilnless-yard`). The centre
+pane already has a tab strip (`file-tabs`: Chat + opened files). I am adding a
+permanent **Report** tab there. On `workflow_completed` the store opens it instead of
+the 21rem Brief rail. The Brief stays as the synthesis view; I am not rewriting it.
+
+**B. One reader for the outcome.** `lib/run.ts`: fetch `/state`, type `RunReport`
+(`PartialReport.to_dict` key for key + the outcome fields), `outcomeWords()` mapping
+`runStatus`/`stoppedReason` to reader sentences, `sourceWords()` mapping a report
+item's `source` to "the plan ledger" / "the figure check" / "the adjudicator" with
+the raw string in a tooltip. One `.check.ts` for it.
+
+**C. The answer card carries four slots whether or not the prose does.** In the
+transcript, after a run: Answer (the `answer`, Markdown) → Evidence (gate wording +
+step count, link to Report) → Caveat (stop explanation when not `complete`, refusals
+count) → Next (`nextAction.text`, or routes count, or "none could be derived"). Every
+slot is a real field; an absent one says it is absent.
+
+**D. Store keeps the outcome.** `Project.lastOutcome: RunOutcome` set by
+`setLastOutcome` in `onComplete`, and hydrated from `/state` on open. The CTA predicate
+reads `runStatus !== 'complete'` (the backend test
+`test_the_pipeline_cta_waits_for_a_run_that_delivered` XPASSes on exactly those two
+strings).
+
+**E. A clock, not a spinner.** `connectWorkflowSSE` gains `onFrame`; the store keeps
+`lastFrameAt`; Activity shows the step list (tool · duration · ok) and "connected —
+last heard Ns ago, step k of n". Honest because every number is wall time or a
+counted frame. The backend can make it better by emitting a phase during the
+finishing turns — patch in §6.
+
+**F. No new dependency, no new design system.** Tailwind + the existing tag/chip/
+pane/empty-state vocabulary.
+
+## 6. Backend patches I need landed (verbatim, not applied by me)
+
+(filled in as each lands in the frontend — see §8)
+
+## 7. Deliberately left alone
+
+- The Brief rail (synthesis sections) — correct for the LangGraph path; the agent-loop
+  deliverable goes to the Report tab instead of being forced into 21rem.
+- `/inspect` beyond wording — it is a reviewer's screen and reads correctly.
+- Home-page layout — a judgement call, after the run surfaces.
+
+## 8. Log
+
+- 14:50 ledger opened; before-shots 00–05 taken.
