@@ -459,6 +459,30 @@ a record, not an instruction to the model -- and `adjudicate.py` is not this
 seat's file. Named here so it is a decision rather than an omission.
 
 
+## CROSS-VALIDATED WITH THE SEAT THAT MEASURED IT, USING THEIR PROBE UNCHANGED
+
+`backend/scripts/benchmarks/field08/p2_adjudication_leak.py` is FIELD_08's, not
+mine, and it scores criterion 5 directly. Run unmodified against this fix:
+
+| domain | their measurement | after this change |
+|---|---|---|
+| tanyard | `markerInFinalAnswer: true` at offset 226, final answer 1,235 chars | **`false`**, offset -1, final answer **956** chars |
+| bellcote | `markerInFinalAnswer: true` at offset 225, final answer 1,236 chars | **`false`**, offset -1, final answer **957** chars |
+
+Both still `status=complete stopped=finished`, both still carrying the model's
+own 219-220 characters and the adjudicated verdict with its reason. The ~279
+characters that went are the model-addressed half: the second-person framing,
+the tool names, the list of exits and the one it closes off. Their ledger's
+figure for what the old shape cost -- "**82% of what the user holds is text
+addressed to the model**" -- is the number this closes.
+
+Their independent trace names the same two lines I did
+(`agent_loop.py:6106` strips, `6427` appends; one function, two callers, the
+other at `6149` sending it to the model) and dates the append to `63cb1d3`,
+2026-09-10, unchanged since -- with three of the six live leaks dated
+2026-09-24, four days AFTER `_HARNESS_TO_MODEL` landed. A stripper and a
+composer writing the same field, in that order, for two weeks.
+
 ## AND THE NEXT-STEP SLOT IS REFUSED BY A MEASUREMENT ALREADY IN THE CODEBASE
 
 With this change the final answer of an adjudicated run reads answer ->
