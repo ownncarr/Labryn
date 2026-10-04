@@ -1,9 +1,7 @@
 {
  "case": "length",
  "transformDataFiledAs": "EvidenceKind.DATASET_PROFILE",
- "measuredNumbers": [
-  3.0
- ],
+ "measuredNumbers": [],
  "allNumbersInTheGroundingText": [
   3.0,
   3.0,
@@ -55,9 +53,7 @@
  },
  "counterfactuals": {
   "as-shipped": {
-   "measuredNumbers": [
-    3.0
-   ],
+   "measuredNumbers": [],
    "safe": false,
    "blocked": 2,
    "stillBlocked": [
@@ -66,9 +62,7 @@
    ]
   },
   "+the note as EXTERNAL_SOURCE": {
-   "measuredNumbers": [
-    3.0
-   ],
+   "measuredNumbers": [],
    "safe": false,
    "blocked": 1,
    "stillBlocked": [
@@ -77,7 +71,9 @@
   },
   "aggregate as STATISTICAL_TEST": {
    "measuredNumbers": [
+    2.0,
     3.0,
+    18.0,
     54.8333333333,
     57.5666666667,
     61.4
@@ -88,7 +84,9 @@
   },
   "both": {
    "measuredNumbers": [
+    2.0,
     3.0,
+    18.0,
     54.8333333333,
     57.5666666667,
     61.4
@@ -98,9 +96,7 @@
    "stillBlocked": []
   },
   "as-shipped, ranking item OMITTED (my first cut)": {
-   "measuredNumbers": [
-    3.0
-   ],
+   "measuredNumbers": [],
    "safe": false,
    "blocked": 4,
    "stillBlocked": [

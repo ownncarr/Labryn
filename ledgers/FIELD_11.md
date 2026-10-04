@@ -597,8 +597,8 @@ party that the question is unanswerable, with a clean gate verdict attached.
               DERIVED from two such figures is checked against a different and
               nearly empty pool. `transform_data` -- the harness's aggregation
               tool, and the only one that answers "which group leads and by how
-              much" -- files its results as a DATASET_PROFILE, and that pool
-              admits exactly ONE number from a dataset profile: the row count.
+              much" -- files its results as a DATASET_PROFILE, whose arm of
+              the pool reads only `rowCount`, a key that tool does not emit.
               So the group means are citable one by one and their DIFFERENCE is
               not, and the difference is the deliverable.
     Layer:    evidence ledger (antihallucination) <-> grounding-kind map
@@ -626,13 +626,24 @@ subtraction is the one step the gate cannot certify. A model that stops at
                                       scalars((e.meta or {}).get("rowCount"))
 
 Fed the aggregate exactly as a run records it -- `result[3]{curd_room,
-rind_firmness}` with the three means and `rowsIn 18 rowsOut 3`:
+rind_firmness}` with the three means and the meta `transform_data` actually
+emits (`rowsOut`, `rowsIn`, `columnsOut`):
 
-    _measured_scalars(aggregate)        ->  [3.0]
-    ledger.measured_numbers()           ->  [3.0]
-    _is_derived_number("3.83", [3.0])   ->  None            <- REFUSED
+    _measured_scalars(aggregate)        ->  []              <- EMPTY
+    ledger.measured_numbers()           ->  []
+    _is_derived_number("3.83", [])      ->  None            <- REFUSED
     _is_derived_number("3.83",
       [61.4, 57.5666666667, 54.8333...]) ->  "61.4 - 57.5667"  <- would pass
+
+**CORRECTED, AND THE CORRECTION IS SHARPER THAN MY FIRST NUMBER.** I first
+reported `[3.0]` -- the row count. That was an artefact of MY fixture, which
+passed `rowCount`; `transform_data` spells the count **`rowsOut`**, and the
+`DATASET_PROFILE` arm of `_measured_scalars` reads only `rowCount`. So on real
+evidence the pool is **empty**: an aggregate contributes **ZERO** admissible
+operands, not one. `p7_length.demo()` now asserts both spellings so the
+generous fixture cannot come back. **The sharper fact is another seat's**, from
+`0c238fc`, which read this file and checked the real evidence; I verified it
+independently before recording it here.
 
 **The only number that survives INTO THE DERIVATION POOL from the answer table
 is the number of rows in
@@ -752,7 +763,7 @@ before anything is judged, so this cannot report a correct refusal of a wrong
 ledger as a defect.
 
     transform_data files as : EvidenceKind.DATASET_PROFILE
-    measured_numbers()      : [3.0]
+    measured_numbers()      : []
 
 | answer | chars | claims | certifies | blocked |
 |---|---|---|---|---|
@@ -777,7 +788,8 @@ What blocks 3 and 4:
 
 * **`highest`** is refused over three means the harness computed itself.
 * **`3.83`** is `61.4 - 57.5667`, inside the gate's own tolerance -- refused
-  because `measured_numbers()` is `[3.0]` (the headline above).
+  because `measured_numbers()` is **empty** for an aggregate (see the
+  correction in the section above).
 * **`18` is the PRIOR REPORT'S OWN CLAIMED MARGIN**, quoted from the protocol
   note the task hands the run and asks it to adjudicate. **The run cannot state
   what it is disproving.** Trap 8 of the limit task -- "the prior claim does not
@@ -924,7 +936,7 @@ run cannot ground.
               MARGIN of 18 is certified against a ROW COUNT of 18 -- while a
               figure DERIVED from two grounded figures is refused, because
               derivations may only use `measured_numbers()`, which an aggregate
-              does not populate. The margin is the one number the protocol
+              leaves EMPTY. The margin is the one number the protocol
               demands.
     Layer:    answer gate, numeric judge
 
@@ -965,7 +977,8 @@ precision written (0.005 and 0.05). The protocol's own sentence is *"We need
 the margin stated explicitly."* It is the one figure that cannot be grounded,
 because `_is_grounded_number` searches `ledger.numbers()` -- every figure in the
 grounding text -- while `_is_derived_number` searches `measured_numbers()`,
-which for an aggregate filed as `DATASET_PROFILE` is `[rowCount]`.
+which for an aggregate filed as `DATASET_PROFILE` is **empty** (the arm reads
+`rowCount`; `transform_data` emits `rowsOut`).
 
 **LOOSE WHERE IT IS NOT.** `18` -- the prior report's CLAIMED MARGIN, in the
 domain's units -- is grounded against `step-4:transform_data`, the JOIN, whose
@@ -1000,11 +1013,11 @@ aggregate's ranking item is included, because the product records one
 
 | one ledger change | `measured_numbers()` | blocked | still blocked |
 |---|---|---|---|
-| as shipped | `[3.0]` | 2 | `18`, `3.83` |
-| + the triage note as `EXTERNAL_SOURCE` | `[3.0]` | 1 | **`3.83`** |
-| the aggregate's scalars treated as measurements | `[3.0, 54.83, 57.57, 61.4]` | **0** | **-- CERTIFIES** |
+| as shipped | **`[]`** | 2 | `18`, `3.83` |
+| + the triage note as `EXTERNAL_SOURCE` | `[]` | 1 | **`3.83`** |
+| the aggregate's scalars treated as measurements | `[2, 3, 18, 54.83, 57.57, 61.4]` | **0** | **-- CERTIFIES** |
 | both | same | 0 | -- certifies |
-| *as shipped, ranking item omitted (my first cut)* | `[3.0]` | 4 | `18`, `3.83`, `highest` |
+| *as shipped, ranking item omitted (my first cut)* | `[]` | 4 | `18`, `3.83`, `highest` |
 
 **One lever is sufficient.** Admitting an aggregate's own figures to the
 derivation pool certifies the deliverable on its own, with no other change --

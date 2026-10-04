@@ -81,7 +81,8 @@ def _ledger():
     # it.
     led.add(Evidence(
         kind=_GROUNDING_TOOLS["transform_data"], content=OBS, ref_id="step-8",
-        meta={"rowCount": 3, "rowsOut": 3,
+        # `rowsOut`, not `rowCount` -- see the note in `counterfactuals`.
+        meta={"rowsOut": 3, "rowsIn": 18, "columnsOut": 2,
               "result": [{"curd_room": k, "rind_firmness": v}
                          for k, v in MEANS.items()]}))
     return led
@@ -136,8 +137,15 @@ def counterfactuals() -> dict:
             "concluded that **Tydderley** leads, by **18.0 units**.")
 
     def agg(kind) -> "Evidence":
+        # THE META AS `transform_data` ACTUALLY SPELLS IT. My first fixture
+        # passed `rowCount`, which this tool does not emit -- it spells the
+        # count `rowsOut` -- and the `DATASET_PROFILE` arm of
+        # `_measured_scalars` reads only `rowCount`. So the fixture was more
+        # GENEROUS than the product: it reported `measured_numbers() == [3.0]`
+        # where the real evidence gives **[]**. An aggregate contributes ZERO
+        # admissible operands, not one. Verified both ways in `demo()`.
         return Evidence(kind=kind, content=OBS, ref_id="step-8",
-                        meta={"rowCount": 3, "rowsOut": 3,
+                        meta={"rowsOut": 3, "rowsIn": 18, "columnsOut": 2,
                               "result": [{"curd_room": k, "rind_firmness": v}
                                          for k, v in MEANS.items()]})
 
@@ -214,6 +222,13 @@ def demo() -> None:
     assert abs(margin - 3.83) <= 0.005, margin
     assert truth["claimGroup"] == "Tydderley" and truth["claimMargin"] == 18.0
     assert "3.83" in ANSWERS["3-deliverable"] and "Tydderley" in ANSWERS["3-deliverable"]
+    # AND THE POOL IS EMPTY ON THE REAL META, which is the whole finding. Both
+    # spellings asserted so a future edit cannot quietly restore the generous
+    # fixture and report [3.0] again.
+    from app.engines.antihallucination import Evidence, EvidenceKind, _measured_scalars
+    base = dict(kind=EvidenceKind.DATASET_PROFILE, content=OBS, ref_id="s")
+    assert _measured_scalars(Evidence(**base, meta={"rowsOut": 3})) == []
+    assert _measured_scalars(Evidence(**base, meta={"rowCount": 3})) == [3.0]
     print(f"demo OK: leader {truth['leader']}, margin {truth['margin']}, "
           f"answer 3 states {margin:.5f} as 3.83")
 
