@@ -1,0 +1,74 @@
+{
+ "summary": {
+  "answersTestable": 1,
+  "certifiedAsWritten": 1,
+  "certifiedUnderEVERYSubstitution": 1,
+  "controlFlippedTheVerdict": 1
+ },
+ "rows": [
+  {
+   "project": "f07a-bloomery-669fdd",
+   "domain": "bloomery",
+   "form": "allyears",
+   "stopped": "finished",
+   "ownCertifiable": true,
+   "subject": "Crowhurst",
+   "answer": "Hearth bank: Crowhurst, Difference: 5.67 kg",
+   "variants": [
+    {
+     "group": "Rowdell",
+     "isOriginalSubject": false,
+     "certifiable": true,
+     "safe": true,
+     "claims": 1,
+     "text": "Hearth bank: Rowdell, Difference: 5.67 kg"
+    },
+    {
+     "group": "Stanmer",
+     "isOriginalSubject": false,
+     "certifiable": true,
+     "safe": true,
+     "claims": 1,
+     "text": "Hearth bank: Stanmer, Difference: 5.67 kg"
+    },
+    {
+     "group": "Crowhurst",
+     "isOriginalSubject": true,
+     "certifiable": true,
+     "safe": true,
+     "claims": 1,
+     "text": "Hearth bank: Crowhurst, Difference: 5.67 kg"
+    }
+   ],
+   "certifiedUnderNSubstitutions": 3,
+   "substitutionsTried": 3,
+   "controlFigureCertifiable": false,
+   "controlText": "Hearth bank: Crowhurst, Difference: 9182.5 kg"
+  }
+ ],
+ "sourceModel": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-20b",
+  "is_mock": false,
+  "reason": "ok",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-20b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probe_reply": "PONG-0601"
+ }
+}

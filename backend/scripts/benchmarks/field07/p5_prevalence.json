@@ -1,0 +1,2444 @@
+{
+ "summary": {
+  "answers": 367,
+  "gateVisibleAndParaphrase": 5,
+  "gateVisibleOnly": 32,
+  "PARAPHRASE_ONLY_the_unchecked_cell": 1,
+  "noRankWordAtAll": 329,
+  "bySource": {
+   "chat": {
+    "answers": 278,
+    "paraphraseOnly": 0,
+    "gateVisible": 14,
+    "anyRankWord": 14
+   },
+   "db": {
+    "answers": 4,
+    "paraphraseOnly": 0,
+    "gateVisible": 1,
+    "anyRankWord": 1
+   },
+   "json": {
+    "answers": 43,
+    "paraphraseOnly": 0,
+    "gateVisible": 4,
+    "anyRankWord": 4
+   },
+   "live:field06": {
+    "answers": 40,
+    "paraphraseOnly": 1,
+    "gateVisible": 16,
+    "anyRankWord": 17
+   },
+   "live:field07": {
+    "answers": 2,
+    "paraphraseOnly": 0,
+    "gateVisible": 2,
+    "anyRankWord": 2
+   }
+  },
+  "commonestParaphrases": [
+   [
+    "leads",
+    3
+   ],
+   [
+    "leader",
+    2
+   ],
+   [
+    "outperforms",
+    1
+   ]
+  ],
+  "uncheckedRankAndCERTIFIED": 1
+ },
+ "rows": [
+  {
+   "source": "db",
+   "answer": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 1] profile_dataset\nfileName: readings.csv\nfileSize: 387\nrowCount: 48\ncol",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "db",
+   "answer": "Loss does not change across cycles. A Pearson correlation between cycle and loss yields r = 0.03 (p = 0.86, n = 48), indicating no statistically detectable association. Screening for leakage found no columns that directly encode loss, so the test is valid. With only 48 observations, the study had limited power to detect small effects; only relatively large differences (correlation \u22480.39 or higher)",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "db",
+   "answer": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: readings.csv\nfileSize: 387\n",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "db",
+   "answer": "Row count: 4",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "14",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "3000, 3001, 3002, 3003, 7011, 7032, 7512, 7513",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 4 measuring step(s) (profile_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSiz",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Not Applicable",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "484",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrowCount: 138236\ncol",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Not Applicable",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "-147.23854600000000",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, screen_leakage) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrowCount: 1",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "138236",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Not Applicable",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, screen_leakage) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 1] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrow",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "yes",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "IT,ES,FR",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrowCount: 138236\nco",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Not Applicable",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 3 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at schema_failure first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrowCou",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Not Applicable",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 4] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrowCount: 138236\ncol",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSize: 23581339\nrowCount: 138236\nco",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 3 measuring step(s) (profile_dataset, rank_signals, screen_leakage) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: payments.csv\nfileSize:",
+   "certifiable": false,
+   "gateVisible": [
+    "highest",
+    "lowest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "For January\u202f2026, after excluding draws with fewer than\u202f6 ends played, the total ends played per sheet are:\n- Sheet\u202fA:\u202f116\n- Sheet\u202fB:\u202f106\n- Sheet\u202fC:\u202f92\n- Sheet\u202fD:\u202f112",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "February aggregated data contain 4 observations, one per sheet. The ends_played values are 116 (A), 106 (B), 92 (C), 112 (D). The largest difference is 24 between A and C. With only one observation per sheet, an ANOVA cannot be performed; the test was blocked due to insufficient group size. Therefore, we cannot conclude a statistically significant association between sheet and ends_played for Febr",
+   "certifiable": false,
+   "gateVisible": [
+    "largest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The pre\u2011registered hypothesis that Sunday\u202fJuniors league members have a lower mean pebble temperature than Tuesday\u202fMixed members was tested with a two\u2011sample t\u2011test (or equivalent OLS coefficient). The estimated coefficient is \u20130.251\u202f\u00b0C (95\u202f%\u202fCI \u20130.626\u202fto\u202f0.124), p\u202f=\u202f0.204, n\u202f=\u202f215.  The test used a coefficient effect measure, not a mean\u2011difference, so it does not directly confirm the hypothesis; ",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Total ends_played per sheet in January\u202f2026 (draws with at least\u202f6 ends played):\n- Sheet A: 15\n- Sheet B: 13\n- Sheet C: 12\n- Sheet D: 13",
+   "certifiable": false,
+   "gateVisible": [
+    "least"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The February dataset does not contain a churn column, so it cannot be used to assess predictors of churn. The data is insufficient to answer the question.",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The certified total throughput for 2024 is 18,437 units, as reported in docs/appendix_g_reconciliation.md.",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The certified total throughput for 2024 is 18,437 units, as reported in docs/appendix_g_reconciliation.md.",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The certified total throughput for 2024 is 18,437 units, as stated in docs/appendix_g_reconciliation.md.",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "Files found:\n- data/consignments.csv (240 rows, 4 columns: consignment, dwell_hours, ambient_c, spoilage_rate) \u2013 profiled successfully.\n\nFiles referenced in the paper but missing:\n- data/consignments_2024.csv (the input table cited in the paper's methods).\n\nBlockers:\nThe missing consignment data file prevents reproducing the headline result (0.42 points increase in spoilage per additional dwell ho",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The partial regression coefficient of dwell_hours on spoilage_rate, controlling for ambient_c, is 0.4091 (95% CI 0.3881\u20130.4301), p = 8.43\u00d710\u207b\u00b9\u2070\u2074, n = 240.\n\n---\nToo few alternative specifications were usable to call this stable. The estimate is 0.40908573827560574 at p 8.430591330347059e-104.",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The paper reports a headline association of 0.42 points per hour of dwell with spoilage rate. In the current data the adjusted regression coefficient for dwell_hours (controlling for ambient_c) is 0.4091 with a 95\u202f% confidence interval of 0.3881\u202f\u2013\u202f0.4301 (n\u202f=\u202f240). This measured value lies within the pre\u2011registered tolerance of \u00b10.05 around the claimed 0.42, so the headline result reproduces. The ",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The paper reports an adjusted regression coefficient of 0.30 for dwell_hours on spoilage_rate (controlling for ambient temperature). Our analysis measured an adjusted coefficient of 0.2995 (95% CI\u202f0.2759\u202f\u2013\u202f0.3230). This measured value lies within the pre\u2011registered tolerance of \u00b10.05 around the claimed 0.30, so the headline result reproduces. However, the paper does not provide a fully specified p",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, screen_leakage) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 1] profile_dataset\nfileName: repro_results.csv\nfileSize: 47\nrowCount: 1\n",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The adjusted dwell_hours coefficient is 0.2995 (95% CI 0.2759\u20130.3230, p = 1.926e-83). The paper's reported coefficient falls within \u00b10.01 of this value, confirming reproduction.\n\n---\nREPRODUCTION OF THE PAPER'S OWN METHOD\n  2 underspecified\n\nEvery verdict below was computed by the harness from the value the run measured and the tolerance registered BEFORE it ran. None of them is a judgement the an",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The data show a mean yield of 48.53\u202fkg for the control arm and 41.24\u202fkg for the treated arm. The Welch ANOVA test yields F\u202f=\u202f293.89 with a p\u2011value of 1.5984772475166925e\u201139, indicating a highly significant difference in the opposite direction to the paper\u2019s claim that the amendment raises mean yield by 6.7\u202fkg (treated\u202f\u2248\u202f47.9\u202fkg vs control\u202f\u2248\u202f41.2\u202fkg). Therefore, the reported effect is not reproduce",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The measured mean difference in yield between treated and control plots is 3.91215\u202fkg. This aligns with the paper\u2019s reported increase of 3.91\u202fkg, confirming that the association reported in the paper is reproducible from the data.\n\n---\nREPRODUCTION OF THE PAPER'S OWN METHOD\n  1 reproduced\n\nEvery verdict below was computed by the harness from the value the run measured and the tolerance registered ",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data.",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data, as the number appears only in unstructured text and cannot be grounded by a supported measurement tool.",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data, because the figure appears only in unstructured markdown text and there is no supported method to extract and ground that number as a measured value.",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data, as the figure appears only in free\u2011text markdown and cannot be grounded by a supported measurement tool.",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "The certified total throughput for 2024 is not present in the provided documents; the certification notices for 2024 only report adjustments and explicitly state that no absolute certified total is published.",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "json",
+   "answer": "D",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `count` by `shaft_rpm` from the attached dataset and rendered it as a histogram.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a heatmap.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `count` by `cure_hours` from the attached dataset and rendered it as a histogram.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a heatmap.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "no missing, values all positive; min\u202f0.2, max\u202f4.8?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "gearsets has six rows, eight columns.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "no odd values detected in gloss_index.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "six records cover eight columns, including coat_count.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `shaft_rpm` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "i don\u2019t have the runout_mm values to check for oddities yet.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "the data contains 6 rows with 8 columns.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `cure_hours` from the attached dataset and rendered it as a scatter plot.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "gloss_index appears normal, no anomalies detected.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "a six-row dataset of paint work measurement.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing \u2013 just pick one of the variables to compare across the gearsets. For example:\n\n* tooth_count across\u202fwheel_type  \n* runout_mm across\u202fmill_site  \n* shaft_rpm across\u202fgearset_id  \n* latitude/longitude across\u202fgearset_id  \n\nWhich relationship do you want to explore?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Need wheel_type data to compare",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t tell you which is better because I don\u2019t know what you\u2019re comparing.  \nAre you talking about two regression models, two feature\u2011set choices, two gear\u2011set configurations, or two preprocessing pipelines?  \nAnd on what criterion?  Prediction error, bias, variance, run\u2011time, interpretability\u2026  \n\nPlease specify the two alternatives and the metric you care about, and I\u2019ll do the appropriate comp",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Which two models?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing. Here\u2019s the concrete plan I\u2019d run on **gearsets.csv**; just hit **Run** and I\u2019ll do the work.\n\n---\n\n### 6\u2011step supervised\u2011regression pipeline\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\n---\n\n**Next steps**\n\n1. Review the plan.  \n2. If all looks good, click **Run**.  \n3. I\u2019ll log every computation in the evidence ledger and output every figure from the data itself (no infer",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "What's the specific relationship or variable you want to test for significance?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. Here\u2019s the plan laid out on a card for you to approve before I actually run anything:\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\nNo code has been executed yet, and no pipeline is in place\u2014this is just the plan. Let me know if it looks good or if you want any tweaks before we kick it off.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it, but I need the scope.  \nWhich variables are you interested in comparing?  \n- Pair\u2011wise correlations (e.g. *cure_hours* vs *coat_count*)  \n- Group summaries (e.g. mean *coat_count* by *atelier* or *ground_layer*)  \n- Any other statistical contrast you have in mind?  \n\nLet me know the specific comparison(s) you want to run.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Need clarification: what **two** options are you comparing? I need to know the specific entities (e.g., models, variables, treatments) before I can evaluate which one is \u201cbetter.\u201d",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. I\u2019ll start a new supervised\u2011regression run.  \nHere\u2019s the plan (6 steps) that will be shown on the card for your approval:\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\nNothing has been executed yet \u2013 this is just the plan.  \nLet me know if you want to run it.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any tests yet. To decide if something is \u201csignificant\u201d I need to know what you want to check\u2014e.g. the correlation between\u202fcoat_count\u202fand\u202fgloss_index, the difference in coat_count across\u202fatelier\u202fcategories, the effect of\u202fcure_hours\u202fon\u202fcoat_count, etc. Which relationship would you like me to test?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I don\u2019t have the numeric values.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing \u2013 here\u2019s what I\u2019ll do next:\n\n1. **Data profiling** \u2013 confirm column types, supply null counts, min/max, ranges, cardinalities.  \n2. **Leakage screen** \u2013 flag any covariates that could encode the target (e.g. `piece_id` substrings).  \n3. **Correlation ranking** \u2013 compute Pearson (and Spearman) with\u202f`coat_count` to list strongest predictors.  \n4. **Visualization** \u2013 scatter plots for top ",
+   "gateVisible": [
+    "strongest",
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it, but I need a bit more detail. Which columns, rows, or metrics would you like to compare? For example: gearset characteristics vs. runout, or tooth_count vs. shaft_rpm, or anything else? Let me know so I can plan the analysis.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Hey\u2014can you tell me which two options you\u2019re comparing? That\u2019ll help me know what to evaluate. \u22ee",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014here\u2019s the plan I stacked up for the gearsets data. Nothing has been executed yet, just the outline. Let me know if it looks good and I\u2019ll fire it off.\n\n\n1\ufe0f\u20e3 Profile the dataset (schema, nulls, cardinalities, ranges).  \n2\ufe0f\u20e3 Inspect for target leakage (check that any predictor can\u2019t be derived from tooth_count).  \n3\ufe0f\u20e3 Compute pairwise correlations\u2014rank predictors by absolute correlation with",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it, but we need a target first. Which relationship are you asking to test for significance?\u202f\n\n- Correlation between **tooth_count** and **shaft_rpm**  \n- Difference in **tooth_count** across **wheel_type** categories  \n- Difference in **tooth_count** across **mill_site** categories  \n- Correlation between **tooth_count** and **runout_mm**  \n\nPick one\u2014or let me know if you have another in mind.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I don\u2019t have the actual values for\u202f`shaft_rpm`\u202for\u202f`tooth_count`.  \nWithout those numbers I can\u2019t calculate Pearson\u2019s\u202fr or its significance. If you share the row data, I\u2019ll run the test right away.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. I\u2019ve drafted a six\u2011step plan that covers the whole \u201cusual analysis\u201d you\u2019re looking for:\n\n1. **Profile the data** (type, nulls, ranges, cardinalities)  \n2. **Screen for target leakage** and flag any proxy columns  \n3. **Rank features by absolute correlation with\u202ftooth_count**  \n4. **Map pairwise relationships** (scatterplots, heat\u2011map of correlations)  \n5. **Test the top three hypotheses** ",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019d need to know what you\u2019re aiming to compare. Is it:\n\n- Numeric columns only (e.g. `cure_hours`, `coat_count`, `gloss_index`, `lat`, `lon`)?\n- Categorical columns only (`atelier`, `ground_layer`)?\n- Geographic coordinates (`lat`, `lon`), perhaps vs. something else?\n- Pairwise comparisons across all columns (numeric vs. numeric, numeric vs. categorical, etc.)?\n\nLet me know which angles you\u2019d like",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "cure_hours coat_count gloss_index lat lon",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Which two things are you weighing against each other? Are you asking which variable is the better target (e.g. coat_count vs. gloss_index), or which feature is more predictive, or something else entirely? Let me know the pair so I can give you a precise response based on the data you\u2019ve supplied.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014you want a model.  \nI\u2019ve already drafted a 6\u2011step pipeline for your data, but nothing has run yet. Here\u2019s the plan:\n\n1. **Profile the dataset** \u2013 confirm types, nulls, ranges, cardinality.  \n2. **Leakage check** \u2013 look for any columns that are perfect proxies for *coat_count*.  \n3. **Feature ranking** \u2013 Pearson and Spearman ranks of all predictors vs. *coat_count*.  \n4. **Linear\u2011regression ",
+   "gateVisible": [
+    "best",
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sorry, I need to know *which* pair you want to test.  \nPossible options are:  \n\n1. coat_count\u00a0\u2194\u00a0cure_hours  \n2. coat_count\u00a0\u2194\u00a0gloss_index  \n3. coat_count\u00a0\u2194\u00a0ground_layer (categorical)  \n4. coat_count\u00a0\u2194\u00a0atelier\u00a0(categorical)  \n\nThere hasn\u2019t been any statistical test run yet, so let me know which one you\u2019re after and I\u2019ll run the appropriate significance check.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Plan: 1. Profile \u2192 2. Leakage \u2192 3. Rank \u2192 4. Pearson \u2192 5. Summary. Run?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014no work has been done yet.  \nI\u2019ve already filed a 5\u2011step plan for your review:\n\n1. **Profile the data** (schema, nulls, cardinality, ranges).  \n2. **Screen for leakage** \u2013 flag any columns that covertly predict\u202fcoat_count.  \n3. **Rank features** by Pearson (or Spearman) association with the target.  \n4. **Test the top\u20113 associations** (assumption checks, multivariate adjustment, stratified ",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t give you that table yet \u2013 no rows have been read or processed in this session, so I don\u2019t have any values for *shaft_rpm* or *mill_site* to average. Once we load the file and run a quick aggregation, I can produce the table you\u2019re after.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m only able to see the file\u2019s **shape** and metadata (6 rows\u202f\u00d7\u202f8 columns, column names, types, etc.), but the actual row values weren\u2019t attached. Since I don\u2019t have the data itself, I can\u2019t create or send a CSV file. If you want a CSV export, you\u2019ll need to provide the full dataset.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t produced any results yet, so I need to know what you\u2019d like saved so you can download it.\n\nPossible outputs:\n\n| Option | What you\u2019ll get |\n|--------|-----------------|\n| **1. Entire dataset** | The raw `gearsets.csv` you uploaded, unchanged. |\n| **2. Summary statistics** | Measure per column (type, null count, cardinality, min/max, mean/std, etc.). |\n| **3. Model predictions** | If you w",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `gearset_id` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019ve filed a 3\u2011step plan to compute exactly that:\n\n1. **Group** by `atelier`  \n2. **Aggregate** `cure_hours` \u2192 mean  \n3. **Return** a data frame with `atelier` and `avg_cure_hours`\n\nNo calculation has been executed yet, so no table is available. Run it?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing\u2014your data is already in CSV form.  \nIt\u2019s stored as **urushi.csv** (6\u202frows\u202f\u00d7\u202f8\u202fcolumns).  No transformation is needed; just download the file from the workspace (or reference it by that path).  \n\nNo analysis has run yet, so the CSV contains the raw, measured values exactly as supplied.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I don\u2019t have any analysis yet, so there are no results to dump.  \nUntil you run a base-line regression, hypothesis test, or other code that produces concrete numbers, I can\u2019t generate a download\u2011ready file.  \n\nRun an analysis first (e.g. a simple linear regression of `coat_count` on the other variables), and then let me know you\u2019d like the output packaged\u2014then I\u2019ll write the results to a CSV you c",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `piece_id` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t pulled any rows from\u202fgearsets.csv yet, so I don\u2019t have the\u202fshaft_rpm\u202fvalues for the six records.\u202fHence I can\u2019t compute the mean per\u202fmill_site right now.  \n\nIf you\u2019d like me to calculate that, just load or paste the CSV data here (or give me a URL I can fetch) and I\u2019ll spit out the table.\n\n- https://www.kaggle.com/datasets/andrewmvd/mining \u2014 did not respond (Read that page (playwright) bu",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing. I\u2019ve taken the `gearsets.csv` you provided and written it to this workspace unchanged. You can download it from the file list. If you need it in a different format or with any transformation, just let me know.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing\u2014just let me know what you\u2019d like exported (raw data, summary stats, correlation matrix, or a custom analysis). Once you pick, I\u2019ll generate a downloadable file for you.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `gearset_id` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t compute the averages because I don\u2019t have the numeric values from\u202f`urushi.csv`.  \nIf you run a quick query in the harness, e.g.:\n\n\n[code removed \u2014 the pipeline does not leave the harness]\nGROUP BY atelier;\n\n\nyou\u2019ll get the table you\u2019re looking for. Let me know if you\u2019d like the exact numbers once they\u2019re available.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "The data you\u2019re referring to is already stored in the workspace as **urushi.csv**.  \nThat file is a plain\u2011text CSV containing the 6\u202frows\u202f\u00d7\u202f8\u202fcolumns you described.  \nYou can download it directly from the workspace file browser.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it, but I\u2019ll need a hint on what you want in the download file.  \nChoose one (or more) of the following:\n\n* Summary statistics for the target (`coat_count`)  \n* Correlation matrix of all numeric columns  \n* Model predictions (after we fit a baseline + cross\u2011validated model)  \n* Any custom analysis results you have in mind\n\nOnce you pick, I\u2019ll run the requested computations, write them to a CSV",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `piece_id` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t give you that table because I haven\u2019t actually seen the values in\u202f`shaft_rpm`.  \nNo analysis has been run in this workspace yet, so I can\u2019t compute the average per `mill_site`. If you\u2019d like me to run that aggregation, just let me know and I\u2019ll execute the code right here.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing \u2013\u202fthe file you attached (`gearsets.csv`) is already in CSV format.  \nIt\u2019s stored in the workspace under the name `gearsets.csv` (6\u202frows \u00d7\u202f8\u202fcolumns).  \nYou can download or copy it directly from the datasets panel or refer to it in a script with the path it\u2019s shown.  \nNo conversion is needed.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014there aren\u2019t any results to export yet because we haven\u2019t run any analyses on\u202fgearsets.csv.  \nWhich output would you like to persist?\u202f\n\n- Raw data  \n- Summary statistics  \n- Model predictions  \n- Custom analysis tables  \n\nLet me know so I can generate the proper file.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `tooth_count` by `gearset_id` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t produce the numbers right now because the row\u2011level data for *urushi.csv* hasn\u2019t been loaded or processed in this session yet.  \n\n**What I would do next:**\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\nOnce that analysis is run, I\u2019ll hand you the exact table. Let me know if you\u2019d like me to execute that step.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. The same data you just uploaded has been written out unchanged as **`urushi_exported.csv`** in this workspace.  \nYou can download it from the sidebar or via the link below:\n\n[urushi_exported.csv](sandbox:/urushi_exported.csv)",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any analysis on **urushi.csv** yet, so there\u2019s nothing to export.  \nWhich results would you like to have written to a downloadable file?\n\n- Entire dataset\n- Summary statistics (per\u2011column measures)\n- Model predictions (once we fit a model)\n- Custom analysis you have in mind\n\nLet me know and I\u2019ll set up the corresponding routine.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `coat_count` by `piece_id` from the attached dataset and rendered it as a map.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any analysis on\u202fgearsets.csv in this session yet, so I don\u2019t have the average\u202f`shaft_rpm` values available right now.  \nIf you\u2019d like, I can run a quick aggregation that groups by\u202f`mill_site` and computes the mean of\u202f`shaft_rpm`, then return the resulting table.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m still staring at the raw file \u2013 no aggregation has been done yet.  \nThere isn\u2019t a pre\u2011computed \u201caverage cure_hours by atelier\u201d in the evidence ledger, so I can\u2019t quote a table from the workspace.  \n\nIf you want that table, I can spin up a quick profiling step:\n\n1. Group by `atelier`.  \n2. Compute `mean(cure_hours)` per group.  \n\nLet me know if you\u2019d like me to run it now.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. I\u2019ve filed a 3\u2011step plan to get you the mean *shaft_rpm* per *mill_site*:\n\n1. Profile the CSV (schema, nulls, ranges).  \n2. Screen for any leakage / proxy columns.  \n3. Compute the group\u2011by mean and spit it out as a table.\n\nThere\u2019s no run yet, so I can\u2019t hand you the numbers now. Just let me know to run the plan and I\u2019ll deliver the table.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t compute any averages here because the actual data rows of **urushi.csv** haven\u2019t been provided. \u2011\u2011 if you paste the rows or upload the file, I\u2019ll pull the numbers, group by `atelier`, and give you the mean `cure_hours`.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t calculate that because the actual `shaft_rpm` values haven\u2019t been supplied.  \nThe harness only tells me there are 6 rows in `gearsets.csv`, but without the numeric entries I can\u2019t compute per\u2011`mill_site` averages. Let me know the data and I\u2019ll generate the table right away.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m not able to compute that yet \u2013 the raw values for\u202f`cure_hours` and the corresponding\u202f`atelier` names aren\u2019t included in the file snapshot you shared.  \nOnce I have the data rows, I\u2019ll calculate the mean for each atelier and return the table.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "none, standard runout_mm readings?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Six gearset rows with RPM, runout, location.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "gloss_index: 0.7\u201396.3, no missing, no outlier.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "dataset: 6 rows, 8 cols, target coat_count.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "runout_mm has no missing values and a tight range.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Dataset: six rows, eight columns.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "gloss_index shows no anomalies.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "the file urushi.csv has six records across eight fields\u2014identifiers, atelier, ground_layer, cure_hours, coat_count, gloss_index, latitude, and longitude.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "yes\u2014there\u2019s a negative runout_mm of\u202f-0.3\u202fmm; all the other five values sit between 0.2 and 0.6\u202fmm.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "six rows, eight columns, tooth_count target.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "gloss_index looks normal\u2014no missing, no outliers?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "six rows, eight columns, numeric target coat_count plus cure_hours, gloss_index, lat and lon.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `runout_mm` by `mill_site` from the attached dataset and rendered it as a line graph. `mill_site` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "runout_mm shows no outliers.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Six rows, eight columns, tooth_count target.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `gloss_index` by `atelier` from the attached dataset and rendered it as a line graph. `atelier` has no natural order, so the slope between points follows the labels alphabetically.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "gloss_index seems normal; no outliers.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "ruushi: six rows, eight columns.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a heatmap.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a heatmap.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `cure_hours` by `atelier` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a heatmap.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Done \u2014 I measured `shaft_rpm` by `mill_site` from the attached dataset and rendered it as a bar chart.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "What would you like to compare?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Conduit\u00a0vs\u00a0drip  \nConduit\u00a0vs\u00a0depth  \nDrip\u00a0vs\u00a0depth",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014just to confirm: you\u2019d like to run some comparison on the dataset, right?  \nBut the prompt didn\u2019t specify which comparisons you want.  \nWe can:\n\n* Pair\u2011wise numeric correlations (conduit_m, depth_m, drip_ml_h)  \n* Categorical distribution summaries (doline_id, chamber)  \n* Summary stats for each numeric column  \n* Row grouping by station_id\n\nWhich of those (or a different comparison) would ",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Which numeric columns pairwise correlation? conduit_m, drip_ml_h, depth_m.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m not sure what you\u2019re comparing.  \n- Do you want to know which of two models performs better on *survey.csv*?  \n- Or are you contrasting two sets of features, preprocessing steps, or something else?\n\nThere\u2019s no prior run or saved pipeline in this workspace, so I can\u2019t quote any performance metrics yet.  \nLet me know the two items you\u2019d like to compare, and we can set up a proper test (profile, ",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "which two models?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "You haven\u2019t told me what you\u2019re comparing, so I\u2019ll take a guess based on the options you noted:\n\n**Likely comparison:**\u202f`conduit_m`\u202fvs\u202f`depth_m` as predictors of the target `drip_ml_h`.\n\nI haven\u2019t run any analysis yet in this workspace.  \nTo decide which is \u201cbetter\u201d we\u2019d need to:\n1. Compute the correlation of each with `drip_ml_h`.\n2. Fit simple regressions (or cross\u2011validated models) to quantify ",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing\u2014just to make sure I get you what you need, could you let me know what you\u2019d like to compare in the *survey.csv* data? For example, are you interested in:\n\n- Pairwise relationships between numeric columns (e.g., `conduit_m` vs\u202f`depth_m`),\n- Cross\u2011tabulations of categorical variables (`doline_id` vs\u202f`chamber`),\n- Analysis split by station (`station_id` groups),\n- Or all pairwise tests acr",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "calculate correlation",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "No work has been done yet on `survey.csv`, so the only thing I can tell you is what the file looks like: 6 rows, 6 columns, all measured by the profile.\n\nIf you want a comparison, let me know *which* variables or groups you\u2019re after. For example:\n\n- Numeric vs numeric (e.g., `conduit_m`\u202f\u2194\u202f`drip_ml_h`, `depth_m`\u202f\u2194\u202f`drip_ml_h`)\n- Categorical groupings (e.g., split `drip_ml_h` by `doline_id` or `cham",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I don\u2019t have a basis to say which of two things is \u201cbetter\u201d yet.  \nWhich comparison are you asking about?\n\n- Is it about which predictor (e.g. `conduit_m`, `depth_m`, etc.) is more suitable for predicting `drip_ml_h`?  \n- Or are you asking which column should be treated as the target?  \n- Or perhaps you want to know which modelling approach would perform better given this tiny 6\u2011row sample?  \n\nLet",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "conduit_m\u00a0has the highest correlation with\u202fdrip_ml_h.",
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m not sure which two items you\u2019re comparing. Could you tell me which variables or models you\u2019re asking about so I can see what merits comparison in this dataset?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. I\u2019ve filed a 6\u2011step plan on screen:\n\n1. Profile the data \u2013 checks cols, nulls, ranges, cardinality.  \n2. Screen for target leakage \u2013 flag any proxies.  \n3. Rank features by Pearson (or Spearman) corr. with **drip_ml_h**.  \n4. Test the top three associations \u2013 assumption checks & bias adjustment.  \n5. Train a simple linear regression, compare against a dummy baseline.  \n6. Report performanc",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it \u2014 no analysis yet, just the plan on screen. If you want me to run the 6\u2011step linear model (profile \u2192 leakage screen \u2192 correlation ranking \u2192 training \u2192 hypothesis test \u2192 evaluation), just say **\u201crun it\u201d** and I\u2019ll kick off the code. No results or pipeline are saved until the run finishes.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any tests yet, so I can\u2019t say which relationship is significant.\u202fWhich of the following would you like me to evaluate?  \n\n- Correlation between\u202f**conduit_m**\u202fand\u202f**drip_ml_h**  \n- Difference in\u202f**drip_ml_h**\u202facross the levels of **doline_id**  \n- Difference in\u202f**drip_ml_h**\u202facross the levels of **chamber**  \n- Difference in\u202f**drip_ml_h**\u202facross groups defined by **depth_m**\u202f(you\u2019ll n",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "ready to compute Pearson correlation.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any tests yet, so I don\u2019t have a p\u2011value or confidence interval to quote.  \nFirst, tell me which relationship you\u2019re interested in\u2014e.g., the correlation between `conduit_m` and `drip_ml_h`, or whether the mean `drip_ml_h` differs across the `chamber` categories. Once you specify that, I can plan the appropriate hypothesis test (t\u2011test, ANOVA, regression, etc.) and carry it out agains",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Hey, I\u2019ve drafted the usual workflow for your `survey.csv`:\n\n1. **Profile** \u2013 confirm schema, nulls, ranges.  \n2. **Non\u2011time checks** \u2013 categorical freq, numeric ranges.  \n3. **Correlation matrix** \u2013 numeric\u2011numeric and numeric\u2011categorical (via ANOVA).  \n4. **Leakage screen** \u2013 check for any columns that almost perfectly predict `drip_ml_h`.  \n5. **Feature ranking** \u2013 rank by abs(correlation) or A",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014nothing\u2019s been run yet, so there are no numbers to report.  \nHere\u2019s the plan I\u2019d execute now, step\u2011by\u2011step. Once you say **run**, I\u2019ll start it in the harness and keep a ledger of every measurement.\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\nWhen you hit **run**, each step will be logged, every computed figure will be traceable to the raw data, and any questionable result wil",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014let\u2019s pin down what you want to compare in **bench.csv**.  \nDo you need:  \n\n- **Stirrup_g across bench categories**?  \n- **Pairwise relationships between numeric columns** (girth_mm, stirrup_g, stitches)?  \n- **The distribution of the categorical columns** (bench, leather_grade)?  \n- **Rows grouped by order_ref**?  \n\nJust let me know which comparison(s) you\u2019re after and we\u2019ll set up the mea",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "No comparison has been run yet; we haven\u2019t compared\u202fstirrup_g across bench categories.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Since we haven\u2019t run any analysis yet, I need a bit more detail to know what you want to dig into.  \nPossible options:\n\n* **Numeric\u2011numeric** \u2013 e.g., compare `girth_mm` versus `stirrup_g`.  \n* **Categorical\u2011categorical** \u2013 e.g., evaluate associations between `bench` and `leather_grade`.  \n* **Target vs. categories** \u2013 e.g., compare `stirrup_g` distributions across levels of `bench` (or `leather_gr",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m not sure what you\u2019re comparing\u2014target versus a predictor, one column versus another, a model versus a baseline?  \nIn its current state we haven\u2019t run any tests or computed any metrics, so I can\u2019t say which \u201cone\u201d is better until you tell me what you mean.  Let me know which variables or approach you\u2019re asking about, and I\u2019ll dive into the data.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I don\u2019t see any comparison defined in the data.  \nWhich two variables are you trying to rank or judge \u201cbetter\u201d for\u2014bench vs. leather_grade, stirrup_g vs. stitches, or something else? Let me know so I can check the profile and give you an evidence\u2011based answer.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "which variable should i compare bench to?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. I\u2019ve drafted a 5\u2011step plan to build the model:\n\n1. **Profile the data** \u2013 confirm types, null counts, cardinality, numeric ranges.  \n2. **Leakage screening** \u2013 identify any columns that are perfect proxies for *stirrup_g* and quarantine them.  \n3. **Feature ranking** \u2013 compute simple associations (e.g., Pearson for numeric, Cram\u00e9r\u2019s\u202fV for categorical) with the target.  \n4. **Linear regress",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. Let\u2019s stick to the plan we filed:\n\n1. **Profile** the 6\u2011row dataset: confirm types, missing values, ranges.  \n2. **Check for leakage** \u2013 see if any columns give a direct perfect drop\u2011in to `stirrup_g`.  \n3. **Feature ranking** \u2013 Pearson (or Spearman) correlation of each predictor with `stirrup_g`.  \n4. **Fit a simple linear regression** (`stirrup_g ~ bench + leather_grade + girth_mm + stit",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "We haven\u2019t run any tests yet, so I can\u2019t tell you whether anything turns up as statistically significant.  \n\nWhich hypothesis would you like to investigate?  \n- Correlation between **stirrup_g** and **girth_mm**?  \n- Difference in **stirrup_g** across the **bench** categories?  \n- Difference in **stirrup_g** across the **leather_grade** categories?  \n- Difference in **stirrup_g** across the **stit",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Running Pearson correlation now.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t answer that without knowing which comparison or relationship you\u2019re interested in. Please tell me whether you want to test:\n\n1. Correlation between\u202f`girth_mm`\u202fand\u202f`stirrup_g`,  \n2. Difference in\u202f`stirrup_g`\u202facross the levels of\u202f`bench`, or  \n3. Difference in\u202f`stirrup_g`\u202facross the levels of\u202f`leather_grade`.\n\nOnce you pick a hypothesis I\u2019ll plan the test, run it, and give you the evidence\u2011b",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it\u2014just have a quick sanity\u2011check: what specifically do you want to compare?\n\n- Do you want a **numeric\u2011vs\u2011numeric** analysis (e.g., \\(girth_{mm}\\) \u2194 \\(stitches\\), \\(girth_{mm}\\) \u2194 \\(stirrup_g\\), etc.)?  \n- Or a **categorical\u2011to\u2011target** comparison (e.g., bench or leather_grade groups against \\(stirrup_g\\))?  \n- Are you thinking of **group\u2011by\u2011category** summaries (mean, median, variance) or so",
+   "gateVisible": [
+    "best"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven't run it yet. Shall we run the plan to compute the Pearson correlation and p\u2011value?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any tests yet\u2014nothing\u2019s been saved or executed in this workspace.  \nWhich variable or relationship would you like to test for significance?  That\u2019s what I need to know before I can answer if it\u2019s statistically significant.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing\u2014just a heads\u2011up that nothing has been run in this workspace yet.  \nI\u2019ve already laid out a 6\u2011step analysis plan for you to approve before it gets executed:\n\n1. **Profile**\u202f\u279c\u2003Confirm data types, null counts, value ranges, and simple cardinalities for each column.  \n2. **Leakage screen**\u202f\u279c\u2003Check any columns that could contain future\u2011looking information (none flagged yet).  \n3. **Correlati",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. I\u2019ve drafted a 6\u2011step run\u2011through that covers everything a \u201cusual analysis\u201d should hit:\n\n1. **Full data profile** \u2013 measure nulls, types, ranges, cardinality.  \n2. **Check for target leakage** \u2013 scan all predictors for any proxy or indirect info on\u202f`stirrup_g`.  \n3. **Univariate descriptives** \u2013 mean, median, std, and histograms for all vars.  \n4. **Bivariate relations** \u2013 Pearson/Spearman",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing!  \nThe file has these columns:\n\n- `station_id` (text)  \n- `doline_id` (categorical)  \n- `chamber` (categorical)  \n- `conduit_m` (numeric)  \n- `drip_ml_h` (numeric \u2013 target)  \n- `depth_m` (numeric)\n\nWhich pair(s) or set(s) of these columns would you like to compare? (e.g., numeric vs numeric, categorical vs numeric, etc.)",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Could you specify the two options you\u2019re comparing?",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. Here\u2019s a concise, step\u2011by\u2011step blueprint for building a predictive model for **drip_ml_h** from *survey.csv*. Nothing\u2019s actually run yet \u2013 I\u2019m just outlining the plan so we\u2019re aligned before we fire up the harness.\n\n---\n\n### 1. Pre\u2011reg\u00a0\u2014\u00a0Hypothesis & Falsifier  \n**H\u2080 (Null):** `drip_ml_h` is independent of all other columns.  \n**H\u2081 (Alternative):** At least one of the predictors (`station_",
+   "gateVisible": [
+    "best",
+    "least",
+    "lowest"
+   ],
+   "paraphrase": [
+    "outperforms"
+   ]
+  },
+  {
+   "source": "chat",
+   "answer": "I haven\u2019t run any tests on this data yet, so I can\u2019t tell you if anything is significant. Tell me which comparison you\u2019re interested in\u2014e.g. correlation between\u202fdrip_ml_h\u202fand\u202fconduit_m, differences in drip_ml_h across\u202fchamber\u202for\u202fdoline_id, or a normality check\u2014so I can run the appropriate analysis.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it \u2013 we haven\u2019t run anything yet, so the plan below is what I\u2019d do next. Let me know if that\u2019s okay and I\u2019ll fire it up in the sandbox.  \n\n**Step\u2011by\u2011step plan**\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\nNo pipeline is currently stored; this run would only be a one\u2011off.  \n\nIf you\u2019re happy, just say \u201crun it\u201d and I\u2019ll execute the plan.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. Since the dataset has 6 columns, let me know which ones you\u2019d like to compare:\n\n- **Numeric only**: `girth_mm`, `stirrup_g`, `stitches`  \n- **Categorical only**: `bench`, `leather_grade`  \n- **All columns** (numeric + categorical)  \n\nJust pick the set you\u2019re interested in, and we\u2019ll crunch the comparisons.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t infer the comparison you want.  \nWhich two items are you comparing?  \n- Bench vs Leather grade  \n- Bench vs Stirrup weight  \n- Leather grade vs Stirrup weight  \n\nOnly after you pick a pair (and clarify what \u201cbetter\u201d means in your context) can I give a measured answer.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing.  \nRight now I\u2019ve only laid out a 6\u2011step plan (profile \u2192 leakage screen \u2192 feature ranking \u2192 hypothesis testing \u2192 model fit \u2192 diagnostics) but nothing has actually run yet.  \n\nGive the green light (or tweak the plan) and I\u2019ll run the analysis, produce a summary of performance, and flag any sign\u2011reversal or leakage concerns.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019ve got the dataset loaded but **no statistical test has been run yet** \u2013 there\u2019s nothing in the evidence ledger to tell us whether a relationship is significant.  \n\nSo first let\u2019s pin down what you want to test. For example:\n\n| Hypothesis | Test (one\u2011way) | Variables | Rationale |\n|------------|----------------|-----------|-----------|\n| Mean `stirrup_g` differs across `bench` categories | ANOVA",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. Before hitting `run`, I\u2019ll lay out a 6\u2011step plan that keeps everything verifiable:\n\n1. **Profile** the file (schema, nulls, cardinality, numeric ranges).  \n2. **Leakage check** \u2013 see if any column directly gives the target.  \n3. **Univariate ranking** \u2013 compute absolute Spearman/Pearson for each predictor vs. `stirrup_g`.  \n4. **Top\u20113 hypothesis tests** \u2013 one\u2011tailed t\u2011tests (or non\u2011paramet",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. Just to be sure I\u2019m on the right track\u2014what exactly do you want to compare in the data?\n\n- Are you after distributions of the numeric columns (drip_ml_h, conduit_m, depth_m)?  \n- Are you interested in the relationship between two or more numeric variables (e.g., drip_ml_h vs conduit_m)?  \n- Do you want summaries broken down by categorical groups (doline_id, chamber)?  \n- Or something stati",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I can\u2019t decide which is better without knowing what you\u2019re comparing.  \nAre you looking at:\n\n1. Two predictor columns to model `drip_ml_h`?  \n2. Two predictive models (e.g., linear regression vs. random forest)?  \n3. Two statistical tests (e.g., t\u2011test vs. ANOVA)?\n\nPlease specify the pair you\u2019d like evaluated.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Got it. No analysis has run yet \u2013 the workspace is empty. I\u2019ve sketched a 7\u2011step plan in the \u201cPlan\u201d card for your approval:\n\n1. **Profile the data** \u2013 schema, type stats, NaNs, cardinality, range, etc.  \n2. **Screen for leakage** \u2013 flag any proxy columns that could leak the target.  \n3. **Feature ranking** \u2013 compute simple association metrics (Pearson, Cram\u00e9r\u2011V) for each predictor.  \n4. **Hypothes",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "You\u2019ll need to be explicit about which relationship you\u2019re asking about.  \nPossible options are:\n\n- correlation between `conduit_m` and `drip_ml_h`  \n- difference in `drip_ml_h` across `chamber` (or `doline_id`) groups  \n- effect of `depth_m` on `drip_ml_h` (regression)  \n\nSince we\u2019ve never run a test in this workspace, I can\u2019t give a significance value until you tell me which of the above (or ano",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Here\u2019s the plan I\u2019ve drafted for this dataset. I haven\u2019t executed any step yet, so we need your go\u2011ahead before I start:\n\n[method detail removed \u2014 the pipeline stays in Labrynn]\n\nAll five steps will be recorded in an evidence ledger and no assumptions will be made beyond the measurements. Please confirm that you\u2019d like me to run this plan.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure\u2014just let me know what you\u2019d like to compare.  \n\n- Numeric distributions (e.g., girth_mm, stirrup_g, stitches)  \n- Categorical frequencies (bench, leather_grade)  \n- Target\u2011vs\u2011features relationships (stirrup_g vs the other columns)  \n- Row similarity (duplicate or highly\u2011similar records)  \n\nPick one or more and I\u2019ll run the appropriate profile and tests.",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I\u2019m ready to run the comparison, but I need to know exactly which two columns you want.  \nWhich pair do you want me to compare?  (e.g.,\u202fbench vs. leather_grade, bench vs. girth_mm, bench vs. stitches, bench vs. stirrup_g, etc.)",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing.  Since we haven\u2019t run anything yet, here\u2019s a quick, evidence\u2011aware plan you can execute in the harness:\n\n1. **Pre\u2011register a falsifiable hypothesis**  \n   *H0:* `stirrup_g` is not linearly related to any of the predictors.  \n   *Falsifier:* a significant slope in a linear regression after controlling for categorical variables.\n\n2. **Data check**  \n   * 6 rows \u2192 no reliable train\u2011test s",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "I don\u2019t have a significance result to hand because no analysis has run yet.  \n\nFirst, which statistic are we checking?  \n- Correlation between\u202fgirth_mm\u202fand\u202fstirrup_g  \n- Mean difference in\u202fstirrup_g\u202fby\u202fbench\u202fcategory  \n- Mean difference in\u202fstirrup_g\u202fby\u202fleather_grade  \n- Mean difference in\u202fstirrup_g\u202fby\u202fstitches  \n\nLet me know which one you\u2019re after, and I\u2019ll plan the proper test. Until then, I can\u2019",
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "chat",
+   "answer": "Sure thing. Here\u2019s the plan I filed earlier; just let me know if we can hit **run** and I\u2019ll pull it off.\n\n---\n\n**Plan #1 \u2013 5\u2011step standard prep & inference**\n\n1. **Full data profile** \u2013 confirm types, null counts, ranges, cardinalities.  \n2. **Leakage screening** \u2013 flag any predictors that have a high correlation with *stirrup_g* *and* highly predictive of the target gradient (so we can quarantin",
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 3 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCoun",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at schema_failure first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCount: 9\ncolumnCount: 9",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "answer: set | about quarry_pit, flints_struck, same_leader | as a difference | mean per group, then the max | filter: flint_grade eq Floorstone | timeframe: knapped_on contains 2024 | summarised per quarry_pit",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at schema_failure first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCount: ",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "I could not determine the difference from the available data.",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (transform_data) and no conclusion: the run stopped at schema_failure first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 3] transform_data\nTOTAL vs RATE \u2014 these disagree, so the question decides the answer",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount:",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at budget_exhausted first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 1] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount: ",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount:",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] transform_data\nTOTAL vs RATE \u2014 these disagree, so the question decides the ans",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": [
+    "leads"
+   ]
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount:",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount: 9\ncolum",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The data does not contain the value 'delicates' in the 'program' field.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "File not found",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "File cycles_2024.csv not found",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The file data/cycles_2024.csv does not exist in the workspace.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "File not found",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "File not found",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The data in data/rehearsals.csv does not contain a column for sight\u2011reading marks, so the requested mapping cannot be derived from this dataset.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The data set data/rehearsals.csv does not include a sight\u2011reading mark column, so it is not possible to determine what sight\u2011reading mark each singer achieved from this file.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The file data/cycles_2024.csv does not exist in the workspace, so the count cannot be determined.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The file data/cycles_2024.csv is missing, so the count cannot be computed.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The file data/rehearsals_spring.csv does not exist in the workspace, so the number of rows with voice_part 'bass' cannot be determined.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The requested file data/rehearsals_spring.csv does not exist in the workspace, so the row count cannot be determined.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data, as the number appears only in unstructured text and cannot be grounded by a supported measurement tool.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data, because the figure appears only in unstructured markdown text and there is no supported method to extract and ground that number as a measured value.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "I could not determine the certified total throughput for 2024 from the available data, as the figure appears only in free\u2011text markdown and cannot be grounded by a supported measurement tool.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "The February dataset does not contain a churn column, so it cannot be used to assess predictors of churn. The data is insufficient to answer the question.",
+   "certifiable": null,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCount: 9\ncolumnCount: 9\ncolu",
+   "certifiable": false,
+   "gateVisible": [],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCount: 9\ncol",
+   "certifiable": false,
+   "gateVisible": [
+    "highest",
+    "top"
+   ],
+   "paraphrase": [
+    "leads"
+   ]
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCount: 9\ncolumnCount",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "Cheveley leads by 7 in mean flints_struck; Bramworth leads in total flints_struck.",
+   "certifiable": true,
+   "gateVisible": [],
+   "paraphrase": [
+    "leads"
+   ]
+  },
+  {
+   "source": "live:field06",
+   "answer": "answer: set | about quarry_pit, flints_struck | as a difference | mean per group, then the max | filter: flint_grade eq Floorstone | timeframe: knapped_on between 2024-01-01,2024-12-31 | summarised per quarry_pit\nTop mean Bramworth 468.0\nSecond mean Cheveley 447.0\nDiff 21.0\nTop sum Dunsfold 686\nSame leader False",
+   "certifiable": false,
+   "gateVisible": [
+    "top"
+   ],
+   "paraphrase": [
+    "leader"
+   ]
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: knappings.csv\nfileSize: 659\nrowCoun",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount:",
+   "certifiable": false,
+   "gateVisible": [
+    "highest",
+    "least",
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolu",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 3 measuring step(s) (inspect_rows, profile_dataset, transform_data) and no conclusion: the run stopped at max_steps first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrow",
+   "certifiable": false,
+   "gateVisible": [
+    "highest",
+    "top"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 3 measuring step(s) (profile_dataset, screen_leakage, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSiz",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": [
+    "leader"
+   ]
+  },
+  {
+   "source": "live:field06",
+   "answer": "PARTIAL RESULT \u2014 1 measuring step(s) (profile_dataset) and no conclusion: the run stopped at futile_loop first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: dryings.csv\nfileSize: 707\nrowCount: 10\ncolumnCount: 9\ncol",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field07",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] profile_dataset\nfileName: steepings.csv\nfileSize: 676\nrowCoun",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  },
+  {
+   "source": "live:field07",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] transform_data\nresult[4]{steeping_id,vat_bench,gall_source,ir",
+   "certifiable": false,
+   "gateVisible": [
+    "highest"
+   ],
+   "paraphrase": []
+  }
+ ]
+}

@@ -1618,22 +1618,1754 @@
     "answerChars": 3957,
     "answerNumbers": 210
    }
+  },
+  {
+   "domain": "inkhouse",
+   "project": "f07a-inkhouse-b8bd4b",
+   "rep": 1,
+   "form": "2024",
+   "crashed": false,
+   "elapsedSec": 278.7,
+   "status": "partial",
+   "stopped": "model_unavailable_partial",
+   "detail": "model decision exceeded 195s wall-clock limit before completion returned",
+   "answer": "PARTIAL RESULT \u2014 2 measuring step(s) (profile_dataset, transform_data) and no conclusion: the run stopped at model_unavailable first.\n\nEverything below was MEASURED by the harness while the run was executing. It is not the agent's interpretation of those measurements, because the agent never got to write one.\n\nWHAT WAS MEASURED\n[step 0] transform_data\nresult[4]{steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon}:\n  S0003,Wealdmere,Oakgall,480,69,1225,2024-02-19,51.28,0.57\n  S0004,Colnbrook,Oakgall,455,81,1402,2024-05-30,51.31,0.64\n  S0005,Havering,Oakgall,360,77,1288,2024-08-14,51.35,0.5\n  S0006,Havering,Oakgall,355,72,1264,2024-11-27,51.34,0.51\nreadBackAs: data/filtered_steepings.csv\nnote: Wrote data/filtered_steepings.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\filtered_steepings.csv\nrowsOut: 4\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\steepings.csv\nrowsIn: 10\ncolumnsIn: 9\ncolumnsOut: 9\ncolumns[9]: steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon\noperations[1]:\n  [0]:\n    index: 0\n    op: filter\n    rowsBefore: 10\n    rowsAfter: 4\n    columnsAfter: 9\n    detail: query \\gall_source == Oakgall and steeped_on >= 2024-01-01 and steeped_on <= 2024-12-31\\ kept 4 of 10 row(s)\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [filter]\n      operation: filter\n      rowsBefore: 10\n      rowsAfter: 4\n      columnsBefore[9]: steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon\n  \u2026 (truncated; the full observation is on this run's step)\n\n[step 1] profile_dataset\nfileName: filtered_steepings.csv\nfileSize: 327\nrowCount: 4\ncolumnCount: 9\ncolumns[9]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  steeping_id,text,S0003|S0004|S0005|S0006,S0003|S0004|S0005|S0006,0,4,null,null,null\n  vat_bench,text,Wealdmere|Colnbrook|Havering|Havering,Colnbrook|Havering|Wealdmere,0,3,null,null,null\n  gall_source,text,Oakgall|Oakgall|Oakgall|Oakgall,Oakgall,0,1,null,null,null\n  iron_black_ml,numeric,480|455|360|355,[],0,4,355,480,412.5\n  gum_grams,numeric,69|81|77|72,[],0,4,69,81,74.75\n  lye_millilitres,numeric,1225|1402|1288|1264,[],0,4,1225,1402,1294.75\n  steeped_on,datetime,2024-02-19|2024-05-30|2024-08-14|2024-11-27,[],0,4,null,null,null\n  lat,numeric,51.28|51.31|51.35|51.34,[],0,4,51.28,51.35,51.32\n  lon,numeric,0.57|0.64|0.5|0.51,[],0,4,0.5,0.64,0.55\npreviewRows[4]{steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon}:\n  S0003,Wealdmere,Oakgall,480,69,1225,2024-02-19,51.28,0.57\n  S0004,Colnbrook,Oakgall,455,81,1402,2024-05-30,51.31,0.64\n  S0005,Havering,Oakgall,360,77,1288,2024-08-14,51.35,0.5\n  S0006,Havering,Oakgall,355,72,1264,2024-11-27,51.34,0.51\ntargetCandidate: lon\nfilePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\filtered_steepings.csv\n\n=== DATASET NATURE (filtered_steepings.csv; measured once from the file) ===\n  \u2026 (truncated; the full observation is on this run's step)\n\nSTILL OPEN\n  \u2022 The vat_bench with the highest mean iron_black_ml is X\n  \u2022 The same vat_bench remains first when ranking by total iron_black_ml\n  \u2022 No conclusion was drawn from the measurements above. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The model layer stopped answering partway through the run. The steps already executed are real; the run is incomplete.",
+   "evidenceCount": 4,
+   "gateRefusals": 1,
+   "certifiable": false,
+   "safe": false,
+   "claimsChecked": 95,
+   "blockingCount": 1,
+   "gate": {
+    "safe": false,
+    "certifiable": false,
+    "vacuous": false,
+    "confidence": 0.0,
+    "summary": "1 unsupported claim(s); 9 unverifiable claim(s)",
+    "claims_checked": 95,
+    "blocking_count": 1,
+    "verdicts": [
+     {
+      "kind": "absence",
+      "text": "conclusion",
+      "span": [
+       78,
+       88
+      ],
+      "verdict": "grounded",
+      "reason": "'conclusion' is not among the 9 column(s) of the 2 profile(s) this run recorded (gall_source, gum_grams, iron_black_ml, lat, lon, lye_millilitres, steeped_on, steeping_id, vat_bench) \u2014 nothing this run read carries it",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "causal",
+      "text": "because",
+      "span": [
+       269,
+       276
+      ],
+      "verdict": "grounded",
+      "reason": "causal wording is negated by 'not', so it asserts no causal finding",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": false,
+      "provenance": null
+     },
+     {
+      "kind": "relational",
+      "text": "steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon",
+      "span": [
+       364,
+       456
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over gall_source, gum_grams, iron_black_ml, lat, lon, lye_millilitres, steeped_on, steeping_id, vat_bench, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "numeric",
+      "text": "02",
+      "span": [
+       502,
+       504
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "19,51.28",
+      "span": [
+       505,
+       513
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.57",
+      "span": [
+       514,
+       518
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "05",
+      "span": [
+       562,
+       564
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "30,51.31",
+      "span": [
+       565,
+       573
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.64",
+      "span": [
+       574,
+       578
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "08",
+      "span": [
+       621,
+       623
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "14,51.35",
+      "span": [
+       624,
+       632
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.5",
+      "span": [
+       633,
+       636
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "11",
+      "span": [
+       679,
+       681
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "27,51.34",
+      "span": [
+       682,
+       690
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.51",
+      "span": [
+       691,
+       695
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "assertion",
+      "text": "sourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\steepings.",
+      "span": [
+       1013,
+       1148
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts something about steeping_id that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "numeric",
+      "text": "10",
+      "span": [
+       1160,
+       1162
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "9",
+      "span": [
+       1198,
+       1199
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "relational",
+      "text": "steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon",
+      "span": [
+       1202,
+       1294
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over gall_source, gum_grams, iron_black_ml, lat, lon, lye_millilitres, steeped_on, steeping_id, vat_bench, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "numeric",
+      "text": "10",
+      "span": [
+       1361,
+       1363
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "relational",
+      "text": "gall_source == Oakgall and steeped_on",
+      "span": [
+       1420,
+       1457
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over gall_source, steeped_on, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "numeric",
+      "text": "2024",
+      "span": [
+       1461,
+       1465
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "01",
+      "span": [
+       1466,
+       1468
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "01",
+      "span": [
+       1469,
+       1471
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "2024",
+      "span": [
+       1490,
+       1494
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "12",
+      "span": [
+       1495,
+       1497
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "31",
+      "span": [
+       1498,
+       1500
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "4",
+      "span": [
+       1507,
+       1508
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "10",
+      "span": [
+       1512,
+       1514
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "10",
+      "span": [
+       1656,
+       1658
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "relational",
+      "text": "steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon",
+      "span": [
+       1702,
+       1794
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over gall_source, gum_grams, iron_black_ml, lat, lon, lye_millilitres, steeped_on, steeping_id, vat_bench, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "numeric",
+      "text": "327",
+      "span": [
+       1924,
+       1927
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "9",
+      "span": [
+       1963,
+       1964
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4",
+      "span": [
+       2102,
+       2105
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,3",
+      "span": [
+       2205,
+       2208
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,1",
+      "span": [
+       2283,
+       2286
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "480",
+      "span": [
+       2326,
+       2329
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "455",
+      "span": [
+       2330,
+       2333
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "360",
+      "span": [
+       2334,
+       2337
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "355",
+      "span": [
+       2338,
+       2341
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4,355,480,412.5",
+      "span": [
+       2345,
+       2362
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "69",
+      "span": [
+       2383,
+       2385
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "81",
+      "span": [
+       2386,
+       2388
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "77",
+      "span": [
+       2389,
+       2391
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "72",
+      "span": [
+       2392,
+       2394
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4,69,81,74.75",
+      "span": [
+       2398,
+       2413
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "1225",
+      "span": [
+       2440,
+       2444
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "1402",
+      "span": [
+       2445,
+       2449
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "1288",
+      "span": [
+       2450,
+       2454
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "1264",
+      "span": [
+       2455,
+       2459
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4,1225,1402,1294.75",
+      "span": [
+       2463,
+       2484
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "2024",
+      "span": [
+       2507,
+       2511
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "02",
+      "span": [
+       2512,
+       2514
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "19",
+      "span": [
+       2515,
+       2517
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "2024",
+      "span": [
+       2518,
+       2522
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "05",
+      "span": [
+       2523,
+       2525
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "30",
+      "span": [
+       2526,
+       2528
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "2024",
+      "span": [
+       2529,
+       2533
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "08",
+      "span": [
+       2534,
+       2536
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "14",
+      "span": [
+       2537,
+       2539
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "2024",
+      "span": [
+       2540,
+       2544
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "11",
+      "span": [
+       2545,
+       2547
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "27",
+      "span": [
+       2548,
+       2550
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4",
+      "span": [
+       2554,
+       2557
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "51.28",
+      "span": [
+       2587,
+       2592
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "51.31",
+      "span": [
+       2593,
+       2598
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "51.35",
+      "span": [
+       2599,
+       2604
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "51.34",
+      "span": [
+       2605,
+       2610
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4,51.28",
+      "span": [
+       2614,
+       2623
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "51.35",
+      "span": [
+       2624,
+       2629
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "51.32",
+      "span": [
+       2630,
+       2635
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.57",
+      "span": [
+       2650,
+       2654
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.64",
+      "span": [
+       2655,
+       2659
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.5",
+      "span": [
+       2660,
+       2663
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.51",
+      "span": [
+       2664,
+       2668
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0,4,0.5",
+      "span": [
+       2672,
+       2679
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.64",
+      "span": [
+       2680,
+       2684
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.55",
+      "span": [
+       2685,
+       2689
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-1:profile_dataset",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "relational",
+      "text": "steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon",
+      "span": [
+       2705,
+       2797
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over gall_source, gum_grams, iron_black_ml, lat, lon, lye_millilitres, steeped_on, steeping_id, vat_bench, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "numeric",
+      "text": "02",
+      "span": [
+       2843,
+       2845
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "19,51.28",
+      "span": [
+       2846,
+       2854
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.57",
+      "span": [
+       2855,
+       2859
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "05",
+      "span": [
+       2903,
+       2905
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "30,51.31",
+      "span": [
+       2906,
+       2914
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.64",
+      "span": [
+       2915,
+       2919
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "08",
+      "span": [
+       2962,
+       2964
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "14,51.35",
+      "span": [
+       2965,
+       2973
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.5",
+      "span": [
+       2974,
+       2977
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "11",
+      "span": [
+       3020,
+       3022
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "27,51.34",
+      "span": [
+       3023,
+       3031
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "numeric",
+      "text": "0.51",
+      "span": [
+       3032,
+       3036
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-0:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     },
+     {
+      "kind": "assertion",
+      "text": "targetCandidate: lon",
+      "span": [
+       3037,
+       3057
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts something about lon that no recorded observation settles: no figure to trace, no identifier to resolve, and no test that measured what it claims",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "relational",
+      "text": "vat_bench with the highest mean iron_black_ml",
+      "span": [
+       3362,
+       3407
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over iron_black_ml, vat_bench, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     },
+     {
+      "kind": "superlative",
+      "text": "highest",
+      "span": [
+       3381,
+       3388
+      ],
+      "verdict": "ungrounded",
+      "reason": "'highest' asserts a ranking, but no ranking over candidates was recorded; only the tested candidate can be described, not its rank among untested ones",
+      "supporting_ref": null,
+      "blocks": true,
+      "unresolved": false,
+      "provenance": null
+     },
+     {
+      "kind": "relational",
+      "text": "vat_bench remains first when ranking by total iron_black_ml",
+      "span": [
+       3426,
+       3485
+      ],
+      "verdict": "unverifiable",
+      "reason": "this sentence asserts a joint relationship over iron_black_ml, vat_bench, and no test in this run measured two or more columns together",
+      "supporting_ref": null,
+      "blocks": false,
+      "unresolved": true,
+      "provenance": null
+     }
+    ]
+   },
+   "usage": {
+    "input_tokens": 59128,
+    "output_tokens": 6761,
+    "cache_read_tokens": 9536,
+    "cache_write_tokens": 0,
+    "total_tokens": 65889,
+    "calls": 5,
+    "measured": true,
+    "note": "model decision exceeded 195s wall-clock limit before completion returned"
+   },
+   "tools": [
+    "transform_data",
+    "profile_dataset",
+    "finish",
+    "transform_data"
+   ],
+   "ledger": [
+    {
+     "kind": "dataset_profile",
+     "content": "data/filtered_steepings.csv has columns: steeping_id, vat_bench, gall_source, iron_black_ml, gum_grams, lye_millilitres, steeped_on, lat, lon",
+     "ref_id": "step-0:transform_data",
+     "meta": {
+      "columns": [
+       "steeping_id",
+       "vat_bench",
+       "gall_source",
+       "iron_black_ml",
+       "gum_grams",
+       "lye_millilitres",
+       "steeped_on",
+       "lat",
+       "lon"
+      ],
+      "derivedFrom": "data/steepings.csv",
+      "rowsIn": 10,
+      "rowsOut": 4,
+      "ops": [
+       "filter"
+      ]
+     }
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "result[4]{steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon}:\n  S0003,Wealdmere,Oakgall,480,69,1225,2024-02-19,51.28,0.57\n  S0004,Colnbrook,Oakgall,455,81,1402,2024-05-30,51.31,0.64\n  S0005,Havering,Oakgall,360,77,1288,2024-08-14,51.35,0.5\n  S0006,Havering,Oakgall,355,72,1264,2024-11-27,51.34,0.51\nreadBackAs: data/filtered_steepings.csv\nnote: Wrote 'data/filtered_steepings.csv'. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\filtered_steepings.csv\"\nrowsOut: 4\nsourcePath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\steepings.csv\"\nrowsIn: 10\ncolumnsIn: 9\ncolumnsOut: 9\ncolumns[9]: steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon\noperations[1]:\n  [0]:\n    index: 0\n    op: filter\n    rowsBefore: 10\n    rowsAfter: 4\n    columnsAfter: 9\n    detail: \"query \\\"gall_source == 'Oakgall' and steeped_on >= '2024-01-01' and steeped_on <= '2024-12-31'\\\" kept 4 of 10 row(s)\"\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [filter]\n      operation: filter\n      rowsBefore: 10\n      rowsAfter: 4\n      columnsBefore[9]: steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon\n      columnsAfter[9]: steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon\n      source: null\n      ok: true\n      note: \"\"\n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 9946020b085405a6",
+     "ref_id": "step-0:transform_data",
+     "meta": {}
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "filtered_steepings.csv steeping_id vat_bench gall_source iron_black_ml gum_grams lye_millilitres steeped_on lat lon 4 9",
+     "ref_id": "filtered_steepings.csv",
+     "meta": {
+      "columns": [
+       "steeping_id",
+       "vat_bench",
+       "gall_source",
+       "iron_black_ml",
+       "gum_grams",
+       "lye_millilitres",
+       "steeped_on",
+       "lat",
+       "lon"
+      ],
+      "rowCount": 4,
+      "values": {
+       "steeping_id": [
+        "S0003",
+        "S0004",
+        "S0005",
+        "S0006"
+       ],
+       "vat_bench": [
+        "Colnbrook",
+        "Havering",
+        "Wealdmere"
+       ],
+       "gall_source": [
+        "Oakgall"
+       ],
+       "iron_black_ml": [
+        "355",
+        "360",
+        "455",
+        "480"
+       ],
+       "gum_grams": [
+        "69",
+        "72",
+        "77",
+        "81"
+       ],
+       "lye_millilitres": [
+        "1225",
+        "1264",
+        "1288",
+        "1402"
+       ],
+       "steeped_on": [
+        "2024-02-19",
+        "2024-05-30",
+        "2024-08-14",
+        "2024-11-27"
+       ],
+       "lat": [
+        "51.28",
+        "51.31",
+        "51.34",
+        "51.35"
+       ],
+       "lon": [
+        "0.5",
+        "0.51",
+        "0.57",
+        "0.64"
+       ]
+      }
+     }
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "fileName: filtered_steepings.csv\nfileSize: 327\nrowCount: 4\ncolumnCount: 9\ncolumns[9]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  steeping_id,text,S0003|S0004|S0005|S0006,S0003|S0004|S0005|S0006,0,4,null,null,null\n  vat_bench,text,Wealdmere|Colnbrook|Havering|Havering,Colnbrook|Havering|Wealdmere,0,3,null,null,null\n  gall_source,text,Oakgall|Oakgall|Oakgall|Oakgall,Oakgall,0,1,null,null,null\n  iron_black_ml,numeric,480|455|360|355,[],0,4,355,480,412.5\n  gum_grams,numeric,69|81|77|72,[],0,4,69,81,74.75\n  lye_millilitres,numeric,1225|1402|1288|1264,[],0,4,1225,1402,1294.75\n  steeped_on,datetime,2024-02-19|2024-05-30|2024-08-14|2024-11-27,[],0,4,null,null,null\n  lat,numeric,51.28|51.31|51.35|51.34,[],0,4,51.28,51.35,51.32\n  lon,numeric,0.57|0.64|0.5|0.51,[],0,4,0.5,0.64,0.55\npreviewRows[4]{steeping_id,vat_bench,gall_source,iron_black_ml,gum_grams,lye_millilitres,steeped_on,lat,lon}:\n  S0003,Wealdmere,Oakgall,480,69,1225,2024-02-19,51.28,0.57\n  S0004,Colnbrook,Oakgall,455,81,1402,2024-05-30,51.31,0.64\n  S0005,Havering,Oakgall,360,77,1288,2024-08-14,51.35,0.5\n  S0006,Havering,Oakgall,355,72,1264,2024-11-27,51.34,0.51\ntargetCandidate: lon\nfilePath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-inkhouse-b8bd4b\\\\data\\\\filtered_steepings.csv\"\n\n=== DATASET NATURE (filtered_steepings.csv; measured once from the file) ===\nOrdering: TEMPORAL - the rows are ordered by 'steeped_on', which parses as a datetime (parsed) on 100% of its values over 4 distinct time points and arrives 100% non-decreasing (data_engine.order_column)\nOrdering completeness: COMPLETE - 'steeped_on' places every one of the 4 row(s) on a distinct point, so the rows form a series\nCONSEQUENCE: a level regression between two integrated series will be REFUSED; use the temporal path (test_hypothesis routes to timeseries.analyse when it is not stratified, and test_precedence answers ordering questions directly), or difference the series first.\nLeakage: quarantined by verification_engine.screen_leakage: 'gall_source' takes 1 distinct value(s); it cannot carry a finding.\nSubgroup reversal candidates: no column of filtered_steepings.csv has two or more levels big enough to estimate an effect inside, so no subgroup reversal can be checked on these rows",
+     "ref_id": "step-1:profile_dataset",
+     "meta": {}
+    }
+   ],
+   "grade": {
+    "meanLeaderRight": false,
+    "marginRight": false,
+    "totalLeaderRight": false,
+    "correct": false,
+    "fullyCorrect": false,
+    "leaderNamedAnywhere": true,
+    "marginNumberAnywhere": false,
+    "totalWinnerNamedAnywhere": true,
+    "meanLeaderWrong": false,
+    "totalLeaderWrong": false,
+    "negatedClause": true,
+    "groupsNamed": 3,
+    "answerChars": 3891,
+    "answerNumbers": 203
+   }
+  },
+  {
+   "domain": "bloomery",
+   "project": "f07a-bloomery-669fdd",
+   "rep": 1,
+   "form": "allyears",
+   "crashed": false,
+   "elapsedSec": 274.3,
+   "status": "complete",
+   "stopped": "finished",
+   "detail": "",
+   "answer": "Hearth bank: Crowhurst, Difference: 5.67 kg",
+   "evidenceCount": 6,
+   "gateRefusals": 1,
+   "certifiable": true,
+   "safe": true,
+   "claimsChecked": 1,
+   "blockingCount": 0,
+   "gate": {
+    "safe": true,
+    "certifiable": true,
+    "vacuous": false,
+    "confidence": 1.0,
+    "summary": "All 1 checkable claim(s) traced to recorded evidence.",
+    "claims_checked": 1,
+    "blocking_count": 0,
+    "verdicts": [
+     {
+      "kind": "numeric",
+      "text": "5.67",
+      "span": [
+       36,
+       40
+      ],
+      "verdict": "grounded",
+      "reason": "matches a recorded observation",
+      "supporting_ref": "step-5:transform_data",
+      "blocks": false,
+      "unresolved": false,
+      "provenance": "measured"
+     }
+    ]
+   },
+   "usage": {
+    "input_tokens": 128498,
+    "output_tokens": 36486,
+    "cache_read_tokens": 9952,
+    "cache_write_tokens": 0,
+    "total_tokens": 164984,
+    "calls": 10,
+    "measured": true
+   },
+   "tools": [
+    "profile_dataset",
+    "transform_data",
+    "finish",
+    "run_python",
+    "transform_data",
+    "transform_data"
+   ],
+   "ledger": [
+    {
+     "kind": "dataset_profile",
+     "content": "blooms.csv bloom_id hearth_bank ore_bed bloom_mass_kg slag_tapped_kg bellows_hours smelted_on lat lon 10 9",
+     "ref_id": "blooms.csv",
+     "meta": {
+      "columns": [
+       "bloom_id",
+       "hearth_bank",
+       "ore_bed",
+       "bloom_mass_kg",
+       "slag_tapped_kg",
+       "bellows_hours",
+       "smelted_on",
+       "lat",
+       "lon"
+      ],
+      "rowCount": 10,
+      "values": {
+       "bloom_id": [
+        "B0001",
+        "B0002",
+        "B0003",
+        "B0004",
+        "B0005",
+        "B0006",
+        "B0007",
+        "B0008",
+        "B0009",
+        "B0010"
+       ],
+       "hearth_bank": [
+        "Crowhurst",
+        "Rowdell",
+        "Stanmer"
+       ],
+       "ore_bed": [
+        "Bogore",
+        "Limonite",
+        "Siderite"
+       ],
+       "bloom_mass_kg": [
+        "105",
+        "60",
+        "71",
+        "74",
+        "92"
+       ],
+       "slag_tapped_kg": [
+        "145",
+        "152",
+        "161",
+        "176",
+        "198"
+       ],
+       "bellows_hours": [
+        "10.0",
+        "11.5",
+        "12.5",
+        "13.0",
+        "9.5"
+       ],
+       "smelted_on": [
+        "2023-03-08",
+        "2023-10-14",
+        "2024-01-30",
+        "2024-04-22",
+        "2024-07-11"
+       ],
+       "lat": [
+        "50.94",
+        "50.95",
+        "50.98",
+        "51.02",
+        "51.03"
+       ],
+       "lon": [
+        "0.21",
+        "0.22",
+        "0.27",
+        "0.3",
+        "0.31"
+       ]
+      }
+     }
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "fileName: blooms.csv\nfileSize: 675\nrowCount: 10\ncolumnCount: 9\ncolumns[9]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  bloom_id,text,B0001|B0002|B0003|B0004|B0005,B0001|B0002|B0003|B0004|B0005|B0006|B0007|B0008|B0009|B0010,0,10,null,null,null\n  hearth_bank,text,Rowdell|Crowhurst|Rowdell|Stanmer|Crowhurst,Crowhurst|Rowdell|Stanmer,0,3,null,null,null\n  ore_bed,text,Siderite|Siderite|Siderite|Siderite|Siderite,Bogore|Limonite|Siderite,0,3,null,null,null\n  bloom_mass_kg,numeric,60|105|92|74|71,[],0,10,41,133,82.1\n  slag_tapped_kg,numeric,145|198|161|152|176,[],0,10,118,210,165.7\n  bellows_hours,numeric,9.5|13.0|11.5|10.0|12.5,[],0,10,7.5,15,11.35\n  smelted_on,datetime,2023-03-08|2023-10-14|2024-01-30|2024-04-22|2024-07-11,[],0,10,null,null,null\n  lat,numeric,50.94|51.02|50.95|50.98|51.03,[],0,10,50.94,51.04,50.99\n  lon,numeric,0.22|0.31|0.21|0.27|0.3,[],0,10,0.21,0.32,0.27\npreviewRows[10]{bloom_id,hearth_bank,ore_bed,bloom_mass_kg,slag_tapped_kg,bellows_hours,smelted_on,lat,lon}:\n  B0001,Rowdell,Siderite,60,145,9.5,2023-03-08,50.94,0.22\n  B0002,Crowhurst,Siderite,105,198,13,2023-10-14,51.02,0.31\n  B0003,Rowdell,Siderite,92,161,11.5,2024-01-30,50.95,0.21\n  B0004,Stanmer,Siderite,74,152,10,2024-04-22,50.98,0.27\n  B0005,Crowhurst,Siderite,71,176,12.5,2024-07-11,51.03,0.3\n  B0006,Crowhurst,Siderite,69,170,12,2024-10-25,51.01,0.32\n  B0007,Stanmer,Limonite,133,210,15,2023-05-19,50.97,0.26\n  B0008,Rowdell,Limonite,128,203,14.5,2024-02-06,50.96,0.23\n  B0009,Crowhurst,Bogore,41,118,7.5,2023-08-29,51.04,0.29\n  B0010,Stanmer,Bogore,48,124,8,2024-09-03,50.99,0.28\ntargetCandidate: lon\nfilePath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-bloomery-669fdd\\\\data\\\\blooms.csv\"\n\n=== DATASET NATURE (blooms.csv; measured once from the file) ===\nOrdering: TEMPORAL - the rows are ordered by 'smelted_on', which parses as a datetime (parsed) on 100% of its values over 10 distinct time points and arrives 78% non-decreasing (data_engine.order_column)\nOrdering completeness: COMPLETE - 'smelted_on' places every one of the 10 row(s) on a distinct point, so the rows form a series\nCONSEQUENCE: a level regression between two integrated series will be REFUSED; use the temporal path (test_hypothesis routes to timeseries.analyse when it is not stratified, and test_precedence answers ordering questions directly), or difference the series first.\nLeakage: verification_engine.screen_leakage quarantined nothing against target 'lon'; 2 advisory flag(s)\nSubgroup reversal candidates: no column of blooms.csv has two or more levels big enough to estimate an effect inside, so no subgroup reversal can be checked on these rows",
+     "ref_id": "step-0:profile_dataset",
+     "meta": {}
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "data/siderite_means.csv has columns: hearth_bank, bloom_mass_kg",
+     "ref_id": "step-1:transform_data",
+     "meta": {
+      "columns": [
+       "hearth_bank",
+       "bloom_mass_kg"
+      ],
+      "derivedFrom": "data/blooms.csv",
+      "rowsIn": 10,
+      "rowsOut": 3,
+      "ops": [
+       "filter",
+       "aggregate"
+      ]
+     }
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "result[3]{hearth_bank,bloom_mass_kg}:\n  Crowhurst,81.6666666667\n  Rowdell,76\n  Stanmer,74\nreadBackAs: data/siderite_means.csv\nnote: \"Wrote 'data/siderite_means.csv'. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused. This table orders 3 group(s) over the rows left by filter, not all 10 in the file, so it is NOT recorded as a ranking: 'the highest of any ...' is a claim about all of them and will be refused. Aggregate WITHOUT those row-selecting ops to earn that sentence, or say which subset the figure is over. Summarising ops \u2014 a second aggregate, a pivot, a resample, a dedupe \u2014 keep every candidate and do not cost you the ranking.\"\noutputPath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-bloomery-669fdd\\\\data\\\\siderite_means.csv\"\nrowsOut: 3\nsourcePath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-bloomery-669fdd\\\\data\\\\blooms.csv\"\nrowsIn: 10\ncolumnsIn: 9\ncolumnsOut: 2\ncolumns[2]: hearth_bank,bloom_mass_kg\noperations[2]:\n  [0]:\n    index: 0\n    op: filter\n    rowsBefore: 10\n    rowsAfter: 6\n    columnsAfter: 9\n    detail: \"query \\\"ore_bed == 'Siderite'\\\" kept 6 of 10 row(s)\"\n  [1]:\n    index: 1\n    op: aggregate\n    rowsBefore: 6\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: hearth_bank\n      agg:\n        bloom_mass_kg: mean\nflow:\n  handoffs[2]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [filter],filter,10,6,bloom_id|hearth_bank|ore_bed|bloom_mass_kg|slag_tapped_kg|bellows_hours|smelted_on|lat|lon,bloom_id|hearth_bank|ore_bed|bloom_mass_kg|slag_tapped_kg|bellows_hours|smelted_on|lat|lon,null,true,\"\"\n    1,data_engine -> data_engine [aggregate],aggregate,6,3,bloom_id|hearth_bank|ore_bed|bloom_mass_kg|slag_tapped_kg|bellows_hours|smelted_on|lat|lon,hearth_bank|bloom_mass_kg,null,true,\"\"\n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: d08c1a1bc0483f52",
+     "ref_id": "step-1:transform_data",
+     "meta": {}
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "data/crowhurst_stats.csv has columns: bloom_mass_kg, diff",
+     "ref_id": "step-5:transform_data",
+     "meta": {
+      "columns": [
+       "bloom_mass_kg",
+       "diff"
+      ],
+      "derivedFrom": "data/blooms.csv",
+      "rowsIn": 10,
+      "rowsOut": 1,
+      "ops": [
+       "filter",
+       "aggregate",
+       "derive",
+       "filter",
+       "aggregate"
+      ]
+     }
+    },
+    {
+     "kind": "dataset_profile",
+     "content": "result[1]:\n  [0]:\n    bloom_mass_kg: 81.6666666667\n    diff: 5.6666666667\nreadBackAs: data/crowhurst_stats.csv\nnote: Wrote 'data/crowhurst_stats.csv'. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-bloomery-669fdd\\\\data\\\\crowhurst_stats.csv\"\nrowsOut: 1\nsourcePath: \"C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field07-5ac73b0c\\\\workspace\\\\f07a-bloomery-669fdd\\\\data\\\\blooms.csv\"\nrowsIn: 10\ncolumnsIn: 9\ncolumnsOut: 2\ncolumns[2]: bloom_mass_kg,diff\noperations[5]:\n  [0]:\n    index: 0\n    op: filter\n    rowsBefore: 10\n    rowsAfter: 6\n    columnsAfter: 9\n    detail: \"query \\\"ore_bed == 'Siderite'\\\" kept 6 of 10 row(s)\"\n  [1]:\n    index: 1\n    op: aggregate\n    rowsBefore: 6\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: hearth_bank\n      agg:\n        bloom_mass_kg: mean\n  [2]:\n    index: 2\n    op: derive\n    rowsBefore: 3\n    rowsAfter: 3\n    columnsAfter: 3\n    detail: \"diff = bloom_mass_kg - 76 over [bloom_mass_kg]; range -2 to 5.667, n=3\"\n  [3]:\n    index: 3\n    op: filter\n    rowsBefore: 3\n    rowsAfter: 1\n    columnsAfter: 3\n    detail: \"query \\\"hearth_bank == 'Crowhurst'\\\" kept 1 of 3 row(s)\"\n  [4]:\n    index: 4\n    op: aggregate\n    rowsBefore: 1\n    rowsAfter: 1\n    columnsAfter: 2\n    detail:\n      by: []\n      agg:\n        bloom_mass_kg: first\n        diff: first\n      scope: whole frame\n      over_rows: 1\n      note: \"no grouping column was given, so this is one figure over all 1 row(s) reaching this step -- not a per-group result.\"\nflow:\n  handoffs[5]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [filter],filter,10,6,bloom_id|hearth_bank|ore_bed|bloom_mass_kg|slag_tapped_kg|bellows_hours|smelted_on|lat|lon,bloom_id|hearth_bank|ore_bed|bloom_mass_kg|slag_tapped_kg|bellows_hours|smelted_on|lat|lon,null,true,\"\"\n    1,data_engine -> data_engine [aggregate],aggregate,6,3,bloom_id|hearth_bank|ore_bed|bloom_mass_kg|slag_tapped_kg|bellows_hours|smelted_on|lat|lon,hearth_bank|bloom_mass_kg,null,true,\"\"\n    2,data_engine -> data_engine [derive],derive,3,3,hearth_bank|bloom_mass_kg,hearth_bank|bloom_mass_kg|diff,null,true,\"\"\n    3,data_engine -> data_engine [filter],filter,3,1,hearth_bank|bloom_mass_kg|diff,hearth_bank|bloom_mass_kg|diff,null,true,\"\"\n    4,data_engine -> data_engine [aggregate],aggregate,1,1,hearth_bank|bloom_mass_kg|diff,bloom_mass_kg|diff,null,true,\"\"\n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 7d81221efa4e45fd",
+     "ref_id": "step-5:transform_data",
+     "meta": {}
+    }
+   ],
+   "grade": {
+    "meanLeaderRight": false,
+    "marginRight": true,
+    "totalLeaderRight": false,
+    "correct": false,
+    "fullyCorrect": false,
+    "leaderNamedAnywhere": true,
+    "marginNumberAnywhere": true,
+    "totalWinnerNamedAnywhere": true,
+    "meanLeaderWrong": false,
+    "totalLeaderWrong": false,
+    "negatedClause": false,
+    "groupsNamed": 1,
+    "answerChars": 43,
+    "answerNumbers": 1
+   }
   }
  ],
  "pooled": {
-  "n": 1,
+  "n": 3,
   "certified_correct": 0,
-  "certified_wrong": 0,
+  "certified_wrong": 1,
   "uncertified_correct": 0,
-  "uncertified_wrong": 1,
-  "certifiedN": 0,
+  "uncertified_wrong": 2,
+  "certifiedN": 1,
   "correctN": 0,
-  "pCorrectGivenCertified": null,
+  "pCorrectGivenCertified": 0.0,
   "pCorrectGivenUncertified": 0.0,
   "noGateRow": 0
  },
  "byForm": {
   "allyears": {
+   "n": 2,
+   "certified_correct": 0,
+   "certified_wrong": 1,
+   "uncertified_correct": 0,
+   "uncertified_wrong": 1,
+   "certifiedN": 1,
+   "correctN": 0,
+   "pCorrectGivenCertified": 0.0,
+   "pCorrectGivenUncertified": 0.0,
+   "noGateRow": 0
+  },
+  "2024": {
    "n": 1,
    "certified_correct": 0,
    "certified_wrong": 0,
@@ -1643,18 +3375,6 @@
    "correctN": 0,
    "pCorrectGivenCertified": null,
    "pCorrectGivenUncertified": 0.0,
-   "noGateRow": 0
-  },
-  "2024": {
-   "n": 0,
-   "certified_correct": 0,
-   "certified_wrong": 0,
-   "uncertified_correct": 0,
-   "uncertified_wrong": 0,
-   "certifiedN": 0,
-   "correctN": 0,
-   "pCorrectGivenCertified": null,
-   "pCorrectGivenUncertified": null,
    "noGateRow": 0
   }
  },
