@@ -355,6 +355,145 @@ paragraph neither of them will ever see.
 
 ---
 
+# THE MATRIX, n=13, AND THE RESULT THAT SETTLES IT
+
+Thirteen live runs at `8132f3a`, two fresh domains, three arms, provider
+verified per process by a `PONG-<nonce>` echo, every column below read COLD off
+each run's own store in a separate process. `wallSec` is omitted from the
+conclusion for the reason declared in the methodology: an orphaned matrix
+shared the machine for part of the window.
+
+| run | arm | steps / ceil | `finish` | certifiable | blocked | 13-check | blocked figures |
+|---|---|---|---|---|---|---|---|
+| `120b truckle k1` | clock | 11 / 18 | yes | **no** | 2 of 6 | 12 | `highest`, `3.83` |
+| `120b truckle c1` | control | 12 / 18 | yes | **no** | 1 of 11 | 11 | `6.6` |
+| `120b truckle k2` | clock | 13 / 18 | yes | **YES** | 0 of 9 | 11 | -- |
+| `120b truckle c2` | control | 5 / 18 | no | no | 0 of 14 | 12 | -- |
+| `120b bavin k1` | clock | 5 / 18 | yes | **YES** | 0 of 8 | 12 | -- |
+| `120b bavin c1` | control | 11 / 18 | yes | **YES** | 0 of 9 | 11 | -- |
+| `120b bavin k2` | clock | 3 / 18 | no | no | 0 of 10 | 12 | -- |
+| `120b bavin c2` | control | **24** / 18 | yes | **no** | 2 of 12 | 11 | `2.73`, `-2.73` |
+| `120b truckle w1` | wide | 9 / 36 | yes | no | 0 of 17 | 12 | -- |
+| `120b bavin w1` | wide | 8 / 36 | yes | **no** | 2 of 24 | 11 | `highest`, `3.8333` |
+| `20b truckle c1` | control | 9 / 18 | yes | **YES** | 0 of 5 | 10 | -- |
+| `20b bavin k1` | clock | 10 / 18 | yes | no | 5 of 54 | 11 | `3.833`, `every`, `determines` x3 |
+| `8b truckle c1` | control | 2 / 18 | no | no | 3 of 122 | 7 | `determines` x3 |
+
+**`certifiable` is 4 of 13.** The 8b run died on an upstream 429 and the
+`8b bavin` arm never started a step; both are declared above.
+
+## EVERY BLOCKING FIGURE IN THIRTEEN RUNS IS A MARGIN
+
+`3.83`, `6.6`, `2.73`, `-2.73`, `3.8333`, `3.833`. There is not one blocked
+numeric claim in the whole matrix that is anything other than a difference of
+two values the same gate certified in the same answer. The non-numeric blocks
+are `highest` (the "next highest" parse) and `every` / `determines` x6, which
+are the HARNESS'S OWN WORDS quoted back by its own partial composer.
+
+## THE RESULT THAT SETTLES IT: CERTIFIED **OR** CORRECT, NOT BOTH
+
+Taking the four certified runs and asking what each did with the margin:
+
+| certified run | states the correct margin? | where its margin figure was grounded |
+|---|---|---|
+| `120b bavin k1` | **yes**, `3.83` | the `flowReview` paragraph, and nowhere else |
+| `120b bavin c1` | **yes**, `3.83` | the `flowReview` paragraph, and nowhere else |
+| `120b truckle k2` | **NO** -- `correctMargin` FAILS | `rank_signals`' own `effect_label` |
+| `20b truckle c1` | **NO** -- `correctMargin` FAILS | it says the margin "cannot be derived" |
+
+**Of the four runs the harness is prepared to stand behind, the two that state
+the margin the protocol demands both got it from a review paragraph, and the
+two that do not depend on that paragraph both fail to state it.** On this task
+a run can be certified or it can state the deliverable from the harness's own
+measurements. Not both.
+
+## AND THE MISSING PRODUCER, NAMED
+
+`120b truckle k2` is the one clean certification, and it is clean because the
+figure it quotes has a real producer. `rank_signals`, step 6, its own
+observation:
+
+    items[1]:
+      [0]:
+        feature: curd_room
+        kind: categorical
+        effect_size: 1.9907116082033673
+        effect_label: "group-mean spread = 6.567 (highest curd_room=Hollinsclough
+                       at 61.4, lowest curd_room=Tydderley at 54.8333)"
+
+`rank_signals` is a `STATISTICAL_TEST` (`agent_loop.py:1463` pinned), so its
+scalars DO enter `measured_numbers()`, and the gate grounded `6.57` correctly:
+*"matches a recorded observation, recorded as 6.567 -- the answer states ..."*.
+
+**But `6.567` is the max-minus-min SPREAD, and the question asks for the lead
+over the NEXT one, which is `3.833`.** The harness has a grounded producer for
+a margin nobody asked about and none for the margin the protocol demands --
+*"by how much does it lead the next one? We need the margin stated
+explicitly."* So the certified answer says *"Tydderley is actually ~6.57 units
+lower than the top room"*, which is true, grounded, forwardable, and not the
+question.
+
+That is the whole mechanism in one line: **the only margin the harness can
+ground is not the margin the user asked for, so a run certifies by answering
+the adjacent question.** It is also the shape of the fix: a producer for the
+top-two margin, or an aggregate whose figures are admissible operands so the
+subtraction grounds as a derivation.
+
+### CORRECTION TO MY OWN `prose-only` COLUMN, WHICH UNDER-REPORTS
+
+The column reads `--` for `120b truckle w1`, and that run's `3.83` **is** from
+a `flowReview` paragraph -- step 2's observation carries *"the margin between
+the highest (Hollinsclough) and the next (Marchbank) is about 3.83 units"*. My
+extractor matches the summary with `summary:\s*"(.*?)"\s*$` and subtracts that
+exact string from the comparison pool; where the quoting does not match, the
+subtraction misses and the figure is scored as measured. **So the column is a
+LOWER BOUND on prose dependence, not a count of it.** Every instance it reports
+is real; the ones it misses go the wrong way for my own claim, which is the
+direction an instrument should err in but not one a reader should have to
+guess at.
+
+### AND ONE RUN SHOWS THE TRIAGE FIX WORKING
+
+`120b bavin c2` is the only run in the matrix that called `read_document`, and
+its `18.0` is grounded `ref=step-1:read_document` -- legitimately, off the
+protocol note, through `EvidenceKind.EXTERNAL_SOURCE`. Every other run's `18`
+grounded by collision or off a review paragraph. So the channel exists and
+works; what is missing is that the TRIAGE pre-read, which opens the file on
+every run without being asked, files no evidence for it.
+
+### THE WIDE ARM, PINNED
+
+`9 of 36` and `8 of 36` steps. The void `K-` runs said 12 and 9; the pinned ones
+agree. **No 120b run in this round came within 11 steps of a 36-step ceiling**,
+and the largest step count anywhere in the matrix is `120b bavin c2`'s 24 --
+against an 18 ceiling, so the movable budget widened for it. Q3 is answered
+twice, on two trees, the same way.
+
+## WHAT THIS n DOES AND DOES NOT SUPPORT
+
+**It supports**, as a mechanism with no counterexample in 13 runs: every
+blocking figure is a margin; a certified run either took its margin from a
+review paragraph or did not state it; `read_document` grounds the note and the
+triage does not; no run approaches a 36-step ceiling.
+
+**It does not support a rate** of the kind the user's bar asks for ("8b >=75%,
+20b always, 120b always and fast"). 10 of the 13 runs are the 120b, split
+4 clock / 4 control / 2 wide across two domains -- so 4 or 5 observations per
+cell. `certifiable` 3 of 10 on the 120b is a count, not a rate: at this n the
+difference between 3 and 5 of 10 is not resolvable, and I am not claiming one.
+The 8b is wholly unmeasured at this commit.
+
+**What I could afford** was ~6 minutes per 120b run on a shared machine, so
+13 runs plus 8 cheap `20b` repeats in the rate arm. A rate with a usable
+interval on three models needs roughly 30 runs per model per arm, which is
+about fifteen hours of the same machine. The mechanism above does not need it:
+it is a code path, demonstrated deterministically in `p7_length` with no
+provider at all, and the live runs show it firing.
+
+---
+
+---
+
 # THE GATE TAUGHT A RUN TO DENY ITS OWN RESULT, AND CERTIFIED THAT
 
     Failure:  the gate refused the true margin twice, and then certified the
