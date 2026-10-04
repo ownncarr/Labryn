@@ -338,3 +338,19 @@ is not whether it finishes: it is whether the frame it builds keeps its period
 axis, and whether `satisfied_features` is still matched against a column of
 hashes. Item 2 was the one that made every Forge number meaningless, so it is
 the one whose fix has to show up in a measurement rather than in a test.
+
+## ONE SHARED-TREE ACCIDENT, RECORDED BECAUSE THE RECORD IS NOW WRONG
+
+`backend/app/engines/acquire.py` carries this charter's changes
+(`force_browser=True` in `read_page`, `_dropped_query` read into `problem`,
+`_also`, `render=`, `_after_scrolling`'s third return value, `_note`) and they
+are committed under **`db295f8`, another seat's commit**, whose message is about
+`_persist_step` in `agent_loop.py` and says nothing about any of this. Several
+seats stage in one checkout; a concurrent commit took the file with my edits in
+it. Nothing was lost — every change is verified present in HEAD and the tests
+are green — but anyone reading `git log -- acquire.py` to find out why
+`read_page` forces a render will land on the wrong message.
+
+Not rewritten: history in a shared tree is not mine to move. The standing rule
+earns another line of evidence — `git commit -- <explicit paths>`, never
+`git add -A`, and a `git status` taken a minute ago is already stale.
