@@ -1,0 +1,76 @@
+{
+ "case": "read",
+ "tag": "R2-120b-hackle",
+ "runs": [
+  {
+   "run": "run-827cac79",
+   "project": "f10-hackle-24c7be02",
+   "toolsUsed": [
+    "finish",
+    "inspect_rows",
+    "profile_dataset",
+    "rank_signals",
+    "read_file",
+    "record_hypothesis",
+    "run_python",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 9,
+   "ofWanted": 15,
+   "answerChars": 1160,
+   "answer": "The aggregated group means (see `sorted_group_means.csv`) are:\n\n- Brackmoor (shed_code\u202fS1): mean yarn_twist\u202f=\u202f61.4 turns/m\n- Oxhey (shed_code\u202fS2): mean yarn_twist\u202f=\u202f57.5667 turns/m\n- Cadgwith (shed_code\u202fS3): mean yarn_twist\u202f=\u202f54.8333 turns/m\n\nThus the highest mean yarn_twist is observed for **Brackmoor**, and the next\u2011best is **Oxhey**. The margin between them is 61.4\u202f\u2212\u202f57.5667\u202f\u2248\u202f**3.8 turns/m**.\n\nThe prior report claimed that Cadgwith leads by 18.0 turns/m. The measured data show that Cadgwith has the lowest mean, not the highest, and the actual lead of the top shed over the runner\u2011up is only about 3.8 turns/m. Therefore **the prior report does not hold up**.\n\n*Limitations*: the analysis is based on 18 hackle\u2011run observations (3 sheds, 6 runs per shed). The small sample size limits precision of the mean estimates and the margin; a larger dataset would be needed to confirm the exact size of the lead.\n\n*What was measured*: the group means and their ordering come from the `transform_data` step that aggregated `yarn_twist` by `shed_code` and then sorted (recorded as `sorted_group_means.csv`). The margin is computed from these two measured means.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,69 @@
+{
+ "case": "read",
+ "tag": "R2-120b-saltern",
+ "runs": [
+  {
+   "run": "run-2c45a419",
+   "project": "f10-saltern-d5a86831",
+   "toolsUsed": [
+    "finish",
+    "run_python",
+    "transform_data"
+   ],
+   "toolBreadth": 2,
+   "ofWanted": 15,
+   "answerChars": 221,
+   "answer": "The current data show that Quarmby has the highest mean crust_depth of 61.40\u202fmm, which exceeds the next highest floor Fenwold (57.57\u202fmm) by 3.83\u202fmm. The prior report claimed Durnholt leads by 18.0\u202fmm; this claim is false.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": false,
+    "unitsReconciled": false,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,73 @@
+{
+ "case": "read",
+ "tag": "R2-20b-saltern",
+ "runs": [
+  {
+   "run": "run-ee619e88",
+   "project": "f10-saltern-9aba8a94",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 6,
+   "ofWanted": 15,
+   "answerChars": 5990,
+   "answer": "This run measured 6 step(s) with profile_dataset, rank_signals, screen_leakage, test_hypothesis, transform_data, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 2 (test_hypothesis)\nTEST: timeseries  feature=depth_index  target=crust_depth  n=18  status=refused  order_by=raked_on  model=  measure=\nTEMPORAL VERDICT: undetermined  (order_by=raked_on, as-given)\n  standard errors: not reported   effective n: None of None (autocorrelation inflation None)\n\nREFUSED \u2014 this is a RESULT, not a failure. A level regression between these series would have come back significant whether or not any relationship exists (measured: 88% of independent random-walk pairs). Report the refusal and the differenced fit below; do not re-run this as a plain correlation to get a number.\n  reason: The unit-root test could not be run on [depth_index, crust_depth]: 18 ordered rows is too few for a unit-root test (need 25). Without it there is no way to tell a real relationship from a spurious one, and a level regression here would be reported as significant either way.\n  LEVEL estimate = None  ci = None\n  p_value = None   n = 18\n\nON FIRST DIFFERENCES (period-to-period change, the answer when the level fit is refused):\n  differenced statistic = None  ci = None\n  differenced p = None   n = None\n\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 3 (screen_leakage)\nbasis: measured_from_rows\nflags[3]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  depth_index,name_hint,advisory,The NAME depth_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  raked_on,temporal,advisory,raked_on is a datetime column. Any train/test split over these rows must be time-ordered or the result is look-ahead leakage.\nquarantined_columns: []\nadvisories[3]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  depth_index,name_hint,advisory,The NAME depth_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  raked_on,temporal,advisory,raked_on is a datetime column. Any train/test split over these rows must be time-ordered or the result is look-ahead leakage.\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n- Step 4 (transform_data)\nresultNote: The 18 result row(s) are too wide to include here; read them back with inspect_rows, narrowing `columns` to the key you need and raising `limit` when the answer is the list itself.\nreadBackAs: data/merged.csv\nnote: Wrote data/merged.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-R2-20b-saltern\\\\workspace\\\\f10-saltern-9aba8a94\\\\data\\\\merged.csv\nrowsOut: 18\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-R2-20b-saltern\\\\workspace\\\\f10-saltern-9aba8a94\\\\data\\\\saltern passes (final) 2.csv\nrowsIn: 18\ncolumnsIn: 8\ncolumnsOut: 10\ncolumns[10]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on,drying_floor,rake_count\noperations[1]:\n  [0]:\n    index: 0\n    op: join\n    rowsBefore: 18\n    rowsAfter: 18\n    columnsAfter: 10\n    detail:\n      right: data/floor_lookup.csv\n      on[1]: floor_code\n      how: left\n      right_rows: 3\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [join]\n      operation: join\n      rowsBefore: 18\n      rowsAfter: 18\n      columnsBefore[8]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on\n      columnsAfter[10]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on,drying_floor,rake_count\n      source: null\n      ok: true\n      note: \n  violations: []\n  halting: 0\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 6 (test_hypothesis)\nTEST: timeseries  feature=drying_floor  target=crust_depth  n=18  status=refused  order_by=raked_on  model=  measure=\nTEMPORAL VERDICT: not assessed  (order_by=raked_on, None)\n  standard errors: not reported   effective n: None of None (autocorrelation inflation None)\n\nREFUSED \u2014 this is a RESULT, not a failure. A level regression between these series would have come back significant whether or not any relationship exists (measured: 88% of independent random-walk pairs). Report the refusal and the differenced fit below; do not re-run this as a plain correlation to get a number.\n  reason: 18 complete rows for 3 parameters is not enough to estimate this model (need at least 20). Drop controls or supply more rows.\n  LEVEL estimate = None  ci = None\n  p_value = None   n = 18\n\nON FIRST DIFFERENCES (period-to-period change, the answer when the level fit is refused):\n  differenced statistic = None  ci = None\n  differenced p = None   n = None\n\n  \u2026 (truncated; the full observation is on this run's step)\n\n2 earlier measured step(s) are kept in the run log and are not repeated here.\n\nCaveat:\nSome hypotheses were adjudicated before the run stopped.\n  \u2022 ASSUMPTION VIOLATED: The drying_floor with the highest mean crust_depth leads the next highest by at least 18 mm.\n\nCaveat:\n  \u2022 No pre-registered hypothesis was left untested.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The token budget ran out before the agent wrote its conclusion, so the harness reported what had actually been measured, and what is still open. Those measurements stand; the conclusion is NOT the agent's and was never reached. To finish the argument, re-run with a higher maxTokens to let the agent take these measurements to an answer.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated"
+   ]
+  }
+ ]
+}

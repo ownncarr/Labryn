@@ -1,0 +1,69 @@
+{
+ "case": "read",
+ "tag": "R2-20b-hackle",
+ "runs": [
+  {
+   "run": "run-a7f71296",
+   "project": "f10-hackle-3e984a10",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "run_python",
+    "transform_data"
+   ],
+   "toolBreadth": 3,
+   "ofWanted": 15,
+   "answerChars": 3731,
+   "answer": "This run measured 2 step(s) with profile_dataset, transform_data, but stopped before writing a final conclusion.\n\nAnswer: Brackmoor leads with 61.400; the next highest is Oxhey at 57.567, so the measured lead is 3.833.\n\nEvidence checked so far:\n- Step 0 (profile_dataset)\nfileName: hackle runs (final) 3.csv\nfileSize: 890\nrowCount: 18\ncolumnCount: 8\ncolumns[8]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:\n  run_id,text,R0001|R0002|R0003|R0004|R0005,R0001|R0002|R0003|R0004|R0005|R0006|R0007|R0008|R0009|R0010|R0011|R0012|R0013|R0014|R0015|R0016|R0017|R0018,0,18,null,null,null\n  shed_code,text,S1|S1|S1|S1|S1,S1|S2|S3,0,3,null,null,null\n  yarn_twist,numeric,61.4|59.8|63.2|60.9|62.1,[],0,18,53.8,63.2,57.93\n  twist_index,numeric,614.0|598.0|632.0|609.0|621.0,[],0,18,538,632,579.33\n  sack_mass,numeric,2400.0|2.437|2474.0|2.511|2548.0,[],0,6,2.437,2548,1238.26\n  strand_count,numeric,18|21|24|27|19,[],0,6,18,27,21.83\n  hemp_grade,numeric,41.0|42.6|45.8|47.4|49.0,[],3,5,41,49,45.16\n  laid_on,datetime,2026-03-04|2026-04-07|2026-03-10|2026-04-13|2026-03-16,[],0,6,null,null,null\npreviewRows[10]{run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on}:\n  R0001,S1,61.4,614,2400,18,41,2026-03-04\n  R0002,S1,59.8,598,2.437,21,42.6,2026-04-07\n  R0003,S1,63.2,632,2474,24,null,2026-03-10\n  R0004,S1,60.9,609,2.511,27,45.8,2026-04-13\n  R0005,S1,62.1,621,2548,19,47.4,2026-03-16\n  R0006,S1,61,610,2.585,22,49,2026-04-19\n  R0007,S2,57.2,572,2400,18,41,2026-03-04\n  R0008,S2,58.4,584,2.437,21,42.6,2026-04-07\n  R0009,S2,56.9,569,2474,24,null,2026-03-10\n  R0010,S2,57.8,578,2.511,27,45.8,2026-04-13\ntargetCandidate: laid_on\ntargetCandidateRule: positional_guess\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 1 (transform_data)\nresult[3]{tarring_shed,yarn_twist}:\n  Brackmoor,61.4\n  Cadgwith,54.8333333333\n  Oxhey,57.5666666667\nreadBackAs: data/mean_twist_by_shed.csv\nnote: Wrote data/mean_twist_by_shed.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-R2-20b-hackle\\\\workspace\\\\f10-hackle-3e984a10\\\\data\\\\mean_twist_by_shed.csv\nrowsOut: 3\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-R2-20b-hackle\\\\workspace\\\\f10-hackle-3e984a10\\\\data\\\\hackle runs (final) 3.csv\nrowsIn: 18\ncolumnsIn: 8\ncolumnsOut: 2\ncolumns[2]: tarring_shed,yarn_twist\noperations[2]:\n  [0]:\n    index: 0\n    op: join\n    rowsBefore: 18\n    rowsAfter: 18\n    columnsAfter: 10\n    detail:\n      right: data/shed_lookup.csv\n      on[1]: shed_code\n      how: left\n      right_rows: 3\n  [1]:\n    index: 1\n    op: aggregate\n    rowsBefore: 18\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: tarring_shed\n      agg:\n        yarn_twist: mean\nflow:\n  handoffs[2]{seq,where,operation,rowsBefore,rowsAfter,columnsBefore,columnsAfter,source,ok,note}:\n    0,data_engine -> data_engine [join],join,18,18,run_id|shed_code|yarn_twist|twist_index|sack_mass|strand_count|hemp_grade|laid_on,run_id|shed_code|yarn_twist|twist_index|sack_mass|strand_count|hemp_grade|laid_on|tarring_shed|hackle_board_count,null,true,\n  \u2026 (truncated; the full observation is on this run's step)\n\nCaveat:\n  \u2022 No pre-registered hypothesis was left untested.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The model layer stopped answering partway through the run. The steps already executed are real; the run is incomplete.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": []
+  }
+ ]
+}
