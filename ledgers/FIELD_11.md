@@ -83,6 +83,37 @@ writes nothing there.
 
 ---
 
+# WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
+
+Every live figure in this file was taken on a process that echoed a
+per-process `PONG-<nonce>` back verbatim. `describe_active_model()`'s flag is
+never trusted; it is RECORDED beside the nonce and twice in this round it
+disagreed with reality in both directions.
+
+**THE A/B RUNS ARE PINNED.** The first matrix attempt ran out of the shared
+checkout and another seat edited `app/engines/agent_loop.py` at 21:12:16,
+mid-matrix -- the second run died on `AttributeError: 'AgentLoop' object has no
+attribute '_measured_step_cost'`. An A/B whose arms run different product bytes
+measures the edit, not the arm. Everything in the matrix below was re-run from
+`git worktree` at `8132f3a`, clean apart from this seat's own untracked probes.
+
+**TWO RUNS ARE DECLARED AND DISCARDED:** `K-120b-truckle-c1` and
+`K-120b-bavin-k1`, taken off the dirty tree before I noticed. The first is
+quoted once below as ORIENTATION ONLY and is not in any count.
+
+**A CONFOUND I DID NOT CONTROL, as in FIELD_09:** `ps -W` showed three other
+`backend/.venv` python processes. Wall-clock is an upper bound under unknown
+concurrent load, and that matters here because wall-clock is one of the two
+axes the user's expectation inverts on.
+
+**AND THE PINNED TREE NEEDED `.env` COPIED IN.** `backend/.env` is gitignored,
+so a worktree has no provider. The nonce guard caught all fourteen runs
+immediately with `flag said is_mock=True` -- the one case where the flag and
+the nonce agreed, and the only reason the matrix was not silently scored
+against a mock.
+
+---
+
 # THE HEADLINE: WHETHER A CORRECT ANSWER CERTIFIES IS DECIDED BY A STRING MATCH AGAINST ANOTHER MODEL'S PROSE
 
     Failure:  the margin cannot be grounded from the harness's own
@@ -808,37 +839,6 @@ refused.
   negated by 'not'`).
 
 ---
-
----
-
-# WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
-
-Every live figure in this file was taken on a process that echoed a
-per-process `PONG-<nonce>` back verbatim. `describe_active_model()`'s flag is
-never trusted; it is RECORDED beside the nonce and twice in this round it
-disagreed with reality in both directions.
-
-**THE A/B RUNS ARE PINNED.** The first matrix attempt ran out of the shared
-checkout and another seat edited `app/engines/agent_loop.py` at 21:12:16,
-mid-matrix -- the second run died on `AttributeError: 'AgentLoop' object has no
-attribute '_measured_step_cost'`. An A/B whose arms run different product bytes
-measures the edit, not the arm. Everything in the matrix below was re-run from
-`git worktree` at `8132f3a`, clean apart from this seat's own untracked probes.
-
-**TWO RUNS ARE DECLARED AND DISCARDED:** `K-120b-truckle-c1` and
-`K-120b-bavin-k1`, taken off the dirty tree before I noticed. The first is
-quoted once below as ORIENTATION ONLY and is not in any count.
-
-**A CONFOUND I DID NOT CONTROL, as in FIELD_09:** `ps -W` showed three other
-`backend/.venv` python processes. Wall-clock is an upper bound under unknown
-concurrent load, and that matters here because wall-clock is one of the two
-axes the user's expectation inverts on.
-
-**AND THE PINNED TREE NEEDED `.env` COPIED IN.** `backend/.env` is gitignored,
-so a worktree has no provider. The nonce guard caught all fourteen runs
-immediately with `flag said is_mock=True` -- the one case where the flag and
-the nonce agreed, and the only reason the matrix was not silently scored
-against a mock.
 
 ---
 
