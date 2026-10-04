@@ -190,8 +190,12 @@ in this seat's files**:
   composes as a `Step` under that existing predicate, so the key is PROVENANCE
   and a refusal written next round is covered the day it is written.
 
-Token cost: **zero**. No schema property, no tool, no prompt text. Nothing in
-`SYSTEM_RULES` or `ACTION_SCHEMA` changed.
+Token cost: **zero**, asserted at EQUALITY rather than under a ceiling.
+`agent_loop.preamble_tokens(alpha_reachable)` measures **9,244** against
+`ALPHA_RUN_CEILING` 9,280 -- the exact figure the brief names, so the 36
+tokens of headroom are untouched. No schema property, no declared tool, no
+prompt text: nothing in `SYSTEM_RULES` or `ACTION_SCHEMA` changed, and the
+strip runs after the model has already answered.
 
 ## KNOWN CEILING, stated rather than hidden
 
