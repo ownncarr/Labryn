@@ -10885,6 +10885,26 @@ class AgentLoop:
             "a wrong answer that reads as an honest one, and it is the failure this gate "
             "is most likely to cause."
         )
+        # KEEP THE REST. MEASURED, FIELD_09 `run-01369313`: the answer shrank
+        # 3402 -> 2393 -> 1549 -> 1007 characters across four refusals, and the
+        # one attempt carrying the correct per-group means was the LAST,
+        # refused at "Revisions left: 0". The three exits above are each about
+        # ONE claim and none of them says the rest of the answer survives, so
+        # the model rewrote shorter every time and the table the run had
+        # already computed left with the prose. The user was handed a sentence
+        # ending in a colon.
+        #
+        # THE REFUSAL PATH DROPS NOTHING; THIS MESSAGE TAUGHT IT TO. That is
+        # why the fix is here and not in the gate: the gate named one claim and
+        # the model heard "write less".
+        lines.append(
+            "KEEP THE REST. Only the claim(s) named above are refused. Every "
+            "figure, table and <<<LABRYNN_RESULT>>> block in the answer you "
+            "just wrote is unaffected — re-send that same answer with those "
+            "claim(s) measured, scoped or deleted. A shorter answer is not a "
+            "safer one, and an answer that drops a result it already measured "
+            "is a worse answer than the one this gate refused."
+        )
         # The count is stated because the bound is real: an answer that cannot
         # get past this gate is reported to the user as UNCERTIFIED, never as
         # complete, and the model should spend its remaining attempts knowing
