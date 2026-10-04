@@ -274,6 +274,162 @@ def test_the_model_s_own_sentence_is_not_deleted_when_the_bounce_quotes_it(domai
     assert strip(answer, said=said) == answer
 
 
+# ---------------------------------------------------------------------------
+# 4. THE LEAK THAT WAS STILL OPEN: the harness APPENDING its own bounce
+# ---------------------------------------------------------------------------
+ROWS = {
+    "lightvessel": (
+        "station,watch_shift,lamp_hours,fog_signal_count,watched_on",
+        [("outer bank", 12, 41.0, 3, "2024-03-04"),
+         ("outer bank", 11, 44.5, 5, "2024-03-18"),
+         ("outer bank", 13, 39.0, 2, "2024-04-02"),
+         ("shoal head", 12, 43.0, 6, "2024-04-16"),
+         ("shoal head", 11, 40.5, 1, "2024-05-01"),
+         ("shoal head", 13, 45.0, 4, "2024-05-15"),
+         ("long sand", 12, 38.5, 7, "2024-06-03"),
+         ("long sand", 11, 42.0, 2, "2024-06-17"),
+         ("long sand", 13, 41.5, 5, "2024-07-01"),
+         ("inner gat", 12, 44.0, 3, "2024-07-15"),
+         ("inner gat", 11, 39.5, 6, "2024-08-05"),
+         ("inner gat", 13, 42.5, 4, "2024-08-19")],
+        "watch_shift", "lamp_hours", "lightlog.csv",
+    ),
+    "sawpit": (
+        "pit_id,kerf_mm,plank_count,sawyer_pair,sawn_on",
+        [("lower yard", 4, 58.0, 2, "2024-03-05"),
+         ("lower yard", 5, 61.0, 1, "2024-03-19"),
+         ("lower yard", 3, 56.5, 3, "2024-04-03"),
+         ("upper yard", 4, 60.0, 2, "2024-04-17"),
+         ("upper yard", 5, 57.0, 3, "2024-05-02"),
+         ("upper yard", 3, 62.0, 1, "2024-05-16"),
+         ("north bank", 4, 55.5, 2, "2024-06-04"),
+         ("north bank", 5, 59.0, 1, "2024-06-18"),
+         ("north bank", 3, 58.5, 3, "2024-07-02"),
+         ("south bank", 4, 61.5, 2, "2024-07-16"),
+         ("south bank", 5, 56.0, 3, "2024-08-06"),
+         ("south bank", 3, 60.5, 1, "2024-08-20")],
+        "kerf_mm", "plank_count", "sawlog.csv",
+    ),
+}
+
+#: Phrases that are only ever addressed to the MODEL. Each is a substring of
+#: `_adjudication_refusal`, the bounce this append used to carry, and none is
+#: in `_HARNESS_TO_MODEL` -- which is the point: a deny-list of four markers
+#: would have let most of this through even if it had been consulted, and it
+#: was not consulted on this path at all.
+ADDRESSED_TO_THE_MODEL = (
+    "the harness, not you",
+    "ABSTAINING IS NOT ONE OF THE EXITS",
+    "stratify_by",
+    "Or run the test that can actually evaluate the claim",
+    "is refused separately",
+)
+
+
+def _stage(domain):
+    """A project with this domain's csv on disk, inside the temp workspace."""
+    import pathlib as _p
+    import uuid
+
+    from app import store
+    from app.config import settings
+
+    header, rows, feature, target, filename = ROWS[domain["id"]]
+    pid = f"proj-adj-{domain['id']}-{uuid.uuid4().hex[:6]}"
+    path = _p.Path(settings.WORKSPACE_ROOT) / pid / "data" / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = [header] + [",".join(str(v) for v in r) for r in rows]
+    path.write_text("\n".join(body) + "\n", encoding="utf-8")
+    store.upsert_project(pid, name=pid, dataset_path=str(path.resolve()))
+    return pid, f"data/{filename}", feature, target
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=lambda d: d["id"])
+def test_a_blocking_verdict_reaches_the_reader_without_its_bounce(
+    temp_workspace, domain
+):
+    """THE LEAK THAT THE STRIP COULD NOT SEE, and the one the live store holds.
+
+    `_without_harness_feedback` runs on what the MODEL wrote, before the tool
+    even dispatches. Three hundred lines later the exit appends the harness's
+    own adjudication BOUNCE to `result.answer` -- the same text
+    `_adjudication_refusal` composes to send the model back for another turn.
+    So the strip and the append sit on opposite sides of one line, and
+    everything the strip was built to remove walked past it.
+
+    MEASURED on the live store: 6 of 133 non-empty output-node answers carry
+    the marker.
+
+    Nothing is simulated here but the model's four decisions: the real
+    `profile_dataset`, the real `record_hypothesis`, the real scipy test and
+    the real adjudicator. The data is null, so the pre-registered claim is
+    REFUTED and the verdict blocks.
+    """
+    pid, rel, feature, target = _stage(domain)
+    said = domain["modest"]
+    plan = [
+        {"thought": "see what the file holds", "tool": "profile_dataset",
+         "path": rel},
+        {"thought": "write the claim down before testing it",
+         "tool": "record_hypothesis",
+         "hypothesis": f"{feature} is associated with {target}",
+         "falsifier": "p_value > 0.05",
+         "prediction": f"higher {feature} goes with higher {target}"},
+        {"thought": "test it", "tool": "test_hypothesis", "path": rel,
+         "kind": "correlation", "feature": feature, "target": target},
+        {"thought": "report what the test found", "tool": "finish",
+         "answer": said},
+    ]
+    calls = []
+
+    def scripted(objective, dataset_path, history):
+        calls.append(None)
+        return dict(plan[min(len(calls) - 1, len(plan) - 1)])
+
+    loop = AgentLoop(pid, max_steps=8, dataset_path=rel, save_pipeline=False)
+    loop._next_action = scripted  # type: ignore[method-assign]
+    result = loop.run(f"Does {feature} change {target}? Say what you measured.")
+
+    assert loop.blocking_adjudications(), (
+        "the scenario is wrong: nothing blocked, so nothing was appended")
+    answer = str(result.answer or "")
+    assert said in answer, "the model's own sentence is still the answer"
+
+    # THE VERDICT STILL TRAVELS -- this is not a deletion.
+    assert "WHAT THE HARNESS ADJUDICATED" in answer
+    assert "CONFIRMATION" in answer
+
+    # AND THE HALF ADDRESSED TO THE MODEL IS GONE.
+    for marker in _HARNESS_TO_MODEL:
+        assert marker not in answer, marker
+    for phrase in ADDRESSED_TO_THE_MODEL:
+        assert phrase not in answer, phrase
+
+
+@pytest.mark.parametrize("domain", DOMAINS, ids=lambda d: d["id"])
+def test_the_two_audiences_never_disagree_about_the_verdict(domain):
+    """Composed twice, once per audience, from the SAME objects.
+
+    The risk in writing a second renderer is that it becomes a second OPINION.
+    Both read the adjudication's own `headline()` and `reason`, so they can
+    differ in tone and cannot differ in what was decided.
+    """
+    class _Adjudication:
+        def headline(self):
+            return "REFUTED: " + domain["id"]
+
+        reason = ("REFUTED by the pre-registered falsifier(s): p_value > 0.05. "
+                  "Measured pearson_r = 0.0256, p = 0.8629, n = 12.")
+
+    a = _Adjudication()
+    reader = AL._adjudication_for_the_reader([a])
+
+    assert a.headline() in reader
+    assert a.reason in reader
+    assert all(m not in reader for m in _HARNESS_TO_MODEL)
+    assert all(p not in reader for p in ADDRESSED_TO_THE_MODEL)
+
+
 def test_the_echo_set_is_built_from_lines_not_from_a_vocabulary():
     """`_harness_echoes` holds normalised LINES of what was said, and nothing
     else: no stemming, no substring matching, no list of words. A model that

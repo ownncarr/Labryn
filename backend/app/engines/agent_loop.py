@@ -1097,6 +1097,55 @@ def _without_harness_feedback(answer: str, said: Iterable[str] = ()) -> str:
     return re.sub(r"\n{3,}", "\n\n", answer).strip() if dropped else answer
 
 
+def _adjudication_for_the_reader(blocking: Collection[Any]) -> str:
+    """The adjudication verdict, written for the person reading the answer.
+
+    THE TWO AUDIENCES WERE ONE FUNCTION AND THE WRONG ONE SHIPPED.
+    `_adjudication_refusal` is a BOUNCE: it exists to send the model back for
+    another turn, so it is written in the second person, it names internal
+    machinery ("the harness, not you"), it lists the exits still open
+    ("Or run the test that can actually evaluate the claim (test_hypothesis
+    with the `controls` / `stratify_by` ...)") and it closes one off
+    ("ABSTAINING IS NOT ONE OF THE EXITS"). That is the right text for a model
+    mid-run and it was being appended to `result.answer`.
+
+    MEASURED: **6 of 133** non-empty output-node answers in the live store
+    carry the marker, and two fresh runs on two unrelated domains reproduced it
+    on the current code -- a 220-character answer followed by ~1,015 characters
+    of instructions to the model, filed `complete`. The strip that exists for
+    exactly this cannot reach it; it runs on what the MODEL wrote, before the
+    tool even dispatches, and this append happens at the exit.
+
+    SO THE VERDICT IS COMPOSED TWICE, ONCE PER AUDIENCE, AND NEITHER IS A
+    PARAPHRASE OF THE OTHER. Both read the SAME `Adjudication` objects -- the
+    headline and the reason the adjudicating engine computed -- so the two can
+    disagree about tone and can never disagree about what was decided. Nothing
+    is re-derived here and no verdict is softened: what is dropped is the half
+    addressed to someone who is not reading.
+
+    THIRD PERSON, NO IMPERATIVES, NO EXITS. A reader cannot act on a list of
+    tools the harness would accept next, and telling them which finishes a
+    model is allowed is telling them about a machine rather than about their
+    data. What they can act on is the verdict, its reason, and what the result
+    may be called.
+    """
+    lines = ["WHAT THE HARNESS ADJUDICATED, and what it means for this answer:"]
+    for a in blocking:
+        try:
+            lines.append(f"  - {a.headline()} - {a.reason}")
+        except Exception:  # pragma: no cover - a verdict is never worth the run
+            logger.debug("could not render an adjudication for the reader",
+                         exc_info=True)
+    lines.append(
+        "A pre-registered hypothesis in this state is not reported as a "
+        "CONFIRMATION. The measurement above stands as measured and is a result "
+        "in its own right -- a refuted hypothesis, with its statistic, its n and "
+        "its p-value, answers the question it was registered against. The "
+        "verdict governs what the result may be CALLED, not whether it counts."
+    )
+    return "\n".join(lines)
+
+
 def _without_figure_placement(answer: str) -> str:
     """Take the placement tokens back out of an answer.
 
@@ -6421,10 +6470,30 @@ class AgentLoop:
                 if blocking:
                     # Written by the harness, appended after the model's words,
                     # and not removable by anything the model can say.
+                    #
+                    # AND WRITTEN FOR THE READER, WHICH IS THE WHOLE OF THIS
+                    # EDIT. This line used to append
+                    # `self._adjudication_refusal(blocking)` -- the BOUNCE, the
+                    # text composed to send the model back for another turn,
+                    # in the second person, naming internal machinery and
+                    # arguing about which exits are open to it.
+                    #
+                    # MEASURED on the live store: 6 of 133 non-empty output-node
+                    # answers carry "ADJUDICATION (the harness, not you)", and a
+                    # fresh pair of runs reproduced it today on two unrelated
+                    # domains -- a 220-character answer followed by ~1,015
+                    # characters of instructions addressed to the model, filed
+                    # `complete`. The strip at the top of this branch cannot
+                    # reach it: it runs on what the MODEL wrote, 300 lines
+                    # earlier, and this append happens after it.
+                    #
+                    # The verdict still travels and the reader still cannot
+                    # miss it. What is dropped is the half that was never
+                    # theirs to read.
                     result.answer = (
                         (result.answer or "")
                         + "\n\n---\n"
-                        + self._adjudication_refusal(blocking)
+                        + _adjudication_for_the_reader(blocking)
                     )
                 break
 

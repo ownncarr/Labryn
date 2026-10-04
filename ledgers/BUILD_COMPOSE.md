@@ -57,7 +57,13 @@ Interpreter `backend/.venv/Scripts/python.exe`. Live store read `mode=ro` at
 `%LOCALAPPDATA%/Labrynn/state/labrynn.db`, 20.8 MB, 291 runs / 557 messages /
 426 steps / 4,004 run_nodes. `__pycache__` cleared repo-wide first.
 
-## 1. DOES HARNESS TEXT REACH THE USER? ONE RUN IN 291, AND IT IS CLOSED
+## 1. DOES HARNESS TEXT REACH THE USER? YES -- AND SEE THE CORRECTION
+
+> **READ THE CORRECTION AT THE END OF THIS LEDGER FIRST.** This section
+> scanned two surfaces and missed the third, which is the one the agent
+> path writes. The real figure is **6 of 133** output-node answers, the
+> leak is LIVE (2 of 2 fresh runs), and the mechanism is the harness
+> APPENDING its own bounce at `agent_loop.py:6422`, not a model echo.
 
 Ten needles, scanned over every string in every `runs.state` blob (recursive
 walk, path recorded) and over all 278 non-empty assistant `messages`:
@@ -348,3 +354,129 @@ first, full `backend/tests` with `-q -rf`. The one red inside my radius,
 worktree at my start commit and is **not mine**. The worktree has no
 `frontend/node_modules`, so the node-shelling files skip there - it attributes
 a red, it does not count one.
+
+---
+
+# CORRECTION: MY OWN SECTION 1 WAS MEASURED ON TOO FEW SURFACES
+
+Everything above section 1 says is true and it is not the whole answer. I
+scanned two surfaces -- `messages` (the chat reply) and `runs.state.answer`.
+There is a third, and it is the one the agent path actually writes:
+**the run graph's output node**. FIELD_08's `p1_leak_scan` scanned it while I
+was writing, and it holds **143 rows, 133 non-empty, and 6 of them carry
+`ADJUDICATION (the harness, not you)`** -- `run-98a16e08` plus
+`loop-edc600e2f1`, `loop-b7e071af2d` and `loop-4e2c38c9fc`. My "1 of 291" was
+the one of those six that also reached `runs.state`.
+
+AND IT IS LIVE, NOT HISTORICAL. FIELD_08's `p2` probe scripted four real
+actions (`profile_dataset`, `record_hypothesis`, the real scipy test, `finish`)
+against two unrelated domains on the CURRENT code and got the leak **2 for 2**:
+a 220-character model answer followed by ~1,015 characters addressed to the
+model, `status=complete`, `stopped=finished`. Their own field says
+`stripperWouldRemoveIt: true` -- which is the tell. **The stripper never saw
+it.**
+
+## THE MECHANISM IS NOT A MODEL ECHO. THE HARNESS APPENDS IT.
+
+`agent_loop.py:6422`, at the finish exit, before this change:
+
+```python
+                if blocking:
+                    # Written by the harness, appended after the model's words,
+                    # and not removable by anything the model can say.
+                    result.answer = (
+                        (result.answer or "")
+                        + "\n\n---\n"
+                        + self._adjudication_refusal(blocking)
+                    )
+```
+
+`self._adjudication_refusal` is the BOUNCE. Line 6062 of the same file passes
+its output to `_refused_turn` to send the model back for another turn. It is
+written in the second person, it names internal machinery, it lists the exits
+still open (`Or run the test that can actually evaluate the claim
+(test_hypothesis with the `controls` / `stratify_by` the hypothesis named)`)
+and it closes one off (`ABSTAINING IS NOT ONE OF THE EXITS. Finishing with
+"I could not determine" over a test that returned a verdict is refused
+separately.`).
+
+The strip runs at the TOP of the finish branch, on what the MODEL wrote, before
+the tool dispatches. This append happens ~300 lines later, at the exit. They
+are on opposite sides of one line, which is why a deny-list of four markers
+looked adequate and was never consulted on the path that actually leaks.
+
+Reproduced independently here, on my own two domains, with a scripted model and
+every real tool and gate
+(`test_a_blocking_verdict_reaches_the_reader_without_its_bounce`): the
+pre-registered claim comes back `ASSUMPTION VIOLATED` -- "12 ordered rows is too
+few for a unit-root test (need 25)" -- `blocking_adjudications()` is non-empty,
+and before the fix the answer carried the whole bounce.
+
+## THE FIX IS THE USER'S OWN DECISION RULE
+
+`_adjudication_for_the_reader(blocking)` -- a SECOND rendering of the SAME
+`Adjudication` objects, for the other audience. Both read `a.headline()` and
+`a.reason`, which the adjudicating engine computed, so the two can differ in
+tone and can never differ about what was decided. Third person, no imperatives,
+no tool names, no list of exits. What it says instead is the thing a reader can
+act on:
+
+```
+WHAT THE HARNESS ADJUDICATED, and what it means for this answer:
+  - ASSUMPTION VIOLATED: feature -> target - The unit-root test could not be run
+    on ['watch_shift', 'lamp_hours']: 12 ordered rows is too few for a unit-root
+    test (need 25). [...]
+A pre-registered hypothesis in this state is not reported as a CONFIRMATION. The
+measurement above stands as measured and is a result in its own right -- a
+refuted hypothesis, with its statistic, its n and its p-value, answers the
+question it was registered against. The verdict governs what the result may be
+CALLED, not whether it counts.
+```
+
+**Nothing is softened and nothing is deleted.** The verdict still travels with
+the answer, which is what the old comment at that site promised and what the
+reader needs. What is dropped is the half addressed to someone who is not
+reading.
+
+## WHAT I LEFT ALONE AT THE OTHER FOUR APPEND SITES, and why
+
+`result.answer` is appended to at five places. Four of them were already
+reader-facing and stay untouched:
+
+| line | appends | audience |
+|---|---|---|
+| 6396 | `_reproduce.report` / `checks_report` | reader; 0 marker hits in the corpus |
+| 6405 | `THIS ANSWER DEPENDS ON WHICH MEASURE WAS RANKED:` + the clash note | reader |
+| 7214 | `_unreported_output(result)` | reader |
+| 7266 | `conclude.from_robustness(...).statement` | reader, and gated |
+| **6422** | **`_adjudication_refusal(blocking)`** | **the MODEL. fixed.** |
+
+FIELD_08 also found `SUPERSEDING TEST (attempt N). This hypothesis has already
+been adjudicated...` in 2 output-node answers, "not in the blocklist". It
+arrives through `a.reason`, composed by `adjudicate._supersession_note`, and I
+left it: it is a factual re-test history with its statistics, n and p-values --
+a record, not an instruction to the model -- and `adjudicate.py` is not this
+seat's file. Named here so it is a decision rather than an omission.
+
+## MUTATION
+
+| mutant | effect |
+|---|---|
+| M6 the append restored to `self._adjudication_refusal(blocking)` | **2 red** - `..._reaches_the_reader_without_its_bounce`, both domains |
+
+Restored byte-identically, sha256 verified.
+
+## WHAT THIS DOES TO GATE 3
+
+**Q1 was the right question asked of the wrong surface.** I asked whether a
+refusal body could survive an ECHO, predicted 0 of 16, and built a strip that
+delivers that. It was not wrong -- it closed three measured holes and a
+mutation kills each one -- but it was not where the live leak was. The live leak
+needed no model at all. I found the deny-list's coverage gap by reading the
+stripper and missed the append by not scanning the surface the agent path
+writes. Measuring two surfaces and calling it the answer is the mistake, and it
+is the same shape as the probe defect scored under Q3.
+
+The second half of the brief's instruction is what saved it: "quote bytes or
+report zero". I quoted bytes for 1 of 291 and should have asked why that number
+disagreed with a defect the user had seen with their own eyes.
