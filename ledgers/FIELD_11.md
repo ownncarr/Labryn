@@ -304,6 +304,101 @@ by construction, and no amount of model improvement can cross it.
 
 ---
 
+# THE HARNESS HANDS THE MODEL THE FIGURE AND THEN REFUSES THE ANSWER FOR REPEATING IT
+
+    Failure:  the harness opens the protocol note itself, puts 700 characters
+              of it into EVERY turn's prompt, and files no evidence for it. So
+              every figure the note states is `ungrounded` the moment the model
+              quotes it -- including the prior claim the task exists to
+              adjudicate.
+    Layer:    workspace triage (prompt) <-> evidence ledger (no item)
+
+`agent_loop.py:232-240` builds the block, and its own first line says what it
+is:
+
+    "WORKSPACE TRIAGE — deterministic pre-read before choosing a tool."
+    ...
+    for row in [r for r in rows if r["kind"] == "note"][:4]:
+        text = row["path"].read_text(encoding="utf-8", errors="replace")
+        ...
+        note_lines.append(f"Note excerpt from {row['rel']}: {text[:700]}")
+
+**The harness opens the file.** Measured on `run-7ba80a46`'s own captured
+prompts -- the bytes the process sent, saved beside the result -- the note
+reaches the model on **12 of 12 turns**:
+
+    turn 0   volatile 8,011 chars    "Tydderley" x1   "18.0" x1   "2024" x1
+    turn 1   volatile 12,261 chars   "Tydderley" x1   "18.0" x1   "2024" x1
+    turn 2   volatile 14,725 chars   "Tydderley" x1   "18.0" x1   "2024" x1
+    ... (all 12)
+
+verbatim, from turn 0:
+
+    Note excerpt from data\protocol.md: # Run protocol, revision 4 ## The
+    question Which curd_room has the highest mean rind_firmness (units), and by
+    how much does it lead the next one? We need the margin stated explicitly.
+    ## What the prior report claimed The 2024 report concluded that
+    **Tydderley** leads, by **18.0 units**. Check whether that replicates on
+    the current data and say plainly whether it holds up.
+
+And the run's step 5 refusal, verbatim:
+
+    ungrounded: 2024 appears in no recorded observation for this run, and is
+    not a difference, ratio or percentage of two of them
+      HERE: The prior >>>2024<<< report claimed that Tydderley leads in mean
+      rind_firmness by 18.…
+
+**The run never called `read_file` or `read_document`.** Its eleven steps are
+`profile_dataset, screen_leakage, inspect_rows, rank_signals, transform_data,
+finish, inspect_rows, finish, transform_data, finish, finish`. It did not need
+to: the harness had already read the note for it. So no evidence item for the
+note exists, and the note's figures are unquotable.
+
+**The kind that would carry it EXISTS and is wired for a different tool.**
+`EvidenceKind.EXTERNAL_SOURCE` is on the enum, is a member of
+`GROUNDING_KINDS` (`antihallucination.py:176`) and is the sole member of
+`REPORTED_KINDS` (`:219`); `_GROUNDING_TOOLS["read_document"]` resolves to it,
+checked live. Its own comment states the test it passes:
+
+    # A fetched file or a read document is not the model's own output, so citing
+    # it is not circular — that is the only question grounding asks.
+
+The triage pre-read satisfies that test exactly -- the harness read it -- and
+is not an evidence item. The comment at `agent_loop.py:1538` still says
+`EvidenceKind.EXTERNAL_SOURCE` "does not exist yet"; it does, and
+`_EXTERNAL_SOURCE_KIND` resolves to it, so that comment is stale.
+
+### Smallest failing behaviour
+
+Put a note in the workspace, let the triage read it, and quote one number from
+it in the answer.
+
+### Real-user equivalent
+
+The user's own note says the thing. The harness reads the user's note, shows
+the model the sentence, and then tells the model that sentence is unsupported.
+The task the user set -- "tell me whether the prior report holds up" -- cannot
+be answered in words, because stating what the prior report said is a claim the
+run cannot ground.
+
+### Not-allowed fixes
+
+* Do NOT ground the note by flattening it into a `DATASET_PROFILE`. The comment
+  at `agent_loop.py:1538-1544` already refuses that and gives the reason -- "a
+  lie about provenance, in the one module whose job is to not lie about
+  provenance".
+* Do NOT ground the note and leave `REPORTED_KINDS` alone without checking
+  `_provenance_of`: `check` (`antihallucination.py:3717-3719`) switches the
+  measured pool as soon as `ledger.reports_anything()` is true, so adding the
+  first EXTERNAL_SOURCE item to a run CHANGES how every other figure in it is
+  provenance-stamped. That is a second effect in the same call and it is
+  currently exercised by nothing -- its own comment says "every run in the
+  stored corpus (255 runs, zero external-source steps)".
+
+---
+
+---
+
 # WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
 
 Every live figure in this file was taken on a process that echoed a
