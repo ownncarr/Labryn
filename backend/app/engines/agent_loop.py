@@ -972,7 +972,9 @@ MEASURED_TOKENS_PER_STEP = 27_000
 #: to ask for.
 _FIGURE_PLACEMENT_RE = re.compile(r"^[ 	]*\[\[\s*figure\s*\d+\s*\]\][ 	]*$",
                                   re.I | re.M)
-_FINAL_RESULT_BLOCK_RE = re.compile(r"<<<LABRYNN_RESULT>>>.*?<<<END>>>", re.S)
+_FINAL_RESULT_BLOCK_RE = re.compile(
+    r"<<<LABRYNN_RESULT>>>.*?<<<(?:END|END_LABRYNN_RESULT)>>>", re.S
+)
 
 
 #: Lines the HARNESS wrote TO the model, which must never reach the user.
@@ -1051,6 +1053,26 @@ def _without_figure_placement(answer: str) -> str:
     # writer intended — and never below that, which would run two paragraphs
     # together.
     return re.sub(r"\n{3,}", "\n\n", without).strip()
+
+
+def _result_block_in_final_answer(answer: str) -> str:
+    """Tell the model when it put execution-channel data in the reader answer.
+
+    `<<<LABRYNN_RESULT>>>` is not prose and it is not a citation. It is an
+    execution protocol: only a tool observation can be parsed, re-derived and
+    stamped into the ledger. When a model pastes that block into `finish`, the
+    UI receives raw harness syntax while the evidence gate sees model-authored
+    text, which is the worst of both worlds.
+    """
+    if not _FINAL_RESULT_BLOCK_RE.search(str(answer or "")):
+        return ""
+    return (
+        "FINAL ANSWER REFUSED: `<<<LABRYNN_RESULT>>>` blocks only count when an "
+        "execution tool emits them. Do not paste result blocks inside `finish`. "
+        "Either run the measurement in a tool so the harness can record it, or "
+        "rewrite the final answer as ordinary prose citing only values already "
+        "present in recorded observations."
+    )
 
 
 def budget_for_steps(max_steps: int) -> int:
@@ -5991,8 +6013,9 @@ class AgentLoop:
             self._ground_refusals = 0
 
             if tool == "finish":
+                raw_answer = str(action.get("answer") or "")
                 answer = _without_harness_feedback(
-                    _without_figure_placement(str(action.get("answer") or ""))
+                    _without_figure_placement(raw_answer)
                 )
                 # A pre-registered hypothesis that was REFUTED, or answered by a
                 # test that cannot evaluate it, may not be reported as a result.
@@ -6031,6 +6054,7 @@ class AgentLoop:
                     self._abstained_against_the_profile(answer),
                 ) if r]
                 refusals = abstention + [r for r in (
+                    _result_block_in_final_answer(raw_answer),
                     self._adjudication_refusal(blocking) if blocking else "",
                     self._unadjudicated_reproduction(answer),
                     # THE PLAN'S OWN UNFINISHED BUSINESS. Measured: 35 of 70

@@ -225,6 +225,17 @@ def test_the_superlative_route_reaches_the_superlative_judge(loop, temp_workspac
     assert v is not None and v.verdict is Verdict.GROUNDED, v and v.reason
 
 
+def test_a_snake_case_method_name_is_not_a_superlative(loop):
+    """`newey_west` is an estimator name, not a claim that something is newest.
+
+    The live harness run was blocked by a ranking gate because the generative
+    `-est` matcher read a snake_case method identifier as English prose.
+    """
+    v = _verdict_for("I used newey_west standard errors.", loop.ledger,
+                     ClaimKind.SUPERLATIVE)
+    assert v is None
+
+
 def test_a_whole_frame_aggregate_is_not_a_ranking(loop, temp_workspace):
     """NON-VACUITY. `by == []` is the ONE-figure-over-all-rows scalar, and one
     figure is not an order over candidates. If every aggregate stamped a

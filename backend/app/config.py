@@ -251,6 +251,15 @@ def _migrate_state(legacy: Path, target: Path) -> None:
 _WARNED_STATE_REASONS: set[str] = set()
 
 
+def _probe_writable_dir(path: Path) -> None:
+    """Create, write and remove one file in `path`, or raise the OS error."""
+    path.mkdir(parents=True, exist_ok=True)
+    probe = path / ".labrynn-write-probe"
+    with open(probe, "w", encoding="utf-8") as handle:
+        handle.write("ok")
+    probe.unlink(missing_ok=True)
+
+
 def resolve_state_root() -> tuple[Path, str]:
     """`state_root()`, and WHY that directory -- the value and its source.
 
@@ -280,9 +289,10 @@ def resolve_state_root() -> tuple[Path, str]:
     The sibling is still used for a REPOINTED workspace, where it is wherever
     the operator put that workspace and not in this repository.
 
-    `ponytail: creatability is the probe -- an EXISTING but read-only directory
-    still passes and fails later at the database. Probe with a real write if
-    that is ever measured.`
+    `ponytail: creatability was not enough. A sandboxed QA run could create
+    `~/.local/state/labrynn` but not write the atomic temp file inside it, so
+    model-session persistence logged a warning on every run. The probe is now a
+    real file write, the same operation the stores need.
     """
     ws = settings.WORKSPACE_ROOT
     try:
@@ -296,11 +306,11 @@ def resolve_state_root() -> tuple[Path, str]:
     else:
         user = _user_state_dir()
         try:
-            user.mkdir(parents=True, exist_ok=True)
+            _probe_writable_dir(user)
         except OSError as e:
             root = Path(tempfile.gettempdir()) / f"labrynn-state-{os.getuid() if hasattr(os, 'getuid') else 'user'}"
             why = (
-                f"per-user state directory {user} could not be created "
+                f"per-user state directory {user} could not be written "
                 f"({type(e).__name__}: {e}); degraded to the temp state directory"
             )
             if why not in _WARNED_STATE_REASONS:

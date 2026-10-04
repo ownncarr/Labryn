@@ -1059,7 +1059,11 @@ class FactCheckerEngine:
         # of the script, but data summaries are printed BEFORE it — so a CSV
         # value containing the marker produced a forged block that won the
         # search and supplied the harness's own trust keys.
-        matches = re.findall(r"<<<LABRYNN_RESULT>>>(.*?)<<<END>>>", stdout or "", re.DOTALL)
+        matches = re.findall(
+            r"<<<LABRYNN_RESULT>>>(.*?)<<<(?:END|END_LABRYNN_RESULT)>>>",
+            stdout or "",
+            re.DOTALL,
+        )
         if not matches:
             return None
         try:

@@ -18,7 +18,12 @@ there costs a whole class of answers, not one step.
 import pytest
 
 from app.engines import agent_loop
-from app.engines.agent_loop import _sandbox_remedy
+from app.engines.agent_loop import (
+    _result_block_in_final_answer,
+    _sandbox_remedy,
+    _without_figure_placement,
+)
+from app.engines.antihallucination import Evidence, EvidenceKind, EvidenceLedger
 
 RULES = "\n".join(str(line) for line in agent_loop.SYSTEM_RULES)
 
@@ -92,6 +97,24 @@ def test_both_needles_are_required():
     assert only_error == "" and only_context == ""
     assert _sandbox_remedy(
         "ValueError: Invalid format specifier", "<<<LABRYNN_RESULT>>>") != ""
+
+
+def test_the_legacy_end_marker_is_still_a_result_block():
+    text = '<<<LABRYNN_RESULT>>>{"r": 0.42, "_labrynn_verified_keys": ["r"]}<<<END_LABRYNN_RESULT>>>'
+    led = EvidenceLedger()
+    led.add(Evidence(EvidenceKind.RESULT_BLOCK, text, ref_id="step-2:run_python"))
+
+    assert 0.42 in led.numbers()
+    assert _without_figure_placement("summary\n" + text) == "summary"
+
+
+def test_a_result_block_in_finish_gets_actionable_remedy():
+    note = _result_block_in_final_answer(
+        'Done.\n<<<LABRYNN_RESULT>>>{"value": 7}<<<END_LABRYNN_RESULT>>>'
+    )
+
+    assert "FINAL ANSWER REFUSED" in note
+    assert "execution tool emits" in note
 
 
 def test_every_remedy_entry_is_actually_reachable():

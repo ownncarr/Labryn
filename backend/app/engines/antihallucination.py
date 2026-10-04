@@ -185,7 +185,10 @@ REPORTED_KINDS = frozenset({EvidenceKind.EXTERNAL_SOURCE})
 
 
 #: The delimiters a sandbox script prints its structured result between.
-_RESULT_BLOCK_RE = re.compile(r"<<<LABRYNN_RESULT>>>(.*?)<<<END>>>", re.DOTALL)
+_RESULT_BLOCK_RE = re.compile(
+    r"<<<LABRYNN_RESULT>>>(.*?)<<<(?:END|END_LABRYNN_RESULT)>>>",
+    re.DOTALL,
+)
 
 
 def _narrowed_to_result_block(evidence: "Evidence") -> "Evidence":
@@ -3122,6 +3125,8 @@ def extract_claims(text: str, ledger: Optional["EvidenceLedger"] = None) -> list
         (_TEMPORAL_ANCHORED_RE, ClaimKind.TEMPORAL),
     ):
         for m in regex.finditer(text):
+            if kind is ClaimKind.SUPERLATIVE and "_" in m.group():
+                continue
             if kind is ClaimKind.SUPERLATIVE and m.group().lower() in _NOT_SUPERLATIVE:
                 continue
             if kind is ClaimKind.SUPERLATIVE and _METHOD_PHRASE_RE.match(text, m.start()):

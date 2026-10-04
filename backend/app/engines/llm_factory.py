@@ -787,57 +787,25 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2) -> BaseC
         base_url, api_key = endpoint
         target = _target_model(provider, model)
         try:
-            from langchain_openai import ChatOpenAI
-
-            kwargs: dict[str, Any] = dict(
-                model=target, api_key=api_key, base_url=base_url,
+            llm = DirectOpenAICompatibleChatModel(
+                model_name=target,
+                api_key=api_key,
+                base_url=base_url,
                 temperature=temperature,
-                # Asked about the id AS GIVEN: an output cap is a property of
-                # the model, not of who is serving it.
                 max_tokens=_output_cap(provider, target),
                 timeout=_request_timeout_seconds(),
+                request_kwargs=(
+                    {"extra_body": {"provider": _routing()}}
+                    if provider == "openrouter" else {}
+                ),
             )
-            # `extra_body`, NOT `model_kwargs`. The latter is spread into
-            # `Completions.create()`, which rejects any argument the OpenAI SDK
-            # does not define -- and `provider` is OpenRouter's extension, not
-            # OpenAI's. It raised TypeError before a single token was sent, so
-            # every run died at `schema_failure` with 0 calls. Extra body fields
-            # pass through to the endpoint untouched, which is what a vendor
-            # extension needs. Sent ONLY to OpenRouter: another host would
-            # reject a field it has never defined.
-            if provider == "openrouter":
-                kwargs["extra_body"] = {"provider": _routing()}
-
-            llm = ChatOpenAI(**kwargs)
             _ACTIVE_MODEL.update(provider=provider, model=target,
-                                 is_mock=False, reason="ok")
-            logger.info("LLM resolved: %s/%s via %s", provider, target, base_url)
+                                 is_mock=False, reason="direct_openai_compatible")
+            logger.info("LLM resolved directly: %s/%s via %s", provider, target, base_url)
             return llm
         except Exception as e:
-            logger.warning(
-                "Failed to initialize %s LangChain client: %s; trying direct OpenAI-compatible client",
-                provider, e,
-            )
-            try:
-                llm = DirectOpenAICompatibleChatModel(
-                    model_name=target,
-                    api_key=api_key,
-                    base_url=base_url,
-                    temperature=temperature,
-                    max_tokens=_output_cap(provider, target),
-                    timeout=_request_timeout_seconds(),
-                    request_kwargs=(
-                        {"extra_body": {"provider": _routing()}}
-                        if provider == "openrouter" else {}
-                    ),
-                )
-                _ACTIVE_MODEL.update(provider=provider, model=target,
-                                     is_mock=False, reason="direct_openai_compatible")
-                logger.info("LLM resolved directly: %s/%s via %s", provider, target, base_url)
-                return llm
-            except Exception as direct:
-                failure_reason = f"{provider} init failed: {e}; direct client failed: {direct}"
-                logger.warning("Failed to initialize %s direct client: %s", provider, direct)
+            failure_reason = f"{provider} direct client init failed: {e}"
+            logger.warning("Failed to initialize %s direct client: %s", provider, e)
 
     elif provider == "openai":
         target = _target_model("openai", model)

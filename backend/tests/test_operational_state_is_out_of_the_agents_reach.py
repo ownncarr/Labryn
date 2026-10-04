@@ -300,7 +300,7 @@ def test_an_uncreatable_per_user_directory_degrades_to_the_sibling_and_says_so(
         "state degraded to the workspace sibling, which with a real default "
         "workspace is inside the repository -- the arrangement an `rm -rf` "
         "destroyed a 255-run corpus in")
-    assert str(blocked) in why and "could not be created" in why, why
+    assert str(blocked) in why and "could not be written" in why, why
     assert any(str(blocked) in r.getMessage() and r.levelname == "WARNING"
                for r in caplog.records), "the degraded choice was not logged"
     # And the stores follow it rather than staying in the workspace.
