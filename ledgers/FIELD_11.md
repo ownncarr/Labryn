@@ -147,6 +147,32 @@ What that invalidates and what it does not:
 concurrent load, and that matters here because wall-clock is one of the two
 axes the user's expectation inverts on.
 
+**LINE NUMBERS: THE SHARED CHECKOUT MOVED UNDER ME WHILE I READ IT.** Another
+seat added ~250 lines to `agent_loop.py` during this round, so some citations
+below are the WORKING-TREE line and some are the pinned one. Rather than rewrite
+every reference and risk getting one wrong, here is the mapping, both sides
+grepped for the same bytes. **The pinned column is the one the measurements were
+taken at.**
+
+| bytes cited | at `8132f3a` | working tree |
+|---|---|---|
+| `"transform_data": EvidenceKind.DATASET_PROFILE` | `agent_loop.py:1462` | `:1506` |
+| `BE DELIBERATELY LAZY` | `agent_loop.py:2643` | `:2698` |
+| `_escalate = _flow_report...` | `agent_loop.py:15030` | `:15280` |
+| `out["flowReview"] = {` | `agent_loop.py:15074` | `:15324` |
+| `A GROUPED AGGREGATE IS A RANKING` | `agent_loop.py:15194` | `:15444` |
+| `NOT RUN. {tool} has failed ... DIFFERENT ways` | `recovery.py:419` | `:431` |
+| `elif e.kind is EvidenceKind.DATASET_PROFILE` | `antihallucination.py:323` | `:323` |
+| `is not a difference, ratio or percentage` | `antihallucination.py:3892` | `:3892` |
+| `class PromptState` | `prompt_compiler.py:543` | `:543` |
+
+`antihallucination.py`, `prompt_compiler.py` and `recovery.py` were not edited
+this round beyond that, so their numbers are stable; every `agent_loop.py`
+number in this file should be read through the table. **`_final_step_notice`
+and the clock it carries exist ONLY in the working-tree column** -- they are
+another seat's work this round and are not at `8132f3a`, which is why the
+measurements show no step-budget disclosure at all.
+
 **AND THE PINNED TREE NEEDED `.env` COPIED IN.** `backend/.env` is gitignored,
 so a worktree has no provider. The nonce guard caught all fourteen runs
 immediately with `flag said is_mock=True` -- the one case where the flag and
