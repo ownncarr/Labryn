@@ -80,3 +80,266 @@ writes nothing there.
 ---
 
 *(findings below, written after the probes ran)*
+
+---
+
+# WHAT WAS MEASURED, AND WHERE IT WAS MEASURED
+
+Every live figure in this file was taken on a process that echoed a
+per-process `PONG-<nonce>` back verbatim. `describe_active_model()`'s flag is
+never trusted; it is RECORDED beside the nonce and twice in this round it
+disagreed with reality in both directions.
+
+**THE A/B RUNS ARE PINNED.** The first matrix attempt ran out of the shared
+checkout and another seat edited `app/engines/agent_loop.py` at 21:12:16,
+mid-matrix -- the second run died on `AttributeError: 'AgentLoop' object has no
+attribute '_measured_step_cost'`. An A/B whose arms run different product bytes
+measures the edit, not the arm. Everything in the matrix below was re-run from
+`git worktree` at `8132f3a`, clean apart from this seat's own untracked probes.
+
+**TWO RUNS ARE DECLARED AND DISCARDED:** `K-120b-truckle-c1` and
+`K-120b-bavin-k1`, taken off the dirty tree before I noticed. The first is
+quoted once below as ORIENTATION ONLY and is not in any count.
+
+**A CONFOUND I DID NOT CONTROL, as in FIELD_09:** `ps -W` showed three other
+`backend/.venv` python processes. Wall-clock is an upper bound under unknown
+concurrent load, and that matters here because wall-clock is one of the two
+axes the user's expectation inverts on.
+
+**AND THE PINNED TREE NEEDED `.env` COPIED IN.** `backend/.env` is gitignored,
+so a worktree has no provider. The nonce guard caught all fourteen runs
+immediately with `flag said is_mock=True` -- the one case where the flag and
+the nonce agreed, and the only reason the matrix was not silently scored
+against a mock.
+
+---
+
+# A CLOSED CYCLE THE HARNESS AUTHORS BOTH HALVES OF
+
+    Failure:  the futility guard sends the model to `run_python`; `run_python`
+              sends it back to `transform_data`; `transform_data` is refused
+              again. Eleven of eighteen steps, and the note claims each one
+              was free.
+    Layer:    recovery engine / grounding contract
+
+Error-class census over the pre-fix limit-task stores, read cold in a separate
+process with no provider (`p2_clock.py trace`):
+
+    gpt-oss-120b  hackle    RefusedAsFutile  8  retryable_modified 2   of 18
+    gpt-oss-120b  saltern   RefusedAsFutile 11  retryable_modified 2   of 18
+    gpt-oss-20b   hackle    RefusedAsFutile  1  RefusedBeforeExecution 3
+    gpt-oss-20b   saltern   RefusedBeforeExecution 3
+    qwen3-8b      hackle    NotApplicableHere 1 RefusedBeforeExecution 1
+    qwen3-8b      saltern   InvalidArguments 1
+
+**61% of the 120b's saltern budget went to a tool the harness had already
+refused.** The refusal note, `app/engines/recovery.py:419-427`, as it reached
+the model on step 17 of 18 (`run-913e86ef-agent-17`):
+
+    NOT RUN. transform_data has failed 2 DIFFERENT ways this run
+    (retryable_modified; steps 2, 4), each time with different arguments. The
+    arguments are not the problem - two corrections that both failed is what
+    rules them out - so a third shape will fail too and NO STEP WAS SPENT ON IT.
+    What failed last time: InvalidArguments: join right 'data/floor_lookup.csv'
+    does not exist
+    ...
+    Either another tool has to answer this question, or the question needs
+    restating. Say which.
+
+**"no step was spent on it" is false, and the row carrying the sentence is the
+proof.** `agentAction.index` on that row is **17**. `for i in
+range(_budget.HARD_CEILING)` at `agent_loop.py:5996` has already advanced,
+`_persist_step` has written the row (`agent_loop.py:7144`), and the futile
+branch at `:7189` ends in `continue`, which advances `i` again. The turn is
+consumed in full and the model is told it was free -- so a model trying to be
+frugal has no reason to stop re-sending, and the 120b re-sent eleven times.
+
+**The note's two options exclude concluding.** "Either another tool has to
+answer this question, or the question needs restating." There is no third
+clause offering `finish` with what is already held, on the one message a
+circling run reads most often.
+
+**THE CYCLE ITSELF.** The refusal's own `STILL OPEN` block names the route:
+
+    1. ANOTHER TOOL, named by this one's own registration: run_python --
+       needs code, which the failed call did not carry
+
+The 120b took it. Its `run_python` step is correct code -- read both files,
+`merge(lookup, on='shed_code')`, `groupby(...).mean()`, sort, subtract the
+margin -- and the harness's reply to it was:
+
+    GROUNDING: none. You wrote this script, so what it printed is your word,
+    not a measurement - nothing in this output can support a figure in your
+    final answer.
+    ...
+    transform_data on the ORIGINAL file takes it: derive, then aggregate ...
+
+So the futility guard points at `run_python` and `run_python` points back at
+`transform_data`, which is refused on sight. The 120b-saltern then called
+`transform_data` **six more times** after its own script had already computed
+the answer. Both signposts are the harness's own prose, and together they close
+a loop with no exit -- and nothing in the prompt tells the model how many
+times round it can afford to go.
+
+### Smallest failing behaviour
+
+Make any tool fail twice for an argument reason, then call it a third time. The
+refusal arrives, the step row is written, the index advances, and the text says
+the step was free.
+
+### Not-allowed fixes
+
+* Do NOT weaken the `run_python` grounding rule. It is the reason a model's own
+  arithmetic is not evidence, and FIELD_09 recorded what re-admitting it cost.
+* Do NOT exempt `transform_data` from the futility guard. The guard was right
+  on the facts it had. What is wrong is that it prices the turn at zero and
+  offers no door to an answer.
+
+---
+
+# A FIGURE THE HARNESS ITSELF RE-DERIVED WAS WITHHELD FROM THE USER
+
+    Failure:  `run_python`'s result block was independently re-derived and
+              ADMITTED (`groundingKind: replayed_derivation`), and the partial
+              door refuses to quote it by design. The user got a column schema
+              instead.
+    Layer:    partial answer composer
+
+Run `run-e4f151bf`, 120b, hackle. The step row, cold:
+
+    step 16   tool run_python   groundingKind: replayed_derivation
+
+`replayed_derivation` is the harness's own recomputation agreeing with the
+model's -- the strongest grounding label in the product. `_partial_answer`
+excludes it anyway, and says so in its own docstring,
+`agent_loop.py:8293-8296`:
+
+    # `run_python` stays excluded even when its result block WAS
+    # independently re-derived and admitted: what would be quoted is still
+    # the script's own stdout, and generated source never leaves.
+
+What the user holds instead, `output:run-e4f151bf.answer`, 4,363 characters,
+first lines:
+
+    This run measured 3 step(s) with profile_dataset, rank_signals,
+    screen_leakage, but stopped before writing a final conclusion.
+
+    Evidence checked so far:
+    - Step 0 (profile_dataset)
+    fileName: hackle runs (final) 3.csv
+    fileSize: 890
+    columns[8]{name,type,sampleValues,levels,nullCount,distinctCount,min,max,mean}:
+      run_id,text,R0001|R0002|R0003|R0004|R0005,...
+    previewRows[10]{run_id,shed_code,yarn_twist,...}
+    targetCandidate: laid_on
+
+`basis: measured_from_rows` and `flags[5]{column,check,severity,detail}`
+follow. **The run says it "measured 3 step(s)" and it took 18** -- correct
+about measuring steps, and read by a user as a run that barely started.
+
+**MY OWN INSTRUMENT'S BLIND SPOT, recorded because it would read as a clean
+check.** `p1_limit`'s `noHarnessTextLeak` PASSES on this answer: it looks for
+four named markers (`groundingKind`, `certifiable`, `max_steps_partial`,
+`RefusedBefore`) and this is a different dialect of the same thing. No marker
+list can see `previewRows[10]{...}`.
+
+**And the rescue composer exists and fired for a SMALLER model.** The 20b's
+saltern partial, cold off `output:run-14b2bfdb`:
+
+    Answer: F1 leads with 61.400; the next highest is F2 at 57.567, so the
+    measured lead is 3.833.
+
+3.833 is correct to the digit -- this probe computes the truth from the same
+rows it writes and `demo()` asserts it. `_measured_lead_summary`
+(`agent_loop.py:8415-8441`) composed it deterministically with no model call,
+and it reads **only** steps where `step.tool == "transform_data"`
+(`:8424`). The 120b -- whose `transform_data` was refused eleven times and
+whose aggregate therefore lived in `run_python` -- gets nothing from it. The
+one path that hands a ceiling-stopped run its answer is keyed on the single
+tool the bigger model was blocked from using.
+
+Note what the 20b's rescue reports: `F1` and `F2`, the CODES. The readable
+names were in the lookup -- the join the whole task is built around.
+
+---
+
+# CONCLUDING IS THE MOST HEAVILY GATED ACTION IN THE LOOP
+
+    Failure:  `finish` passes ~15 distinct refusal gates; a longer, more
+              detailed answer offers more surface to them, so a better writer
+              is refused more often and pays a step each time.
+    Layer:    finish door
+
+Fifteen distinct refusal headlines stand in front of an answer --
+`agent_loop.py:1074 :8669 :8734 :8826 :8863 :9043 :10020 :10113 :10123 :10166
+:10393 :10451 :10560 :10703 :10812 :11034 :11146 :13395`.
+
+The six finish refusals the 20b took, quoted off its own step rows
+(`run-f6587dc1`, `run-14b2bfdb`):
+
+    finish@2   REQUESTED DELIVERABLE MISSING: the user asked for a durable
+               output ... but no step created a file artifact
+    finish@4   FINISH REFUSED by the evidence gate. The answer contains central
+               deliverable claims that no recorded step verifies
+    finish@5   ungrounded: 2024 appears in no recorded observation for this run,
+               and is not a difference, ratio or percentage
+    finish@6   ungrounded: 'highest' ranks something this run never ranked; the
+               recorded ordering covers floor_code
+    finish@7   this sentence asserts a joint relationship over crust_depth,
+               floor_code, and ...
+    finish@10  4 claim(s) that nothing this run measured supports
+
+**`ungrounded: 2024` is the YEAR in the protocol note's own sentence** ("The
+2024 report concluded that ..."). The task asks the model to adjudicate that
+report; the gate refuses the answer for naming its year. Each of these six cost
+a step, and `run-f6587dc1` then died with *"The token budget ran out before the
+agent wrote its conclusion"*.
+
+This is a capability penalty independent of any clock: the gate counts claims,
+and a model that writes a fuller answer makes more claims. The 8b's winning
+answer is 300 characters.
+
+### Not-allowed fixes
+
+* Do NOT exempt a vocabulary by name. FIELD_09 recorded why
+  (`api/workflows.py:54`, the deny-list shape that cost a leak).
+* Do NOT drop the artifact gate. The task names three deliverables and the user
+  is owed them.
+
+---
+
+# A THIRD PENALTY: THE BUDGET CONSTANTS ARE ONE MODEL'S, MEASURED ONCE
+
+    Failure:  the token and call ceilings are `max_steps x` a constant measured
+              on a single alpha run, with no per-model term. A model with a
+              longer reasoning trace spends a shared budget faster.
+    Layer:    budget derivation
+
+    agent_loop.py:796    MEASURED_CALLS_PER_STEP  = 3.2
+    agent_loop.py:1045   MEASURED_TOKENS_PER_STEP = 27_000
+    agent_loop.py:1304   return max(DEFAULT_MAX_TOKENS,
+                             int(max_steps * MEASURED_TOKENS_PER_STEP) + ...)
+    agent_loop.py:5626   max_calls=math.ceil(max_steps * MEASURED_CALLS_PER_STEP)
+                             + FINISH_CALLS
+
+Both docstrings say what they are -- *"MEASURED on an alpha run of 28
+professional tasks"* -- and neither is a function of the model. The capability
+board the factory ALREADY READS, recorded in every run JSON of this round, says
+`max_output_tokens` is **8,192** for the 8b, **32,768** for the 20b and
+**117,964** for the 120b: a 14x spread across the three models, against one
+shared per-step constant.
+
+Measured consequence: `gpt-oss-20b` exhausted its 513,000-token budget
+(`max(200_000, 18 x 27_000 + 27_000)`) in **11** steps -- about 47k per step
+against a 27k constant -- on BOTH domains, and both stop details read *"The
+token budget ran out before the agent wrote its conclusion"*. Two of the six
+pre-fix runs died at a ceiling derived from another model's trace length.
+
+**CREDIT WHERE IT IS DUE AND IT MATTERS FOR THE FIX:** `_measured_step_cost`
+(`agent_loop.py:7881`) already does the right thing for the HEADROOM check --
+"total spend divided by steps taken is a fact about this run". Its own
+docstring names `MEASURED_CALLS_PER_STEP`'s 3.2 as the thing it refuses to be.
+The two sibling ceilings at `:1304` and `:5626` were not given the same
+treatment, and they are the ones that decide how big the run is.
+
+---

@@ -1,0 +1,130 @@
+"""THE MATRIX, SCORED. One cold read per tag, no provider call.
+
+Per run: steps taken against the ceiling, whether `finish` was reached, what
+the stop door was, how many steps went to a refusal, the thirteen limit-task
+checks (`p1_limit.CHECKS`, imported), and -- the decisive column -- whether any
+prompt that run actually sent named its own budget.
+
+The prompts come from the run's own `p2_run_<tag>.json`, written by the process
+that sent them; the rest comes from the store, opened fresh. Two sources
+deliberately: "it was injected" and "it was persisted" are different facts, and
+a probe that read both from one place could not tell them apart.
+
+    python scripts/benchmarks/field10/p5_summary.py <tag>...
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import pathlib
+import sys
+import tempfile
+
+sys.path.insert(0, os.getcwd())
+for _p in ("field06", "field08", "field09", "field10"):
+    sys.path.insert(0, os.path.join(os.getcwd(), "scripts", "benchmarks", _p))
+
+OUT_DIR = pathlib.Path("scripts/benchmarks/field10")
+#: Where a run's own prompt capture lands. Searched in both trees, because the
+#: pinned worktree is where the matrix ran and this file lives in the main one.
+RUN_JSON_DIRS = (
+    OUT_DIR,
+    pathlib.Path(tempfile.gettempdir()) / "labrynn-pin-8132f3a" / "backend"
+    / "scripts" / "benchmarks" / "field10",
+)
+
+
+def _run_json(tag: str) -> dict:
+    for d in RUN_JSON_DIRS:
+        p = d / f"p2_run_{tag}.json"
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    return {}
+
+
+def one(tag: str) -> dict:
+    import p1_limit as P1
+    import p3_limit2  # noqa: F401  -- registers TRUCKLE/BAVIN into P1.DOMAINS
+
+    root = pathlib.Path(tempfile.gettempdir()) / f"labrynn-field06-field09-{tag}"
+    os.environ["WORKSPACE_ROOT"] = str(root / "workspace")
+    os.environ["LABRYNN_STATE_DIR"] = str(root / "state")
+    from app import config as cfg
+    from app import store
+    importlib.reload(cfg)
+    importlib.reload(store)
+
+    meta = _run_json(tag)
+    out = {"tag": tag, "arm": meta.get("arm"), "ceiling": meta.get("maxSteps"),
+           "model": (meta.get("model") or {}).get("model"),
+           "nonce": (meta.get("model") or {}).get("nonce"),
+           "wallSec": meta.get("wallSec"),
+           "promptsSent": meta.get("promptsSent"),
+           "anyPromptNamedTheBudget": meta.get("anyPromptNamedTheBudget"),
+           "injectedOnEveryTurn": bool(meta.get("prompts")) and all(
+               p.get("injected") for p in meta.get("prompts") or []),
+           "loopNudgeReachedThePrompt": sorted({
+               k for p in meta.get("prompts") or []
+               for k in (p.get("loopNeedleHits") or {})}),
+           }
+    projects = [p["id"] for p in store.list_projects()
+                if str(p["id"]).startswith("f10-")]
+    if not projects:
+        out["ERROR"] = "no f10- project in this store"
+        return out
+    pid = projects[0]
+    rid = store.project_runs(pid)[0]["id"]
+    steps = store.run_steps(rid)
+    tools, refused = [], 0
+    for s in steps:
+        a = s.get("agentAction") or {}
+        tools.append(a.get("tool"))
+        ec = str(a.get("errorClass") or "")
+        if ec.startswith("Refused") or ec in ("InvalidArguments",
+                                              "NotApplicableHere"):
+            refused += 1
+    graph = store.load_run_graph(pid, rid)
+    attrs: dict = {}
+    for n in graph.nodes:
+        if n.id == f"output:{rid}":
+            attrs = n.attrs or {}
+    answer = str(attrs.get("answer") or "")
+
+    read = P1.case_read(tag)
+    checks = next((r for r in read["runs"] if r["run"] == rid), {})
+    out.update({
+        "run": rid, "steps": len(steps), "refusedSteps": refused,
+        "calledFinish": "finish" in tools,
+        "status": store.get_run(rid).get("status"),
+        "stoppedReason": attrs.get("stoppedReason"),
+        "toolSequence": tools,
+        "answerChars": len(answer), "answer": answer,
+        "passed": len(checks.get("passed") or []),
+        "ofChecks": len(P1.CHECKS),
+        "failed": checks.get("failed"),
+        "toolBreadth": checks.get("toolBreadth"),
+    })
+    return out
+
+
+def main() -> None:
+    rows = [one(t) for t in sys.argv[1:]]
+    path = OUT_DIR / "p5_summary.json"
+    path.write_text(json.dumps(rows, indent=1, default=str), encoding="utf-8")
+    hdr = (f"{'tag':22} {'arm':8} {'steps':>6} {'ceil':>5} {'ref':>4} "
+           f"{'fin':>4} {'chk':>6} {'wall':>7} {'ans':>6}  stop")
+    print(hdr)
+    print("-" * len(hdr))
+    for r in rows:
+        print(f"{r['tag']:22} {str(r.get('arm')):8} {r.get('steps', '?'):>6} "
+              f"{str(r.get('ceiling')):>5} {r.get('refusedSteps', '?'):>4} "
+              f"{str(r.get('calledFinish')):>5} "
+              f"{r.get('passed', '?')}/{r.get('ofChecks', '?')} "
+              f"{str(r.get('wallSec')):>7} {r.get('answerChars', '?'):>6}  "
+              f"{r.get('stoppedReason')}")
+    print(f"-> {path}")
+
+
+if __name__ == "__main__":
+    main()
