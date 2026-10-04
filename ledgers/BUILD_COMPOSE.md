@@ -458,6 +458,28 @@ left it: it is a factual re-test history with its statistics, n and p-values --
 a record, not an instruction to the model -- and `adjudicate.py` is not this
 seat's file. Named here so it is a decision rather than an omission.
 
+
+## AND THE NEXT-STEP SLOT IS REFUSED BY A MEASUREMENT ALREADY IN THE CODEBASE
+
+With this change the final answer of an adjudicated run reads answer ->
+verdict-with-its-figures -> what it may be called: three of the four slots, in
+order. The fourth is deliberately absent and I am not adding it.
+
+`conclude.NEXT_CAPABILITY_PRODUCER` states why, with the number: BUILDER-W8
+measured the harness's own next-capability signal over 85 runs / 301 turns of
+the run-graph corpus and it was the tool the run called next on **42.9%** of the
+turns it fired. "A recommendation is a fine thing to publish at that number. An
+authority is not, and a field a caller can read as a value is read as one."
+`partial_report`'s own module docstring measures the text-derived version at
+**1 in 18** -- it recommends precisely the capabilities the run correctly
+declined.
+
+So the next action has ONE owner, `partial_report.next_action`, derived from a
+filed plan step rather than from prose, and appending a second opinion to
+`result.answer` would be a third producer of a decision two others already
+refuse to publish as a value. The slot is reached through HANDOVER 2, not
+through another append.
+
 ## MUTATION
 
 | mutant | effect |
