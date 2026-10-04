@@ -6,10 +6,36 @@ from typing import Any, Iterator, Optional
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-try:  # LangChain's BaseChatModel is still pydantic-v1 shaped in this env.
-    from pydantic.v1 import Field
-except Exception:  # pragma: no cover - pydantic v1 installs expose only this
+# WHICH `Field` THE BASE CLASS ACTUALLY WANTS, ASKED RATHER THAN ASSERTED.
+#
+# This block used to say "LangChain's BaseChatModel is still pydantic-v1 shaped
+# in this env" and import `pydantic.v1.Field` on that assertion. The assertion
+# was FALSE on the installed versions (langchain_core 1.6.2 / pydantic 2.13.5):
+# `issubclass(BaseChatModel, pydantic.BaseModel)` is True, so the model is a
+# v2 model and a v1 `Field(default_factory=list)` is never evaluated by it.
+#
+# WHAT THAT COST, reproduced offline with no key and no network: `tool_defs`
+# resolved to a literal `FieldInfo(default=PydanticUndefined,
+# default_factory=<class 'list'>)` object. `if self.tool_defs:` is TRUTHY on
+# it, so `body["tools"] = self.tool_defs` put the FieldInfo in the request and
+# `httpx.post(..., json=body)` raised
+#
+#     TypeError: Object of type FieldInfo is not JSON serializable
+#
+# on EVERY call through `DirectOpenAICompatibleChatModel` -- the client for
+# every OpenAI-compatible host, OpenRouter and the default
+# `openai/gpt-oss-20b` included. Every ladder rung failed identically, because
+# even the no-tools path encoded the truthy default.
+#
+# So the import now DECIDES from the base class instead of describing it. A
+# comment that asserts a fact about the environment is a comment that can be
+# wrong about it; this asks, and is right in both environments.
+import pydantic as _pydantic
+
+if issubclass(BaseChatModel, _pydantic.BaseModel):
     from pydantic import Field
+else:  # pragma: no cover - a pydantic-v1-shaped langchain
+    from pydantic.v1 import Field
 
 from app.config import settings
 
