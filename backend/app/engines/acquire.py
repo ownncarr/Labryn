@@ -293,6 +293,21 @@ class Candidate:
     error: str = ""
     provenance: Optional[Provenance] = None
     profile: dict[str, Any] = field(default_factory=dict)
+    #: WHICH REGISTRY ANSWERED, when a registry did. `{}` means no catalog
+    #: proposed this link — the model recalled it, or a page linked it — and
+    #: that absence is information: a candidate with no registry behind it has
+    #: nothing backing it but recall, which is measured to 404 on exactly the
+    #: niche requests a catalog answers. Keys are documented once, in
+    #: `catalog_candidates`, which is the only thing that writes this.
+    #:
+    #: NOT a fourth `Provenance`. Three types already carry that name
+    #: (`acquire.Provenance`, the fetch record; `provenance.stamp`, the consent
+    #: stamp; `antihallucination.Provenance`, the grounding tier) and the notion
+    #: here is neither of them: it is WHO SAID THIS DATASET EXISTS, recorded
+    #: before anything was fetched. `Provenance` stays the record of the fetch
+    #: and its `licence` keeps its contract — see `catalog_candidates` on why
+    #: the registry's declared licence must not be written into it.
+    catalog: dict[str, Any] = field(default_factory=dict)
     #: Where the download landed, so a candidate that fails verification can be
     #: removed rather than left in the workspace as a file nobody chose.
     _path: Optional[str] = None
@@ -306,6 +321,7 @@ class Candidate:
             "error": self.error,
             "provenance": self.provenance.to_dict() if self.provenance else None,
             "profile": self.profile,
+            "catalog": self.catalog,
         }
 
 
@@ -1349,6 +1365,493 @@ def wants_document(query: str) -> bool:
     return _DOCUMENT_RE.search(query or "") is not None
 
 
+# ---------------------------------------------------------------------------
+# L0: ASKING WHETHER THE DATASET ALREADY EXISTS
+# ---------------------------------------------------------------------------
+# WHAT WAS MEASURED. Everything above this line answers "does the dataset
+# already exist?" out of the model's memory. On the one request the roadmap
+# names as its flagship — county-level US cancer incidence — `propose_candidates`
+# returned TWO candidates and BOTH were dead: a fabricated Socrata id
+# (`data.cdc.gov/api/views/8y7t-5q3p/rows.csv`) and a path containing literal
+# asterisks and spaces. On a heavily-memorised CO2 request, 2 of 2 were live.
+# So recall worked exactly where the answer was already famous and invented
+# where it was not, which is the worst available failure curve for a discovery
+# step. `web_search` is OpenAlex: on both requests it returned five scholarly
+# PAPERS and zero catalog entries. **No registry was queried anywhere in this
+# repository**, though CKAN, Socrata, Zenodo, Figshare and DataCite all publish
+# free keyless search APIs.
+#
+# WHAT THIS IS NOT. It is not a better guesser. A catalog hit is not
+# automatically better than a model guess — it is better because it is
+# CHECKABLE: it arrives with a record id, a rank and a portal that can be asked
+# again. So nothing here bypasses `probe` or `verify`. A CKAN resource that
+# 404s dies in exactly the same place a hallucinated URL dies, and the one
+# number worth reporting is how many requests end with a candidate that
+# actually parsed.
+#
+# WHAT THE REGISTRIES ARE ALLOWED TO COST. These are public services, several
+# run by small teams. ONE request per registry per query, with a timeout, a
+# phase budget, and `robots_check` first — and a registry that declines is
+# recorded as a refusal and not worked around. Zenodo declines: its robots.txt
+# says `Disallow: /api` (with `Allow: /api/records/*/files`, which is not a
+# search path), so it is in the list below and never asked. That is not a
+# special case to remove later; it is the rule working.
+
+#: Whole-phase ceiling. Five registries at the shared 15s request timeout is
+#: longer than the whole-search budget `discover` allows, so the phase stops
+#: and SAYS which registries went unasked, rather than spending a budget that
+#: belongs to the probes.
+CATALOG_BUDGET_SEC = 20.0
+
+#: Records asked of each registry. Small on purpose: a discovery step is
+#: choosing which two or three datasets to reconcile, not building a
+#: bibliography, and every extra record is a row in a list a human reads.
+CATALOG_ROWS = 4
+
+#: Candidates the whole phase may contribute. `fetch_approved` caps at 6 and
+#: `probe` costs a request each, so a registry sweep that returned forty links
+#: would spend the user's time proving that a portal has forty links.
+CATALOG_MAX_CANDIDATES = 12
+
+#: Files offered per record. A CKAN record routinely carries one CSV per year
+#: plus three HTML mirrors; offering all of them buries the other records.
+CATALOG_FILES_PER_RECORD = 2
+
+#: Ceiling on one registry's JSON. Generous enough for a 4-record DCAT answer
+#: (measured: 48 KB from Socrata, 29 KB from CKAN) and far below a page.
+CATALOG_MAX_BYTES = 4 * 1024 * 1024
+
+#: Formats a registry can name that this harness can actually read, DERIVED
+#: from `ALLOWED_SUFFIXES` rather than written out again. A second list would
+#: drift, and the drift would read as "the catalog offered nothing" when what
+#: happened is that two lists disagreed.
+_CATALOG_DATA_FORMATS = tuple(s.lstrip(".") for s in ALLOWED_SUFFIXES)
+
+
+@dataclass(frozen=True)
+class Catalog:
+    """One public dataset registry, and the shape of the answer it gives.
+
+    A LIST OF REGISTRIES IS CONFIGURATION. Every field here is about the
+    protocol — where to ask, how to read the reply — and nothing in it is about
+    a subject, a country, a task or an expected answer. Adding a portal is
+    adding a row; nothing else in this module changes.
+    """
+
+    #: What a reader is shown as the thing that answered. The host, not our
+    #: name for it: "data.gov.uk's search returned it" is checkable by going
+    #: there, and "the catalog" is not.
+    name: str
+    #: Search URL template. `{q}` is the URL-encoded query, `{rows}` the record
+    #: ceiling. The whole query goes to the registry VERBATIM: a rewrite tuned
+    #: to any particular subject is the failure this build exists to remove.
+    search: str
+    #: Which reader parses the reply — a key of `_CATALOG_READERS`.
+    shape: str
+    #: Template for the human-readable record page, `{id}`. "" when the
+    #: registry's search gives us no id that addresses one, and "" then reaches
+    #: the reader as "no record page", never as a guessed URL.
+    record: str = ""
+
+    def search_url(self, query: str) -> str:
+        """The exact address this registry is asked at, for this query.
+
+        One function builds it, so the address a caller is SHOWN for a registry
+        that declined is byte-identical to the one that would have been sent.
+        A reader can paste it and see the same thing we would have seen.
+        """
+        from urllib.parse import quote_plus
+
+        return self.search.format(q=quote_plus(query), rows=CATALOG_ROWS)
+
+
+#: THE REGISTRIES, each one PROBED LIVE on 2026-10-05 before it was added, and
+#: each one reachable without a key, a token or an account.
+#:
+#:   data.gov        Its CKAN API is GONE: `catalog.data.gov/api/3/action/
+#:                   package_search` answers 404 with a FastAPI-shaped
+#:                   `{"detail":{},"message":"Not Found"}`. The live API is a
+#:                   DCAT `/search` documented in its own `openapi.json`, and
+#:                   on the roadmap's flagship request its top three hits
+#:                   include a real `.csv` on an EPA host. A CKAN-only build
+#:                   would have silently lost the largest portal there is.
+#:   data.gov.uk     CKAN, 65 records for "river discharge". robots.txt
+#:                   disallows only `/v1`.
+#:   open.canada.ca  CKAN under `/data/en/`. Declares a licence per record and
+#:                   a 20s crawl-delay, which is why one request is the budget.
+#:   data.gov.au     CKAN under `/data/`. LISTED AND NEVER ASKED, for the same
+#:                   reason as Zenodo: measured, its robots.txt disallows that
+#:                   path. Australia therefore has no coverage here, which is a
+#:                   gap with a reason rather than an oversight.
+#:   zenodo.org      LISTED AND NEVER ASKED. Its robots.txt disallows `/api`.
+#:                   It stays in the list because the refusal must be the
+#:                   RULE's doing and not an opinion of mine: if Zenodo opens
+#:                   that path, this works with no edit, and until then every
+#:                   run says in words that Zenodo declined.
+#:
+#: Not here, and why, so the next reader does not think they were forgotten.
+#: Every one of these was probed live and dropped on what it returned:
+#:
+#:   Socrata         REFUSED, and it is the one worth reading. Its discovery
+#:                   API answers EVERY query with something: on
+#:                   `xqzjvbl nonsense token hospital bed occupancy` — a string
+#:                   containing an impossible token — it returned 3 datasets
+#:                   while data.gov, data.gov.uk and open.canada.ca all
+#:                   returned 0. It matches the words it liked. Its constructed
+#:                   CSV export probed OK 12 times out of 12, so adding it
+#:                   would have taken this build's recall to 10 of 10 while
+#:                   offering Edmonton weather and MTA subway orders for a
+#:                   request about Indian rainfall. A registry that cannot say
+#:                   "no record matches" cannot raise recall, only the number.
+#:   data.europa.eu  Its CKAN proxy honours the query but returns
+#:                   `resources[].url = null` for every resource, so one
+#:                   request can never yield a file link; its native search
+#:                   returns `distributions[].access_url` lists pointing at WMS
+#:                   services and directory indexes, with multilingual title
+#:                   objects and `license: null`.
+#:   DataCite        Answers, and returns LANDING PAGES with no file link in
+#:   Figshare        the search reply — a second request per result, which is
+#:                   more than one discovery step may spend. Figshare also
+#:                   ignored the query: `search_for=river+discharge` returned a
+#:                   grant tracker and a paper on coal blending, newest first.
+CATALOGS: tuple[Catalog, ...] = (
+    Catalog(
+        name="data.gov",
+        search="https://catalog.data.gov/search?q={q}&per_page={rows}",
+        shape="dcat",
+        record="https://catalog.data.gov/dataset/{id}",
+    ),
+    Catalog(
+        name="data.gov.uk",
+        search="https://data.gov.uk/api/3/action/package_search?q={q}&rows={rows}",
+        shape="ckan",
+        record="https://data.gov.uk/dataset/{id}",
+    ),
+    Catalog(
+        name="open.canada.ca",
+        search="https://open.canada.ca/data/en/api/3/action/package_search?q={q}&rows={rows}",
+        shape="ckan",
+        record="https://open.canada.ca/data/en/dataset/{id}",
+    ),
+    Catalog(
+        name="data.gov.au",
+        search="https://data.gov.au/data/api/3/action/package_search?q={q}&rows={rows}",
+        shape="ckan",
+        record="https://data.gov.au/data/dataset/{id}",
+    ),
+    Catalog(
+        name="zenodo.org",
+        search="https://zenodo.org/api/records?q={q}&size={rows}",
+        shape="zenodo",
+        record="https://zenodo.org/records/{id}",
+    ),
+)
+
+
+def _ckan_records(payload: Any) -> list[dict[str, Any]]:
+    """CKAN `package_search` -> one dict per dataset record.
+
+    `license_title` is the portal's own words for the terms and `license_id`
+    its code; either is the RECORD's claim, and `None` for both — which
+    data.gov.uk sends routinely — means the portal declared nothing, which is
+    UNKNOWN. It is never filled in from the fact that the host is a government.
+    """
+    result = (payload or {}).get("result") or {}
+    out: list[dict[str, Any]] = []
+    for pkg in result.get("results") or []:
+        if not isinstance(pkg, dict):
+            continue
+        files: list[dict[str, str]] = []
+        for res in pkg.get("resources") or []:
+            if not isinstance(res, dict):
+                continue
+            url = str(res.get("url") or "").strip()
+            if url:
+                files.append({"url": url, "format": str(res.get("format") or "")})
+        out.append({
+            "title": str(pkg.get("title") or pkg.get("name") or ""),
+            "id": str(pkg.get("name") or pkg.get("id") or ""),
+            "licence": str(pkg.get("license_title") or pkg.get("license_id") or ""),
+            "files": files,
+        })
+    return out
+
+
+def _dcat_records(payload: Any) -> list[dict[str, Any]]:
+    """data.gov's DCAT `/search` -> one dict per dataset record.
+
+    `downloadURL` is the file; `accessURL` is the fallback the standard allows
+    for a service rather than a file, and it is taken only when there is no
+    download, because a link that needs a query built for it is a page as far
+    as this harness is concerned.
+    """
+    out: list[dict[str, Any]] = []
+    for rec in (payload or {}).get("results") or []:
+        if not isinstance(rec, dict):
+            continue
+        dcat = rec.get("dcat") if isinstance(rec.get("dcat"), dict) else {}
+        files: list[dict[str, str]] = []
+        for dist in dcat.get("distribution") or []:
+            if not isinstance(dist, dict):
+                continue
+            url = str(dist.get("downloadURL") or dist.get("accessURL") or "").strip()
+            if url:
+                files.append({
+                    "url": url,
+                    "format": str(dist.get("format") or dist.get("mediaType") or ""),
+                })
+        out.append({
+            "title": str(dcat.get("title") or rec.get("title") or ""),
+            "id": str(rec.get("slug") or rec.get("identifier") or ""),
+            # A URL to the licence text IS the declaration, verbatim. It is not
+            # resolved or interpreted here: "https://.../odbl/1.0/" is what the
+            # publisher said, and naming the terms would be us saying it.
+            "licence": str(dcat.get("license") or ""),
+            "files": files,
+        })
+    return out
+
+
+def _zenodo_records(payload: Any) -> list[dict[str, Any]]:
+    """Zenodo's record search -> one dict per deposition.
+
+    PRESENT AND NEVER REACHED on zenodo.org itself, whose robots.txt disallows
+    `/api`. It is written because the reader is what makes the entry in
+    `CATALOGS` a real row rather than a gesture — the refusal has to be the
+    robots check declining a request this code was ready to make — and because
+    Zenodo's software (InvenioRDM) runs on institutional repositories that do
+    not all disallow it.
+    """
+    hits = ((payload or {}).get("hits") or {}).get("hits") or []
+    out: list[dict[str, Any]] = []
+    for rec in hits:
+        if not isinstance(rec, dict):
+            continue
+        meta = rec.get("metadata") if isinstance(rec.get("metadata"), dict) else {}
+        licence = meta.get("license")
+        if isinstance(licence, dict):
+            licence = licence.get("id") or licence.get("title") or ""
+        files: list[dict[str, str]] = []
+        for f in rec.get("files") or []:
+            if not isinstance(f, dict):
+                continue
+            url = str((f.get("links") or {}).get("self") or f.get("link") or "").strip()
+            if url:
+                files.append({"url": url, "format": str(f.get("type") or f.get("key") or "")})
+        out.append({
+            "title": str(meta.get("title") or ""),
+            "id": str(rec.get("id") or ""),
+            "licence": str(licence or ""),
+            "files": files,
+        })
+    return out
+
+
+_CATALOG_READERS = {
+    "ckan": _ckan_records,
+    "dcat": _dcat_records,
+    "zenodo": _zenodo_records,
+}
+
+
+def _looks_like_data(url: str, fmt: str) -> bool:
+    """Does the registry's own description of this link say it is a FILE?
+
+    Cheap and deliberately strict, because its job is to spend the user's
+    probes on the links that can pay. A CKAN record for a statistics release
+    carries three `format: HTML` mirrors next to the CSV, and probing the HTML
+    ones costs three requests to be told what the record already said.
+
+    STRICT IS NOT THE SAME AS SILENT: a record whose every link is a page is
+    reported as such by `catalog_candidates`, so "the catalog had nothing" and
+    "the catalog had pages, not files" never read alike.
+    """
+    if urlparse(url).path.lower().endswith(ALLOWED_SUFFIXES):
+        return True
+    return fmt.strip().lower().lstrip(".") in _CATALOG_DATA_FORMATS
+
+
+def _catalog_why(block: dict[str, Any]) -> str:
+    """The sentence a reader gets for "why this dataset?".
+
+    This is the only part of the discovery record that reaches a screen today:
+    `Candidate.why` is rendered per row by the source offer, and `catalog` is
+    shipped by `to_dict` for a consumer that wants the fields. So the sentence
+    carries the two things the structured block knows and prose otherwise
+    loses — WHO answered and WHERE in its ranking — plus the licence the
+    RECORD declared, attributed to the record so nobody reads it as the file's
+    own terms.
+    """
+    where = (
+        f"{block['registry']}'s dataset search returned this record, "
+        f"ranked {block['rank']} of {block['of']}"
+    )
+    terms = (
+        f"the record declares {block['licence']}" if block["licence"]
+        else "the record declares no licence, so the terms are unknown"
+    )
+    return f"{where}; {terms}."
+
+
+def _catalog_candidates_for(
+    cat: Catalog, rec: dict[str, Any], rank: int, of: int
+) -> list[Candidate]:
+    """The candidates one registry record is worth, best first."""
+    out: list[Candidate] = []
+    files = [f for f in rec["files"] if _looks_like_data(f["url"], f["format"])]
+    for f in files[:CATALOG_FILES_PER_RECORD]:
+        block = {
+            "registry": cat.name,
+            "recordId": rec["id"],
+            "recordUrl": cat.record.format(id=rec["id"]) if (cat.record and rec["id"]) else "",
+            "rank": rank,
+            "of": of,
+            "licence": rec["licence"],
+            "licenceKnown": bool(rec["licence"]),
+            "format": f["format"],
+        }
+        out.append(Candidate(
+            url=f["url"], title=rec["title"], why=_catalog_why(block), catalog=block,
+        ))
+    return out
+
+
+def catalog_candidates(
+    query: str, *, limit: int = CATALOG_MAX_CANDIDATES
+) -> tuple[list[Candidate], list[str]]:
+    """Ask the public dataset registries whether this dataset already exists.
+
+    Returns `(candidates, notes)`. **Neither is a finding.** A candidate here
+    is a link a registry listed, nothing more: it has not been fetched, its
+    bytes have not been seen, and `verified` is False on every one of them. It
+    goes through the same `probe` and the same `verify` as a URL the model
+    recalled, and it dies in the same place when it 404s.
+
+    `notes` is one plain sentence per registry that contributed nothing, and it
+    is the half that makes this degrade instead of fail. A registry that is
+    down, rate-limited, robots-disallowed or has changed its JSON leaves the
+    run with FEWER candidates and a stated reason — never an exception, and
+    never a silent empty list. "No registry had this" and "three registries
+    were not asked" are different facts and must never arrive looking alike.
+
+    Each candidate's `catalog` block records WHO SAID SO:
+
+        registry      the host that answered, as a reader could check it
+        recordId      that registry's own id for the record
+        recordUrl     the record's human page, "" when the reply gave no id
+        rank          its position in that registry's ranking, 1-based
+        of            how many records that registry returned, so `rank` means
+                      something: 1 of 1 and 1 of 40 are not the same claim
+        licence       the terms THE RECORD declared, verbatim, "" for none
+        licenceKnown  False when the record declared nothing
+        format        the format the registry named for this link
+
+    WHY `licence` LIVES HERE AND NOT IN `Provenance`. `Provenance.licence` is
+    contracted to be "whatever the response ACTUALLY said, verbatim ... never
+    inferred from the host", and a catalog record is a THIRD PARTY's statement
+    about a file on someone else's server. Measured: data.gov.uk returns
+    `license_title: null` on records whose files serve no licence header
+    either, and open.canada.ca returns "Open Government Licence - Canada" for
+    files that declare nothing in their own headers. Writing the record's
+    string into the fetch record would turn a portal's claim into the
+    publisher's own declaration — `_licence_of`'s stated refusal with one more
+    hop in it. Both are kept, each attributed, and the file's own
+    `licenceKnown` stays False when the file said nothing.
+
+    POLITENESS IS A CEILING, NOT AN INTENTION. One request per registry per
+    query. `robots_check` first, and a registry that disallows the search path
+    is SKIPPED and named, not routed around: zenodo.org disallows `/api` and so
+    is never asked. The phase has its own budget and stops rather than eating
+    the probes'.
+
+    BLOCKING. `await asyncio.to_thread(catalog_candidates, q)`.
+    """
+    import json
+    import time
+
+    from app.engines import browser
+
+    query = (query or "").strip()
+    out: list[Candidate] = []
+    notes: list[str] = []
+    if not query:
+        return out, ["The registries were not asked: there was no query."]
+
+    deadline = time.monotonic() + CATALOG_BUDGET_SEC
+    seen: set[str] = set()
+    for cat in CATALOGS:
+        if len(out) >= limit:
+            notes.append(f"{cat.name}: not asked — {len(out)} candidates were already found.")
+            continue
+        if time.monotonic() > deadline:
+            notes.append(f"{cat.name}: not asked — the catalog search ran out of time.")
+            continue
+        url = cat.search_url(query)
+        allowed, said = browser.robots_check(url)
+        if not allowed:
+            # NOT worked around, and not quietly dropped from the list either.
+            notes.append(f"{cat.name}: not asked — {said}.")
+            continue
+        try:
+            _check_url(url)
+            body, _final, status, _headers = _fetch_bytes(url, ceiling=CATALOG_MAX_BYTES)
+            if status >= 400:
+                notes.append(
+                    f"{cat.name}: answered {status} for that search, and was not asked again."
+                )
+                continue
+            records = _CATALOG_READERS[cat.shape](
+                json.loads(body.decode("utf-8", errors="replace"))
+            )
+        except AcquisitionError as e:
+            notes.append(f"{cat.name}: {e}")
+            continue
+        except ValueError as e:
+            # A registry that changed its schema, which is the failure mode a
+            # search integration actually dies of. It costs this run one
+            # registry and says which; it does not cost the run.
+            notes.append(
+                f"{cat.name}: answered with something this reader could not parse as its "
+                f"documented JSON ({e})."
+            )
+            continue
+        except Exception as e:  # pragma: no cover - transport and parser surprises
+            notes.append(f"{cat.name}: could not be read ({type(e).__name__}).")
+            logger.info("Catalog %s failed: %s", cat.name, e)
+            continue
+
+        if not records:
+            notes.append(
+                f"{cat.name}: searched, and its catalog holds no record matching that. "
+                "That is an answer about this registry, not about the world."
+            )
+            continue
+        before = len(out)
+        for rank, rec in enumerate(records, start=1):
+            for cand in _catalog_candidates_for(cat, rec, rank, len(records)):
+                key = cand.url.rstrip("/")
+                if key in seen or len(out) >= limit:
+                    continue
+                seen.add(key)
+                out.append(cand)
+        if len(out) == before:
+            # TWO DIFFERENT FACTS, and they were one sentence until a registry
+            # was found that does the first: `data.europa.eu` matched records
+            # and sent `url: null` for every resource. "Its reply carries no
+            # link" is a defect in the integration or the registry; "its links
+            # are pages" is a fact about the data. Reading one as the other
+            # sends the next reader to the wrong place.
+            links = sum(len(r["files"]) for r in records)
+            notes.append(
+                f"{cat.name}: {len(records)} record(s) matched and none of them names a file "
+                "this harness can read — the links are pages, services or formats it cannot "
+                "parse." if links else
+                f"{cat.name}: {len(records)} record(s) matched and its reply carries no "
+                "download link for any of them."
+            )
+    return out, notes
+
+
 def propose_candidates(query: str, *, kind: str = "dataset") -> list[Candidate]:
     """Ask the model for candidate URLs. Returns [] with no provider.
 
@@ -1495,7 +1998,23 @@ def find_all(query: str, project_id: str) -> tuple[list[Candidate], list[Candida
 
     import time
 
-    attempts = propose_candidates(query)
+    # THE REGISTRIES, THEN RECALL. Same order and same reason as `discover`:
+    # a link a catalog listed is checkable and a recalled one is not, and both
+    # are about to be downloaded and parsed by the identical code below.
+    #
+    # `limit` is small here and not in `discover` because this function
+    # DOWNLOADS every attempt rather than probing it: a twelve-candidate sweep
+    # would spend a 45-second budget fetching whole files to find out that a
+    # portal has twelve links.
+    catalog_found, catalog_notes = catalog_candidates(query, limit=4)
+    for note in catalog_notes:
+        # This function's return shape is (verified, failed) — two lists of
+        # candidates — and a registry that declined is neither. It is logged
+        # rather than invented into a row; the shortlist path (`discover`) is
+        # where a declining registry becomes something a user can see, and
+        # saying so here is cheaper than widening a signature two callers up.
+        logger.info("Catalog note for %r: %s", query, note)
+    attempts = catalog_found + propose_candidates(query)
     verified: list[Candidate] = []
     failed: list[Candidate] = []
     deadline = time.monotonic() + TOTAL_BUDGET_SEC
@@ -1679,6 +2198,40 @@ def discover(query: str, *, kind: str = "") -> list[Candidate]:
         if key not in seen:
             seen.add(key)
             out.append(c)
+
+    # 0. ASK THE REGISTRIES FIRST. The roadmap's mandatory first move is "does
+    #    this dataset already exist?", and until now the only thing that could
+    #    answer it was recall — measured 2 of 2 dead on its own flagship
+    #    request. A registry answer is not trusted more than a recalled one; it
+    #    is PROBED the same way on the next line. Datasets only: the document
+    #    brief refuses a CSV, and a dataset registry has no papers to offer.
+    if kind != "document":
+        catalog_found, catalog_notes = catalog_candidates(query)
+        for cand in catalog_found:
+            if time.monotonic() > deadline:
+                cand.error = "Skipped: the search ran out of time."
+                add(cand)
+                continue
+            probed = probe(cand.url)
+            probed.title = cand.title or probed.title
+            probed.why = cand.why
+            # The registry record survives the probe. `probe` builds a fresh
+            # Candidate from the response, so without this the one thing that
+            # says WHY this link was worth probing is dropped at the probe.
+            probed.catalog = cand.catalog
+            add(probed)
+        by_name = {c.name: c for c in CATALOGS}
+        for note in catalog_notes:
+            # A registry that contributed nothing is shown as a row that
+            # answered nothing, which is the idiom this list already uses for a
+            # page that had no data on it. The alternative — logging it — makes
+            # "no registry had this" and "four registries were not asked"
+            # identical on the only screen anyone reads. The row's address is
+            # the search that was sent, or would have been.
+            name = note.split(":", 1)[0]
+            cat = by_name.get(name)
+            add(Candidate(url=cat.search_url(query) if cat else name,
+                          title=name, error=note))
 
     # 1. Direct file URLs the model is confident about.
     for cand in propose_candidates(query, kind=kind):
