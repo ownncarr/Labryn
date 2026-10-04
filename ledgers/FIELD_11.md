@@ -74,8 +74,13 @@ REJECTED as already spent (non-zero): `tenter` (6), `marlpit` (62), `quern`
 ## GATE 1
 
 `tests/test_no_benchmark_vocabulary_reaches_the_model.py` — **7 passed**, with
-`__pycache__` cleared first. No domain word of mine reaches `app/`; this seat
-writes nothing there.
+`__pycache__` cleared first. Re-run at the END, after every probe in this round
+existed, which is the stronger claim: a gate passed before the code is written
+proves nothing about the code. And checked directly, `grep -riw` over `app/`
+for each fresh identifier after the fact — **0 hits for all eight**
+(`truckle`, `bavin`, `curd_room`, `faggot_stack`, `rind_firmness`,
+`bind_tightness`, `Hollinsclough`, `Peddimore`). This seat writes nothing under
+`app/`.
 
 ---
 
