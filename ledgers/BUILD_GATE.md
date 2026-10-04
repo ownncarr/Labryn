@@ -308,8 +308,17 @@ is attached to rather than what the sentence mentions. Re-run: mutation killed.
 `test_a_fabricated_figure_is_still_refused_beside_the_prose_that_passes` puts an
 invented per-group mean (`73.418`) in the same answer as all three now-passing
 prose spans, in both domains, and asserts the NUMERIC verdict blocks and `safe`
-is False. `ledgers/` records the gate refusing 0 of 54 fabricated figures; it
-still does.
+is False.
+
+CORRECTION AGAINST MY OWN BRIEF, recorded because citing an unverified number
+is the fault this seat exists to catch. The brief states `ledgers/` records the
+gate "refusing 0 of 54" fabricated figures. **That number is in no ledger** —
+`grep -rn "0 of 54" ledgers/` matches only this file, i.e. only my own first
+draft of this sentence. The figure that IS recorded is stronger and lives at
+`ledgers/BUILD_SCINOTATION.md:486-505`: **400 adversarially drawn fabricated
+figures, 0 grounded**, against the run's own measurements. That property is
+what had to survive, and it is what the test above pins on a two-domain
+fixture.
 
 ---
 
@@ -453,3 +462,36 @@ but not count one; nothing here needed it to.
 
 No live-LLM work was run by this seat. Every figure above is read from a store
 another seat wrote, or computed locally with no provider.
+
+---
+
+# EVERY RED ATTRIBUTED. NONE IS MINE.
+
+The broad run — every test file importing `antihallucination`, 77 files, plus
+Gate 1 — in the shared working tree: **7 failed, 1732 passed, 2 skipped, 1
+xfailed (20m 49s).** The shared tree carries other seats' uncommitted edits to
+`agent_loop.py`, `api/workflows.py` and `frontend/`, so a red there attributes
+to nothing on its own. Each of the seven was re-run in the detached worktree at
+`5bcb0b3`, twice: once PRISTINE and once with only my module and my test file
+copied in.
+
+| test | pristine `5bcb0b3` | + my change only | verdict |
+|---|---|---|---|
+| `test_absence_answers_..::test_grouped_percentage_rounding_at_half_unit_is_not_refused` | FAIL | FAIL | **pre-existing** |
+| `test_behaviour_evals..[laziness_abandons_half_the_plan]` | FAIL | FAIL | **pre-existing** |
+| `test_behaviour_evals..[drift_retests_and_answers_elsewhere]` | FAIL | FAIL | **pre-existing** |
+| `test_provenance_admission..::test_a_second_file_named_by_an_op_is_read_by_the_gate` | PASS | PASS | **not mine** — shared-tree only |
+| `test_the_answer_sees_what_the_gate_checks..::test_the_figures_come_from_the_ledgers_own_accessor` | PASS | PASS | **not mine** — shared-tree only |
+| `test_the_answer_sees_what_the_gate_checks..::test_the_block_is_rebuilt_on_every_turn` | PASS | PASS | **not mine** — shared-tree only |
+| `test_the_trust_vocabularies_are_three_axes..::test_the_pipeline_cta_waits_for_a_run_that_delivered` | XFAIL | XFAIL | **not mine** — an `xfail` carrying another seat's frontend patch |
+
+The pre-existing three, named so the owning seat can find them:
+`cross_check_grouped_aggregate` returns `agrees: None` where the test asserts
+`True` on a half-unit percentage rounding (`0.13955` reported as `13.96%`), and
+the two behaviour-eval scenarios fail their registered checks. All three are red
+at `5bcb0b3` with nothing of mine present, and they are red identically with my
+change applied — not touched, not re-litigated, and not fixed by this seat.
+
+`__pycache__` was cleared in the worktree before each of those runs. A stale
+`.pyc` has invented phantom reds in this repository twice; none of the above is
+one.
