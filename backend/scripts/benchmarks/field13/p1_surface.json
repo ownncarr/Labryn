@@ -1,0 +1,167 @@
+{
+ "q1q2_perFile": {
+  "domains": {
+   "hackle": {
+    "project": "f10-hackle-5606a510",
+    "files": {
+     "hackle runs (final) 3.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [
+       "laid_on"
+      ],
+      "scaleSplitColumns": {
+       "sack_mass": "two value scales about 3 orders of magnitude apart: 9 value(s) from 2.437 to 2.585 and 9 from 2400 to 2548. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled."
+      },
+      "numericColumns": [
+       "yarn_twist",
+       "twist_index",
+       "sack_mass",
+       "strand_count",
+       "hemp_grade"
+      ]
+     },
+     "hackle_runs_old.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [
+       "laid_on"
+      ],
+      "scaleSplitColumns": {
+       "sack_mass": "two value scales about 3 orders of magnitude apart: 2 value(s) from 2.4 to 2.47 and 2 from 2400 to 2437. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled."
+      },
+      "numericColumns": [
+       "yarn_twist",
+       "twist_index",
+       "sack_mass",
+       "strand_count",
+       "hemp_grade"
+      ]
+     },
+     "maintenance_log.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [
+       "service_date"
+      ],
+      "scaleSplitColumns": {},
+      "numericColumns": [
+       "downtime_min"
+      ]
+     },
+     "shed_lookup.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [],
+      "scaleSplitColumns": {},
+      "numericColumns": [
+       "hackle_board_count"
+      ]
+     }
+    }
+   },
+   "saltern": {
+    "project": "f10-saltern-67da35fd",
+    "files": {
+     "floor_lookup.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [],
+      "scaleSplitColumns": {},
+      "numericColumns": [
+       "rake_count"
+      ]
+     },
+     "repair_log.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [
+       "service_date"
+      ],
+      "scaleSplitColumns": {},
+      "numericColumns": [
+       "downtime_min"
+      ]
+     },
+     "saltern passes (final) 2.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [
+       "raked_on"
+      ],
+      "scaleSplitColumns": {
+       "rake_pass": "two value scales about 3 orders of magnitude apart: 9 value(s) from 2.437 to 2.585 and 9 from 2400 to 2548. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled."
+      },
+      "numericColumns": [
+       "crust_depth",
+       "depth_index",
+       "rake_pass",
+       "brine_grade",
+       "wind_hours"
+      ]
+     },
+     "saltern_passes_old.csv": {
+      "dateOrder": "",
+      "datetimeColumns": [
+       "raked_on"
+      ],
+      "scaleSplitColumns": {
+       "rake_pass": "two value scales about 3 orders of magnitude apart: 2 value(s) from 2.4 to 2.47 and 2 from 2400 to 2437. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled."
+      },
+      "numericColumns": [
+       "crust_depth",
+       "depth_index",
+       "rake_pass",
+       "brine_grade",
+       "wind_hours"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "q1_control_joined": {
+  "hackle": {
+   "joinedColumns": [
+    "run_id",
+    "shed_code",
+    "yarn_twist",
+    "twist_index",
+    "sack_mass",
+    "strand_count",
+    "hemp_grade",
+    "laid_on",
+    "service_date",
+    "downtime_min"
+   ],
+   "dateOrderOnJoin": "'service_date' is recorded after 'laid_on' on 18 of 18 rows. Anything recorded later cannot have caused or predicted anything recorded earlier, however well the two correlate."
+  },
+  "saltern": {
+   "joinedColumns": [
+    "run_id",
+    "floor_code",
+    "crust_depth",
+    "depth_index",
+    "rake_pass",
+    "brine_grade",
+    "wind_hours",
+    "raked_on",
+    "service_date",
+    "downtime_min"
+   ],
+   "dateOrderOnJoin": "'service_date' is recorded after 'raked_on' on 18 of 18 rows. Anything recorded later cannot have caused or predicted anything recorded earlier, however well the two correlate."
+  }
+ },
+ "q3_streamed": {
+  "dateOrder": "",
+  "scaleSplitPerColumn": {
+   "sack_mass": "",
+   "laid_on": "",
+   "logged_on": ""
+  },
+  "fieldsPresentInSchema": [
+   "dateOrder"
+  ]
+ },
+ "q3_control_inMemory": {
+  "dateOrder": "'logged_on' is recorded after 'laid_on' on 9 of 9 rows. Anything recorded later cannot have caused or predicted anything recorded earlier, however well the two correlate.",
+  "scaleSplitPerColumn": {
+   "sack_mass": "two value scales about 3 orders of magnitude apart: 4 value(s) from 2.437 to 2.659 and 5 from 2400 to 2696. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled.",
+   "laid_on": "",
+   "logged_on": ""
+  }
+ }
+}
