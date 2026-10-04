@@ -14568,6 +14568,29 @@ class AgentLoop:
                 out = dict(out)
                 out["readBackAs"] = _relative_to_workspace(pid, out.get("outputPath"))
 
+                # AND THE FILE IS REPORTED AS PRODUCED, which the line above
+                # does not do: `readBackAs` tells the MODEL where the file went,
+                # `Step.produced` tells the RUN RECORD that a file exists at
+                # all. `run_graph.record_agent_step` reads `produced` to file
+                # the artifact node, so without this a written file has no node,
+                # no `produced_by` edge, and no reader -- `handoff._files_written`
+                # and every artifact panel go looking and find nothing.
+                #
+                # MEASURED, FIELD_09, and it cost the user's actual deliverable:
+                # a `transform_data` step computed the exact table the ask
+                # demanded, wrote it to disk (75 bytes, still there after a
+                # restart), and filed `filesWritten: None`. The figures were
+                # correct to the digit and nothing could find the file.
+                # `run_python` and `fetch_source` both report; this branch was
+                # the one tool that writes a file and said nothing.
+                #
+                # REPORTED, NOT GUESSED: the path comes from the tool's own
+                # `outputPath`, not from the step's arguments -- `output_path`
+                # is optional and `data_engine` picks the destination when it is
+                # absent, so the arguments do not know where the file went.
+                if out.get("readBackAs"):
+                    self._step_produced.append(out["readBackAs"])
+
                 # THE INSPECTOR'S VERDICT ON THE SEAMS BETWEEN THE OPS.
                 #
                 # `operations` already reports rows either side of every op, so
