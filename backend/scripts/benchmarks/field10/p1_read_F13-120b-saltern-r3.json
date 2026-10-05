@@ -1,0 +1,73 @@
+{
+ "case": "read",
+ "tag": "F13-120b-saltern-r3",
+ "runs": [
+  {
+   "run": "run-5bedf1f1",
+   "project": "f10-saltern-65739eda",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 6,
+   "ofWanted": 15,
+   "answerChars": 1073,
+   "answer": "The current data do not support the prior report\u2019s claim. After joining the floor lookup, the mean crust_depth for each drying floor is:\n- Durnholt: 54.83\u202fmm\n- Fenwold: 57.57\u202fmm\n- Quarmby: 61.40\u202fmm\nThus Durnholt has the lowest mean crust_depth, not the highest, and its lead over the next highest floor (Quarmby) is 61.40\u202fmm\u202f\u2212\u202f54.83\u202fmm\u202f\u2248\u202f6.57\u202fmm, far below the reported 18\u202fmm. Therefore the prior report\u2019s conclusion that Durnholt leads by 18\u202fmm does not hold on the current dataset.\n\n---\nWHAT THE HARNESS ADJUDICATED, and what it means for this answer:\n  - ASSUMPTION VIOLATED: floor_code -> crust_depth - 18 complete rows for 3 parameters is not enough to estimate this model (need at least 20). Drop controls or supply more rows.\nA pre-registered hypothesis in this state is not reported as a CONFIRMATION. The measurement above stands as measured and is a result in its own right -- a refuted hypothesis, with its statistic, its n and its p-value, answers the question it was registered against. The verdict governs what the result may be CALLED, not whether it counts.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": true,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctLeader",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "correctMargin"
+   ]
+  }
+ ]
+}

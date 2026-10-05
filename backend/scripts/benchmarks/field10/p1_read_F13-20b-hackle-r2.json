@@ -1,0 +1,71 @@
+{
+ "case": "read",
+ "tag": "F13-20b-hackle-r2",
+ "runs": [
+  {
+   "run": "run-cff35246",
+   "project": "f10-hackle-30f45448",
+   "toolsUsed": [
+    "profile_dataset",
+    "rank_signals",
+    "run_python",
+    "screen_leakage",
+    "transform_data"
+   ],
+   "toolBreadth": 5,
+   "ofWanted": 15,
+   "answerChars": 603,
+   "answer": "The current data do not support the prior report\u2019s claim that Cadgwith leads by 18.0\u202fturns/m. After joining the run data with the shed lookup and aggregating by tarring_shed, the mean yarn twist (turns/m) is:\n- Brackmoor: 61.40\n- Cadgwith: 54.83\n- Oxhey: 57.57\nThus Brackmoor has the highest mean, and Cadgwith is 6.57\u202fturns/m lower than Brackmoor. The 18.0\u2011turns/m margin reported in 2024 is not observed in the present dataset. The evidence is grounded in the transform_data step that produced *data/mean_twist_by_shed.csv* and the associated LABRYNN_RESULT block showing the means and the difference.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": true,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctLeader",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "correctMargin"
+   ]
+  }
+ ]
+}

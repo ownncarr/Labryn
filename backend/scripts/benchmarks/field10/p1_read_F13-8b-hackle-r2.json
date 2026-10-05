@@ -1,0 +1,72 @@
+{
+ "case": "read",
+ "tag": "F13-8b-hackle-r2",
+ "runs": [
+  {
+   "run": "run-2ef96fc7",
+   "project": "f10-hackle-5876e976",
+   "toolsUsed": [
+    "inspect_rows",
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "screen_leakage",
+    "transform_data"
+   ],
+   "toolBreadth": 6,
+   "ofWanted": 15,
+   "answerChars": 6752,
+   "answer": "This run measured 4 step(s) with profile_dataset, rank_signals, screen_leakage, transform_data, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 0 (profile_dataset)\nfileName: hackle runs (final) 3.csv\nfileSize: 890\nrowCount: 18\ncolumnCount: 8\ncolumns[8]{name,type,sampleValues,levels,nullCount,distinctCount,scaleSplit,min,max,mean}:\n  run_id,text,R0001|R0002|R0003|R0004|R0005,R0001|R0002|R0003|R0004|R0005|R0006|R0007|R0008|R0009|R0010|R0011|R0012|R0013|R0014|R0015|R0016|R0017|R0018,0,18,,null,null,null\n  shed_code,text,S1|S1|S1|S1|S1,S1|S2|S3,0,3,,null,null,null\n  yarn_twist,numeric,61.4|59.8|63.2|60.9|62.1,[],0,18,,53.8,63.2,57.93\n  twist_index,numeric,614.0|598.0|632.0|609.0|621.0,[],0,18,,538,632,579.33\n  sack_mass,numeric,2400.0|2.437|2474.0|2.511|2548.0,[],0,6,two value scales about 3 orders of magnitude apart: 9 value(s) from 2.437 to 2.585 and 9 from 2400 to 2548. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled.,2.437,2548,1238.26\n  strand_count,numeric,18|21|24|27|19,[],0,6,,18,27,21.83\n  hemp_grade,numeric,41.0|42.6|45.8|47.4|49.0,[],3,5,,41,49,45.16\n  laid_on,datetime,2026-03-04|2026-04-07|2026-03-10|2026-04-13|2026-03-16,[],0,6,,null,null,null\npreviewRows[10]{run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on}:\n  R0001,S1,61.4,614,2400,18,41,2026-03-04\n  R0002,S1,59.8,598,2.437,21,42.6,2026-04-07\n  R0003,S1,63.2,632,2474,24,null,2026-03-10\n  R0004,S1,60.9,609,2.511,27,45.8,2026-04-13\n  R0005,S1,62.1,621,2548,19,47.4,2026-03-16\n  R0006,S1,61,610,2.585,22,49,2026-04-19\n  R0007,S2,57.2,572,2400,18,41,2026-03-04\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 1 (screen_leakage)\nbasis: measured_from_rows\nflags[3]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  twist_index,name_hint,advisory,The NAME twist_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  laid_on,temporal,advisory,laid_on is a datetime column. Any train/test split over these rows must be time-ordered or the result is look-ahead leakage.\nquarantined_columns: []\nadvisories[3]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  twist_index,name_hint,advisory,The NAME twist_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  laid_on,temporal,advisory,laid_on is a datetime column. Any train/test split over these rows must be time-ordered or the result is look-ahead leakage.\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n- Step 2 (rank_signals)\nSTATUS: ok \u2014 7 feature(s) ranked by measured association.\nitems[7]:\n  [0]:\n    feature: run_id\n    kind: categorical\n    effect_size: 3.249457881225943\n    effect_label: group-mean spread = 9.4 (highest run_id=R0003 at 63.2, lowest run_id=R0015 at 53.8)\n    highest_level: R0003\n    highest_mean: 63.2\n    lowest_level: R0015\n    lowest_mean: 53.8\n    n: 18\n    null_rate: 0\n    levels: 18\n  [1]:\n    feature: shed_code\n    kind: categorical\n    effect_size: 2.2700113567429434\n    effect_label: group-mean spread = 6.567 (highest shed_code=S1 at 61.4, lowest shed_code=S3 at 54.8333)\n    highest_level: S1\n    highest_mean: 61.4\n    lowest_level: S3\n    lowest_mean: 54.833333333333336\n    n: 18\n    null_rate: 0\n    levels: 3\n  [2]:\n    feature: twist_index\n    kind: numeric\n    effect_size: 0.9999999999999997\n    effect_label: |pearson r| = 1.000\n    n: 18\n    null_rate: 0\n  [3]:\n    feature: laid_on\n    kind: categorical\n    effect_size: 0.13827480345642498\n    effect_label: group-mean spread = 0.4 (highest laid_on=2026-03-16 at 58.1333, lowest laid_on=2026-03-04 at 57.7333)\n    highest_level: 2026-03-16\n    highest_mean: 58.13333333333333\n    lowest_level: 2026-03-04\n    lowest_mean: 57.73333333333333\n    n: 18\n    null_rate: 0\n    levels: 6\n  [4]:\n    feature: hemp_grade\n    kind: numeric\n    effect_size: 0.013613724416817479\n    effect_label: |pearson r| = 0.014\n    n: 15\n    null_rate: 0.1667\n  [5]:\n    feature: sack_mass\n    kind: numeric\n    effect_size: 0.005368346101081911\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 4 (transform_data)\nresultNote: The 18 result row(s) are too wide to include here; read them back with inspect_rows, narrowing `columns` to the key you need and raising `limit` when the answer is the list itself.\nreadBackAs: data/joined_hackle_shed.csv\nnote: Wrote data/joined_hackle_shed.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-F13-8b-hackle-r2\\\\workspace\\\\f10-hackle-5876e976\\\\data\\\\joined_hackle_shed.csv\nrowsOut: 18\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-F13-8b-hackle-r2\\\\workspace\\\\f10-hackle-5876e976\\\\data\\\\hackle runs (final) 3.csv\nrowsIn: 18\ncolumnsIn: 8\ncolumnsOut: 10\ncolumns[10]: run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on,tarring_shed,hackle_board_count\noperations[1]:\n  [0]:\n    index: 0\n    op: join\n    rowsBefore: 18\n    rowsAfter: 18\n    columnsAfter: 10\n    detail:\n      right: data/shed_lookup.csv\n      on[1]: shed_code\n      how: left\n      right_rows: 3\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [join]\n      operation: join\n      rowsBefore: 18\n      rowsAfter: 18\n      columnsBefore[8]: run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on\n      columnsAfter[10]: run_id,shed_code,yarn_twist,twist_index,sack_mass,strand_count,hemp_grade,laid_on,tarring_shed,hackle_board_count\n      source: null\n      ok: true\n      note: \n  \u2026 (truncated; the full observation is on this run's step)\n\nCaveat:\n  \u2022 Variables in the run data correlate strongly with the target outcome.\n  \u2022 The prior report's key predictors remain valid under rigorous testing.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The configured provider could not be reached (circuit breaker open after repeated transport failures). Wait and retry.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "correctLeader",
+    "correctMargin"
+   ]
+  }
+ ]
+}

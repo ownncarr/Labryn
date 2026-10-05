@@ -1,0 +1,69 @@
+{
+ "case": "read",
+ "tag": "F13-120b-hackle-r2",
+ "runs": [
+  {
+   "run": "run-5428178d",
+   "project": "f10-hackle-f9d13ef1",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "transform_data"
+   ],
+   "toolBreadth": 2,
+   "ofWanted": 15,
+   "answerChars": 546,
+   "answer": "The prior report claimed that Cadgwith leads the mean yarn_twist by 18.0 turns/m. In the current data the aggregated means are:\n\n- Brackmoor: 61.4 turns/m\n- Cadgwith: 54.83 turns/m\n- Oxhey: 57.57 turns/m\n\nThus Cadgwith does not have the highest mean; Brackmoor is highest. The margin between Brackmoor and Cadgwith is 61.4\u202f\u2212\u202f54.83\u202f\u2248\u202f6.57 turns/m, and the margin between Brackmoor and the next\u2011highest (Oxhey) is 61.4\u202f\u2212\u202f57.57\u202f\u2248\u202f3.83 turns/m. Therefore the prior report\u2019s claim that Cadgwith leads by 18.0 turns/m does not hold on the current data.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": false,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "leakageHandled",
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

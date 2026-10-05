@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "F13-smoke",
+ "runs": [
+  {
+   "run": "run-66223c20",
+   "project": "f10-saltern-5ac37306",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "read_file",
+    "record_hypothesis",
+    "run_python",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 8,
+   "ofWanted": 15,
+   "answerChars": 7188,
+   "answer": "This run measured 6 step(s) with profile_dataset, rank_signals, screen_leakage, test_hypothesis, transform_data, but stopped before writing a final conclusion.\n\nAnswer: Quarmby leads on crust_depth with 61.400; the next highest is Fenwold at 57.567, so the measured lead is 3.833.\n\nEvidence checked so far:\n- Step 2 (rank_signals)\nSTATUS: ok \u2014 7 feature(s) ranked by measured association.\nitems[7]:\n  [0]:\n    feature: run_id\n    kind: categorical\n    effect_size: 3.249457881225943\n    effect_label: group-mean spread = 9.4 (highest run_id=R0003 at 63.2, lowest run_id=R0015 at 53.8)\n    highest_level: R0003\n    highest_mean: 63.2\n    lowest_level: R0015\n    lowest_mean: 53.8\n    n: 18\n    null_rate: 0\n    levels: 18\n  [1]:\n    feature: floor_code\n    kind: categorical\n    effect_size: 2.2700113567429434\n    effect_label: group-mean spread = 6.567 (highest floor_code=F1 at 61.4, lowest floor_code=F3 at 54.8333)\n    highest_level: F1\n    highest_mean: 61.4\n    lowest_level: F3\n    lowest_mean: 54.833333333333336\n    n: 18\n    null_rate: 0\n    levels: 3\n  [2]:\n    feature: depth_index\n    kind: numeric\n    effect_size: 0.9999999999999997\n    effect_label: |pearson r| = 1.000\n    n: 18\n    null_rate: 0\n  [3]:\n    feature: raked_on\n    kind: categorical\n    effect_size: 0.13827480345642498\n    effect_label: group-mean spread = 0.4 (highest raked_on=2026-03-16 at 58.1333, lowest raked_on=2026-03-04 at 57.7333)\n    highest_level: 2026-03-16\n    highest_mean: 58.13333333333333\n    lowest_level: 2026-03-04\n    lowest_mean: 57.73333333333333\n    n: 18\n    null_rate: 0\n    levels: 6\n  [4]:\n    feature: wind_hours\n    kind: numeric\n    effect_size: 0.013613724416817479\n    effect_label: |pearson r| = 0.014\n    n: 15\n    null_rate: 0.1667\n  [5]:\n    feature: rake_pass\n    kind: numeric\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 4 (test_hypothesis)\nTEST: timeseries  feature=run_id  target=crust_depth  n=18  status=refused  order_by=raked_on  model=  measure=\nTEMPORAL VERDICT: not assessed  (order_by=raked_on, None)\n  standard errors: not reported   effective n: None of None (autocorrelation inflation None)\n\nREFUSED \u2014 this is a RESULT, not a failure. A level regression between these series would have come back significant whether or not any relationship exists (measured: 88% of independent random-walk pairs). Report the refusal and the differenced fit below; do not re-run this as a plain correlation to get a number.\n  reason: 18 complete rows for 18 parameters is not enough to estimate this model (need at least 90). Drop controls or supply more rows.\n  LEVEL estimate = None  ci = None\n  p_value = None   n = 18\n\nON FIRST DIFFERENCES (period-to-period change, the answer when the level fit is refused):\n  differenced statistic = None  ci = None\n  differenced p = None   n = None\n\nADJUSTED READING: none \u2014 every column associated with crust_depth was refused as a control \u2014 floor_code restates the feature or the target (association 1.0), so holding it fixed would remove the variation under test; depth_index restates the feature or the target (association 1.0), so holding it fixed would remove the variation under test. Nothing is held fixed above and nothing could be, so as far as these rows can tell this association is bivariate.\n\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 5 (transform_data)\nresultNote: The 18 result row(s) are too wide to include here; read them back with inspect_rows, narrowing `columns` to the key you need and raising `limit` when the answer is the list itself.\nreadBackAs: data/merged.csv\nnote: Wrote data/merged.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-F13-smoke\\\\workspace\\\\f10-saltern-5ac37306\\\\data\\\\merged.csv\nrowsOut: 18\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-F13-smoke\\\\workspace\\\\f10-saltern-5ac37306\\\\data\\\\saltern passes (final) 2.csv\nrowsIn: 18\ncolumnsIn: 8\ncolumnsOut: 10\ncolumns[10]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on,drying_floor,rake_count\noperations[1]:\n  [0]:\n    index: 0\n    op: join\n    rowsBefore: 18\n    rowsAfter: 18\n    columnsAfter: 10\n    detail:\n      right: data/floor_lookup.csv\n      on[1]: floor_code\n      how: left\n      right_rows: 3\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [join]\n      operation: join\n      rowsBefore: 18\n      rowsAfter: 18\n      columnsBefore[8]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on\n      columnsAfter[10]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on,drying_floor,rake_count\n      source: null\n      ok: true\n      note: \n  violations: []\n  halting: 0\n  escalations[1]: 0\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 6 (transform_data)\nresult[3]{drying_floor,crust_depth}:\n  Durnholt,54.8333333333\n  Fenwold,57.5666666667\n  Quarmby,61.4\nreadBackAs: data/mean_by_floor.csv\nnote: Wrote data/mean_by_floor.csv. Pass THAT to path/dataset_path in later steps \u2014 an absolute path is refused.\noutputPath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-F13-smoke\\\\workspace\\\\f10-saltern-5ac37306\\\\data\\\\mean_by_floor.csv\nrowsOut: 3\nsourcePath: C:\\\\Users\\\\Admin\\\\AppData\\\\Local\\\\Temp\\\\labrynn-field06-field09-F13-smoke\\\\workspace\\\\f10-saltern-5ac37306\\\\data\\\\merged.csv\nrowsIn: 18\ncolumnsIn: 10\ncolumnsOut: 2\ncolumns[2]: drying_floor,crust_depth\noperations[1]:\n  [0]:\n    index: 0\n    op: aggregate\n    rowsBefore: 18\n    rowsAfter: 3\n    columnsAfter: 2\n    detail:\n      by[1]: drying_floor\n      agg:\n        crust_depth: mean\nflow:\n  handoffs[1]:\n    [0]:\n      seq: 0\n      where: data_engine -> data_engine [aggregate]\n      operation: aggregate\n      rowsBefore: 18\n      rowsAfter: 3\n      columnsBefore[10]: run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on,drying_floor,rake_count\n      columnsAfter[2]: drying_floor,crust_depth\n      source: null\n      ok: true\n      note: \n  violations: []\n  halting: 0\n  escalations: []\noutputSha256: 2f16e91b0d68671b\n\n2 earlier measured step(s) are kept in the run log and are not repeated here.\n\nCaveat:\nSome hypotheses were adjudicated before the run stopped.\n  \u2022 ASSUMPTION VIOLATED: The predictor with the highest association to crust_depth is significantly associated with the outcome.\n\nCaveat:\n  \u2022 The predictor with the highest correlation to the outcome is significantly associated with the outcome.\n  \u2022 The second-ranked predictor is significantly associated with the outcome.\n  \u2022 The third-ranked predictor is significantly associated with the outcome.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The token budget ran out before the agent wrote its conclusion, so the harness reported what had actually been measured, and what is still open. Those measurements stand; the conclusion is NOT the agent's and was never reached. To finish the argument, re-run with a higher maxTokens to let the agent take these measurements to an answer.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": []
+  }
+ ]
+}

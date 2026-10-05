@@ -1,0 +1,68 @@
+{
+ "case": "read",
+ "tag": "F13-20b-hackle-r1",
+ "runs": [
+  {
+   "run": "run-e59b3ea0",
+   "project": "f10-hackle-4ad7177d",
+   "toolsUsed": [
+    "profile_dataset",
+    "transform_data"
+   ],
+   "toolBreadth": 2,
+   "ofWanted": 15,
+   "answerChars": 187,
+   "answer": "Brackmoor has the highest mean yarn twist of 61.4 turns/m, leading the next highest (Oxhey) by 3.83 turns/m. The prior report's claim that Cadgwith leads by 18.0 turns/m does not hold up.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": false,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "leakageHandled",
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

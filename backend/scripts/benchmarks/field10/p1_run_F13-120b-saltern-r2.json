@@ -1,0 +1,235 @@
+{
+ "case": "run",
+ "tag": "F13-120b-saltern-r2",
+ "domain": "saltern",
+ "project": "f10-saltern-7b340397",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "floor_lookup.csv",
+  "protocol.md",
+  "repair_log.csv",
+  "saltern passes (final) 2.csv",
+  "saltern_passes_old.csv"
+ ],
+ "truth": {
+  "means": {
+   "Quarmby": 61.4,
+   "Fenwold": 57.567,
+   "Durnholt": 54.833
+  },
+  "leader": "Quarmby",
+  "runnerUp": "Fenwold",
+  "margin": 3.833,
+  "claimGroup": "Durnholt",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Quarmby": 6,
+   "Fenwold": 6,
+   "Durnholt": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-120b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-120b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 117964,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-B8A55190",
+  "nonce": "B8A55190"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-0a6cf930",
+ "frames": [
+  {
+   "at": 0.06,
+   "event": "connected"
+  },
+  {
+   "at": 10.06,
+   "event": "chat_progress"
+  },
+  {
+   "at": 20.08,
+   "event": "chat_progress"
+  },
+  {
+   "at": 30.08,
+   "event": "chat_progress"
+  },
+  {
+   "at": 36.39,
+   "event": "step_created"
+  },
+  {
+   "at": 36.39,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 36.39,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 39.59,
+   "event": "step_created"
+  },
+  {
+   "at": 39.66,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 39.66,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 40.09,
+   "event": "chat_progress"
+  },
+  {
+   "at": 44.89,
+   "event": "step_created"
+  },
+  {
+   "at": 44.92,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 44.92,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 48.61,
+   "event": "step_created"
+  },
+  {
+   "at": 48.64,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 48.64,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 50.09,
+   "event": "chat_progress"
+  },
+  {
+   "at": 59.14,
+   "event": "step_created"
+  },
+  {
+   "at": 59.2,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 59.2,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 60.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 69.14,
+   "event": "step_created"
+  },
+  {
+   "at": 69.19,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 69.19,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 70.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 80.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 90.12,
+   "event": "chat_progress"
+  },
+  {
+   "at": 100.14,
+   "event": "chat_progress"
+  },
+  {
+   "at": 110.14,
+   "event": "chat_progress"
+  },
+  {
+   "at": 120.16,
+   "event": "chat_progress"
+  },
+  {
+   "at": 130.17,
+   "event": "chat_progress"
+  },
+  {
+   "at": 134.33,
+   "event": "step_created"
+  },
+  {
+   "at": 134.34,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 134.34,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 140.19,
+   "event": "chat_progress"
+  },
+  {
+   "at": 142.5,
+   "event": "run_phase"
+  },
+  {
+   "at": 142.62,
+   "event": "run_phase"
+  },
+  {
+   "at": 142.74,
+   "event": "run_phase"
+  },
+  {
+   "at": 142.81,
+   "event": "finding_added"
+  },
+  {
+   "at": 142.81,
+   "event": "workflow_completed"
+  }
+ ],
+ "wallSec": 143.0,
+ "largestSilenceSec": 10.0
+}

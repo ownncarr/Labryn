@@ -1,0 +1,70 @@
+{
+ "case": "read",
+ "tag": "F13-8b-saltern-r3",
+ "runs": [
+  {
+   "run": "run-1de547f0",
+   "project": "f10-saltern-60fc6b49",
+   "toolsUsed": [
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "screen_leakage"
+   ],
+   "toolBreadth": 4,
+   "ofWanted": 15,
+   "answerChars": 5120,
+   "answer": "This run measured 3 step(s) with profile_dataset, rank_signals, screen_leakage, but stopped before writing a final conclusion.\n\nEvidence checked so far:\n- Step 0 (profile_dataset)\nfileName: saltern passes (final) 2.csv\nfileSize: 892\nrowCount: 18\ncolumnCount: 8\ncolumns[8]{name,type,sampleValues,levels,nullCount,distinctCount,scaleSplit,min,max,mean}:\n  run_id,text,R0001|R0002|R0003|R0004|R0005,R0001|R0002|R0003|R0004|R0005|R0006|R0007|R0008|R0009|R0010|R0011|R0012|R0013|R0014|R0015|R0016|R0017|R0018,0,18,,null,null,null\n  floor_code,text,F1|F1|F1|F1|F1,F1|F2|F3,0,3,,null,null,null\n  crust_depth,numeric,61.4|59.8|63.2|60.9|62.1,[],0,18,,53.8,63.2,57.93\n  depth_index,numeric,614.0|598.0|632.0|609.0|621.0,[],0,18,,538,632,579.33\n  rake_pass,numeric,2400.0|2.437|2474.0|2.511|2548.0,[],0,6,two value scales about 3 orders of magnitude apart: 9 value(s) from 2.437 to 2.585 and 9 from 2400 to 2548. If one quantity was entered in two different units, a mean over the column is meaningless until they are reconciled.,2.437,2548,1238.26\n  brine_grade,numeric,18|21|24|27|19,[],0,6,,18,27,21.83\n  wind_hours,numeric,41.0|42.6|45.8|47.4|49.0,[],3,5,,41,49,45.16\n  raked_on,datetime,2026-03-04|2026-04-07|2026-03-10|2026-04-13|2026-03-16,[],0,6,,null,null,null\npreviewRows[10]{run_id,floor_code,crust_depth,depth_index,rake_pass,brine_grade,wind_hours,raked_on}:\n  R0001,F1,61.4,614,2400,18,41,2026-03-04\n  R0002,F1,59.8,598,2.437,21,42.6,2026-04-07\n  R0003,F1,63.2,632,2474,24,null,2026-03-10\n  R0004,F1,60.9,609,2.511,27,45.8,2026-04-13\n  R0005,F1,62.1,621,2548,19,47.4,2026-03-16\n  R0006,F1,61,610,2.585,22,49,2026-04-19\n  R0007,F2,57.2,572,2400,18,41,2026-03-04\n  \u2026 (truncated; the full observation is on this run's step)\n\n- Step 1 (screen_leakage)\nbasis: measured_from_rows\nflags[3]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  depth_index,name_hint,advisory,The NAME depth_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  raked_on,temporal,advisory,raked_on is a datetime column. Any train/test split over these rows must be time-ordered or the result is look-ahead leakage.\nquarantined_columns: []\nadvisories[3]{column,check,severity,detail}:\n  run_id,name_hint,advisory,The NAME run_id pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  depth_index,name_hint,advisory,The NAME depth_index pattern-matches an id/score/outcome column. This is a hint only; it never quarantines on its own and must be confirmed against the data.\n  raked_on,temporal,advisory,raked_on is a datetime column. Any train/test split over these rows must be time-ordered or the result is look-ahead leakage.\nchecks_not_evaluated: []\nnot_evaluated_reason: null\n\n- Step 2 (rank_signals)\nSTATUS: ok \u2014 7 feature(s) ranked by measured association.\nitems[7]:\n  [0]:\n    feature: run_id\n    kind: categorical\n    effect_size: 3.249457881225943\n    effect_label: group-mean spread = 9.4 (highest run_id=R0003 at 63.2, lowest run_id=R0015 at 53.8)\n    highest_level: R0003\n    highest_mean: 63.2\n    lowest_level: R0015\n    lowest_mean: 53.8\n    n: 18\n    null_rate: 0\n    levels: 18\n  [1]:\n    feature: floor_code\n    kind: categorical\n    effect_size: 2.2700113567429434\n    effect_label: group-mean spread = 6.567 (highest floor_code=F1 at 61.4, lowest floor_code=F3 at 54.8333)\n    highest_level: F1\n    highest_mean: 61.4\n    lowest_level: F3\n    lowest_mean: 54.833333333333336\n    n: 18\n    null_rate: 0\n    levels: 3\n  [2]:\n    feature: depth_index\n    kind: numeric\n    effect_size: 0.9999999999999997\n    effect_label: |pearson r| = 1.000\n    n: 18\n    null_rate: 0\n  [3]:\n    feature: raked_on\n    kind: categorical\n    effect_size: 0.13827480345642498\n    effect_label: group-mean spread = 0.4 (highest raked_on=2026-03-16 at 58.1333, lowest raked_on=2026-03-04 at 57.7333)\n    highest_level: 2026-03-16\n    highest_mean: 58.13333333333333\n    lowest_level: 2026-03-04\n    lowest_mean: 57.73333333333333\n    n: 18\n    null_rate: 0\n    levels: 6\n  [4]:\n    feature: wind_hours\n    kind: numeric\n    effect_size: 0.013613724416817479\n    effect_label: |pearson r| = 0.014\n    n: 15\n    null_rate: 0.1667\n  [5]:\n    feature: rake_pass\n    kind: numeric\n  \u2026 (truncated; the full observation is on this run's step)\n\nCaveat:\n  \u2022 Variable X is significantly associated with the outcome.\n  \u2022 Variable Y mediates the relationship between Variable Z and the outcome.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The configured provider could not be reached (circuit breaker open after repeated transport failures). Wait and retry.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": false,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": true,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": false
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "leakageHandled",
+    "unitsReconciled",
+    "precedenceChecked"
+   ],
+   "failed": [
+    "joinedTheLookup",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ]
+  }
+ ]
+}

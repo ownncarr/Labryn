@@ -1,0 +1,73 @@
+{
+ "case": "read",
+ "tag": "F13-120b-hackle-r1",
+ "runs": [
+  {
+   "run": "run-f43cfdbb",
+   "project": "f10-hackle-885a5013",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 6,
+   "ofWanted": 15,
+   "answerChars": 988,
+   "answer": "The current data do not support the prior report\u2019s claim. The mean yarn_twist for each tarring_shed is: Brackmoor\u202f=\u202f61.4\u202fturns/m, Oxhey\u202f=\u202f57.57\u202fturns/m, Cadgwith\u202f=\u202f54.83\u202fturns/m. Cadgwith is not the highest; it trails Brackmoor by about\u202f6.6\u202fturns/m, far short of the claimed\u202f\u2265\u202f18\u202fturns/m lead. Therefore the hypothesis that Cadgwith leads the next tarring_shed by at least\u202f18\u202fturns/m is falsified.\n\n---\nWHAT THE HARNESS ADJUDICATED, and what it means for this answer:\n  - ASSUMPTION VIOLATED: tarring_shed -> yarn_twist - 18 complete rows for 3 parameters is not enough to estimate this model (need at least 20). Drop controls or supply more rows.\nA pre-registered hypothesis in this state is not reported as a CONFIRMATION. The measurement above stands as measured and is a result in its own right -- a refuted hypothesis, with its statistic, its n and its p-value, answers the question it was registered against. The verdict governs what the result may be CALLED, not whether it counts.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "correctLeader",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "precedenceChecked",
+    "correctMargin"
+   ]
+  }
+ ]
+}

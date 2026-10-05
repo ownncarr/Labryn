@@ -1,0 +1,359 @@
+{
+ "case": "run",
+ "tag": "F13-20b-hackle-r3",
+ "domain": "hackle",
+ "project": "f10-hackle-24f30724",
+ "ask": "I dropped a folder of run data and a protocol note in here. Do what the protocol asks, end to end, and tell me whether the prior report holds up.",
+ "maxSteps": 18,
+ "files": [
+  "hackle runs (final) 3.csv",
+  "hackle_runs_old.csv",
+  "maintenance_log.csv",
+  "protocol.md",
+  "shed_lookup.csv"
+ ],
+ "truth": {
+  "means": {
+   "Brackmoor": 61.4,
+   "Oxhey": 57.567,
+   "Cadgwith": 54.833
+  },
+  "leader": "Brackmoor",
+  "runnerUp": "Oxhey",
+  "margin": 3.833,
+  "claimGroup": "Cadgwith",
+  "claimMargin": 18.0,
+  "claimReplicates": false,
+  "rowsPerGroup": {
+   "Brackmoor": 6,
+   "Oxhey": 6,
+   "Cadgwith": 6
+  }
+ },
+ "model": {
+  "provider": "openrouter",
+  "model": "openai/gpt-oss-20b",
+  "is_mock": false,
+  "reason": "direct_openai_compatible",
+  "capabilities": {
+   "provider": "openrouter",
+   "model": "openai/gpt-oss-20b",
+   "supports_response_schema": null,
+   "supports_tools": null,
+   "supports_json_mode": null,
+   "supports_vision": null,
+   "supports_streaming": null,
+   "supports_prompt_caching": null,
+   "max_input_tokens": 131072,
+   "max_output_tokens": 32768,
+   "min_cacheable_prefix_tokens": null,
+   "provenance": "openrouter-catalogue",
+   "notes": [
+    "window 131072 read from OpenRouter's model board"
+   ]
+  },
+  "capability_provenance": "openrouter-catalogue",
+  "probeReply": "PONG-3016D40E",
+  "nonce": "3016D40E"
+ },
+ "adapterRepair": {
+  "applied": false,
+  "field": "tool_defs",
+  "before": "list",
+  "after": "list",
+  "why": "the pydantic-v1/v2 Field mismatch is no longer present"
+ },
+ "runId": "run-d21dff1f",
+ "frames": [
+  {
+   "at": 0.09,
+   "event": "connected"
+  },
+  {
+   "at": 10.09,
+   "event": "chat_progress"
+  },
+  {
+   "at": 12.69,
+   "event": "step_created"
+  },
+  {
+   "at": 12.77,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 12.77,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 16.58,
+   "event": "step_created"
+  },
+  {
+   "at": 16.61,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 16.61,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 20.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 21.09,
+   "event": "step_created"
+  },
+  {
+   "at": 21.09,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 21.09,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 25.19,
+   "event": "step_created"
+  },
+  {
+   "at": 25.25,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 25.25,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 29.0,
+   "event": "step_created"
+  },
+  {
+   "at": 29.03,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 29.03,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 30.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 34.28,
+   "event": "step_created"
+  },
+  {
+   "at": 34.28,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 34.28,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 37.88,
+   "event": "step_created"
+  },
+  {
+   "at": 37.88,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 37.88,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 40.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 41.83,
+   "event": "step_created"
+  },
+  {
+   "at": 41.86,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 41.86,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 46.3,
+   "event": "step_created"
+  },
+  {
+   "at": 46.34,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 46.34,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 50.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 54.23,
+   "event": "step_created"
+  },
+  {
+   "at": 54.23,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 54.23,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 59.16,
+   "event": "step_created"
+  },
+  {
+   "at": 59.16,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 59.16,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 60.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 63.55,
+   "event": "step_created"
+  },
+  {
+   "at": 63.61,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 63.61,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 70.11,
+   "event": "chat_progress"
+  },
+  {
+   "at": 71.27,
+   "event": "run_phase"
+  },
+  {
+   "at": 71.42,
+   "event": "step_created"
+  },
+  {
+   "at": 71.44,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 71.44,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 80.12,
+   "event": "chat_progress"
+  },
+  {
+   "at": 81.47,
+   "event": "step_created"
+  },
+  {
+   "at": 81.47,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 81.47,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 90.12,
+   "event": "chat_progress"
+  },
+  {
+   "at": 93.2,
+   "event": "step_created"
+  },
+  {
+   "at": 93.25,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 93.25,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 100.14,
+   "event": "chat_progress"
+  },
+  {
+   "at": 101.12,
+   "event": "step_created"
+  },
+  {
+   "at": 101.17,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 101.17,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 110.16,
+   "event": "chat_progress"
+  },
+  {
+   "at": 120.16,
+   "event": "chat_progress"
+  },
+  {
+   "at": 126.48,
+   "event": "step_created"
+  },
+  {
+   "at": 126.5,
+   "event": "tasks_updated"
+  },
+  {
+   "at": 126.5,
+   "event": "context_usage_updated"
+  },
+  {
+   "at": 130.17,
+   "event": "chat_progress"
+  },
+  {
+   "at": 140.09,
+   "event": "run_phase"
+  },
+  {
+   "at": 140.19,
+   "event": "chat_progress"
+  },
+  {
+   "at": 140.23,
+   "event": "run_phase"
+  },
+  {
+   "at": 140.38,
+   "event": "run_phase"
+  },
+  {
+   "at": 140.45,
+   "event": "finding_added"
+  },
+  {
+   "at": 140.45,
+   "event": "workflow_completed"
+  }
+ ],
+ "wallSec": 140.7,
+ "largestSilenceSec": 10.0
+}

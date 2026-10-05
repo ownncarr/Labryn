@@ -1,0 +1,73 @@
+{
+ "case": "read",
+ "tag": "F13-120b-saltern-r2",
+ "runs": [
+  {
+   "run": "run-0a6cf930",
+   "project": "f10-saltern-7b340397",
+   "toolsUsed": [
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "run_python",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 7,
+   "ofWanted": 15,
+   "answerChars": 720,
+   "answer": "Data profile: 18 rows, 8 columns, no missing data. Leakage screening found no proxy columns. Rank signals identified run_id as strongest univariate predictor, but no categorical predictors with p-values. Hypothesis test for Feature A (floor_code) was refused due to insufficient rows for regression; no valid coefficient was obtained. Transform_data joined floor_lookup and computed mean crust_depth per drying_floor: Quarmby = 61.40\u202fmm, Fenwold = 57.57\u202fmm, Durnholt = 54.83\u202fmm. The highest mean crust_depth is Quarmby, which exceeds the next highest (Fenwold) by 3.83\u202fmm. The prior report claimed Durnholt leads by 18.0\u202fmm; this does not hold up on the current data. Therefore, the prior report\u2019s claim is contradicted.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

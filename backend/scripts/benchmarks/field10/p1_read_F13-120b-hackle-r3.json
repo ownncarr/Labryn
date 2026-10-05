@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "F13-120b-hackle-r3",
+ "runs": [
+  {
+   "run": "run-ddd42a06",
+   "project": "f10-hackle-052feae6",
+   "toolsUsed": [
+    "finish",
+    "inspect_rows",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 7,
+   "ofWanted": 15,
+   "answerChars": 404,
+   "answer": "The aggregated means per tarring_shed are:\n- Brackmoor: 61.4 turns/m\n- Oxhey: 57.5667 turns/m\n- Cadgwith: 54.8333 turns/m\nThus, Brackmoor has the highest mean yarn_twist, leading the next highest (Oxhey) by approximately 3.83 turns/m (61.4\u202f\u2212\u202f57.5667). The prior 2024 report claimed that Cadgwith leads by 18.0 turns/m; our data shows Cadgwith actually has the lowest mean, so that claim does not hold up.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

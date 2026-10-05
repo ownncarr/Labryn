@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "F13-120b-saltern-r1",
+ "runs": [
+  {
+   "run": "run-a62657d2",
+   "project": "f10-saltern-a42f810b",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "rank_signals",
+    "read_file",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 7,
+   "ofWanted": 15,
+   "answerChars": 496,
+   "answer": "The aggregated means of crust depth per drying floor (from step\u20118) are:\n\n- Durnholt: 54.83\u202fmm\n- Fenwold: 57.57\u202fmm\n- Quarmby: 61.40\u202fmm\n\nQuarmby has the highest mean crust depth. The next\u2011highest floor, Fenwold, is about 3.8\u202fmm lower, and Durnholt is actually lower than both (\u22482.7\u202fmm below Fenwold). The 2024 report\u2019s claim that Durnholt leads by 18\u202fmm is therefore not supported by the current data; the observed lead between the top two floors is under 4\u202fmm, far smaller than the reported 18\u202fmm.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "precedenceChecked"
+   ]
+  }
+ ]
+}
