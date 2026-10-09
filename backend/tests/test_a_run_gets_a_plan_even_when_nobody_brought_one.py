@@ -21,7 +21,8 @@ a call sits, which invoking a method cannot establish.
 """
 import pytest
 
-from app.engines.agent_loop import AgentLoop
+from app.engines import workspace_tools as wt
+from app.engines.agent_loop import AgentLoop, Step
 from app.engines.run_state import RunState
 
 
@@ -78,6 +79,151 @@ def test_adopting_a_plan_fills_the_spine(loop):
                                   _Step("rank_signals", "order")]))
     assert [s["action"] for s in loop.plan_steps] == ["profile_dataset", "rank_signals"]
     assert all(s["executed_at_step"] is None for s in loop.plan_steps)
+
+
+def test_a_local_protocol_is_read_before_generic_analysis(temp_workspace):
+    """A protocol already in the workspace is task contract, not optional
+    context. The planner may not let a run profile/rank first and only discover
+    the rules after the answer is already shaped."""
+    project = "plan-local-protocol"
+    root = wt.project_root(project)
+    (root / "protocol.md").write_text(
+        "Use the lookup table before ranking anything.\n", encoding="utf-8"
+    )
+    loop = AgentLoop.__new__(AgentLoop)
+    loop.state = RunState()
+    loop.project_id = project
+    plan = loop._plan_with_local_instruction_documents(
+        _Plan(steps=[_Step("profile_dataset", "look first")]),
+        "Use the local protocol and answer the question.",
+    )
+    assert [s.action for s in plan.steps[:2]] == ["read_document", "profile_dataset"]
+    assert plan.steps[0].detail == "path=protocol.md"
+
+
+def test_an_ordinary_data_note_is_not_promoted_without_a_user_hint(temp_workspace):
+    """The rule is about instruction-shaped documents, not every nearby text
+    file. A random lab note beside the data should not become a forced first
+    step unless the user asks for notes/instructions."""
+    project = "plan-ordinary-note"
+    root = wt.project_root(project)
+    (root / "observations.txt").write_text("free-form lab notes\n", encoding="utf-8")
+    loop = AgentLoop.__new__(AgentLoop)
+    loop.state = RunState()
+    loop.project_id = project
+    base = _Plan(steps=[_Step("profile_dataset", "look first")])
+    plan = loop._plan_with_local_instruction_documents(base, "Which features matter?")
+    assert [s.action for s in plan.steps] == ["profile_dataset"]
+
+
+def test_analysis_is_refused_until_the_local_protocol_is_read(loop):
+    loop._adopt_plan(_Plan(steps=[
+        _Step("read_document", "read the rules", "path=protocol.md"),
+        _Step("profile_dataset", "look"),
+    ]))
+    note = loop._local_instruction_refusal("profile_dataset", {"path": "data.csv"})
+    assert "NOT RUN" in note
+    assert "protocol.md" in note
+    assert "read_document" in note
+
+
+def test_the_required_protocol_read_is_allowed(loop):
+    loop._adopt_plan(_Plan(steps=[
+        _Step("read_document", "read the rules", "path=protocol.md"),
+        _Step("profile_dataset", "look"),
+    ]))
+    assert loop._local_instruction_refusal(
+        "read_document", {"path": "protocol.md"}
+    ) == ""
+
+
+def test_temporal_log_caveat_names_the_triggering_file_and_column(temp_workspace):
+    project = "plan-temporal-log"
+    root = wt.project_root(project)
+    (root / "maintenance_log.csv").write_text(
+        "unit_id,service_date,downtime\nA,2024-01-03,2\n", encoding="utf-8"
+    )
+    loop = AgentLoop.__new__(AgentLoop)
+    loop.state = RunState()
+    loop.project_id = project
+    context = loop._workspace_temporal_log_context()
+    assert context
+    assert "maintenance_log.csv" in context[0]
+    assert "service_date" in context[0]
+    assert "downtime" not in context[0]
+
+
+def test_temporal_log_adds_a_precedence_plan_step(temp_workspace):
+    project = "plan-temporal-obligation"
+    root = wt.project_root(project)
+    (root / "service_log.csv").write_text(
+        "asset,service_date,repair_flag\nA,2024-01-03,1\n", encoding="utf-8"
+    )
+    loop = AgentLoop.__new__(AgentLoop)
+    loop.state = RunState()
+    loop.project_id = project
+    base = _Plan(steps=[
+        _Step("read_document", "read rules", "path=brief.md"),
+        _Step("profile_dataset", "look"),
+        _Step("screen_leakage", "check proxies"),
+        _Step("rank_signals", "rank"),
+    ])
+    plan = loop._plan_with_temporal_precedence(base, "Find predictors.")
+    actions = [s.action for s in plan.steps]
+    assert actions == [
+        "read_document", "profile_dataset", "screen_leakage",
+        "test_precedence", "rank_signals",
+    ]
+    assert "service_log.csv" in plan.steps[3].detail
+    assert "service_date" in plan.steps[3].detail
+    assert "repair_flag" not in plan.steps[3].detail
+
+
+def test_temporal_precedence_is_not_added_twice(temp_workspace):
+    project = "plan-temporal-once"
+    root = wt.project_root(project)
+    (root / "event_history.csv").write_text(
+        "id,logged_at,value\nA,2024-01-03,2\n", encoding="utf-8"
+    )
+    loop = AgentLoop.__new__(AgentLoop)
+    loop.state = RunState()
+    loop.project_id = project
+    base = _Plan(steps=[
+        _Step("profile_dataset", "look"),
+        _Step("test_precedence", "already there", "trigger=event_history.csv"),
+    ])
+    plan = loop._plan_with_temporal_precedence(base, "Find predictors.")
+    assert [s.action for s in plan.steps].count("test_precedence") == 1
+
+
+def test_unfinished_live_plan_obligations_reach_the_finish_gate(loop):
+    loop._adopt_plan(_Plan(steps=[
+        _Step("profile_dataset", "look"),
+        _Step("test_precedence", "check order", "trigger=service_log.csv columns service_date"),
+    ]))
+    loop._mark_plan_step("profile_dataset", 0)
+    loop._ever_reachable = {"profile_dataset", "test_precedence", "finish"}
+    note = loop._unmet_obligations([
+        Step(0, "", "profile_dataset", {"path": "data.csv"}, "ok", True, 0.0)
+    ])
+    assert "test_precedence" in note
+    assert "PLAN STEPS" in note
+
+
+def test_pending_temporal_plan_step_becomes_reachable(temp_workspace):
+    project = "plan-temporal-reachable"
+    root = wt.project_root(project)
+    (root / "service_log.csv").write_text(
+        "asset,service_date,repair_flag\nA,2024-01-03,1\n", encoding="utf-8"
+    )
+    loop = AgentLoop.__new__(AgentLoop)
+    loop.state = RunState()
+    loop.project_id = project
+    loop.dataset_path = "data.csv"
+    loop._adopt_plan(_Plan(steps=[
+        _Step("test_precedence", "check order", "trigger=service_log.csv columns service_date"),
+    ]))
+    assert "test_precedence" in loop._reachable_pending_plan_tools("data.csv")
 
 
 def test_a_planned_hypothesis_is_registered_before_step_zero(loop):

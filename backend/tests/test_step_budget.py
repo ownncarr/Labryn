@@ -536,6 +536,201 @@ def test_a_run_that_never_deadlocked_says_nothing_about_untried_paths(
     assert "WHAT WAS NOT TRIED" not in answer
 
 
+def test_partial_answer_summarises_tool_output_without_internal_fields(
+    tmp_path, monkeypatch
+):
+    """A partial result is user progress, not a raw engine transcript."""
+    from app.engines.agent_loop import Step
+
+    loop = _loop_with(tmp_path, monkeypatch, "proj-sanitised-partial")
+    loop.objective = "make a chart of group means"
+    answer = loop._partial_answer([Step(
+        index=1,
+        thought="join",
+        tool="transform_data",
+        args={},
+        observation=(
+            "STATUS: ok\n"
+            "sourcePath: /tmp/source.csv\n"
+            "outputPath: /tmp/out.csv\n"
+            "readBackAs: data/out.csv\n"
+            "rowsBefore: 10\n"
+            "rowsOut: 4\n"
+            "columnsAfter: 3\n"
+            "result[2]{group,value}:\n"
+            "  North,7\n"
+            "  South,4\n"
+        ),
+        ok=True,
+        duration_sec=0.0,
+        produced=["data/out.csv"],
+    )], "max_steps")
+
+    assert answer
+    assert "wrote data/out.csv" in answer
+    assert "rows out: 4" in answer
+    assert "North,7" in answer
+    for internal in ("STATUS: ok", "sourcePath", "outputPath", "readBackAs",
+                     "rowsBefore", "columnsAfter"):
+        assert internal not in answer
+    assert "requested durable deliverable is still missing" in answer
+
+
+def test_partial_answer_labels_untested_hypotheses_as_open_work(
+    tmp_path, monkeypatch
+):
+    """A registered hypothesis in a partial report is not a conclusion."""
+    from app.engines.agent_loop import Step
+
+    loop = _loop_with(tmp_path, monkeypatch, "proj-open-hypothesis")
+    loop.registered["h1"] = {
+        "hypothesis": "The prior report holds up",
+        "tested": False,
+    }
+
+    answer = loop._partial_answer([Step(
+        index=1, thought="t", tool="profile_dataset", args={},
+        observation="rows: 3", ok=True, duration_sec=0.0)], "max_steps")
+
+    assert "Untested hypothesis remains: The prior report holds up" in answer
+    assert "\n  • The prior report holds up" not in answer
+
+
+def test_partial_lead_summary_resolves_joined_lookup_codes(tmp_path, monkeypatch):
+    """A partial answer should not expose internal group codes when the run
+    already joined the lookup table that names them."""
+    from app.engines.agent_loop import Step
+
+    loop = _loop_with(tmp_path, monkeypatch, "proj-lookup-summary")
+    data = tmp_path / "proj-lookup-summary" / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "shed_lookup.csv").write_text(
+        "shed_code,tarring_shed\nS1,Brackmoor\nS2,Oxhey\n",
+        encoding="utf-8",
+    )
+    loop.objective = "which tarring_shed leads and by how much?"
+
+    joined = Step(
+        index=1,
+        thought="join",
+        tool="transform_data",
+        args={"ops": [{"op": "join", "right": "data/shed_lookup.csv", "on": ["shed_code"]}]},
+        observation="rowsOut: 18",
+        ok=True,
+        duration_sec=0.0,
+    )
+    aggregate = Step(
+        index=2,
+        thought="aggregate",
+        tool="transform_data",
+        args={"ops": [{"op": "aggregate", "by": ["shed_code"], "agg": [
+            {"column": "yarn_twist", "fn": "mean"}
+        ]}]},
+        observation=(
+            "result[2]{shed_code,yarn_twist}:\n"
+            "  S1,61.4\n"
+            "  S2,57.5666666667\n"
+        ),
+        ok=True,
+        duration_sec=0.0,
+    )
+
+    answer = loop._partial_answer([joined, aggregate], "budget_exhausted")
+
+    assert "Answer: Brackmoor leads on yarn_twist" in answer
+    assert "next highest is Oxhey" in answer
+    assert "Answer: S1 leads" not in answer
+
+
+def test_partial_step_summary_collapses_duplicate_tool_repeats(tmp_path, monkeypatch):
+    """Repeated calls are useful as diagnostics but not as a wall of partial
+    answer prose."""
+    from app.engines.agent_loop import Step
+
+    loop = _loop_with(tmp_path, monkeypatch, "proj-duplicate-summary")
+    answer = loop._partial_answer([Step(
+        index=8,
+        thought="repeat",
+        tool="rank_signals",
+        args={},
+        observation=(
+            "rank_signals was already called with these arguments at step 3, "
+            "and every file that call read and wrote still holds exactly the "
+            "bytes it read and wrote then -- checked against the run record, "
+            "not assumed."
+        ),
+        ok=True,
+        duration_sec=0.0,
+    )], "max_steps")
+
+    assert "repeated rank_signals; no new information was produced" in answer
+    assert "every file that call read and wrote still holds" not in answer
+
+
+def test_partial_answer_names_unscreened_derived_score_columns(
+    tmp_path, monkeypatch
+):
+    """If leakage screening could not run, the partial result should not make
+    the workspace look clean."""
+    from app.engines.agent_loop import Step
+
+    loop = _loop_with(tmp_path, monkeypatch, "proj-unscreened-leakage")
+    answer = loop._partial_answer([Step(
+        index=0,
+        thought="profile",
+        tool="profile_dataset",
+        args={},
+        observation=(
+            "columns[3]{name,type}:\n"
+            "  group,text\n"
+            "  outcome,numeric,1|0\n"
+            "  outcome_score,numeric,10|0\n"
+            "Leakage: verification_engine.screen_leakage did NOT run: "
+            "no target column, so none of the 3 column(s) could be screened "
+            "for leakage into one\n"
+        ),
+        ok=True,
+        duration_sec=0.0,
+    )], "max_steps")
+
+    assert "Leakage screening did not run" in answer
+    assert "outcome_score" in answer
+
+
+def test_partial_answer_warns_about_separate_temporal_log_files(
+    tmp_path, monkeypatch
+):
+    """A cross-sectional main table can still sit beside a temporal log whose
+    predictor use needs precedence testing."""
+    from app.engines.agent_loop import Step
+
+    loop = _loop_with(tmp_path, monkeypatch, "proj-temporal-log")
+    data = tmp_path / "proj-temporal-log" / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "service_log.csv").write_text(
+        "unit,service_date,downtime\nA,2026-01-05,4\n",
+        encoding="utf-8",
+    )
+
+    answer = loop._partial_answer([Step(
+        index=0,
+        thought="profile",
+        tool="profile_dataset",
+        args={},
+        observation=(
+            "fileName: main.csv\n"
+            "columns[2]{name,type}:\n"
+            "  unit,text\n"
+            "  score,numeric\n"
+        ),
+        ok=True,
+        duration_sec=0.0,
+    )], "max_steps")
+
+    assert "temporal precedence was not tested" in answer
+    assert "service records" in answer
+
+
 def test_a_reframe_is_never_put_in_the_users_result(tmp_path, monkeypatch):
     """When moonshot ENGAGES it returns a reframe and proposals, which are
     speculation. They belong in the model's observation, where they are labelled

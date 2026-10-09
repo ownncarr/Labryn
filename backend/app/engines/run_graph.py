@@ -1014,6 +1014,9 @@ def record_result(run_id: str, project_id: str, result: Any,
         first_seen=basis,
         attrs={
             "answer": answer or "",
+            "answerProducer": getattr(result, "answer_producer", None)
+            or ("harness_partial" if str(getattr(result, "stopped_reason", "")).endswith("_partial")
+                else ("none" if not answer else "model")),
             "status": status,
             "stoppedReason": getattr(result, "stopped_reason", ""),
             "evidenceCount": getattr(result, "evidence_count", None),

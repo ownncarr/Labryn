@@ -20,8 +20,9 @@ budget, a provider dropping out) there is no ask to fail: the artifact is simply
 lost with the process.
 
 So this is not another gate. It is the harness doing the delivery itself, on the
-way out, through the same `"\n\n---\n"` seam the adjudication block already uses
-and that `run_health._model_part` already knows to skip.
+way out. If the model only abstained, the produced artifact is shown first: the
+user should not have to read a false "I could not determine" before the output
+Labrynn actually produced.
 
 WHAT THIS FILE KILLS
 --------------------
@@ -33,9 +34,9 @@ plot and scratch file a successful run leaves behind. Killed by
 instances ended at a CEILING holding the figure, where the model never got to
 choose. Killed by `test_a_run_cut_off_at_the_ceiling_still_delivers_what_it_wrote`.
 
-*Mutant 3:* treat the attachment as the answer. It is not — it is an artifact
-the run produced and did not interpret. The run must stay uncertified, keep its
-stop reason, and keep the model's own words first. Killed by
+*Mutant 3:* treat the attachment as a certified answer. It is not — it is an
+artifact the run produced and did not interpret. The run must stay uncertified
+and keep its stop reason. Killed by
 `test_the_attachment_does_not_promote_the_run`.
 
 *Mutant 4:* decide what to attach from the file extension. That is the last
@@ -165,8 +166,11 @@ def test_a_run_that_computed_the_answer_and_abstained_delivers_it_anyway(
     answer = result.answer or ""
     assert domain.expected in answer, answer
     assert domain.artifact in answer
-    # THE MODEL'S OWN WORDS COME FIRST AND SURVIVE VERBATIM.
-    assert answer.startswith("Not Applicable")
+    # THE ARTIFACT COMES FIRST. The user asked Labrynn for work, not for the
+    # model's failed abstention to be the lead sentence.
+    assert answer.startswith("Labrynn produced output"), answer
+    assert "Model reply that did not use this output" in answer
+    assert answer.rstrip().endswith("Not Applicable")
 
 
 # ===========================================================================

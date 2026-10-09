@@ -42,6 +42,8 @@ _dab_truth.py
 _blade/
 scripts/blade/blade_*_run.json
 scripts/benchmarks/dabstep_*_run.json
+scripts/benchmarks/field*/p*_run_fix*.json
+scripts/benchmarks/field*/p*_read_fix*.json
 
 .conda-bench/
 .conda-home/

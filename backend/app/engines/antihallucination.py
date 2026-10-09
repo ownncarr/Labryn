@@ -3754,6 +3754,14 @@ def _relational_claims(text: str, ledger: Optional["EvidenceLedger"]) -> list[Cl
             continue
         if _DESCRIPTIVE_RE.search(sentence):
             continue  # names the columns, asserts nothing joint about them
+        # A ranked aggregate sentence ("X has the highest mean Y") names the
+        # grouping column and the measured column, but the check it needs is a
+        # ranking check, not a correlational relationship check. Without this,
+        # the superlative verdict can ground the ranking while this relational
+        # pass still marks the same sentence unverifiable for not being an
+        # association. Let the superlative/ranking judge own that shape.
+        if _SUPERLATIVE_RE.search(sentence):
+            continue
         offset = sentence_match.start()
         first = min(span[0] for span in mentions.values()) + offset
         last = max(span[1] for span in mentions.values()) + offset

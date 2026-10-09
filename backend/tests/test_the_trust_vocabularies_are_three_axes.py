@@ -98,6 +98,23 @@ def run_status(stopped_reason: str) -> str:
     return LoopResult(steps=[], answer="x", stopped_reason=stopped_reason).run_status
 
 
+def test_answer_producer_is_explicit_not_inferred_from_text():
+    from app.engines.agent_loop import LoopResult
+
+    partial = LoopResult(answer="PARTIAL RESULT - measured one thing",
+                         stopped_reason="budget_partial")
+    finished = LoopResult(answer="The answer is 7.",
+                          stopped_reason="finished")
+    refused = LoopResult(answer="The data cannot answer this.",
+                         stopped_reason="unanswerable")
+    empty = LoopResult(answer=None, stopped_reason="schema_failure")
+
+    assert partial.to_dict()["answerProducer"] == "harness_partial"
+    assert finished.to_dict()["answerProducer"] == "model"
+    assert refused.to_dict()["answerProducer"] == "model_refusal"
+    assert empty.to_dict()["answerProducer"] == "none"
+
+
 @pytest.mark.parametrize("domain", sorted(DOMAINS))
 def test_the_top_of_axis_one_sits_beside_the_bottom_of_axis_two(domain):
     """A run that FINISHED and traced nothing.

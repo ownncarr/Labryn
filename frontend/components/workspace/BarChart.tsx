@@ -56,7 +56,7 @@ export interface BarChartData {
   kind?: 'chart';
   /** The only form this component draws. Declared rather than assumed, so a
    *  second form has to be an explicit change on both sides. */
-  form?: 'grouped-bar' | 'line' | 'scatter' | 'heatmap' | 'geo-map';
+  form?: 'grouped-bar' | 'line' | 'area' | 'scatter' | 'bubble' | 'heatmap' | 'geo-map' | 'pie' | 'donut';
   title: string;
   /** Caption under the x axis: what the groups ARE. */
   xLabel?: string | null;
@@ -119,6 +119,17 @@ function scale(v: number, lo: number, hi: number, outLo: number, outHi: number):
   return outLo + ((v - lo) / (hi - lo || 1)) * (outHi - outLo);
 }
 
+function polar(cx: number, cy: number, r: number, angle: number): [number, number] {
+  return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+}
+
+function arcPath(cx: number, cy: number, r: number, start: number, end: number): string {
+  const [sx, sy] = polar(cx, cy, r, start);
+  const [ex, ey] = polar(cx, cy, r, end);
+  const large = end - start > Math.PI ? 1 : 0;
+  return `M ${cx} ${cy} L ${sx} ${sy} A ${r} ${r} 0 ${large} 1 ${ex} ${ey} Z`;
+}
+
 export const BarChart: React.FC<{ data?: BarChartData | null; className?: string }> = ({
   data,
   className,
@@ -126,13 +137,14 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
   // Nothing to draw is a state, not an empty frame with axes on it.
   if (!data) return null;
 
-  if (data.form === 'scatter') {
-    const points = (data.points ?? []).filter((p): p is { x: number; y: number; label?: string } =>
+  if (data.form === 'scatter' || data.form === 'bubble') {
+    const points = (data.points ?? []).filter((p): p is { x: number; y: number; label?: string; value?: number | null } =>
       typeof p.x === 'number' && typeof p.y === 'number'
     );
     if (!points.length) return null;
     const [xMin, xMax] = extent(points.map((p) => p.x));
     const [yMin, yMax] = extent(points.map((p) => p.y));
+    const [valueMin, valueMax] = extent(points.map((p) => (typeof p.value === 'number' ? p.value : 1)));
     const plotW = W - PAD.left - PAD.right;
     const plotH = H - PAD.top - PAD.bottom;
     return (
@@ -150,9 +162,9 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
               key={i}
               cx={scale(p.x, xMin, xMax, PAD.left, W - PAD.right)}
               cy={scale(p.y, yMin, yMax, PAD.top + plotH, PAD.top)}
-              r={3.5}
+              r={data.form === 'bubble' ? scale(typeof p.value === 'number' ? p.value : 1, valueMin, valueMax, 4, 12) : 3.5}
               fill="var(--measured-bar)"
-              opacity={0.78}
+              opacity={data.form === 'bubble' ? 0.48 : 0.78}
             />
           ))}
           <text x={PAD.left + plotW / 2} y={H - 4} textAnchor="middle" fill="var(--text-faint)" fontSize={9.5}>
@@ -248,6 +260,41 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
     );
   }
 
+  if (data.form === 'pie' || data.form === 'donut') {
+    const groups = (data.groups ?? [])
+      .map((g) => ({ label: g.label, value: g.values.find((v): v is number => typeof v === 'number') ?? null }))
+      .filter((g): g is { label: string; value: number } => typeof g.value === 'number' && g.value > 0);
+    const total = groups.reduce((sum, g) => sum + g.value, 0);
+    if (!groups.length || total <= 0) return null;
+    const cx = W / 2;
+    const cy = 122;
+    const r = 82;
+    let start = -Math.PI / 2;
+    return (
+      <figure className={`card p-3 ${className ?? ''}`}>
+        <figcaption className="t-md font-medium text-[var(--text-primary)]">{data.title}</figcaption>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={data.title} className="mt-3 block h-auto">
+          {groups.map((g, i) => {
+            const end = start + (g.value / total) * Math.PI * 2;
+            const d = arcPath(cx, cy, r, start, end);
+            const mid = (start + end) / 2;
+            const [lx, ly] = polar(cx, cy, r + 22, mid);
+            start = end;
+            return (
+              <g key={`${g.label}-${i}`}>
+                <path d={d} fill={fillOf({ label: g.label, colour: 'measured', shade: i })} opacity={0.9} />
+                <text x={lx} y={ly} textAnchor={lx >= cx ? 'start' : 'end'} fill="var(--text-muted)" fontSize={9.5} fontFamily="var(--font-mono)">
+                  {g.label}
+                </text>
+              </g>
+            );
+          })}
+          {data.form === 'donut' && <circle cx={cx} cy={cy} r={42} fill="var(--panel-bg, #161922)" />}
+        </svg>
+      </figure>
+    );
+  }
+
   if (!data.series?.length || !data.groups?.length) return null;
   const series = data.series;
   const groups = data.groups;
@@ -325,7 +372,7 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
           </g>
         ))}
 
-        {data.form === 'line'
+        {data.form === 'line' || data.form === 'area'
           ? series.map((s, si) => {
               const points = groups
                 .map((g, gi) => {
@@ -336,8 +383,20 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
                 })
                 .filter((p): p is { x: number; y: number; label: string; value: number } => !!p);
               if (!points.length) return null;
+              const areaPoints = [
+                `${points[0].x},${y(0)}`,
+                ...points.map((p) => `${p.x},${p.y}`),
+                `${points[points.length - 1].x},${y(0)}`,
+              ].join(' ');
               return (
                 <g key={s.label}>
+                  {data.form === 'area' && (
+                    <polygon
+                      points={areaPoints}
+                      fill={fillOf(s)}
+                      opacity={0.18}
+                    />
+                  )}
                   <polyline
                     points={points.map((p) => `${p.x},${p.y}`).join(' ')}
                     fill="none"
@@ -377,7 +436,7 @@ export const BarChart: React.FC<{ data?: BarChartData | null; className?: string
         {groups.map((g, gi) => (
           <text
             key={`${g.label}-label`}
-            x={data.form === 'line' ? x(gi) : PAD.left + gi * bandW + bandW / 2}
+            x={data.form === 'line' || data.form === 'area' ? x(gi) : PAD.left + gi * bandW + bandW / 2}
             y={H - PAD.bottom + 14}
             textAnchor="middle"
             fill="var(--text-muted)"

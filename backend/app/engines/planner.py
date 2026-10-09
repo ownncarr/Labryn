@@ -53,6 +53,17 @@ logger = logging.getLogger("labrynn.planner")
 #: ranker chose while a page returns prose a stranger wrote. Pre-registering
 #: "read three pages" commits the user to nothing falsifiable and would let a
 #: run report its plan as executed having measured nothing at all.
+#:
+#: LOCAL INSTRUCTION DOCUMENTS ARE DIFFERENT. A protocol/brief/readme already
+#: in the workspace is not acquisition; it is part of the user's task contract.
+#: The loop may add `read_document` for those files before analysis, so the
+#: plan enum must allow that one reader while still refusing remote acquisition.
+#:
+#: TEMPORAL PRECEDENCE IS ALSO A MEASUREMENT. It is absent from the deterministic
+#: default because most tables are not ordered, but when the workspace advertises
+#: a service/repair/log/date axis the loop may add it as an obligation. Keeping
+#: it outside PLANNABLE left the harness able to warn "precedence untested" but
+#: unable to pre-register the check that would settle it.
 #: A plan is a PRE-REGISTRATION
 #: of what will be MEASURED over the data the workspace has; acquisition happens
 #: in the chat turn before the loop starts (see `acquire.py`'s note on why the
@@ -60,6 +71,7 @@ logger = logging.getLogger("labrynn.planner")
 #: standing signal is an act on the world the user authorises, not an analysis
 #: step the planner may commit them to.
 PLANNABLE = (
+    "read_document",       # read a local protocol/brief/readme before measuring
     "profile_dataset",     # measure schema, nulls, cardinality
     "screen_leakage",      # quarantine target proxies before believing anything
     "rank_signals",        # order features by measured association
@@ -70,6 +82,7 @@ PLANNABLE = (
     "inspect_rows",        # read the rows back, sorted -- how a listing gets reported
     "record_hypothesis",   # pre-register a falsifiable claim
     "test_hypothesis",     # test + assumptions + multiplicity control
+    "test_precedence",     # test whether time/log features precede the target
     "run_python",          # bespoke analysis in the sandbox
     "train_model",         # cross-validated model with a dummy baseline
     "summarise",           # report what the evidence supports

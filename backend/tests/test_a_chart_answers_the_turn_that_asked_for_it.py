@@ -287,7 +287,7 @@ def test_a_form_nothing_can_draw_is_disclosed_and_not_guessed_at(form):
         "the downgrade is invisible, which is how a missing renderer ships")
 
 
-@pytest.mark.parametrize("form", ["", "grouped-bar", "line", "histogram"])
+@pytest.mark.parametrize("form", ["", "grouped-bar", "line", "area", "histogram"])
 def test_nothing_is_reported_as_a_downgrade_when_nothing_was_lost(form):
     """The false-positive half, and it is the one that gets a check deleted.
 
@@ -297,7 +297,7 @@ def test_nothing_is_reported_as_a_downgrade_when_nothing_was_lost(form):
     """
     chart = next(a for a in artifacts.from_steps([_result_step(form)])
                  if a["kind"] == "chart")
-    assert chart["form"] == ("line" if form == "line" else "grouped-bar")
+    assert chart["form"] == (form if form in {"line", "area"} else "grouped-bar")
     assert "formRequested" not in chart
 
 
@@ -317,7 +317,10 @@ def test_every_known_form_is_drawable_by_someone():
     A vocabulary that drifts ahead of the renderers is how the four
     uncoordinated copies happened in the first place.
     """
-    drawn_somewhere = {"grouped-bar", "line", "scatter", "heatmap", "geo-map"}
+    drawn_somewhere = {
+        "grouped-bar", "line", "area", "scatter", "bubble", "heatmap",
+        "geo-map", "pie", "donut",
+    }
     for form in visualization.KNOWN_FORMS:
         resolved = visualization.ALIASES.get(form, form)
         assert resolved in drawn_somewhere, (

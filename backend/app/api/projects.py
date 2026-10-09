@@ -2435,7 +2435,7 @@ def _direct_chart_step(
             if y_col in df.columns and pd.notna(rec.get("__value")):
                 block["value"] = float(rec["__value"])
             blocks.append(block)
-    elif chart_form == "scatter":
+    elif chart_form in {"scatter", "bubble"}:
         numeric_cols = _columns_by_type(profile, "numeric")
         # IN THE USER'S ORDER, not the dataset's. This filtered `numeric_cols`,
         # so "plot mpg against weight" and "plot weight against mpg" produced
@@ -2445,21 +2445,26 @@ def _direct_chart_step(
             message,
             prior_text,
             [c for c in numeric_cols if c in df.columns],
+            count=3 if chart_form == "bubble" else 2,
             exclude=constrained,
         )
         if len(axes) < 2:
             return None
         x_col, y_col = axes[0], axes[1]
+        size_col = axes[2] if chart_form == "bubble" and len(axes) >= 3 else ""
         label_col = next(
             (c for c in _column_names(profile)
              if c not in {x_col, y_col} and c in df.columns
              and str(df[c].dtype) in ("object", "string", "category")),
             "",
         )
-        working = df.assign(
-            __x=pd.to_numeric(df[x_col], errors="coerce"),
-            __y=pd.to_numeric(df[y_col], errors="coerce"),
-        ).dropna(subset=["__x", "__y"])
+        assign = {
+            "__x": pd.to_numeric(df[x_col], errors="coerce"),
+            "__y": pd.to_numeric(df[y_col], errors="coerce"),
+        }
+        if size_col and size_col in df.columns:
+            assign["__size"] = pd.to_numeric(df[size_col], errors="coerce")
+        working = df.assign(**assign).dropna(subset=["__x", "__y"])
         if working.empty:
             return None
         # A FORM NOTHING IN THE DATA SUPPORTS STILL DRAWS, and is still filed
@@ -2471,6 +2476,10 @@ def _direct_chart_step(
         # BOTH axes, because the user's phrasing decides which one the thin
         # column lands on and the picture is stripes either way.
         points = int(min(len(working), 200))
+        if chart_form == "bubble" and not size_col:
+            fit_notes.append(
+                "No third numeric field was named, so every bubble uses the same size."
+            )
         for axis, name in (("__x", x_col), ("__y", y_col)):
             distinct = int(working[axis].nunique())
             # RELATIVE TO WHAT IS DRAWN, not an absolute floor. Six dots over
@@ -2483,14 +2492,18 @@ def _direct_chart_step(
                     f"comparison."
                 )
         for _, rec in working.head(200).iterrows():
-            blocks.append({
-                "chart_form": "scatter",
+            block = {
+                "chart_form": chart_form,
                 "x": float(rec["__x"]),
                 "y": float(rec["__y"]),
                 "x_label": x_col,
                 "y_label": y_col,
                 "label": str(rec[label_col]) if label_col else "",
-            })
+            }
+            if size_col and pd.notna(rec.get("__size")):
+                block["value"] = float(rec["__size"])
+                block["of"] = size_col
+            blocks.append(block)
     elif chart_form == "heatmap":
         categorical = [
             c for c in _column_names(profile)
@@ -2971,9 +2984,32 @@ async def chat(project_id: str, req: ChatDto):
     refs = resource_index.resolve_many(req.resources, project_id)
     refs_block = refs.as_prompt_block()
 
+    # A CLARIFY ANSWER IS NOT A NEW TASK. If the previous agent message asked a
+    # structured question and this turn answers it, every downstream reader
+    # must see the original objective rejoined to the answer. This has to run
+    # BEFORE deterministic delivery: a blocked "make a chart" followed by
+    # "Year" should continue into the chart route, not stop at another prose
+    # turn that merely records the choice.
+    #
+    # `transcript` was read before this turn's user row was appended, so
+    # `transcript[-1]` is still the agent message that asked. That identity is
+    # what prevents a stale question from capturing an unrelated later turn.
+    from app.engines import clarify as _clarify
+
+    _resumed = _clarify.resume(
+        store.latest_socratic(project_id, _clarify.STORE_KIND),
+        message,
+        last_message_id=(transcript[-1]["id"] if transcript else None),
+        answers_question_id=req.answersClarify,
+    )
+    effective_message = _resumed or message
+    if _resumed:
+        store.save_socratic(project_id, _clarify.STORE_KIND, {})
+        await _progress(project_id, "picking up where that question left off")
+
     direct_chart = _direct_chart_step(
         project_id,
-        message,
+        effective_message,
         row,
         prior_text=_prior_user_turns(transcript),
     )
@@ -3087,7 +3123,7 @@ async def chat(project_id: str, req: ChatDto):
     # noun the user used for the shape they want it in.
     _measured = _direct_chart_step(
         project_id,
-        message,
+        effective_message,
         row,
         prior_text=_prior_user_turns(transcript),
         deliver="measure",
@@ -3113,7 +3149,7 @@ async def chat(project_id: str, req: ChatDto):
     # up rather than modelled exactly.
     appended = [
         b for b in (screening_block, program_block, source_block, refs_block,
-                    measured_block, message) if b
+                    measured_block, effective_message) if b
     ]
     appended_tokens = sum(estimate_tokens(b) for b in appended) + 64
 
@@ -3147,36 +3183,9 @@ async def chat(project_id: str, req: ChatDto):
     # request — including the SSE stream that makes a running agent look alive —
     # waited behind whichever chat happened to be talking to the model.
     await _progress(project_id, "reading what you asked for")
-    # A CLARIFY ANSWER IS NOT A NEW TURN. If the previous agent message asked a
-    # question with options and this turn answers it, what the harness READS is
-    # the task that question blocked, rejoined to the choice that unblocked it.
-    # The user's own words are what was persisted above and what the transcript
-    # shows; this substitution reaches `understand()` and nothing else.
-    #
-    # Placed AFTER the direct-chart early return on purpose: a turn that never
-    # reaches `understand()` must not consume the pending record.
-    #
-    # `transcript` was read before this turn's user row was appended, so
-    # `transcript[-1]` is still the agent message that asked. That identity is
-    # what makes staleness impossible: a question the user scrolled past cannot
-    # capture an unrelated turn later.
-    from app.engines import clarify as _clarify
-
-    _resumed = _clarify.resume(
-        store.latest_socratic(project_id, _clarify.STORE_KIND),
-        message,
-        last_message_id=(transcript[-1]["id"] if transcript else None),
-        answers_question_id=req.answersClarify,
-    )
-    if _resumed:
-        # Consumed here, not at the end: answering twice is one resumption, not
-        # two. `socratic` is append-only, so `{}` closes the record without
-        # erasing what was asked or when.
-        store.save_socratic(project_id, _clarify.STORE_KIND, {})
-        await _progress(project_id, "picking up where that question left off")
     u = await asyncio.to_thread(
         understand,
-        _resumed or message,
+        effective_message,
         has_dataset=bool(profile),
         dataset_summary=dataset_summary,
         context_blocks=context_blocks,

@@ -62,7 +62,10 @@ from typing import Iterable, Optional
 
 #: Every form the harness has both a producer and a renderer for. A string
 #: outside this set is not silently redrawn; see `render_form`.
-KNOWN_FORMS = frozenset({"grouped-bar", "line", "scatter", "heatmap", "geo-map", "histogram"})
+KNOWN_FORMS = frozenset({
+    "grouped-bar", "line", "scatter", "heatmap", "geo-map", "histogram",
+    "pie", "donut", "area", "bubble",
+})
 
 #: Forms with no geometry of their own. A histogram IS bars over bins, which is
 #: why the chat route already rewrote its own blocks to `grouped-bar` by hand —
@@ -83,6 +86,10 @@ FORM_LABELS = {
     "heatmap": "heatmap",
     "histogram": "histogram",
     "geo-map": "map",
+    "pie": "pie chart",
+    "donut": "donut chart",
+    "area": "area chart",
+    "bubble": "bubble chart",
 }
 
 
@@ -97,7 +104,9 @@ def form_label(form: str) -> str:
 #: false negative is the model improvising one.
 MENTIONS_A_CHART = re.compile(
     r"\b(chart|graph|plot|visuali[sz]e|bar\s+graph|bar\s+chart|line\s+graph|line\s+chart|"
-    r"scatter(?:\s+plot)?|heat\s*map|heatmap|histogram|map|growth|view)\b",
+    r"scatter(?:\s+plot)?|bubble\s+chart|bubble\s+plot|heat\s*map|heatmap|"
+    r"histogram|pie\s+chart|donut\s+chart|area\s+chart|area\s+graph|"
+    r"map|growth|view)\b",
     re.I,
 )
 
@@ -106,6 +115,10 @@ MENTIONS_A_CHART = re.compile(
 #: heatmap is tested first and geo-map cannot steal it.
 _EXPLICIT: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("heatmap", re.compile(r"\bheat\s*map\b|\bheatmap\b", re.I)),
+    ("donut", re.compile(r"\bdonut\s+(?:chart|graph|plot)\b", re.I)),
+    ("pie", re.compile(r"\bpie\s+(?:chart|graph|plot)\b", re.I)),
+    ("area", re.compile(r"\barea\s+(?:chart|graph|plot)\b", re.I)),
+    ("bubble", re.compile(r"\bbubble\s+(?:chart|graph|plot)\b", re.I)),
     ("histogram", re.compile(r"\bhistogram\b", re.I)),
     ("scatter", re.compile(r"\bscatter(?:\s*plot)?\b", re.I)),
     ("geo-map", re.compile(r"\bmap\b", re.I)),

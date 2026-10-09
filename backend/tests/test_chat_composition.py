@@ -266,6 +266,68 @@ def test_a_followup_line_graph_keeps_the_prior_date_range(client, temp_workspace
     assert "line graph" in body["reply"]
 
 
+def test_a_clarify_answer_continues_into_chart_delivery(client, temp_workspace):
+    """Answering a blocking question should resume the task, not end the turn."""
+    from app.engines import clarify
+
+    path = temp_workspace / "proj-chat" / "data" / "population.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "Entity,Code,Year,Population\n"
+        "World,OWID_WRL,2016,7000000000\n"
+        "World,OWID_WRL,2017,7050000000\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "population.csv",
+            "rowCount": 2,
+            "columnCount": 4,
+            "targetCandidate": "Population",
+            "columns": [
+                {"name": "Entity", "type": "text"},
+                {"name": "Code", "type": "text"},
+                {"name": "Year", "type": "numeric"},
+                {"name": "Population", "type": "numeric"},
+            ],
+        },
+    )
+    agent = store.append_message(
+        "proj-chat", "agent", "Which field should go on the x axis?"
+    )
+    question = clarify.Question(
+        question="Which field should go on the x axis?",
+        header="Axis",
+        because="multiple fields could be plotted",
+        options=[
+            clarify.Option("Year", "Use Year as the x axis."),
+            clarify.Option("Entity", "Use Entity as the x axis."),
+        ],
+    )
+    store.save_socratic(
+        "proj-chat",
+        clarify.STORE_KIND,
+        clarify.pending(
+            question,
+            task="Show me a line graph of Population by the chosen x axis",
+            asked_in_message=agent["id"],
+        ),
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Year", "answersClarify": question.id},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "line"
+    assert chart["xLabel"] == "Year"
+    assert body["clarify"] is None
+    assert store.latest_socratic("proj-chat", clarify.STORE_KIND) == {}
+
+
 def test_country_wise_growth_view_is_a_deterministic_chart(client, temp_workspace):
     path = temp_workspace / "proj-chat" / "data" / "population.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -386,6 +448,41 @@ def test_a_direct_heatmap_request_delivers_a_heatmap(client, temp_workspace):
     assert chart["form"] == "heatmap"
     assert set(chart["xLabels"]) == {"north", "south"}
     assert set(chart["yLabels"]) == {"a", "b"}
+
+
+def test_a_direct_pie_chart_request_delivers_a_pie_chart(client, temp_workspace):
+    path = temp_workspace / "proj-chat" / "data" / "sales.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "region,revenue\n"
+        "north,10\n"
+        "south,30\n",
+        encoding="utf-8",
+    )
+    store.upsert_project(
+        "proj-chat",
+        dataset_path=str(path),
+        dataset_profile={
+            "fileName": "sales.csv",
+            "rowCount": 2,
+            "columnCount": 2,
+            "targetCandidate": "revenue",
+            "columns": [
+                {"name": "region", "type": "categorical"},
+                {"name": "revenue", "type": "numeric"},
+            ],
+        },
+    )
+
+    body = client.post(
+        "/api/projects/proj-chat/chat",
+        json={"message": "Show me a pie chart of revenue by region"},
+    ).json()
+
+    chart = next(a for a in body["artifacts"] if a["kind"] == "chart")
+    assert chart["form"] == "pie"
+    assert {g["label"] for g in chart["groups"]} == {"north", "south"}
+    assert "pie chart" in body["reply"]
 
 
 def test_a_direct_location_map_request_delivers_a_geo_map(client, temp_workspace):

@@ -323,11 +323,8 @@ def test_the_measurement_files_nothing_at_all(client, temp_workspace, domain):
 
 @pytest.mark.parametrize("domain", DOMAINS)
 @pytest.mark.parametrize("phrase,lost", [
-    ("pie chart of {m} by {a}", "pie chart"),
     ("box plot of {m} by {a}", "box plot"),
-    ("area chart of {m} by {a}", "area chart"),
     ("network graph of {m} by {a}", "network graph"),
-    ("donut chart of {m} by {a}", "donut chart"),
     ("waterfall chart of {m} by {a}", "waterfall chart"),
 ])
 def test_a_form_nothing_can_draw_is_named_and_still_drawn(
@@ -355,6 +352,8 @@ def test_a_form_nothing_can_draw_is_named_and_still_drawn(
 @pytest.mark.parametrize("phrase", [
     "bar chart of {m} by {a}",
     "line chart of {m} by {a}",
+    "area chart of {m} by {a}",
+    "bubble chart of {m} and {other}",
     "histogram of {m}",
     "show me a chart of {m} by {a}",
     "the chart again, {m} by {a}",
@@ -377,14 +376,19 @@ def test_a_named_form_is_not_added_to_a_vocabulary_nothing_can_draw():
     turns a silent collapse into a broken render.
     """
     assert visualization.KNOWN_FORMS == frozenset(
-        {"grouped-bar", "line", "scatter", "heatmap", "geo-map", "histogram"}
+        {
+            "grouped-bar", "line", "scatter", "heatmap", "geo-map",
+            "histogram", "pie", "donut", "area", "bubble",
+        }
     )
-    for word in ("pie", "area", "box", "network", "timeline", "bubble",
-                 "donut", "violin", "waterfall"):
+    for word in ("box", "network", "timeline", "violin", "waterfall"):
         assert word not in visualization.KNOWN_FORMS
         # and the form actually drawn is one the renderer HAS.
         drawn, _how = visualization.resolve_form("%s chart of x by y" % word)
         assert drawn in visualization.KNOWN_FORMS
+
+    assert visualization.resolve_form("pie chart of x by y")[0] == "pie"
+    assert visualization.resolve_form("donut chart of x by y")[0] == "donut"
 
 
 def test_the_form_rule_is_positional_and_holds_no_form_names():
@@ -395,13 +399,15 @@ def test_the_form_rule_is_positional_and_holds_no_form_names():
     matched against the prose describing the defect.
     """
     code = _code_only(visualization.__file__)
-    for word in ("pie", "area", "bubble", "box", "network", "timeline",
-                 "donut", "violin", "waterfall", "treemap", "choropleth"):
+    for word in ("box", "network", "timeline", "violin", "waterfall",
+                 "treemap", "choropleth"):
         assert word not in code, word
     # It is decided by adjacency, either way round, in a sentence it has never
     # seen.
     assert visualization.unsupported_form("sunburst chart of a by b") == "sunburst chart"
     assert visualization.unsupported_form("bar chart of a by b") is None
+    assert visualization.unsupported_form("area chart of a by b") is None
+    assert visualization.unsupported_form("bubble chart of a by b") is None
     assert visualization.unsupported_form("give me a chart of a by b") is None
 
 

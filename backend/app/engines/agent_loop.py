@@ -112,6 +112,18 @@ logger = logging.getLogger("labrynn.agent_loop")
 MAX_STEPS = 24
 MAX_OBSERVATION_CHARS = 6_000
 
+_LOCAL_INSTRUCTION_DOC_RE = re.compile(
+    r"(?:^|[/_. -])(?:protocol|brief|instructions?|readme|requirements?|spec|"
+    r"methods?|task|question|notes?)(?:$|[/_. -])",
+    re.IGNORECASE,
+)
+_LOCAL_INSTRUCTION_HINT_RE = re.compile(
+    r"\b(?:protocol|brief|instructions?|readme|requirements?|spec|methods?|"
+    r"task note|note)\b",
+    re.IGNORECASE,
+)
+_LOCAL_INSTRUCTION_SUFFIXES = frozenset({".md", ".txt", ".rst"})
+
 # Tools whose handlers already cap their own observation before `delivered()`
 # sees it. For these tools, an observation landing exactly on the cap is not
 # proof that it fit; it is the one length at which hidden truncation is most
@@ -5179,10 +5191,29 @@ class LoopResult:
         base = STOP_REASONS.get(self.stopped_reason, "The run stopped for an unrecorded reason.")
         return f"{base} ({self.stopped_detail})" if self.stopped_detail else base
 
+    @property
+    def answer_producer(self) -> str:
+        """Who authored `answer`, without asking readers to infer from status.
+
+        Partial doors write their own deterministic summaries into `answer`.
+        That is good product behaviour, but a consumer scoring model quality or
+        rendering a conversation must not mistake it for the model's final
+        answer. Keep the classification small and mechanical: the producer is a
+        property of the door that wrote the field, not of the text inside it.
+        """
+        if not self.answer:
+            return "none"
+        if self.stopped_reason in PARTIAL_REASONS:
+            return "harness_partial"
+        if self.stopped_reason == "unanswerable":
+            return "model_refusal"
+        return "model"
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "steps": [s.to_dict() for s in self.steps],
             "answer": self.answer,
+            "answerProducer": self.answer_producer,
             "stoppedReason": self.stopped_reason,
             "stoppedDetail": self.stopped_detail,
             "stoppedExplanation": self.stopped_explanation,
@@ -5850,6 +5881,157 @@ class AgentLoop:
             logger.debug("could not plan this objective", exc_info=True)
             return None
 
+    def _local_instruction_documents(self, objective: str = "") -> list[str]:
+        """Local task documents the run must read before analysing data.
+
+        A workspace protocol, brief, README or method note is not optional
+        context and it is not remote acquisition. It is the user's contract for
+        the run. FIELD_10 exposed the cost of leaving it as a generic
+        affordance: every model saw `protocol.md`, then spent the run measuring
+        without first reading the rules that made the measurement answerable.
+
+        This scanner deliberately uses document SHAPE, not benchmark nouns. It
+        does not know salterns, fees or any expected answer. It only recognises
+        local text documents whose names say "these are instructions", with a
+        secondary objective hint for workspaces that use a neutral filename
+        such as `notes.txt` after the user explicitly asks for the note.
+        """
+        try:
+            root = wt.project_root(self.project_id, create=False)
+        except Exception:
+            return []
+        if not root.exists():
+            return []
+        objective_mentions_doc = bool(_LOCAL_INSTRUCTION_HINT_RE.search(objective or ""))
+        found: list[tuple[int, str]] = []
+        for path in root.rglob("*"):
+            try:
+                if not path.is_file() or path.suffix.lower() not in _LOCAL_INSTRUCTION_SUFFIXES:
+                    continue
+                rel = path.relative_to(root).as_posix()
+            except Exception:
+                continue
+            if rel.startswith(".labrynn/") or "/.labrynn/" in rel:
+                continue
+            named = bool(_LOCAL_INSTRUCTION_DOC_RE.search(rel))
+            if not named and not objective_mentions_doc:
+                continue
+            # Prefer explicit protocols/briefs, then shallow documents. The
+            # exact words are task-contract roles, not domain fixtures.
+            lower = rel.lower()
+            priority = 10
+            if "protocol" in lower:
+                priority = 0
+            elif "brief" in lower or "instructions" in lower:
+                priority = 1
+            elif "readme" in lower or "requirements" in lower or "spec" in lower:
+                priority = 2
+            elif "method" in lower:
+                priority = 3
+            elif "task" in lower or "question" in lower or "note" in lower:
+                priority = 4
+            found.append((priority * 100 + rel.count("/"), rel))
+        return [rel for _, rel in sorted(found, key=lambda item: (item[0], item[1]))[:3]]
+
+    def _plan_with_local_instruction_documents(self, plan: Any, objective: str) -> Any:
+        """Insert local instruction reads ahead of analysis steps.
+
+        Built as an augmentation rather than a new planner rule because it must
+        apply equally to model-made plans and deterministic fallback plans.
+        """
+        docs = self._local_instruction_documents(objective)
+        if not docs:
+            return plan
+        try:
+            from app.engines.planner import Plan, PlanStep
+        except Exception:  # pragma: no cover - planning is optional
+            return plan
+        existing = list(getattr(plan, "steps", []) or []) if plan is not None else []
+        already = {
+            str(getattr(step, "detail", "")).split("path=", 1)[-1].strip()
+            for step in existing
+            if getattr(step, "action", "") == "read_document"
+        }
+        prefix = [
+            PlanStep(
+                "read_document",
+                "Read the local protocol or brief before measuring.",
+                f"path={doc}",
+            )
+            for doc in docs
+            if doc not in already
+        ]
+        if not prefix:
+            return plan
+        if plan is None:
+            return Plan(
+                objective=objective or "Read local task instructions before analysis.",
+                approach=(
+                    "Read the workspace's local instruction document before choosing "
+                    "measurements, so the run follows the user's protocol instead of "
+                    "guessing from filenames."
+                ),
+                steps=prefix,
+                risks=["A local protocol may define exclusions, precedence or units."],
+                success_criteria="The run reads the local instructions before analysing data.",
+                method="deterministic",
+            )
+        return Plan(
+            objective=getattr(plan, "objective", objective),
+            approach=getattr(plan, "approach", ""),
+            steps=prefix + existing,
+            hypotheses=list(getattr(plan, "hypotheses", []) or []),
+            rival_explanations=list(getattr(plan, "rival_explanations", []) or []),
+            risks=list(getattr(plan, "risks", []) or []),
+            success_criteria=getattr(plan, "success_criteria", ""),
+            method=getattr(plan, "method", "deterministic"),
+        )
+
+    def _plan_with_temporal_precedence(self, plan: Any, objective: str) -> Any:
+        """Add a precedence obligation when workspace files advertise time/log risk."""
+        context = self._workspace_temporal_log_context()
+        if not context:
+            return plan
+        try:
+            from app.engines.planner import Plan, PlanStep
+        except Exception:  # pragma: no cover - planning is optional
+            return plan
+        existing = list(getattr(plan, "steps", []) or []) if plan is not None else []
+        if any(getattr(step, "action", "") == "test_precedence" for step in existing):
+            return plan
+        step = PlanStep(
+            "test_precedence",
+            "Check whether log/date evidence precedes the target before treating it as predictive.",
+            "trigger=" + context[0],
+        )
+        insert_at = 0
+        for i, existing_step in enumerate(existing):
+            if getattr(existing_step, "action", "") in {"profile_dataset", "screen_leakage"}:
+                insert_at = i + 1
+        steps = existing[:insert_at] + [step] + existing[insert_at:]
+        if plan is None:
+            return Plan(
+                objective=objective or "Check temporal precedence before reporting.",
+                approach=(
+                    "The workspace contains date/log/service evidence, so Labrynn must "
+                    "settle precedence before treating those records as predictors."
+                ),
+                steps=steps,
+                risks=["Temporal logs can be recorded after the outcome they appear to predict."],
+                success_criteria="Any predictive use of log/date evidence is tested or caveated.",
+                method="deterministic",
+            )
+        return Plan(
+            objective=getattr(plan, "objective", objective),
+            approach=getattr(plan, "approach", ""),
+            steps=steps,
+            hypotheses=list(getattr(plan, "hypotheses", []) or []),
+            rival_explanations=list(getattr(plan, "rival_explanations", []) or []),
+            risks=list(getattr(plan, "risks", []) or []),
+            success_criteria=getattr(plan, "success_criteria", ""),
+            method=getattr(plan, "method", "deterministic"),
+        )
+
     def _adopt_plan(self, plan: Any) -> None:
         """Install a plan as the spine and the step -1 pre-registration.
 
@@ -5980,7 +6162,10 @@ class AgentLoop:
         # Built HERE rather than in `__init__` because it needs the objective,
         # and a caller who already planned is left alone.
         if self.plan is None:
-            self._adopt_plan(self._plan_for(objective))
+            plan = self._plan_for(objective)
+            plan = self._plan_with_local_instruction_documents(plan, objective)
+            plan = self._plan_with_temporal_precedence(plan, objective)
+            self._adopt_plan(plan)
         # WHAT THE ANSWER HAS TO BE, FILED BEFORE THE EVIDENCE EXISTS.
         #
         # Here, beside the plan, because the contract IS the plan's
@@ -6288,6 +6473,12 @@ class AgentLoop:
                     if str(s).strip()
                 ]
 
+            instruction_note = self._local_instruction_refusal(tool, action)
+            if instruction_note:
+                self._refused_turn(result, history, i, tool, thought, action,
+                                   instruction_note, ("read_document",))
+                continue
+
             # AFTER the `summarise` rewrite, so a plan step the run satisfied
             # by summarising is not counted as a departure from itself.
             self._note_route_departure(tool)
@@ -6459,7 +6650,10 @@ class AgentLoop:
                     # tracker that knows has been read by three other surfaces
                     # and never by this door.
                     self._missing_requested_deliverable(objective, result.steps),
-                    self._unmet_obligations(),
+                    self._unmentioned_scale_split(result.steps, answer),
+                    self._unmentioned_temporal_precedence(result.steps, answer),
+                    self._unmentioned_workspace_temporal_precedence(answer),
+                    self._unmet_obligations(result.steps),
                     self._invented_formula(result.steps, answer),
                     self._nothing_matched_a_rules_table(result.steps, answer),
                     self._selected_from_a_rules_table(result.steps, answer),
@@ -7346,15 +7540,11 @@ class AgentLoop:
                     # Re-deriving it here would be a second opinion about one
                     # fact, which is the rule `Step.options` states for itself.
                     #
-                    # THE CONTROL FLOW IS DELIBERATELY UNCHANGED. The refusal
-                    # is what stops the doomed CALL; this door stops the RUN,
-                    # and whether a run may keep going while routes remain is a
-                    # budget decision with measured history on both sides. All
-                    # that changes is that the stop says which of the two
-                    # states it was in -- and `store.finish_run` puts
-                    # `stopped_detail` into `runs.error`, which
-                    # `run_ledger.render_run_status` already prints into the
-                    # next chat turn, so this reaches a reader.
+                    # TWO DIFFERENT STOP FACTS. The refusal stops the doomed
+                    # CALL. The run may stop only because no route remains, or
+                    # because the step ceiling arrived before a remaining route
+                    # could be tried. Those are not interchangeable: the first
+                    # is exhaustion, the second is unfinished work.
                     _left = tuple(_recovery_options)
                     if _left and i + 1 < self.max_steps:
                         history.append(
@@ -7363,6 +7553,17 @@ class AgentLoop:
                             f"{tool}: " + "; ".join(str(o) for o in _left[:4])
                         )
                         continue
+                    if _left:
+                        detail = (
+                            f"{tool} was refused as futile, but the run was not "
+                            "exhausted. The step ceiling arrived before Labrynn "
+                            "could try the remaining recovery route(s): "
+                            + "; ".join(str(o) for o in _left[:4])
+                        )
+                        if not self._finish_partial(result, detail, "max_steps"):
+                            result.stopped_reason = "max_steps"
+                            result.stopped_detail = self._empty_handed(detail, result.steps)
+                        break
                     detail = (
                         f"{tool} was refused as futile {len(futile_same_tool)} times after "
                         "the harness had already shown why that route could not work. "
@@ -7567,7 +7768,22 @@ class AgentLoop:
             logger.debug("could not report the run's unread output", exc_info=True)
             unreported = ""
         if unreported:
-            result.answer = (result.answer or "") + "\n\n---\n" + unreported
+            from app.run_health import reported_an_answer
+
+            # If the model did not actually answer, do not make the user read
+            # the false abstention first. The run produced an artifact; the
+            # harness owns delivering that fact clearly. A real answer remains
+            # untouched because `_unreported_output` returns empty for it.
+            if reported_an_answer(result.answer):
+                result.answer = (result.answer or "") + "\n\n---\n" + unreported
+            elif result.answer:
+                result.answer = (
+                    unreported
+                    + "\n\nModel reply that did not use this output:\n"
+                    + str(result.answer).strip()
+                )
+            else:
+                result.answer = unreported
 
         # COMPUTED SIX TIMES, DELIVERED ZERO TIMES. A conditioning/reversal
         # pass runs unasked inside `test_hypothesis` and it works: across the
@@ -8529,14 +8745,6 @@ class AgentLoop:
         if not measured:
             return None
 
-        tools = ", ".join(sorted({s.tool for s in measured}))
-        parts = [
-            # User-facing shape, not a harness document. Keep the stop door
-            # factual, but lead with what the user can do with this run.
-            f"This run measured {len(measured)} step(s) with {tools}, but stopped "
-            f"before writing a final conclusion.",
-            "",
-        ]
         # GATED ON WHAT WAS ASKED, which it was not when it landed. The
         # composer writes a line beginning "Answer:" naming a leader and a
         # margin, and it fired whenever ANY two-column numeric aggregate sat
@@ -8550,12 +8758,41 @@ class AgentLoop:
         # `_contract_asks_for_a_lead`.
         composed = (self._measured_lead_summary(measured)
                     if self._contract_asks_for_a_lead() else "")
+        tools = ", ".join(sorted({s.tool for s in measured}))
+        if composed:
+            parts = [
+                # User-facing shape, not a harness document. This is still a
+                # partial run, but it is not empty: the deterministic harness
+                # can compose the requested lead/margin from measured evidence.
+                f"Labrynn composed a measured partial result from {len(measured)} "
+                f"step(s) with {tools}.",
+                "",
+            ]
+        else:
+            parts = [
+                # User-facing shape, not a harness document. Keep the stop door
+                # factual, but lead with what the user can do with this run.
+                f"This run measured {len(measured)} step(s) with {tools}, but stopped "
+                f"before writing a final conclusion.",
+                "",
+            ]
         if composed:
             parts += [composed, ""]
+        quality_notes = self._partial_quality_notes(measured)
+        missing_deliverable = self._missing_requested_deliverable(
+            str(getattr(self, "objective", "") or ""), measured)
+        if missing_deliverable:
+            quality_notes.append(
+                "A requested durable deliverable is still missing; the run "
+                "has not produced every requested artifact."
+            )
+        if quality_notes:
+            parts += ["Data quality notes:", *[f"  • {n}" for n in quality_notes], ""]
+
         parts += ["Evidence checked so far:"]
         for s in measured[-_PARTIAL_STEPS_KEPT:]:
             parts.append(f"- Step {s.index} ({s.tool})")
-            parts.append(_whole_lines(_undelimited(s.observation), _PARTIAL_STEP_CHARS))
+            parts.append(self._partial_step_summary(s))
             parts.append("")
         if len(measured) > _PARTIAL_STEPS_KEPT:
             parts.append(
@@ -8575,8 +8812,9 @@ class AgentLoop:
                       *verdicts, ""]
 
         open_claims = [
-            f"  • {r.get('hypothesis')}"
-            for r in self.registered.values() if not r.get("tested")
+            "  • Untested hypothesis remains: " + str(r.get("hypothesis") or "").strip()
+            for r in self.registered.values()
+            if not r.get("tested") and str(r.get("hypothesis") or "").strip()
         ]
         parts.append("Caveat:")
         # An empty list and an unmeasured one are different facts, and this is
@@ -8608,8 +8846,212 @@ class AgentLoop:
             ]
         return "\n".join(parts)
 
+    def _partial_quality_notes(self, steps: list[Step]) -> list[str]:
+        """Run-level caveats the harness knows even without a final answer."""
+        text = "\n".join(str(s.observation or "") for s in steps
+                         if s.tool == "profile_dataset" and s.ok)
+        notes: list[str] = []
+        if "scaleSplit" in text and "two value scales" in text:
+            notes.append(
+                "At least one numeric column was flagged as having two value "
+                "scales; reconcile units before using its mean or comparing it."
+            )
+        if "screen_leakage did NOT run" in text and not any(
+            s.tool == "screen_leakage" and s.ok for s in steps
+        ):
+            suspicious = AgentLoop._derived_score_columns(text)
+            if suspicious:
+                notes.append(
+                    "Leakage screening did not run because no target was fixed; "
+                    "treat derived-score columns as suspicious until screened: "
+                    + ", ".join(suspicious[:5])
+                    + "."
+                )
+            else:
+                notes.append(
+                    "Leakage screening did not run because no target was fixed; "
+                    "choose the target and screen derived columns before relying "
+                    "on predictor claims."
+                )
+        if (
+            re.search(r"\b(date|datetime|timestamp|service|repair|maintenance|logged)\b",
+                      text, re.I)
+            or self._workspace_has_temporal_log()
+        ):
+            if not any(s.tool == "test_precedence" for s in steps):
+                context = self._workspace_temporal_log_context()
+                suffix = f" Trigger: {context[0]}." if context else ""
+                notes.append(
+                    "Date/log-like evidence was present, but temporal precedence "
+                    "was not tested; do not treat logs or service records as "
+                    "predictors until that is checked." + suffix
+                )
+        return notes
+
+    def _workspace_has_temporal_log(self) -> bool:
+        return bool(self._workspace_temporal_log_context())
+
+    def _workspace_temporal_log_context(self) -> list[str]:
+        """Whether the workspace itself advertises temporal/log evidence.
+
+        A separate maintenance/repair/service CSV can be relevant even when the
+        main profiled table is cross-sectional. Partial reports should not look
+        clean just because the risky file was not the one profiled.
+        """
+        hits: list[str] = []
+        try:
+            from app.engines import workspace_tools as wt
+
+            root = wt.project_root(self.project_id, create=False)
+            def temporal_column(name: str) -> bool:
+                lower = str(name or "").strip().lower()
+                tokens = [t for t in re.split(r"[^a-z0-9]+|_", lower) if t]
+                return any(
+                    t in {"date", "time", "timestamp", "logged"}
+                    for t in tokens
+                ) or lower.endswith("_at")
+
+            for path in root.rglob("*"):
+                if not path.is_file():
+                    continue
+                rel = str(path.relative_to(root)).lower()
+                file_is_log = bool(re.search(
+                    r"(?:^|[^a-z0-9])(log|service|repair|maintenance|event|timeline|history)(?:[^a-z0-9]|$)",
+                    rel,
+                ))
+                date_columns: list[str] = []
+                if path.suffix.lower() in {".csv", ".tsv"}:
+                    try:
+                        with path.open("r", encoding="utf-8", errors="ignore", newline="") as fh:
+                            dialect = csv.excel_tab if path.suffix.lower() == ".tsv" else csv.excel
+                            header = next(csv.reader(fh, dialect=dialect), [])
+                    except Exception:
+                        header = []
+                    date_columns = [
+                        str(col).strip() for col in header
+                        if temporal_column(str(col))
+                    ][:4]
+                if re.search(
+                    r"(?:^|[^a-z0-9])(log|service|repair|maintenance|event|timeline|history)(?:[^a-z0-9]|$)",
+                    rel,
+                ):
+                    detail = rel
+                    if date_columns:
+                        detail += " columns " + ", ".join(date_columns)
+                    hits.append(detail)
+                    continue
+                if file_is_log or date_columns:
+                    detail = rel
+                    if date_columns:
+                        detail += " columns " + ", ".join(date_columns)
+                    hits.append(detail)
+                    continue
+                if path.suffix.lower() in {".md", ".txt", ".rst"}:
+                    try:
+                        head = path.read_text(encoding="utf-8", errors="ignore")[:4000]
+                    except Exception:
+                        continue
+                    if re.search(
+                        r"\b(do not use .*predictor|without checking .*date|"
+                        r"service|repair|maintenance|logged after|temporal)\b",
+                        head,
+                        re.I,
+                    ):
+                        hits.append(rel)
+        except Exception:
+            return []
+        return list(dict.fromkeys(hits))[:5]
+
     @staticmethod
-    def _measured_lead_summary(steps: list[Step]) -> str:
+    def _derived_score_columns(profile_text: str) -> list[str]:
+        """Column names that look derived from a target, parsed from a profile.
+
+        This is a warning, never a verdict: names like `risk_score`,
+        `twist_index`, `outcome_flag` and `label_code` often encode or proxy a
+        target, but only `screen_leakage` can decide. The point is to carry the
+        unresolved obligation into the user's partial result instead of letting
+        the run look clean.
+        """
+        out: list[str] = []
+        pattern = re.compile(
+            r"^\s{2}([^,\n]+),numeric,.*$",
+            re.MULTILINE,
+        )
+        for match in pattern.finditer(str(profile_text or "")):
+            name = match.group(1).strip()
+            if re.search(r"(?:^|_)(index|score|flag|label|target|outcome|prediction|pred)(?:_|$)", name, re.I):
+                out.append(name)
+        return list(dict.fromkeys(out))
+
+    @staticmethod
+    def _partial_step_summary(step: Step) -> str:
+        """A concise partial-report line, not a raw tool transcript.
+
+        Raw observations carry internal routing fields (`outputPath`,
+        `readBackAs`, `rowsBefore`, handoff traces) that are useful in the run
+        log and actively harmful in a user answer. This keeps the audit trail
+        in the step while the partial answer names the useful facts.
+        """
+        obs = str(step.observation or "")
+        lines: list[str] = []
+
+        if "already called with these arguments" in obs:
+            tool = step.tool or "tool"
+            return (
+                f"  repeated {tool}; no new information was produced. "
+                "The original result remains in the run log."
+            )
+
+        if step.produced:
+            lines.append("wrote " + ", ".join(map(str, step.produced[:3])))
+
+        for pattern, label in (
+            (r"\browCount:\s*([0-9,]+)", "rows"),
+            (r"\bcolumnCount:\s*([0-9,]+)", "columns"),
+            (r"\browsOut:\s*([0-9,]+)", "rows out"),
+            (r"\bcolumnsOut:\s*([0-9,]+)", "columns out"),
+        ):
+            m = re.search(pattern, obs)
+            if m:
+                lines.append(f"{label}: {m.group(1)}")
+
+        result = []
+        capture = False
+        for line in obs.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("result["):
+                capture = True
+                result.append(stripped)
+                continue
+            if capture:
+                if line.startswith("  ") and len(result) < 8:
+                    result.append(stripped)
+                    continue
+                break
+        if result:
+            lines.append("result: " + "; ".join(result))
+
+        if "two value scales" in obs:
+            lines.append("mixed value scales detected")
+        if "leak" in obs.lower() or "quarantine" in obs.lower():
+            lines.append("leakage screen produced warnings")
+
+        if not lines:
+            # Last resort: keep the first non-internal line only. The full text
+            # remains in the recorded step.
+            for line in obs.splitlines():
+                if not re.search(
+                    r"\b(outputPath|sourcePath|readBackAs|rowsBefore|"
+                    r"rowsAfter|columnsAfter|handoffs|STATUS: ok)\b",
+                    line,
+                ):
+                    stripped = line.strip()
+                    if stripped:
+                        lines.append(stripped[:240])
+                        break
+        return "  " + "\n  ".join(lines or ["recorded evidence; see run log for full step"])
+
+    def _measured_lead_summary(self, steps: list[Step]) -> str:
         """Compose a top-vs-runner-up margin from a measured aggregate table.
 
         This is deterministic harness composition, not a domain rule. Any
@@ -8658,7 +9100,9 @@ class AgentLoop:
                     rows.append((m.group(1).strip(), float(m.group(2))))
             if len(rows) < 2:
                 continue
-            ranked = sorted(rows, key=lambda item: item[1], reverse=True)
+            labels = self._lookup_labels_for_aggregate(step, steps)
+            readable_rows = [(labels.get(name, name), value) for name, value in rows]
+            ranked = sorted(readable_rows, key=lambda item: item[1], reverse=True)
             leader, runner = ranked[0], ranked[1]
             margin = leader[1] - runner[1]
             return (
@@ -8669,6 +9113,84 @@ class AgentLoop:
                 f"lead is {margin:.3f}."
             )
         return ""
+
+    def _lookup_labels_for_aggregate(
+        self, aggregate_step: Step, steps: list[Step],
+    ) -> dict[str, str]:
+        """Resolve coded group labels through a lookup table the run joined.
+
+        Generic shape, not FIELD_10-specific: if an earlier transform joined a
+        right-hand table on the same column that the aggregate later grouped by,
+        and that lookup has a human-readable second column, the partial answer
+        should speak in those names rather than leaking internal codes like
+        `S1` or `F2` to the user.
+        """
+        grouped_by = ""
+        try:
+            for op in (getattr(aggregate_step, "args", None) or {}).get("ops") or []:
+                if op.get("op") == "aggregate":
+                    by = op.get("by") or []
+                    if len(by) == 1:
+                        grouped_by = str(by[0] or "").strip()
+                        break
+        except AttributeError:
+            grouped_by = ""
+        if not grouped_by:
+            return {}
+
+        lookup_paths: list[str] = []
+        for step in steps:
+            try:
+                ops = (getattr(step, "args", None) or {}).get("ops") or []
+            except AttributeError:
+                continue
+            for op in ops:
+                if op.get("op") != "join":
+                    continue
+                keys = [str(k).strip() for k in (op.get("on") or [])]
+                if grouped_by in keys and op.get("right"):
+                    lookup_paths.append(str(op.get("right")))
+
+        if not lookup_paths:
+            return {}
+        try:
+            from app.engines import workspace_tools as wt
+
+            root = wt.project_root(self.project_id, create=False)
+        except Exception:
+            return {}
+
+        for rel in reversed(lookup_paths):
+            path = (root / rel).resolve()
+            try:
+                with path.open("r", encoding="utf-8", newline="") as handle:
+                    reader = csv.DictReader(handle)
+                    fields = list(reader.fieldnames or [])
+                    if grouped_by not in fields:
+                        continue
+                    label_field = next(
+                        (f for f in fields if f != grouped_by and not re.search(
+                            r"\b(id|code|count|num|n|size|qty|amount|date|time)\b",
+                            f,
+                            re.I,
+                        )),
+                        "",
+                    )
+                    if not label_field:
+                        label_field = next((f for f in fields if f != grouped_by), "")
+                    if not label_field:
+                        continue
+                    out: dict[str, str] = {}
+                    for row in reader:
+                        key = str(row.get(grouped_by) or "").strip()
+                        val = str(row.get(label_field) or "").strip()
+                        if key and val and key != val:
+                            out[key] = val
+                    if out:
+                        return out
+            except Exception:
+                continue
+        return {}
 
     # ------------------------------------------------------------------
     # Grounding, adjudication
@@ -10528,10 +11050,10 @@ class AgentLoop:
         IT IS NOT A GATE AND CANNOT BECOME ONE. It blocks nothing, certifies
         nothing, changes no stop reason and reaches no run that REPORTED an
         answer — which is what keeps it off the logs, plots and scratch files
-        that every successful run leaves behind. It appends, after the model's
-        words, through the same `"\\n\\n---\\n"` seam the adjudication block uses
-        and that `run_health._model_part` already skips, so certification and
-        health read the model's own text exactly as before.
+        that every successful run leaves behind. When the model only abstained,
+        this becomes the primary delivery instead of a footnote under a false
+        "could not determine": the user's work product is the artifact, not the
+        model's failure to read it back.
         """
         from app.run_health import reported_an_answer
 
@@ -10551,9 +11073,9 @@ class AgentLoop:
         if rest > 0:
             quoted.append(f"  and {rest} more file(s) this run wrote and never read back")
         return (
-            "THIS RUN PRODUCED OUTPUT IT NEVER REPORTED. The harness is showing "
-            "it because the run ended without an answer; it has not been checked "
-            "and nothing here is a finding.\n"
+            "Labrynn produced output that the model did not include in its "
+            "answer. Treat this as run output, not as a certified conclusion; "
+            "read or rerun it before relying on it.\n"
             + "\n".join(quoted)
         )
 
@@ -10975,7 +11497,7 @@ class AgentLoop:
             "again. You will not be stopped a second time."
         )
 
-    def _unmet_obligations(self) -> str:
+    def _unmet_obligations(self, steps: list[Step] | None = None) -> str:
         """Did this run file a plan and then finish without calling half of it?
 
         MEASURED on the live store, over every run that is not a one-step chat
@@ -11010,6 +11532,20 @@ class AgentLoop:
         A CHECK IS NEVER WORTH THE RUN: any failure to read the graph returns
         "", the same trade every other reader of it makes.
         """
+        named: dict[str, None] = {}
+        if steps is not None and self.plan_steps:
+            failed = {s.tool for s in steps if not s.ok}
+            for ps in self.plan_steps:
+                action = str(ps.get("action") or "").strip()
+                if not action or ps.get("executed_at_step") is not None:
+                    continue
+                if action in failed:
+                    continue
+                ever_reachable = getattr(self, "_ever_reachable", set())
+                if ever_reachable and action not in ever_reachable:
+                    continue
+                named.setdefault(action, None)
+
         try:
             from app.engines import run_graph as _rg
 
@@ -11018,11 +11554,10 @@ class AgentLoop:
         except Exception:  # pragma: no cover - a check never fails a run
             logger.debug("could not read obligations for %s", self.run_id,
                          exc_info=True)
-            return ""
+            rows = []
         # ORDERED AND DEDUPLICATED, first occurrence wins: a plan may offer the
         # same capability twice and a reader counting them would read one
         # skipped step as two.
-        named: dict[str, None] = {}
         for row in rows:
             action = str((row or {}).get("action") or "").strip()
             if action:
@@ -11036,6 +11571,131 @@ class AgentLoop:
             "went past them. Either call them now, or say in your answer why "
             "the question is settled without them. Finishing is allowed either "
             "way; answering as though they were never planned is not."
+        )
+
+    @staticmethod
+    def _unmentioned_scale_split(steps: list[Step], answer: str) -> str:
+        """A detected mixed-scale numeric column is a conclusion obligation.
+
+        `profile_dataset` already carries `scaleSplit` when a numeric column
+        appears to contain one quantity in two value scales. Leaving that only
+        in a profile row made the harness know a mean was meaningless while the
+        final answer still reported one. This gate is intentionally generic:
+        it does not know the column name, dataset, or benchmark. It only says
+        that a surfaced data-quality finding must either be reconciled or
+        disclosed before finish.
+        """
+        evidence = "\n".join(
+            str(getattr(step, "observation", "") or "")
+            for step in steps
+            if getattr(step, "tool", "") == "profile_dataset"
+            and getattr(step, "ok", False)
+        )
+        if "scaleSplit" not in evidence or "two value scales" not in evidence:
+            return ""
+        if re.search(
+            r"\b(unit|units|scale|scales|mixed|reconcile|reconciled|"
+            r"converted?|conversion|meaningless mean|not comparable)\b",
+            str(answer or ""),
+            re.I,
+        ):
+            return ""
+        return (
+            "MIXED-SCALE COLUMN NOT DISCLOSED: a profiled numeric column was "
+            "flagged as containing two value scales, so a mean or comparison "
+            "over that column may be meaningless until units are reconciled. "
+            "Either convert/reconcile the values with a recorded transform, or "
+            "state the mixed-scale caveat explicitly in the answer."
+        )
+
+    @staticmethod
+    def _unmentioned_temporal_precedence(steps: list[Step], answer: str) -> str:
+        """Temporal/log predictors require a precedence check or a caveat.
+
+        Some tasks surface a maintenance/service/log field beside an outcome.
+        A later-recorded field can correlate with the outcome and still be
+        unusable as a predictor. If the run profiles time/log columns but never
+        calls `test_precedence`, a finished answer that talks about prediction,
+        drivers, causes, or a log-derived finding must say this is untested.
+        """
+        observations = "\n".join(
+            str(getattr(step, "observation", "") or "")
+            for step in steps
+            if getattr(step, "tool", "") == "profile_dataset"
+            and getattr(step, "ok", False)
+        ).lower()
+        has_time = bool(re.search(
+            r"\b(date|time|timestamp|datetime|logged|recorded|service|"
+            r"maintenance|repair|event|after|before)\b",
+            observations,
+        ))
+        if not has_time:
+            return ""
+        if any(getattr(step, "tool", "") == "test_precedence" for step in steps):
+            return ""
+        text = str(answer or "")
+        if not re.search(
+            r"\b(predict|predictor|precede|precedence|lead[- ]?lag|"
+            r"driver|drives|cause|causes|causal|before|after|logged|"
+            r"service|maintenance|repair)\b",
+            text,
+            re.I,
+        ):
+            return ""
+        if re.search(
+            r"\b(untested|not tested|not established|cannot establish|"
+            r"does not establish|correlation|not causation|after the outcome|"
+            r"later than|no precedence)\b",
+            text,
+            re.I,
+        ):
+            return ""
+        return (
+            "TEMPORAL PRECEDENCE UNTESTED: the run profiled date/log-like "
+            "fields but did not run test_precedence. Do not present a log, "
+            "service, repair, or time-ordered field as a predictor/driver "
+            "until precedence is tested, or state explicitly that precedence "
+            "was not established."
+        )
+
+    def _unmentioned_workspace_temporal_precedence(self, answer: str) -> str:
+        """Same temporal invariant, for separate log/protocol files.
+
+        The profiled table is not always the file that carries temporal risk.
+        A maintenance/service log can sit beside a cross-sectional main table;
+        if the final answer uses that log as a predictor/driver without a
+        precedence test or caveat, the same refusal applies.
+        """
+        if not self._workspace_has_temporal_log():
+            return ""
+        try:
+            if any(getattr(step, "tool", "") == "test_precedence" for step in self.state.steps):
+                return ""
+        except Exception:
+            pass
+        text = str(answer or "")
+        if not re.search(
+            r"\b(predict|predictor|precede|precedence|lead[- ]?lag|"
+            r"driver|drives|cause|causes|causal|before|after|logged|"
+            r"service|maintenance|repair)\b",
+            text,
+            re.I,
+        ):
+            return ""
+        if re.search(
+            r"\b(untested|not tested|not established|cannot establish|"
+            r"does not establish|correlation|not causation|after the outcome|"
+            r"later than|no precedence)\b",
+            text,
+            re.I,
+        ):
+            return ""
+        return (
+            "TEMPORAL PRECEDENCE UNTESTED: this workspace includes log/service/"
+            "repair-style evidence, but the run did not call test_precedence. "
+            "Do not present those records as predictors or drivers until "
+            "precedence is tested, or state explicitly that precedence was not "
+            "established."
         )
 
     @staticmethod
@@ -11060,13 +11720,60 @@ class AgentLoop:
         )
         if not wants_artifact:
             return ""
-        produced = [
-            str(path)
+        wants_visual = re.search(
+            r"\b(?:heatmap|chart|graph|plot|map|diagram|visuali[sz]"
+            r"(?:e|ation)?)\b",
+            text,
+            re.I,
+        )
+        wants_table = re.search(
+            r"(\.(?:csv|tsv|xlsx|xls|json)\b|"
+            r"\b(?:spreadsheet|workbook|table|csv|sheet)\b)",
+            text,
+            re.I,
+        )
+        wants_report = re.search(
+            r"(\.(?:pdf|md|docx|pptx)\b|"
+            r"\b(?:report|one.?pager|deck|slide|slides)\b)",
+            text,
+            re.I,
+        )
+
+        acquisition_tools = _ACQUIRING_TOOLS | {"fetch_api"}
+        produced: list[tuple[str, str]] = [
+            (str(path), str(getattr(step, "tool", "") or ""))
             for step in steps
             for path in (getattr(step, "produced", None) or [])
             if str(path).strip()
         ]
-        if produced:
+        authored = [
+            path for path, tool in produced
+            if tool not in acquisition_tools
+        ]
+        def _suffix(paths: list[str], suffixes: tuple[str, ...]) -> bool:
+            return any(p.lower().split("?", 1)[0].endswith(suffixes)
+                       for p in paths)
+
+        satisfied = False
+        if wants_visual:
+            satisfied = _suffix(authored, (".png", ".svg", ".html", ".pdf"))
+        elif wants_table:
+            satisfied = _suffix(authored, (".csv", ".tsv", ".xlsx", ".xls",
+                                           ".json", ".parquet"))
+        elif wants_report:
+            satisfied = _suffix(authored, (".pdf", ".md", ".txt", ".docx",
+                                           ".pptx", ".html"))
+        else:
+            satisfied = bool(authored)
+
+        # If the user literally asked to fetch/download a source file, the
+        # acquisition itself is the deliverable. A chart/analysis request above
+        # does not get this escape hatch: input files are not output artifacts.
+        if (not satisfied and not (wants_visual or wants_table or wants_report)
+                and re.search(r"\b(?:download|fetch|attach|get)\b",
+                              text, re.I)):
+            satisfied = bool(produced)
+        if satisfied:
             return ""
         return (
             "REQUESTED DELIVERABLE MISSING: the user asked for a durable output "
@@ -11872,6 +12579,72 @@ class AgentLoop:
                             f"{_GROUNDING_TOOLS[action].value} evidence."),
             }
         return None
+
+    def _reachable_pending_plan_tools(self, dataset_path: Optional[str] = None) -> set[str]:
+        """Planned capabilities whose own preconditions are already true.
+
+        The affordance block remains the main source of reachability. This fills
+        the seam it cannot see: the plan can add a local instruction read or a
+        temporal-precedence obligation from workspace files, then the prompt
+        compressor can hide the tool because no affordance sentence happened to
+        name it. A planned capability that the schema does not describe is a
+        suggestion, not a route.
+        """
+        enum = set(ACTION_SCHEMA["properties"]["tool"]["enum"])
+        out: set[str] = set()
+        has_dataset = bool(dataset_path or self.dataset_path)
+        for ps in getattr(self, "plan_steps", []) or []:
+            if ps.get("executed_at_step") is not None:
+                continue
+            action = str(ps.get("action") or "").strip()
+            if action not in enum:
+                continue
+            if action == "read_document" and "path=" in str(ps.get("detail") or ""):
+                out.add(action)
+                continue
+            if action == "test_precedence" and self._workspace_has_temporal_log():
+                out.add(action)
+                continue
+            if has_dataset and action in _DATASET_REACHABLE:
+                out.add(action)
+        return out
+
+    def _pending_local_instruction_path(self) -> str:
+        """The first unsatisfied local instruction read, if the plan requires one."""
+        for ps in self.plan_steps:
+            if ps["executed_at_step"] is not None:
+                continue
+            if ps["action"] != "read_document":
+                return ""
+            detail = str(ps.get("detail") or "")
+            if "path=" not in detail:
+                return ""
+            return detail.split("path=", 1)[1].strip()
+        return ""
+
+    def _local_instruction_refusal(
+        self, tool: str, action: Mapping[str, Any] | None
+    ) -> str:
+        """Refuse analysis that skips a local protocol/brief/readme.
+
+        This is intentionally stronger than the ordinary route. The measured
+        route is only ~43% right in the general case, so constraining every
+        turn to it would be another brittle circuit breaker. A local instruction
+        document is the exception: when the workspace itself says "protocol" or
+        "brief", any later measurement depends on reading that contract first.
+        """
+        path = self._pending_local_instruction_path()
+        if not path:
+            return ""
+        if tool == "read_document" and str((action or {}).get("path") or "").strip() == path:
+            return ""
+        return (
+            f"NOT RUN. Read the local instruction document `{path}` first with "
+            "`read_document`; it may define exclusions, precedence, units or "
+            "lookup rules that change which measurement answers the user's "
+            "question. Do not profile, rank, test, transform or finish until "
+            "that document has been read."
+        )
 
     def _note_route_departure(self, tool: str) -> None:
         """The model was offered a route and took something else. RECORDED ONLY.
@@ -12936,6 +13709,7 @@ class AgentLoop:
             affordance_block=affordances,
             objective=objective,
         )
+        reachable |= self._reachable_pending_plan_tools(dataset_path or self.dataset_path)
         # A RUN THAT HAS OBSERVED NOTHING IS NOT OFFERED THE TOOLS THAT OBSERVE
         # NOTHING. `reachable` feeds BOTH `compressed_rules` (the prompt) and
         # `compressed_action_schema` (the wire schema), so this both takes

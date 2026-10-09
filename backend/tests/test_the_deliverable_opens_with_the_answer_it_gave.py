@@ -172,6 +172,19 @@ def test_the_report_opens_with_the_answer_the_run_gave(graphed, d):
 
 
 @pytest.mark.parametrize("d", DOMAINS)
+def test_answer_author_is_persisted_on_the_output_node(graphed, d):
+    """Authorship is a durable graph fact, not a UI inference."""
+    _drive(graphed, d, run_id=f"run-author-{d.id}",
+           answer="A partial report from recorded evidence.",
+           run_status="partial", stopped_reason="budget_partial")
+
+    attrs = rg.output_attrs(d.project, f"run-author-{d.id}")
+
+    assert attrs["answerProducer"] == "harness_partial"
+    assert attrs["answer"] == "A partial report from recorded evidence."
+
+
+@pytest.mark.parametrize("d", DOMAINS)
 def test_the_answer_survives_a_report_built_with_no_ledger(graphed, d):
     """THE `admits` REFUTATION, and it is the reason slot one is not gated here.
 

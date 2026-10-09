@@ -228,6 +228,34 @@ def test_artifact_gate_reads_deliverable_patterns_not_ordinary_verbs():
             AgentLoop._missing_requested_deliverable(ask, steps))
 
 
+def test_source_files_do_not_satisfy_requested_visual_deliverables():
+    fetched = Step(
+        index=1,
+        thought="fetch",
+        tool="fetch_source",
+        args={"url": "https://example.test/clay.csv"},
+        observation="ATTACHED",
+        ok=True,
+        duration_sec=0.1,
+        produced=["data/clay.csv"],
+    )
+    assert "REQUESTED DELIVERABLE MISSING" in (
+        AgentLoop._missing_requested_deliverable(
+            "make a chart of the clay totals", [fetched]))
+    chart = Step(
+        index=2,
+        thought="draw",
+        tool="run_python",
+        args={"code": "plot"},
+        observation="wrote plots/clay.svg",
+        ok=True,
+        duration_sec=0.1,
+        produced=["plots/clay.svg"],
+    )
+    assert AgentLoop._missing_requested_deliverable(
+        "make a chart of the clay totals", [fetched, chart]) == ""
+
+
 def test_file_only_answer_catches_any_filename_stem():
     lp = _loop("explain the result and caveat")
     for answer in (
@@ -238,6 +266,96 @@ def test_file_only_answer_catches_any_filename_stem():
     ):
         assert "FINAL ANSWER IS NOT SELF-CONTAINED" in (
             lp._answer_not_self_contained("explain the result", answer))
+
+
+def test_mixed_scale_profile_must_be_disclosed_or_reconciled():
+    step = Step(
+        index=1,
+        thought="profile",
+        tool="profile_dataset",
+        args={"path": "kiln.csv"},
+        observation=(
+            "columns[3]{name,type,scaleSplit,min,max,mean}:\n"
+            "  firing_load,numeric,\"two value scales about 3 orders of "
+            "magnitude apart: 4 value(s) from 2.1 to 2.4 and 4 from 2100 "
+            "to 2400. If one quantity was entered in two different units, "
+            "a mean over the column is meaningless until they are "
+            "reconciled.\",2.1,2400,1130.0\n"
+        ),
+        ok=True,
+        duration_sec=0.1,
+    )
+    refused = AgentLoop._unmentioned_scale_split(
+        [step], "The mean firing load is 1130.0 and the process is stable.")
+    assert "MIXED-SCALE COLUMN NOT DISCLOSED" in refused
+    assert AgentLoop._unmentioned_scale_split(
+        [step],
+        "The load column has mixed units, so I would reconcile it before "
+        "using its mean.",
+    ) == ""
+
+
+def test_temporal_log_claim_needs_precedence_or_caveat():
+    profile = Step(
+        index=1,
+        thought="profile",
+        tool="profile_dataset",
+        args={"path": "kiln.csv"},
+        observation=(
+            "columns[4]{name,type,sampleValues}:\n"
+            "  fired_on,datetime,2026-01-01|2026-01-02\n"
+            "  repair_logged_at,datetime,2026-01-03|2026-01-04\n"
+        ),
+        ok=True,
+        duration_sec=0.1,
+    )
+    refused = AgentLoop._unmentioned_temporal_precedence(
+        [profile],
+        "Repair log severity is the strongest predictor of glaze loss.",
+    )
+    assert "TEMPORAL PRECEDENCE UNTESTED" in refused
+    tested = Step(
+        index=2,
+        thought="check order",
+        tool="test_precedence",
+        args={"path": "kiln.csv", "feature": "repair_logged_at",
+              "target": "glaze_loss"},
+        observation="precedence: not established",
+        ok=True,
+        duration_sec=0.1,
+    )
+    assert AgentLoop._unmentioned_temporal_precedence(
+        [profile, tested],
+        "Repair log severity is the strongest predictor of glaze loss.",
+    ) == ""
+    assert AgentLoop._unmentioned_temporal_precedence(
+        [profile],
+        "Repair log severity correlates with glaze loss, but precedence was "
+        "not established.",
+    ) == ""
+
+
+def test_separate_log_file_claim_needs_precedence_or_caveat(tmp_path, monkeypatch):
+    """The temporal-risk file may be separate from the profiled table."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
+    project = "temporal-file-gate"
+    root = tmp_path / project / "data"
+    root.mkdir(parents=True)
+    (root / "service_log.csv").write_text(
+        "unit,service_date,downtime\nA,2026-01-05,4\n",
+        encoding="utf-8",
+    )
+    loop = AgentLoop(project, dataset_path="data/main.csv", save_pipeline=False)
+
+    refused = loop._unmentioned_workspace_temporal_precedence(
+        "The service log downtime is a predictor of score."
+    )
+    assert "TEMPORAL PRECEDENCE UNTESTED" in refused
+    assert loop._unmentioned_workspace_temporal_precedence(
+        "The service log correlates with score, but precedence was not established."
+    ) == ""
 
 
 def test_nothing_here_knows_a_word_in_advance():

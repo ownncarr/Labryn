@@ -183,25 +183,29 @@ def _humanise(name: Any) -> str:
 def _scatter_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
     points = []
     x_label = y_label = ""
+    form = ""
     for b in blocks:
-        if str(b.get("chart_form") or b.get("form") or "") != "scatter":
+        row_form = str(b.get("chart_form") or b.get("form") or "")
+        if row_form not in {"scatter", "bubble"}:
             continue
         x = _num(b.get("x"))
         y = _num(b.get("y"))
         if x is None or y is None:
             continue
+        form = form or row_form
         x_label = x_label or str(b.get("x_label") or "x")
         y_label = y_label or str(b.get("y_label") or "y")
         points.append({
             "x": x,
             "y": y,
             "label": str(b.get("label") or ""),
+            "value": _num(b.get("value")),
         })
     if not points:
         return None
     return {
         "kind": "chart",
-        "form": "scatter",
+        "form": form or "scatter",
         "title": f"{_humanise(y_label)} by {_humanise(x_label)}",
         "xLabel": _humanise(x_label),
         "yLabel": _humanise(y_label),
@@ -398,7 +402,7 @@ def _grouped_bar_chart(blocks: list[dict[str, Any]]) -> Optional[dict[str, Any]]
     from app.engines import visualization
 
     form, downgraded_from = visualization.render_form(
-        first["form"], {"line", "grouped-bar"}
+        first["form"], {"line", "area", "grouped-bar", "pie", "donut"}
     )
     chart = {
         "kind": "chart",
@@ -442,8 +446,8 @@ def _figure_identity(b: dict[str, Any]) -> Optional[tuple[str, ...]]:
     within = str(b.get("within") or "")
     if form == "geo-map":
         return ("geo-map", str(b.get("of") or ""), within)
-    if form == "scatter":
-        return ("scatter", str(b.get("x_label") or ""),
+    if form in {"scatter", "bubble"}:
+        return (form, str(b.get("x_label") or ""),
                 str(b.get("y_label") or ""), within)
     by = str(b.get("by") or "").strip()
     if not by or b.get("group") is None or str(b.get("group")).strip() == "":
@@ -613,7 +617,7 @@ def from_steps(steps: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
             b for b in leftovers
             if not (
                 (b.get("by") and b.get("group") is not None)
-                or str(b.get("chart_form") or b.get("form") or "") in {"scatter", "geo-map"}
+                or str(b.get("chart_form") or b.get("form") or "") in {"scatter", "bubble", "geo-map"}
             )
         ]
 

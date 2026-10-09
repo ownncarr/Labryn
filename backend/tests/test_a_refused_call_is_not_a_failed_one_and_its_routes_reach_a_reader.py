@@ -442,6 +442,22 @@ def test_the_futile_door_says_whether_anything_was_left(workspace):
         "the futile door still closes without consulting the option set")
 
 
+def test_a_ceiling_with_recovery_routes_left_is_not_reported_as_exhaustion():
+    """Step budget and recovery exhaustion are different stop facts."""
+    import inspect
+
+    from app.engines import agent_loop
+
+    source = inspect.getsource(agent_loop)
+    door = source[source.index('if error_class == "RefusedAsFutile":'):][:3000]
+
+    assert 'if _left and i + 1 < self.max_steps' in door
+    assert 'if _left:' in door
+    assert '"max_steps"' in door
+    assert "step ceiling arrived before Labrynn" in door
+    assert "No alternate recovery route remained" in door
+
+
 # ===========================================================================
 # 6. THE REPORT STOPS SAYING IT HAD NOTHING WHEN IT HAD ROUTES
 # ===========================================================================
