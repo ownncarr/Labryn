@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1200" viewBox="0 0 1800 1200">
+  <defs>
+    <radialGradient id="bg" cx="20%" cy="0%" r="75%">
+      <stop offset="0" stop-color="#1e3a5f" stop-opacity="0.9"/>
+      <stop offset="0.42" stop-color="#080b12"/>
+      <stop offset="1" stop-color="#03040a"/>
+    </radialGradient>
+    <linearGradient id="panel" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#192232"/>
+      <stop offset="0.54" stop-color="#080b12"/>
+      <stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="30" stdDeviation="35" flood-color="#000" flood-opacity="0.55"/>
+      <feDropShadow dx="0" dy="0" stdDeviation="18" flood-color="#67e8f9" flood-opacity="0.18"/>
+    </filter>
+    <style>
+      .label{font:700 22px ui-monospace, SFMono-Regular, Menlo, monospace;letter-spacing:5px;fill:#a5f3fc;text-transform:uppercase}
+      .title{font:800 58px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:-3px;fill:#fff}
+      .body{font:400 25px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#94a3b8}
+      .badge{font:700 22px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#a7f3d0}
+      .foot{font:700 18px ui-monospace, SFMono-Regular, Menlo, monospace;letter-spacing:2px;fill:#64748b;text-transform:uppercase}
+      .small{font:400 22px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;fill:#94a3b8}
+    </style>
+  </defs>
+  <rect width="1800" height="1200" fill="#03040a"/>
+  <text x="90" y="90" class="label">Labrynn email templates</text>
+  <text x="90" y="145" class="body">Branded confirmations for early access, founding engineers, and duplicate submissions.</text>
+
+  <g transform="translate(90 210)" filter="url(#shadow)">
+    <rect width="520" height="830" rx="42" fill="url(#panel)" stroke="rgba(255,255,255,0.14)"/>
+    <rect x="34" y="36" width="154" height="42" rx="21" fill="rgba(165,243,252,0.08)" stroke="rgba(165,243,252,0.18)"/>
+    <text x="58" y="64" class="label" font-size="14">Early access</text>
+    <text x="36" y="155" class="title"><tspan x="36">You’re on</tspan><tspan x="36" dy="64">the list.</tspan></text>
+    <text x="36" y="300" class="body"><tspan x="36">Thanks for signing up for Labrynn</tspan><tspan x="36" dy="42">early access. We’re bringing in</tspan><tspan x="36" dy="42">people carefully so the product</tspan><tspan x="36" dy="42">stays useful and reliable.</tspan></text>
+    <rect x="36" y="485" width="360" height="58" rx="18" fill="rgba(167,243,208,0.08)" stroke="rgba(167,243,208,0.18)"/>
+    <text x="58" y="522" class="badge">We’ll reach out when ready.</text>
+    <rect x="36" y="590" width="448" height="128" rx="22" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.08)"/>
+    <text x="60" y="636" class="small"><tspan x="60">Keep the research task, dataset,</tspan><tspan x="60" dy="36">paper, or workflow you want</tspan><tspan x="60" dy="36">Labrynn to attack first.</tspan></text>
+    <rect x="0" y="758" width="520" height="72" rx="0" fill="rgba(0,0,0,0.2)"/>
+    <text x="36" y="803" class="foot">Labrynn · onkar@labrynn.com</text>
+  </g>
+
+  <g transform="translate(640 210)" filter="url(#shadow)">
+    <rect width="520" height="830" rx="42" fill="url(#panel)" stroke="rgba(255,255,255,0.14)"/>
+    <rect x="34" y="36" width="245" height="42" rx="21" fill="rgba(165,243,252,0.08)" stroke="rgba(165,243,252,0.18)"/>
+    <text x="58" y="64" class="label" font-size="14">Founding engineer</text>
+    <text x="36" y="155" class="title"><tspan x="36">Thanks for</tspan><tspan x="36" dy="64">applying.</tspan></text>
+    <text x="36" y="300" class="body"><tspan x="36">I read founding engineer</tspan><tspan x="36" dy="42">applications personally. If your</tspan><tspan x="36" dy="42">background fits what Labrynn</tspan><tspan x="36" dy="42">needs next, I’ll reach out.</tspan></text>
+    <rect x="36" y="485" width="420" height="58" rx="18" fill="rgba(167,243,208,0.08)" stroke="rgba(167,243,208,0.18)"/>
+    <text x="58" y="522" class="badge">Reply with your resume / CV.</text>
+    <rect x="36" y="590" width="448" height="128" rx="22" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.08)"/>
+    <text x="60" y="636" class="small"><tspan x="60">Helpful extras: GitHub, systems</tspan><tspan x="60" dy="36">work, agent harnesses, infra, ML</tspan><tspan x="60" dy="36">tooling, or hard projects.</tspan></text>
+    <rect x="0" y="758" width="520" height="72" rx="0" fill="rgba(0,0,0,0.2)"/>
+    <text x="36" y="803" class="foot">Labrynn · onkar@labrynn.com</text>
+  </g>
+
+  <g transform="translate(1190 210)" filter="url(#shadow)">
+    <rect width="520" height="830" rx="42" fill="url(#panel)" stroke="rgba(255,255,255,0.14)"/>
+    <rect x="34" y="36" width="216" height="42" rx="21" fill="rgba(165,243,252,0.08)" stroke="rgba(165,243,252,0.18)"/>
+    <text x="58" y="64" class="label" font-size="14">Already received</text>
+    <text x="36" y="155" class="title"><tspan x="36">We remember</tspan><tspan x="36" dy="64">you.</tspan></text>
+    <text x="36" y="300" class="body"><tspan x="36">You are not forgotten. Your</tspan><tspan x="36" dy="42">earlier Labrynn request is already</tspan><tspan x="36" dy="42">on the list, so there is nothing</tspan><tspan x="36" dy="42">else to submit right now.</tspan></text>
+    <rect x="36" y="485" width="425" height="58" rx="18" fill="rgba(167,243,208,0.08)" stroke="rgba(167,243,208,0.18)"/>
+    <text x="58" y="522" class="badge">You have already applied.</text>
+    <rect x="36" y="590" width="448" height="128" rx="22" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.08)"/>
+    <text x="60" y="636" class="small"><tspan x="60">If something important changed,</tspan><tspan x="60" dy="36">reply directly with the update.</tspan><tspan x="60" dy="36">Otherwise, you’re in the queue.</tspan></text>
+    <rect x="0" y="758" width="520" height="72" rx="0" fill="rgba(0,0,0,0.2)"/>
+    <text x="36" y="803" class="foot">Labrynn · onkar@labrynn.com</text>
+  </g>
+</svg>

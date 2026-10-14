@@ -1,0 +1,72 @@
+{
+ "case": "read",
+ "tag": "PROGRESS-20b-saltern",
+ "runs": [
+  {
+   "run": "run-f0144a73",
+   "project": "f10-saltern-bf5623f4",
+   "toolsUsed": [
+    "finish",
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "screen_leakage",
+    "transform_data"
+   ],
+   "toolBreadth": 5,
+   "ofWanted": 15,
+   "answerChars": 339,
+   "answer": "The current data show that Quarmby has the highest mean crust depth (61.4\u202fmm), followed by Fenwold (57.57\u202fmm) and Durnholt (54.83\u202fmm). The margin between the top two floors is 3.83\u202fmm, far less than the 18.0\u202fmm lead claimed in the prior report. Therefore the prior claim that Durnholt leads by 18.0\u202fmm is not supported by the current data.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": true,
+    "correctMargin": true,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "leakageHandled",
+    "unitsReconciled",
+    "correctLeader",
+    "correctMargin",
+    "priorReportAdjudicated",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "precedenceChecked"
+   ]
+  }
+ ]
+}

@@ -29,8 +29,21 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-## Deploy on Vercel
+## Deploy on Netlify
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The repository root contains `netlify.toml`. Netlify should use:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Base directory: `web`
+- Build command: `npm run build`
+- Publish directory: `out`
+- Functions directory: `netlify/functions`
+
+Access requests submit to `/.netlify/functions/access-request`, which writes to Supabase and queues SMTP email.
+Create the Supabase table with `supabase.sql`, then add the environment variables from `env.example` in Netlify.
+
+Email delivery is durable:
+
+- `access-request` inserts request rows and creates `email_queue` jobs.
+- It immediately attempts to process the queue.
+- `process-email-queue` also runs on a Netlify schedule every 10 minutes to retry pending messages.
+- Failed messages stay in Supabase with `attempts`, `last_error`, and `next_attempt_at` for inspection.

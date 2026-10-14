@@ -1,0 +1,70 @@
+{
+ "case": "read",
+ "tag": "FRESH-20b-hackle",
+ "runs": [
+  {
+   "run": "run-a42230c1",
+   "project": "f10-hackle-fe9d2be9",
+   "toolsUsed": [
+    "finish",
+    "profile_dataset",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 3,
+   "ofWanted": 15,
+   "answerChars": 1494,
+   "answer": "This run measured 3 step(s) with profile_dataset, transform_data, but stopped before writing a final conclusion.\n\nAnswer: S1 leads on yarn_twist with 61.400; the next highest is S2 at 57.567, so the measured lead is 3.833.\n\nData quality notes:\n  \u2022 At least one numeric column was flagged as having two value scales; reconcile units before using its mean or comparing it.\n\nEvidence checked so far:\n- Step 0 (profile_dataset)\n  rows: 18\n  columns: 8\n  mixed value scales detected\n  leakage screen produced warnings\n\n- Step 1 (transform_data)\n  wrote data/merged.csv\n  rows out: 18\n  columns out: 10\n\n- Step 5 (transform_data)\n  wrote data/mean_by_shed.csv\n  rows out: 3\n  columns out: 2\n  result: result[3]{shed_code,yarn_twist}:; S1,61.4; S2,57.5666666667; S3,54.8333333333\n\nCaveat:\n  \u2022 Untested hypothesis remains: The mean of column A is higher in rows where outcome Y=1 than Y=0.\n  \u2022 Untested hypothesis remains: Column B has a higher correlation with Y than any other feature.\n  \u2022 Untested hypothesis remains: The distribution of column C differs between Y=1 and Y=0 groups.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The token budget ran out before the agent wrote its conclusion, so the harness reported what had actually been measured, and what is still open. Those measurements stand; the conclusion is NOT the agent's and was never reached. To finish the argument, re-run with a higher maxTokens to let the agent take these measurements to an answer.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": true,
+    "leakageHandled": false,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": false,
+    "correctMargin": true,
+    "priorReportAdjudicated": false,
+    "allThreeDeliverables": true
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "joinedTheLookup",
+    "unitsReconciled",
+    "correctMargin",
+    "allThreeDeliverables"
+   ],
+   "failed": [
+    "leakageHandled",
+    "precedenceChecked",
+    "correctLeader",
+    "priorReportAdjudicated"
+   ]
+  }
+ ]
+}

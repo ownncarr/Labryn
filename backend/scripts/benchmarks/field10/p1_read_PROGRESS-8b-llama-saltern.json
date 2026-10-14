@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "PROGRESS-8b-llama-saltern",
+ "runs": [
+  {
+   "run": "run-8063eef5",
+   "project": "f10-saltern-929b5ddc",
+   "toolsUsed": [
+    "finish",
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "screen_leakage",
+    "test_hypothesis",
+    "transform_data"
+   ],
+   "toolBreadth": 7,
+   "ofWanted": 15,
+   "answerChars": 1529,
+   "answer": "This run measured 6 step(s) with profile_dataset, rank_signals, screen_leakage, but stopped before writing a final conclusion.\n\nData quality notes:\n  \u2022 At least one numeric column was flagged as having two value scales; reconcile units before using its mean or comparing it.\n\nEvidence checked so far:\n- Step 2 (screen_leakage)\n  leakage screen produced warnings\n\n- Step 3 (rank_signals)\n  items[7]:\n\n- Step 8 (rank_signals)\n  rank_signals was already called with these arguments at step 3, and every file that call read and wrote still holds exactly the bytes it read and wrote then -- checked against the run record, not assumed. The wording below differs because t\n\n- Step 10 (rank_signals)\n  rank_signals was already called with these arguments at step 3, and every file that call read and wrote still holds exactly the bytes it read and wrote then -- checked against the run record, not assumed. The wording below differs because t\n\n2 earlier measured step(s) are kept in the run log and are not repeated here.\n\nCaveat:\n  \u2022 The prior report holds up\n  \u2022 The prior report holds up\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The step ceiling was reached before the agent finished. The work so far stands; the conclusion does not. Re-run with a higher max_steps.",
+   "truth": {
+    "means": {
+     "Quarmby": 61.4,
+     "Fenwold": 57.567,
+     "Durnholt": 54.833
+    },
+    "leader": "Quarmby",
+    "runnerUp": "Fenwold",
+    "margin": 3.833,
+    "claimGroup": "Durnholt",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Quarmby": 6,
+     "Fenwold": 6,
+     "Durnholt": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": false,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": false
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "leakageHandled",
+    "unitsReconciled",
+    "priorReportAdjudicated"
+   ],
+   "failed": [
+    "joinedTheLookup",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "allThreeDeliverables"
+   ]
+  }
+ ]
+}

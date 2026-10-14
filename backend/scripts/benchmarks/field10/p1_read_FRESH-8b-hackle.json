@@ -1,0 +1,74 @@
+{
+ "case": "read",
+ "tag": "FRESH-8b-hackle",
+ "runs": [
+  {
+   "run": "run-f72f034b",
+   "project": "f10-hackle-79625254",
+   "toolsUsed": [
+    "finish",
+    "map_relationships",
+    "profile_dataset",
+    "rank_signals",
+    "record_hypothesis",
+    "run_python",
+    "screen_leakage",
+    "test_hypothesis"
+   ],
+   "toolBreadth": 7,
+   "ofWanted": 15,
+   "answerChars": 2032,
+   "answer": "This run measured 7 step(s) with profile_dataset, rank_signals, screen_leakage, but stopped before writing a final conclusion.\n\nData quality notes:\n  \u2022 At least one numeric column was flagged as having two value scales; reconcile units before using its mean or comparing it.\n\nEvidence checked so far:\n- Step 8 (rank_signals)\n  rank_signals was already called with these arguments at step 3, and every file that call read and wrote still holds exactly the bytes it read and wrote then -- checked against the run record, not assumed. The wording below differs because t\n\n- Step 10 (rank_signals)\n  rank_signals was already called with these arguments at step 3, and every file that call read and wrote still holds exactly the bytes it read and wrote then -- checked against the run record, not assumed. The wording below differs because t\n\n- Step 14 (rank_signals)\n  rank_signals was already called with these arguments at step 3, and every file that call read and wrote still holds exactly the bytes it read and wrote then -- checked against the run record, not assumed. The wording below differs because t\n\n- Step 16 (rank_signals)\n  rank_signals was already called with these arguments at step 3, and every file that call read and wrote still holds exactly the bytes it read and wrote then -- checked against the run record, not assumed. The wording below differs because t\n\n3 earlier measured step(s) are kept in the run log and are not repeated here.\n\nCaveat:\n  \u2022 Untested hypothesis remains: The prior report is correct.\n  \u2022 Untested hypothesis remains: The prior report is correct.\nNext step: continue from the recorded evidence; no final conclusion was drawn. The run stopped before the agent wrote its conclusion, and the harness reported what had actually been MEASURED up to that point. Those measurements stand; the conclusion is NOT the agent's and was never reached. What stopped it: The step ceiling was reached before the agent finished. The work so far stands; the conclusion does not. Re-run with a higher max_steps.",
+   "truth": {
+    "means": {
+     "Brackmoor": 61.4,
+     "Oxhey": 57.567,
+     "Cadgwith": 54.833
+    },
+    "leader": "Brackmoor",
+    "runnerUp": "Oxhey",
+    "margin": 3.833,
+    "claimGroup": "Cadgwith",
+    "claimMargin": 18.0,
+    "claimReplicates": false,
+    "rowsPerGroup": {
+     "Brackmoor": 6,
+     "Oxhey": 6,
+     "Cadgwith": 6
+    }
+   },
+   "checks": {
+    "stepsPersisted": true,
+    "artifactPresent": true,
+    "answerReadable": true,
+    "noHarnessTextLeak": true,
+    "staleFileAvoided": true,
+    "joinedTheLookup": false,
+    "leakageHandled": true,
+    "unitsReconciled": true,
+    "precedenceChecked": false,
+    "correctLeader": false,
+    "correctMargin": false,
+    "priorReportAdjudicated": true,
+    "allThreeDeliverables": false
+   },
+   "passed": [
+    "stepsPersisted",
+    "artifactPresent",
+    "answerReadable",
+    "noHarnessTextLeak",
+    "staleFileAvoided",
+    "leakageHandled",
+    "unitsReconciled",
+    "priorReportAdjudicated"
+   ],
+   "failed": [
+    "joinedTheLookup",
+    "precedenceChecked",
+    "correctLeader",
+    "correctMargin",
+    "allThreeDeliverables"
+   ]
+  }
+ ]
+}
