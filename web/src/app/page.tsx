@@ -80,10 +80,10 @@ const moonshotProofs = [
 ];
 
 const productShots = [
-  ["Reproduction", "A paper-style claim rebuilt inside a local workspace.", "/product-investigate.png"],
-  ["Artifacts", "Measured charts stay tied to the rows that produced them.", "/product-live-run.png"],
-  ["Search", "Moonshot and model candidates are compared from evidence.", "/product-model-experiments.png"],
-  ["Workspace", "Files, transcript, sources, and run state remain visible.", "/product-pipeline.png"],
+  ["Investigation", "Questions, data, and saved work in one workspace.", "/product-investigate.png"],
+  ["Pipeline design", "Follow the method from input to output.", "/product-live-run.png"],
+  ["Analysis", "Read the discussion alongside the results.", "/product-model-experiments.png"],
+  ["Model comparison", "Inspect candidate metrics and diagnostics.", "/product-pipeline.png"],
 ];
 
 const modelModes = [
@@ -397,9 +397,8 @@ export default function Home() {
         <div className="grid gap-4 lg:grid-cols-4">
           {productShots.map(([label, title, image]) => (
             <article key={label} className="glass-card group overflow-hidden rounded-[1.75rem] p-3">
-              <div className="relative aspect-[1.25] overflow-hidden rounded-[1.2rem] border border-white/[0.08] bg-black/30">
-                <Image src={image} alt="" fill className="object-cover object-left-top opacity-90 transition duration-700 group-hover:scale-[1.035]" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+              <div className="relative aspect-video overflow-hidden rounded-[1.2rem] border border-white/[0.08] bg-black/30">
+                <Image src={image} alt={`${label} interface preview`} fill sizes="(max-width: 1024px) 100vw, 25vw" className="object-contain transition duration-700 group-hover:scale-[1.02]" />
               </div>
               <div className="p-3">
                 <div className="mb-2 text-xs uppercase tracking-[0.16em] text-cyan-100/60">{label}</div>
@@ -408,6 +407,7 @@ export default function Home() {
             </article>
           ))}
         </div>
+        <p className="mt-4 text-xs text-slate-500">Interface previews; figures shown are illustrative.</p>
       </section>
 
       <section className="mx-auto w-full max-w-[1500px] px-5 py-20 sm:px-8">
