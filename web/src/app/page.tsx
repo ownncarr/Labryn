@@ -104,6 +104,34 @@ const guarantees = [
   "Moonshot search",
 ];
 
+const heroStages = [
+  {
+    label: "Inspect",
+    activity: "Read the paper and identify its method, inputs, and reported result.",
+    reply: "The method and its required inputs are mapped. The result is not verified yet.",
+    completed: 1,
+  },
+  {
+    label: "Rebuild",
+    activity: "Recreate the method locally and rerun the analysis.",
+    reply: "The method has been rebuilt and run. Its output still needs to be checked against the paper.",
+    completed: 2,
+  },
+  {
+    label: "Verify",
+    activity: "Compare the rerun with the paper and preserve the evidence.",
+    reply: "The rerun produced an artifact. One reported figure does not reproduce; the difference is retained for inspection.",
+    completed: 4,
+  },
+];
+
+const heroFiles = [
+  ["userintent.labrynn", "1 KB", "Request: reproduce a reported result locally and explain any mismatch."],
+  ["research_direction.labrynn", "2 KB", "Method: inspect the paper, rebuild the analysis, then compare its reported figures."],
+  ["evidence.labrynn", "9 KB", "Evidence: paper reading, local rerun, comparison, and generated artifact."],
+  ["findings.labrynn", "4 KB", "Finding: one reported figure differs from the local rerun; investigate the cause."],
+] as const;
+
 const accessAudiences = [
   {
     key: "early_access",
@@ -183,6 +211,8 @@ function MiniChart() {
 
 export default function Home() {
   const [activeAccessAudience, setActiveAccessAudience] = useState(0);
+  const [heroStage, setHeroStage] = useState(2);
+  const [heroFile, setHeroFile] = useState<string | null>(null);
   const [accessStatus, setAccessStatus] = useState({
     state: "idle",
     message: "",
@@ -311,32 +341,41 @@ export default function Home() {
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2 text-[11px] text-slate-500">
+              <span>Interactive workflow preview · illustrative, not a live run</span>
+              <span>Select a stage or file to inspect</span>
+            </div>
+
             <div className="grid gap-3 p-3 xl:grid-cols-[0.72fr_1.28fr]">
               <aside className="rounded-[1.55rem] border border-white/[0.08] bg-black/20 p-4">
                 <div className="mb-4 flex items-center justify-between">
                   <span className="text-xs uppercase tracking-[0.16em] text-slate-500">Research state</span>
                   <LockKeyhole className="size-4 text-slate-500" />
                 </div>
-                {[
-                  ["userintent.labrynn", "1 KB"],
-                  ["research_direction.labrynn", "2 KB"],
-                  ["evidence.labrynn", "9 KB"],
-                  ["findings.labrynn", "4 KB"],
-                ].map(([file, size]) => (
-                  <div key={file} className="mb-3 flex items-center justify-between gap-3 text-sm">
-                    <span className="truncate text-slate-300">{file}</span>
-                    <span className="font-mono text-xs text-slate-600">{size}</span>
-                  </div>
+                {heroFiles.map(([file, size]) => (
+                  <button key={file} type="button" aria-pressed={heroFile === file} onClick={() => setHeroFile(heroFile === file ? null : file)} className={`mb-1 flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm transition hover:bg-white/[0.07] focus-visible:outline-2 focus-visible:outline-cyan-300 ${heroFile === file ? "bg-cyan-200/[0.09] text-cyan-100" : "text-slate-300"}`}>
+                    <span className="truncate">{file}</span>
+                    <span className="shrink-0 font-mono text-xs text-slate-600">{size}</span>
+                  </button>
                 ))}
                 <div className="mt-6 rounded-2xl border border-white/[0.08] bg-white/[0.035] p-4">
-                  <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.13em] text-cyan-100/70">
-                    <Orbit className="size-4" />
-                    Active loop
-                  </div>
-                  <div className="space-y-2 text-sm text-slate-400">
-                    <div>plan → run → verify</div>
-                    <div>recover → persist → replay</div>
-                  </div>
+                  {heroFile ? (
+                    <>
+                      <div className="mb-2 break-all font-mono text-xs text-cyan-100/70">{heroFile}</div>
+                      <p className="text-sm leading-6 text-slate-300">{heroFiles.find(([file]) => file === heroFile)?.[2]}</p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.13em] text-cyan-100/70">
+                        <Orbit className="size-4" />
+                        Active loop
+                      </div>
+                      <div className="space-y-2 text-sm text-slate-400">
+                        <div>plan → run → verify</div>
+                        <div>recover → persist → replay</div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </aside>
 
@@ -346,7 +385,15 @@ export default function Home() {
                     <div className="text-sm font-medium text-white">Investigation</div>
                     <div className="mt-1 font-mono text-xs text-slate-500">read paper.pdf · rebuild method · rerun tests</div>
                   </div>
-                  <span className="w-fit rounded-full border border-emerald-300/15 bg-emerald-300/10 px-3 py-1 text-xs text-emerald-100">evidence linked</span>
+                  <span className="w-fit rounded-full border border-emerald-300/15 bg-emerald-300/10 px-3 py-1 text-xs text-emerald-100">{heroStage === 2 ? "evidence linked" : "checking"}</span>
+                </div>
+
+                <div className="mb-4 flex gap-2" role="group" aria-label="Preview research stage">
+                  {heroStages.map((stage, index) => (
+                    <button key={stage.label} type="button" aria-pressed={heroStage === index} onClick={() => setHeroStage(index)} className={`rounded-full border px-3 py-1.5 text-xs transition focus-visible:outline-2 focus-visible:outline-cyan-300 ${heroStage === index ? "border-cyan-200/40 bg-cyan-200/10 text-cyan-100" : "border-white/10 text-slate-400 hover:border-white/25 hover:text-white"}`}>
+                      {index + 1}. {stage.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="space-y-3">
@@ -354,12 +401,15 @@ export default function Home() {
                     Can you reproduce this result locally?
                   </div>
                   <div className="max-w-[88%] rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm leading-6 text-slate-300">
-                    Rebuilt the method, reran the analysis, generated the artifact, and found one figure that does not reproduce.
+                    {heroStages[heroStage].reply}
                   </div>
                 </div>
 
                 <div className="mt-5 grid gap-3 lg:grid-cols-[1.05fr_0.95fr]">
-                  <MiniChart />
+                  <div>
+                    {heroStage === 2 ? <MiniChart /> : <div className="flex h-40 items-center rounded-2xl border border-white/10 bg-[#080b12]/80 p-5 text-sm leading-6 text-slate-400">{heroStages[heroStage].activity}</div>}
+                    {heroStage === 2 && <p className="mt-2 text-[11px] text-slate-500">Illustrative figure · not measured data</p>}
+                  </div>
                   <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
                     <div className="mb-3 text-xs uppercase tracking-[0.15em] text-slate-500">Gate verdict</div>
                     {[
@@ -367,10 +417,10 @@ export default function Home() {
                       ["method rebuilt", "passed"],
                       ["claims grounded", "passed"],
                       ["artifact", "created"],
-                    ].map(([label, status]) => (
+                    ].map(([label, status], index) => (
                       <div key={label} className="mb-3 flex items-center justify-between text-sm">
                         <span className="text-slate-400">{label}</span>
-                        <span className="text-cyan-100">{status}</span>
+                        <span className={index < heroStages[heroStage].completed ? "text-cyan-100" : "text-slate-600"}>{index < heroStages[heroStage].completed ? status : "pending"}</span>
                       </div>
                     ))}
                   </div>
